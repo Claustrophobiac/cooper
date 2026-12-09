@@ -354,9 +354,18 @@ button {
   }
 }
 
+/* Unloaded pages (middle-clicked, or asleep to save memory) recede: a gray
+   icon and a quieter title. They wake up as soon as they're opened. */
+.node-row .favicon,
+.node-row .node-title {
+  transition: filter 200ms ease, opacity 200ms ease, color 200ms ease;
+}
 .node-row[data-unloaded] .favicon {
-  filter: grayscale(0.6);
-  opacity: 0.75;
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+.node-row[data-unloaded] .node-title {
+  color: var(--muted);
 }
 
 .node-text {
