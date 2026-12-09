@@ -83,18 +83,58 @@ export function App() {
   })
 
   // Peek mode paints the sidebar as a floating card; the body goes see-through.
+  // 'closing' plays the exit before main drops the card back under the page.
+  const [peekClosing, setPeekClosing] = useState(false)
   useLayoutEffect(() => {
-    document.documentElement.toggleAttribute('data-peek', !!s?.peeking)
+    const root = document.documentElement
+    if (s?.peeking) root.setAttribute('data-peek', peekClosing ? 'closing' : '')
+    else root.removeAttribute('data-peek')
+  }, [s?.peeking, peekClosing])
+  useEffect(() => {
+    if (!s?.peeking) setPeekClosing(false)
   }, [s?.peeking])
+
+  // With the sidebar hidden, its contents go invisible: wait out the page's
+  // slide over them when hiding, but drop them at once after a peek.
+  const [contentsHidden, setContentsHidden] = useState(false)
+  const wasShown = useRef(true)
+  useLayoutEffect(() => {
+    if (!s) return
+    const shown = s.sidebarVisible || s.peeking
+    const slidingShut = wasShown.current
+    wasShown.current = s.sidebarVisible
+    if (shown) return setContentsHidden(false)
+    if (!slidingShut) return setContentsHidden(true)
+    const t = setTimeout(() => setContentsHidden(true), 240)
+    return () => clearTimeout(t)
+  }, [s?.sidebarVisible, s?.peeking])
 
   if (!s || !activeSpace) return null
 
-  const endPeekSoon = () => {
+  const clearPeekTimer = () => {
     if (peekTimer.current) clearTimeout(peekTimer.current)
-    peekTimer.current = setTimeout(() => api.peekSidebar(false), 250)
+    peekTimer.current = null
+  }
+  // Brushing the edge on the way to the back button shouldn't pop the card:
+  // the pointer has to rest there a beat.
+  const startPeekSoon = () => {
+    clearPeekTimer()
+    peekTimer.current = setTimeout(() => api.peekSidebar(true), 90)
+  }
+  // Leaving the card: a grace period, then slide out, then drop it.
+  const endPeekSoon = () => {
+    clearPeekTimer()
+    peekTimer.current = setTimeout(() => {
+      // An open menu or popover inside the card keeps it out.
+      if (document.querySelector('.space-menu, .downloads-pop')) return endPeekSoon()
+      setPeekClosing(true)
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+      peekTimer.current = setTimeout(() => api.peekSidebar(false), reduce ? 0 : 160)
+    }, 300)
   }
   const keepPeek = () => {
-    if (peekTimer.current) clearTimeout(peekTimer.current)
+    clearPeekTimer()
+    setPeekClosing(false)
   }
 
   const ctx: TreeCtx = {
@@ -130,19 +170,20 @@ export function App() {
         </div>
       )}
       {!s.sidebarVisible && !s.peeking && (
-        <div className="peek-strip" aria-hidden onMouseEnter={() => api.peekSidebar(true)} />
+        <div className="peek-strip" aria-hidden onMouseEnter={startPeekSoon} onMouseLeave={clearPeekTimer} />
       )}
       <div
         className="sidebar"
         style={{ width: edgeDrag?.width ?? s.sidebarWidth, '--sidebar-w': `${edgeDrag?.width ?? s.sidebarWidth}px` } as React.CSSProperties}
         data-collapsing={edgeDrag?.collapsing || undefined}
         data-hidden={!s.sidebarVisible || undefined}
+        data-contents-hidden={contentsHidden || undefined}
         onMouseEnter={s.peeking ? keepPeek : undefined}
         onMouseLeave={s.peeking ? endPeekSoon : undefined}
       >
         {s.sidebarVisible && <ResizeHandle width={s.sidebarWidth} onDrag={setEdgeDrag} />}
         <header className="topbar">
-          <IconButton label="Toggle sidebar (⌘S)" onClick={() => api.toggleSidebar()}>
+          <IconButton label="Toggle sidebar (⌘S)" onClick={() => api.toggleSidebar(true)}>
             <SidebarIcon />
           </IconButton>
           <IconButton label="Back (⌘[)" disabled={!s.canGoBack} onClick={() => api.back()}>

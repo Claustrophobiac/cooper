@@ -700,9 +700,15 @@ const tabHost = {
 
 // ── sidebar peek ──
 
+/** The traffic lights live in the sidebar's top bar; with no sidebar they'd float over the page. */
+function syncWindowButtons(): void {
+  if (process.platform === 'darwin') win.setWindowButtonVisibility(sidebarVisible || peeking)
+}
+
 function setPeek(on: boolean): void {
   if (sidebarVisible || peeking === on) return
   peeking = on
+  syncWindowButtons()
   // Re-adding moves a view to the top; index 0 sends it back underneath.
   if (on) win.contentView.addChildView(sidebar)
   else win.contentView.addChildView(sidebar, 0)
@@ -786,8 +792,10 @@ const actions = {
    */
   endSidebarResize(raw: number) {
     if (raw < SIDEBAR_MIN - COLLAPSE_PAST) {
+      if (process.platform === 'darwin') win.setWindowButtonVisibility(false)
       moveEdge(INSET, 200, () => {
         sidebarVisible = false
+        syncWindowButtons()
         changed()
       })
       return
@@ -879,17 +887,28 @@ const actions = {
     if (id) showNode(id)
     else showCurrent()
   },
-  toggleSidebar() {
+  /** `animate` comes from the toolbar button; ⌘S stays instant. */
+  toggleSidebar(animate = false) {
+    const ms = animate === true ? 220 : 0
     if (peeking) {
       // Pinning a peeking sidebar: it's already on top; put it back underneath.
       peeking = false
       win.contentView.addChildView(sidebar, 0)
     }
-    edgeTween?.cancel()
-    edgeTween = null
-    edgeX = null
-    sidebarVisible = !sidebarVisible
-    layout()
+    const from = edgeX ?? pageRect().x
+    if (sidebarVisible) {
+      // Hide: slide the page over the sidebar, then mark it hidden.
+      sidebarVisible = false
+      edgeX = from
+      syncWindowButtons()
+      moveEdge(INSET, ms)
+    } else {
+      // Show: the sidebar is behind the page; slide the page off it.
+      sidebarVisible = true
+      edgeX = from
+      syncWindowButtons()
+      moveEdge(settings.sidebarWidth, ms)
+    }
     changed()
   },
   ready() {
@@ -1109,7 +1128,7 @@ function buildMenu(): void {
       {
         label: 'View',
         submenu: [
-          { label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+S', click: actions.toggleSidebar },
+          { label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+S', click: () => actions.toggleSidebar() },
           { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: actions.reload },
           { type: 'separator' },
           { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(1) },
