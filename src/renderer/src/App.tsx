@@ -1,0 +1,430 @@
+import { AnimatePresence, MotionConfig, motion } from 'motion/react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { Snapshot, TrailNode, TrailWithNodes } from '../../shared/types'
+import { siteLabel } from '../../shared/url'
+
+const api = window.cooper
+const ease = [0.23, 1, 0.32, 1] as const
+const rowMotion = {
+  initial: { opacity: 0, height: 0 },
+  animate: { opacity: 1, height: 'auto' },
+  exit: { opacity: 0, height: 0 },
+  transition: { duration: 0.2, ease }
+}
+
+type Editing = { kind: 'address'; trailId: string } | { kind: 'rename'; trailId: string } | { kind: 'node'; nodeId: string }
+
+export function App() {
+  const [s, setS] = useState<Snapshot | null>(null)
+  const [editing, setEditing] = useState<Editing | null>(null)
+  const [toast, setToast] = useState<{ label: string; key: number } | null>(null)
+  const [folded, setFolded] = useState<Set<string>>(new Set())
+
+  useEffect(() => {
+    void api.ready().then(setS)
+    const offState = api.onState(setS)
+    const offCmd = api.onCommand((c) => {
+      if (c.type === 'edit-trail') setEditing({ kind: 'address', trailId: c.trailId })
+      if (c.type === 'edit-node') setEditing({ kind: 'node', nodeId: c.nodeId })
+      if (c.type === 'closed') setToast({ label: c.label, key: Date.now() })
+    })
+    return () => {
+      offState()
+      offCmd()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 4000)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  if (!s) return null
+
+  const ctx: TreeCtx = {
+    s,
+    editing,
+    setEditing,
+    folded,
+    toggleFold: (id) =>
+      setFolded((prev) => {
+        const next = new Set(prev)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return next
+      })
+  }
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="sidebar" data-hidden={!s.sidebarVisible || undefined}>
+        <header className="topbar">
+          <IconButton label="Toggle sidebar (⌘S)" onClick={() => api.toggleSidebar()}>
+            <SidebarIcon />
+          </IconButton>
+          <IconButton label="Back (⌘[)" disabled={!s.canGoBack} onClick={() => api.back()}>
+            <ArrowIcon dir="left" />
+          </IconButton>
+          <IconButton label="Forward (⌘])" disabled={!s.canGoForward} onClick={() => api.forward()}>
+            <ArrowIcon dir="right" />
+          </IconButton>
+          <span className="topbar-spacer" />
+          <IconButton label="New trail (⌘T)" onClick={() => api.newTrail()}>
+            <PlusIcon />
+          </IconButton>
+        </header>
+
+        <nav className="trails" aria-label="Trails">
+          <AnimatePresence initial={false}>
+            {s.trails.map((t) => (
+              <motion.div key={t.id} {...rowMotion} className="trail-wrap">
+                <TrailRow trail={t} ctx={ctx} />
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </nav>
+
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              key={toast.key}
+              className="toast"
+              role="status"
+              initial={{ opacity: 0, y: 8, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.2, ease }}
+            >
+              <span className="toast-label">Closed “{toast.label || 'page'}”</span>
+              <button
+                className="toast-undo"
+                onClick={() => {
+                  setToast(null)
+                  void api.undoClose()
+                }}
+              >
+                Undo
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
+  )
+}
+
+// ── trail & node rows ─────────────────────────────────────────
+
+interface TreeCtx {
+  s: Snapshot
+  editing: Editing | null
+  setEditing: (e: Editing | null) => void
+  folded: Set<string>
+  toggleFold: (id: string) => void
+}
+
+function TrailRow({ trail, ctx }: { trail: TrailWithNodes; ctx: TreeCtx }) {
+  const { s, setEditing } = ctx
+  const byParent = useMemo(() => {
+    const m = new Map<string | null, TrailNode[]>()
+    for (const n of trail.nodes) m.set(n.parentId, [...(m.get(n.parentId) ?? []), n])
+    return m
+  }, [trail.nodes])
+  const roots = byParent.get(null) ?? []
+  const isCurrent = s.currentTrailId === trail.id
+
+  // An empty trail is just an address row; once a page loads, that
+  // page *is* the top of the trail.
+  if (roots.length === 0) {
+    return (
+      <div className="trail">
+        <div className="row trail-row" data-active={isCurrent || undefined}>
+          <span className="chevron" aria-hidden>
+            <span className="dot" />
+          </span>
+          <span className="favicon" aria-hidden>
+            <SearchIcon />
+          </span>
+          <InlineInput
+            placeholder="Search or enter address"
+            autoFocus={isCurrent}
+            onSubmit={(v) => {
+              setEditing(null)
+              void api.submitTrail(trail.id, v)
+            }}
+            onCancel={() => setEditing(null)}
+          />
+          <CloseButton label="Close trail" onClose={() => api.closeTrail(trail.id)} />
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="trail">
+      <AnimatePresence initial={false}>
+        {roots.map((n) => (
+          <motion.div key={n.id} {...rowMotion}>
+            <NodeRow node={n} depth={0} byParent={byParent} ctx={ctx} trail={trail} />
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function NodeRow({
+  node,
+  depth,
+  byParent,
+  ctx,
+  trail
+}: {
+  node: TrailNode
+  depth: number
+  byParent: Map<string | null, TrailNode[]>
+  ctx: TreeCtx
+  trail: TrailWithNodes
+}) {
+  const { s, editing, setEditing, folded, toggleFold } = ctx
+  const kids = byParent.get(node.id) ?? []
+  const open = !folded.has(node.id)
+  const active = s.currentNodeId === node.id
+  const live = s.liveNodeIds.includes(node.id)
+  const loading = s.loadingNodeIds.includes(node.id)
+  const detour = s.detourNodeIds.includes(node.id)
+  const editingThis = editing?.kind === 'node' && editing.nodeId === node.id
+  const isTop = node.parentId === null
+  const renaming = isTop && editing?.kind === 'rename' && editing.trailId === trail.id
+  const parsed = splitTitle(node.title, node.url)
+  // The top page carries the trail's custom name, if it has one.
+  const { main, site } = isTop && trail.customTitle ? { main: trail.title, site: parsed.site } : parsed
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView({ block: 'nearest' })
+  }, [active])
+
+  return (
+    <>
+      <div
+        ref={ref}
+        className="row node-row"
+        style={{ paddingLeft: depth * 16 }}
+        data-active={active || undefined}
+        data-unloaded={!live || undefined}
+        onClick={() => !editingThis && api.selectNode(node.id)}
+      >
+        <button
+          className="chevron"
+          aria-label={open ? 'Collapse branch' : 'Expand branch'}
+          aria-expanded={kids.length ? open : undefined}
+          disabled={!kids.length}
+          onClick={(e) => {
+            e.stopPropagation()
+            toggleFold(node.id)
+          }}
+        >
+          {kids.length ? <ChevronIcon open={open} /> : <span className="dot" />}
+        </button>
+        <Favicon src={node.favicon} url={node.url} loading={loading || detour} />
+        {renaming ? (
+          <InlineInput
+            initial={trail.customTitle ? trail.title : parsed.main}
+            onSubmit={(v) => {
+              setEditing(null)
+              void api.renameTrail(trail.id, v)
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        ) : editingThis ? (
+          <InlineInput
+            initial={node.url}
+            onSubmit={(v) => {
+              setEditing(null)
+              void api.navigateNode(node.id, v)
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        ) : (
+          <span
+            className="node-text"
+            title={isTop ? `${node.url}\nDouble-click to rename this trail` : node.url}
+            onDoubleClick={isTop ? () => setEditing({ kind: 'rename', trailId: trail.id }) : undefined}
+          >
+            <span className="node-title">{main}</span>
+            {detour ? (
+              <span className="detour-badge">signing in…</span>
+            ) : (
+              site && <span className="node-site">{site}</span>
+            )}
+          </span>
+        )}
+        <CloseButton
+          label="Close page (⌥-click keeps its branch)"
+          onClose={(alt) => api.closeNode(node.id, alt)}
+        />
+      </div>
+      <AnimatePresence initial={false}>
+        {open &&
+          kids.map((k) => (
+            <motion.div key={k.id} {...rowMotion}>
+              <NodeRow node={k} depth={depth + 1} byParent={byParent} ctx={ctx} trail={trail} />
+            </motion.div>
+          ))}
+      </AnimatePresence>
+    </>
+  )
+}
+
+/** "Matcha - Wikipedia" → { main: "Matcha", site: "Wikipedia" } */
+function splitTitle(title: string, url: string): { main: string; site: string } {
+  const host = siteLabel(url)
+  if (!title) {
+    // Not loaded yet (e.g. ⌘-clicked): guess a name from the URL path.
+    let slug = ''
+    try {
+      slug = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).at(-1) ?? '')
+    } catch {
+      /* not a URL */
+    }
+    slug = slug.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' ').trim()
+    return slug ? { main: slug, site: host } : { main: host || url, site: '' }
+  }
+  const m = title.match(/^(.*\S)\s+[-–—|·]\s+([^-–—|·]{2,40})$/)
+  if (m) return { main: m[1], site: m[2] }
+  return { main: title, site: host }
+}
+
+// ── small parts ───────────────────────────────────────────────
+
+function InlineInput({
+  initial = '',
+  placeholder,
+  autoFocus = true,
+  onSubmit,
+  onCancel
+}: {
+  initial?: string
+  placeholder?: string
+  autoFocus?: boolean
+  onSubmit: (v: string) => void
+  onCancel: () => void
+}) {
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (autoFocus) {
+      ref.current?.focus()
+      ref.current?.select()
+    }
+  }, [autoFocus])
+  return (
+    <input
+      ref={ref}
+      className="inline-input"
+      defaultValue={initial}
+      placeholder={placeholder}
+      spellCheck={false}
+      autoComplete="off"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') onSubmit(e.currentTarget.value)
+        if (e.key === 'Escape') {
+          e.currentTarget.blur()
+          onCancel()
+        }
+      }}
+      onBlur={() => initial && onCancel()}
+    />
+  )
+}
+
+function Favicon({ src, url, loading }: { src: string | null; url: string; loading: boolean }) {
+  const [broken, setBroken] = useState(false)
+  useEffect(() => setBroken(false), [src])
+  const letter = (siteLabel(url) || '?').slice(0, 1).toUpperCase()
+  return (
+    <span className="favicon" data-loading={loading || undefined} aria-hidden>
+      {src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} /> : <span>{letter}</span>}
+    </span>
+  )
+}
+
+function IconButton({
+  label,
+  disabled,
+  onClick,
+  children
+}: {
+  label: string
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button className="icon-btn" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+      {children}
+    </button>
+  )
+}
+
+function CloseButton({ label, onClose }: { label: string; onClose: (alt: boolean) => void }) {
+  return (
+    <button
+      className="close-btn"
+      aria-label={label}
+      title={label}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClose(e.altKey)
+      }}
+    >
+      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+        <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    </button>
+  )
+}
+
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg className="chev" data-open={open || undefined} width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+      <path d="M3 4l2 2 2-2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function ArrowIcon({ dir }: { dir: 'left' | 'right' }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden style={{ transform: dir === 'right' ? 'scaleX(-1)' : undefined }}>
+      <path d="M11 7H3m3.5-3.5L3 7l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function SearchIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden>
+      <circle cx="5.2" cy="5.2" r="3.4" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M7.8 7.8L10.5 10.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function PlusIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+      <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function SidebarIcon() {
+  return (
+    <svg width="15" height="14" viewBox="0 0 15 14" aria-hidden>
+      <rect x="1.5" y="2" width="12" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M5.5 2v10" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  )
+}

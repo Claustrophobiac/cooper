@@ -1,0 +1,110 @@
+import { DatabaseSync } from 'node:sqlite'
+import type { Space, Trail, TrailNode } from '../shared/types'
+import type { Changes, EngineData } from './trails'
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS spaces (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, isolated INTEGER NOT NULL,
+  ord INTEGER NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS trails (
+  id TEXT PRIMARY KEY, space_id TEXT NOT NULL, title TEXT NOT NULL,
+  custom_title INTEGER NOT NULL, collapsed INTEGER NOT NULL, current_node_id TEXT,
+  created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS nodes (
+  id TEXT PRIMARY KEY, trail_id TEXT NOT NULL, parent_id TEXT,
+  url TEXT NOT NULL, title TEXT NOT NULL, favicon TEXT,
+  created_at INTEGER NOT NULL, last_visited_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS nodes_trail ON nodes(trail_id);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+`
+
+type Row = Record<string, unknown>
+
+/** Local SQLite persistence. Stable ids + timestamps keep it sync-ready. */
+export class Store {
+  private db: DatabaseSync
+
+  constructor(path: string) {
+    this.db = new DatabaseSync(path)
+    this.db.exec('PRAGMA journal_mode = WAL;')
+    this.db.exec(SCHEMA)
+  }
+
+  load(): EngineData {
+    const spaces = (this.db.prepare('SELECT * FROM spaces').all() as Row[]).map(
+      (r): Space => ({
+        id: r.id as string,
+        name: r.name as string,
+        isolated: !!r.isolated,
+        order: r.ord as number,
+        createdAt: r.created_at as number
+      })
+    )
+    const trails = (this.db.prepare('SELECT * FROM trails').all() as Row[]).map(
+      (r): Trail => ({
+        id: r.id as string,
+        spaceId: r.space_id as string,
+        title: r.title as string,
+        customTitle: !!r.custom_title,
+        collapsed: !!r.collapsed,
+        currentNodeId: (r.current_node_id as string) ?? null,
+        createdAt: r.created_at as number,
+        lastUsedAt: r.last_used_at as number
+      })
+    )
+    const nodes = (this.db.prepare('SELECT * FROM nodes').all() as Row[]).map(
+      (r): TrailNode => ({
+        id: r.id as string,
+        trailId: r.trail_id as string,
+        parentId: (r.parent_id as string) ?? null,
+        url: r.url as string,
+        title: r.title as string,
+        favicon: (r.favicon as string) ?? null,
+        createdAt: r.created_at as number,
+        lastVisitedAt: r.last_visited_at as number
+      })
+    )
+    const cur = this.db.prepare("SELECT value FROM meta WHERE key = 'currentTrailId'").get() as Row | undefined
+    return { spaces, trails, nodes, currentTrailId: (cur?.value as string) ?? null }
+  }
+
+  save(c: Changes, currentTrailId: string | null): void {
+    const upSpace = this.db.prepare(
+      'INSERT OR REPLACE INTO spaces (id, name, isolated, ord, created_at) VALUES (?, ?, ?, ?, ?)'
+    )
+    const upTrail = this.db.prepare(
+      `INSERT OR REPLACE INTO trails (id, space_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    const upNode = this.db.prepare(
+      `INSERT OR REPLACE INTO nodes (id, trail_id, parent_id, url, title, favicon, created_at, last_visited_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    const delTrail = this.db.prepare('DELETE FROM trails WHERE id = ?')
+    const delNode = this.db.prepare('DELETE FROM nodes WHERE id = ?')
+    const setMeta = this.db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)')
+
+    this.db.exec('BEGIN')
+    try {
+      for (const s of c.spaces) upSpace.run(s.id, s.name, +s.isolated, s.order, s.createdAt)
+      for (const t of c.trails)
+        upTrail.run(t.id, t.spaceId, t.title, +t.customTitle, +t.collapsed, t.currentNodeId, t.createdAt, t.lastUsedAt)
+      for (const n of c.nodes)
+        upNode.run(n.id, n.trailId, n.parentId, n.url, n.title, n.favicon, n.createdAt, n.lastVisitedAt)
+      for (const id of c.deletedTrailIds) delTrail.run(id)
+      for (const id of c.deletedNodeIds) delNode.run(id)
+      setMeta.run('currentTrailId', currentTrailId)
+      this.db.exec('COMMIT')
+    } catch (err) {
+      this.db.exec('ROLLBACK')
+      throw err
+    }
+  }
+
+  close(): void {
+    this.db.close()
+  }
+}
