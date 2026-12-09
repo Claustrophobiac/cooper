@@ -34,7 +34,7 @@ npm run typecheck
 | ⌘W / × | Closes the page; its oldest child takes its place, so closing a trail's top page keeps the trail |
 | ⌥⌘W / ⌥-click × | Closes the page and its whole branch |
 | Drag a page onto another page | Moves it, with its branch, under that page, in any trail. Drop it in the empty space below the trails for a new trail |
-| Middle-click a page in the sidebar | Unloads it to free memory (goes to the trail's top page if it was on screen) |
+| Middle-click a page in the sidebar | Unloads it to free memory, even the page on screen (click it or ⌘R to reload) |
 | ⇧⌘T / toast "Undo" | Reopens the last closed page or trail |
 | Double-click a trail title | Renames it. Clear the name to go back to auto-naming |
 | ⌘S | Toggles the sidebar. When hidden, hover the left edge to peek |

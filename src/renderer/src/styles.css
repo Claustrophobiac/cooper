@@ -857,3 +857,48 @@ kbd {
   min-width: 0;
   font-weight: 500;
 }
+
+/* The page area while the page on screen is unloaded (middle-clicked). */
+.parked-page {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+}
+.parked-page .favicon {
+  filter: grayscale(1);
+  opacity: 0.5;
+  margin-bottom: 4px;
+}
+.parked-title {
+  margin: 0;
+  max-width: 420px;
+  font-size: 14px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.parked-note {
+  margin: 0;
+  color: var(--muted);
+}
+.parked-reload {
+  margin-top: 10px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--active);
+  color: var(--text);
+  font: inherit;
+}
+.parked-reload:hover {
+  background: var(--hover);
+}

@@ -60,6 +60,8 @@ const pages = new Map<string, WebContentsView>()
 /** Most recently shown first. */
 let lru: string[] = []
 let attached: string | null = null
+/** The page on screen that was middle-clicked: stays current but unloaded until opened again. */
+let parked: string | null = null
 const loading = new Set<string>()
 
 interface PageMeta {
@@ -376,6 +378,7 @@ function ensureView(nodeId: string): WebContentsView | null {
 function showNode(nodeId: string): void {
   const node = engine.select(nodeId)
   if (!node) return
+  parked = null
   const view = ensureView(nodeId)!
   if (attached !== nodeId) {
     closeFind()
@@ -422,7 +425,10 @@ function restoreScroll(wc: WebContents, y: number): void {
 
 function showCurrent(): void {
   const node = engine.currentNode
-  if (node) showNode(node.id)
+  if (node && node.id === parked) {
+    detach()
+    changed()
+  } else if (node) showNode(node.id)
   else {
     detach()
     changed()
@@ -740,17 +746,14 @@ const actions = {
   moveNode(nodeId: string, parentId: string | null) {
     if (engine.moveNode(nodeId, parentId)) showCurrent()
   },
-  /**
-   * Middle-click: frees the page's memory; it reloads when next opened. If it
-   * is the page on screen, go to its trail's top page first.
-   */
+  /** Middle-click: frees the page's memory; it reloads when next opened. */
   unloadNode(nodeId: string) {
-    let node = engine.node(nodeId)
-    if (!node) return
+    if (!engine.node(nodeId)) return
     if (engine.currentNode?.id === nodeId) {
-      while (node.parentId) node = engine.node(node.parentId)!
-      if (node.id === nodeId) return // the top page on screen has nowhere to go
-      showNode(node.id)
+      // Unload in place: the row stays selected, the page area shows a reload prompt.
+      parked = nodeId
+      closeFind()
+      detach()
     }
     engine.revertDetour(nodeId)
     destroyView(nodeId)
@@ -802,7 +805,8 @@ const actions = {
     if (t) showNode(t.id)
   },
   reload() {
-    if (attached) pages.get(attached)?.webContents.reload()
+    if (parked) showNode(parked)
+    else if (attached) pages.get(attached)?.webContents.reload()
   },
   undoClose() {
     const id = engine.undoClose()

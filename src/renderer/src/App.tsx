@@ -108,8 +108,24 @@ export function App() {
       })
   }
 
+  // The page on screen was unloaded (middle-click): the page area is empty.
+  const parkedNode =
+    s.currentNodeId && !s.liveNodeIds.includes(s.currentNodeId)
+      ? s.trails.flatMap((t) => t.nodes).find((n) => n.id === s.currentNodeId)
+      : undefined
+
   return (
     <MotionConfig reducedMotion="user">
+      {parkedNode && (
+        <div className="parked-page" style={{ left: s.sidebarVisible ? s.sidebarWidth : 0 }}>
+          <Favicon src={parkedNode.favicon} url={parkedNode.url} loading={false} />
+          <p className="parked-title">{pageLabel(parkedNode.title, parkedNode.url)}</p>
+          <p className="parked-note">Unloaded to save memory</p>
+          <button className="parked-reload" onClick={() => api.selectNode(parkedNode.id)}>
+            Reload page
+          </button>
+        </div>
+      )}
       {!s.sidebarVisible && !s.peeking && (
         <div className="peek-strip" aria-hidden onMouseEnter={() => api.peekSidebar(true)} />
       )}
