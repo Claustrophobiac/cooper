@@ -134,7 +134,7 @@ export function App() {
       )}
       <div
         className="sidebar"
-        style={{ width: edgeDrag?.width ?? s.sidebarWidth }}
+        style={{ width: edgeDrag?.width ?? s.sidebarWidth, '--sidebar-w': `${edgeDrag?.width ?? s.sidebarWidth}px` } as React.CSSProperties}
         data-collapsing={edgeDrag?.collapsing || undefined}
         data-hidden={!s.sidebarVisible || undefined}
         onMouseEnter={s.peeking ? keepPeek : undefined}
@@ -209,7 +209,7 @@ export function App() {
         <SpaceBar
           spaces={s.spaces}
           activeId={activeSpace.id}
-          start={<DownloadsButton items={s.downloads} />}
+          end={<DownloadsButton items={s.downloads} />}
           renamingId={renamingSpace}
           setRenamingId={setRenamingSpace}
         />

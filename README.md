@@ -42,7 +42,7 @@ npm run typecheck
 | ⌘K | Searches every page in every trail and space |
 | ⌘F / ⌘G | Find in page / next match |
 | ⌘+ / ⌘- / ⌘0 | Zoom, remembered per site |
-| Download button (bottom-left) | Lists downloads: click to open, ⌥-click to show in Finder. Opens by itself when a download starts |
+| Download button (bottom-right) | Lists downloads: click to open, ⌥-click to show in Finder. Opens by itself when a download starts |
 | ⌘, | Settings: search engine, where outside links open, sign-in sites, downloads |
 | ⌃1–9 / ⌃⌘N | Switch space / new space. Right-click a space for more |
 

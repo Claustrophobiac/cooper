@@ -12,21 +12,22 @@ export function spaceLetter(space: Space): string {
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
 /**
- * The bottom of the sidebar: `start` (downloads) on the left, the space
- * switcher centered, new space on the right. The switcher is just the space's
+ * The bottom of the sidebar: the space switcher centered (new space lives in
+ * its list), `end` (downloads) on the right. The switcher is just the space's
  * tile and name; its list pops up above it. Dragging a trail onto it opens
  * the list so the trail can be dropped on another space.
  */
 export function SpaceBar({
   spaces,
   activeId,
-  start,
+  end,
   renamingId,
   setRenamingId
 }: {
   spaces: Space[]
   activeId: string
-  start?: ReactNode
+  /** Right of the switcher (downloads). */
+  end?: ReactNode
   /** The space being renamed (double-click, its menu, or a brand-new space). */
   renamingId: string | null
   setRenamingId: (id: string | null) => void
@@ -64,7 +65,7 @@ export function SpaceBar({
 
   return (
     <footer className="spacebar">
-      <div className="spacebar-side">{start}</div>
+      <div className="spacebar-side" />
       <div
         className="space-switch-anchor"
         ref={ref}
@@ -197,17 +198,29 @@ export function SpaceBar({
                   </button>
                 )
               )}
+              <div className="space-menu-sep" />
+              <button
+                className="space-option space-new"
+                onClick={() => {
+                  setOpen(false)
+                  void api.createSpace()
+                }}
+              >
+                <span className="space-new-icon" aria-hidden>
+                  <svg width="10" height="10" viewBox="0 0 14 14">
+                    <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                  </svg>
+                </span>
+                <span className="space-option-name">New space</span>
+                <span className="space-option-trail">
+                  <kbd>⌃⌘N</kbd>
+                </span>
+              </button>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
-      <div className="spacebar-side spacebar-end">
-        <button className="icon-btn" aria-label="New space (⌃⌘N)" title="New space  ⌃⌘N" onClick={() => api.createSpace()}>
-          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
-            <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
-        </button>
-      </div>
+      <div className="spacebar-side spacebar-end">{end}</div>
     </footer>
   )
 }
