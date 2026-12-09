@@ -26,6 +26,7 @@ import { Store } from './store'
 import { SPACE_HUES, TrailEngine } from './trails'
 
 const INSET = 4
+const TRAFFIC_LIGHTS = { x: 16, y: 16 }
 /** Chromium zoom levels are log base 1.2 of the factor; we step through these. */
 const ZOOM_STEPS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
 /** Pages kept alive besides the visible one. Everything else unloads. */
@@ -702,7 +703,11 @@ const tabHost = {
 
 /** The traffic lights live in the sidebar's top bar; with no sidebar they'd float over the page. */
 function syncWindowButtons(): void {
-  if (process.platform === 'darwin') win.setWindowButtonVisibility(sidebarVisible || peeking)
+  if (process.platform !== 'darwin') return
+  const show = sidebarVisible || peeking
+  win.setWindowButtonVisibility(show)
+  // macOS puts the buttons back at their default spot when they reappear.
+  if (show) win.setWindowButtonPosition(TRAFFIC_LIGHTS)
 }
 
 function setPeek(on: boolean): void {
@@ -1220,7 +1225,7 @@ app.whenReady().then(() => {
     minWidth: 640,
     minHeight: 400,
     titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 16, y: 16 },
+    trafficLightPosition: TRAFFIC_LIGHTS,
     backgroundColor: '#e3e5c2'
   })
   sidebar = new WebContentsView({
