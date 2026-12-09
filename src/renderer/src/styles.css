@@ -154,7 +154,8 @@ button {
 .trails {
   flex: 1;
   overflow-y: auto;
-  padding: 2px 8px 64px;
+  /* 4px here + 4px inside each row = content 8px in, highlight 4px in. */
+  padding: 2px 4px 64px;
   scrollbar-width: none;
 }
 
@@ -287,9 +288,10 @@ button {
 }
 /* Trail rows: the hover/active background reaches 4px further out on both
    sides than the content, so the chevron has breathing room without the
-   content moving. (Node rows add their depth indent inline.) */
+   content moving. No negative margins: trail wrappers clip overflow (for the
+   fold animation) and would cut the rounded corners. Node rows add their
+   depth indent inline. */
 .trails .row {
-  margin-inline: -4px;
   padding-left: 4px;
   padding-right: 10px;
 }
