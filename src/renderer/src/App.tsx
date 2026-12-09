@@ -308,16 +308,18 @@ function rubber(over: number): number {
  * settles (main animates the snap-back or the collapse). Double-click resets.
  */
 function ResizeHandle({ width, onDrag }: { width: number; onDrag: (d: EdgeDrag | null) => void }) {
+  const tip = useRef<HTMLSpanElement>(null)
   return (
     <div
       className="resize-handle"
+      // The hint rides alongside the pointer.
+      onPointerMove={(e) => tip.current?.style.setProperty('top', `${e.clientY}px`)}
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize sidebar"
       aria-valuemin={SIDEBAR_MIN}
       aria-valuemax={SIDEBAR_MAX}
       aria-valuenow={width}
-      title="Drag to resize · double-click to reset"
       onPointerDown={(e) => {
         if (e.button !== 0) return
         e.preventDefault()
@@ -356,7 +358,11 @@ function ResizeHandle({ width, onDrag }: { width: number; onDrag: (d: EdgeDrag |
         el.addEventListener('pointercancel', up)
       }}
       onDoubleClick={() => api.setSidebarWidth(280)}
-    />
+    >
+      <span ref={tip} className="resize-tip" aria-hidden>
+        Drag to resize sidebar
+      </span>
+    </div>
   )
 }
 

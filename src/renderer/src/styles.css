@@ -746,30 +746,64 @@ kbd {
   cursor: col-resize;
   z-index: 2;
 }
-/* A 2px line on the edge: fades in after a beat on hover (so passing over
-   doesn't flash it), instantly while dragging. */
+/* A full-height accent line on the edge: fades in after a beat on hover (so
+   passing over doesn't flash it), instantly while dragging. */
 .resize-handle::after {
   content: '';
   position: absolute;
-  top: 8px;
-  bottom: 8px;
-  right: 1px;
+  top: 0;
+  bottom: 0;
+  right: 0;
   width: 2px;
-  border-radius: 1px;
-  background: var(--faint);
+  background: var(--focus);
   opacity: 0;
-  transition: opacity 150ms ease, background-color 150ms ease;
+  transition: opacity 150ms ease;
+}
+/* The hint sits on the sidebar side of the line: the page view covers
+   everything to its right. */
+.resize-tip {
+  position: fixed;
+  right: calc(100vw - var(--sidebar-w) + 10px);
+  top: 50%;
+  translate: 0 -50%;
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--bg);
+  box-shadow:
+    0 0 0 1px var(--active),
+    0 8px 24px -8px rgb(0 0 0 / 0.45);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.97);
+  transform-origin: right center;
+  transition:
+    opacity 125ms ease,
+    transform 125ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 @media (hover: hover) and (pointer: fine) {
   .resize-handle:hover::after {
     opacity: 1;
     transition-delay: 150ms;
   }
+  /* Tooltip convention: wait for the pointer to settle before explaining. */
+  .resize-handle:hover .resize-tip {
+    opacity: 1;
+    transform: none;
+    transition-delay: 500ms;
+  }
 }
 .resize-handle[data-dragging]::after {
   opacity: 1;
-  background: var(--focus);
   transition-delay: 0ms;
+}
+/* Gone the moment a drag starts. */
+.resize-handle[data-dragging] .resize-tip {
+  opacity: 0;
+  transition: none;
 }
 /* Keep the resize cursor and no text selection for the whole drag. */
 :root[data-resizing],
@@ -788,6 +822,10 @@ kbd {
   .resize-handle::after,
   .sidebar > :not(.resize-handle) {
     transition: none;
+  }
+  .resize-tip {
+    transform: none;
+    transition: opacity 125ms ease;
   }
 }
 .peek-strip {
