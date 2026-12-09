@@ -818,6 +818,9 @@ const actions = {
     actions.setSidebarWidth(raw)
   },
   peekSidebar: (on: boolean) => setPeek(on),
+  setWindowColor(hex: string) {
+    if (typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex)) win.setBackgroundColor(hex)
+  },
   /**
    * A small, blurred-to-be copy of the page behind where the card will float:
    * the card is a separate view, so CSS can't blur the page through it.

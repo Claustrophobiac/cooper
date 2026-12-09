@@ -75,6 +75,30 @@ export function App() {
   const activeSpace = s?.spaces.find((sp) => sp.id === s.activeSpaceId)
   const actionPartition = activeSpace?.isolated ? `persist:space-${activeSpace.id}` : undefined
 
+  // The window's own background shows in the page's margins whenever the
+  // sidebar view doesn't cover the window (while it floats): keep it the
+  // sidebar's color, for this space and the current light/dark theme.
+  useEffect(() => {
+    if (!activeSpace) return
+    const sync = () => {
+      const probe = document.createElement('div')
+      probe.style.color = 'color-mix(in oklab, var(--bg), var(--bg-deep))'
+      document.body.append(probe)
+      const color = getComputedStyle(probe).color
+      probe.remove()
+      const ctx = document.createElement('canvas').getContext('2d')
+      if (!ctx) return
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+      api.setWindowColor('#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join(''))
+    }
+    sync()
+    const dark = matchMedia('(prefers-color-scheme: dark)')
+    dark.addEventListener('change', sync)
+    return () => dark.removeEventListener('change', sync)
+  }, [activeSpace?.hue])
+
   // The whole sidebar is tinted by the active space's hue.
   useLayoutEffect(() => {
     if (activeSpace) document.documentElement.style.setProperty('--h', String(activeSpace.hue))

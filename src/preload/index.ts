@@ -55,6 +55,7 @@ const api: CooperApi = {
   resizeLive: (x: number) => ipcRenderer.send('cooper:resize', x),
   resizeTip: (y: number | null) => ipcRenderer.send('cooper:tip', y),
   peekSidebar: call('peekSidebar'),
+  setWindowColor: call('setWindowColor'),
   peekBackdrop: call('peekBackdrop'),
   raisePeek: call('raisePeek'),
   ready: call('ready') as () => Promise<Snapshot>,

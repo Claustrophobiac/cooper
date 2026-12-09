@@ -197,6 +197,8 @@ export interface CooperApi {
   /** The sidebar-edge hint beside the pointer at `y`, or hidden with null. */
   resizeTip(y: number | null): void
   peekSidebar(on: boolean): Promise<void>
+  /** The sidebar's color as #rrggbb, for the window behind the views. */
+  setWindowColor(hex: string): Promise<void>
   peekBackdrop(): Promise<PeekBackdrop | null>
   raisePeek(): Promise<void>
   ready(): Promise<Snapshot>
