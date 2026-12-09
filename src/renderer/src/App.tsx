@@ -1,6 +1,7 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Snapshot, TrailNode, TrailWithNodes } from '../../shared/types'
+import { dateBucket } from '../../shared/dates'
 import { siteLabel } from '../../shared/url'
 import { SpaceBar, SpaceHeader, SpaceSlide, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
@@ -108,11 +109,22 @@ export function App() {
               />
               <nav className="trails" aria-label={`Trails in ${activeSpace.name}`}>
                 <AnimatePresence initial={false}>
-                  {s.trails.map((t) => (
-                    <motion.div key={t.id} {...rowMotion} className="trail-wrap">
-                      <TrailRow trail={t} ctx={ctx} />
-                    </motion.div>
-                  ))}
+                  {withDateHeaders(s.trails).map((item) =>
+                    item.kind === 'header' ? (
+                      <motion.div key={`h:${item.label}`} {...rowMotion} className="date-header">
+                        {item.label}
+                      </motion.div>
+                    ) : (
+                      <motion.div key={item.trail.id} {...rowMotion} className="trail-wrap">
+                        <TrailRow
+                          trail={item.trail}
+                          ctx={ctx}
+                          // Trails not used today fold down to their top page.
+                          autoFold={item.bucket !== 'Today' && item.trail.id !== s.currentTrailId}
+                        />
+                      </motion.div>
+                    )
+                  )}
                 </AnimatePresence>
               </nav>
             </SpaceSlide>
@@ -150,6 +162,23 @@ export function App() {
   )
 }
 
+type ListItem = { kind: 'header'; label: string } | { kind: 'trail'; trail: TrailWithNodes; bucket: string }
+
+/** Trails arrive most-recent first; insert a header where the day range changes. */
+function withDateHeaders(trails: TrailWithNodes[]): ListItem[] {
+  const out: ListItem[] = []
+  let last = ''
+  const now = Date.now()
+  for (const trail of trails) {
+    const bucket = dateBucket(trail.lastUsedAt, now)
+    if (bucket !== last) out.push({ kind: 'header', label: bucket })
+    last = bucket
+    out.push({ kind: 'trail', trail, bucket })
+  }
+  // A single "Today" header on a fresh list is noise.
+  return out.length && out.every((i) => i.kind === 'trail' || i.label === 'Today') ? out.filter((i) => i.kind === 'trail') : out
+}
+
 // ── trail & node rows ─────────────────────────────────────────
 
 interface TreeCtx {
@@ -160,7 +189,7 @@ interface TreeCtx {
   toggleFold: (id: string) => void
 }
 
-function TrailRow({ trail, ctx }: { trail: TrailWithNodes; ctx: TreeCtx }) {
+function TrailRow({ trail, ctx, autoFold }: { trail: TrailWithNodes; ctx: TreeCtx; autoFold: boolean }) {
   const { s, setEditing } = ctx
   const byParent = useMemo(() => {
     const m = new Map<string | null, TrailNode[]>()
@@ -202,7 +231,7 @@ function TrailRow({ trail, ctx }: { trail: TrailWithNodes; ctx: TreeCtx }) {
       <AnimatePresence initial={false}>
         {roots.map((n) => (
           <motion.div key={n.id} {...rowMotion}>
-            <NodeRow node={n} depth={0} byParent={byParent} ctx={ctx} trail={trail} />
+            <NodeRow node={n} depth={0} byParent={byParent} ctx={ctx} trail={trail} autoFold={autoFold} />
           </motion.div>
         ))}
       </AnimatePresence>
@@ -215,17 +244,21 @@ function NodeRow({
   depth,
   byParent,
   ctx,
-  trail
+  trail,
+  autoFold = false
 }: {
   node: TrailNode
   depth: number
   byParent: Map<string | null, TrailNode[]>
   ctx: TreeCtx
   trail: TrailWithNodes
+  /** Folded unless the person expands it (only for a trail's top page). */
+  autoFold?: boolean
 }) {
   const { s, editing, setEditing, folded, toggleFold } = ctx
   const kids = byParent.get(node.id) ?? []
-  const open = !folded.has(node.id)
+  // `folded` holds rows the person toggled away from their default.
+  const open = folded.has(node.id) ? autoFold : !autoFold
   const active = s.currentNodeId === node.id
   const live = s.liveNodeIds.includes(node.id)
   const loading = s.loadingNodeIds.includes(node.id)

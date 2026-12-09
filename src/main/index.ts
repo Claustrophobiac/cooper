@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Snapshot, UiCommand } from '../shared/types'
 import { resolveInput } from '../shared/url'
 import { decideNavigation } from './detour'
+import { searchNodes } from './search'
 import { Store } from './store'
 import { SPACE_HUES, TrailEngine } from './trails'
 
@@ -15,6 +16,9 @@ const GESTURE_MS = 1000
 
 let win: BaseWindow
 let sidebar: WebContentsView
+/** ⌘K palette: a transparent view stacked above the page when open. */
+let palette: WebContentsView
+let paletteOpen = false
 let engine: TrailEngine
 let store: Store
 let sidebarVisible = true
@@ -92,6 +96,7 @@ function snapshot(): Snapshot {
 function layout(): void {
   const { width, height } = win.getContentBounds()
   sidebar.setBounds({ x: 0, y: 0, width, height })
+  palette?.setBounds({ x: 0, y: 0, width, height })
   const view = attached ? pages.get(attached) : undefined
   if (!view) return
   const x = sidebarVisible ? SIDEBAR_W : INSET
@@ -309,8 +314,52 @@ function openInNewTrail(input: string): void {
   showNode(engine.addNode(trail.id, null, url, { focus: true }).id)
 }
 
+function loadUi(view: WebContentsView, hash?: string): void {
+  if (process.env.ELECTRON_RENDERER_URL) void view.webContents.loadURL(process.env.ELECTRON_RENDERER_URL + (hash ? `#${hash}` : ''))
+  else void view.webContents.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined)
+}
+
+function openPalette(): void {
+  if (paletteOpen) return
+  paletteOpen = true
+  win.contentView.addChildView(palette) // re-adding puts it on top
+  layout()
+  palette.webContents.focus()
+  palette.webContents.send('command', { type: 'palette-open' } satisfies UiCommand)
+}
+
+function closePalette(): void {
+  if (!paletteOpen) return
+  paletteOpen = false
+  win.contentView.removeChildView(palette)
+  const page = attached ? pages.get(attached) : undefined
+  if (page) page.webContents.focus()
+  else sidebar.webContents.focus()
+}
+
 const actions = {
   newTrail,
+  openPalette,
+  closePalette,
+  search(query: string) {
+    return searchNodes(engine, query)
+  },
+  openResult(nodeId: string, newTrail: boolean) {
+    const node = engine.node(nodeId)
+    if (!node) return
+    closePalette()
+    if (newTrail) return openInNewTrail(node.url)
+    const spaceId = engine.trails.get(node.trailId)?.spaceId
+    if (spaceId && spaceId !== engine.activeSpaceId) {
+      detach()
+      engine.switchSpace(spaceId)
+    }
+    showNode(nodeId)
+  },
+  openInput(input: string) {
+    closePalette()
+    openInNewTrail(input)
+  },
   submitTrail(trailId: string, input: string) {
     const url = resolveInput(input)
     if (!url || !engine.trails.has(trailId)) return
@@ -510,6 +559,11 @@ function buildMenu(): void {
         submenu: [
           { label: 'New Trail', accelerator: 'CmdOrCtrl+T', click: newTrail },
           {
+            label: 'Search Trails…',
+            accelerator: 'CmdOrCtrl+K',
+            click: () => (paletteOpen ? closePalette() : openPalette())
+          },
+          {
             label: 'Open Location…',
             accelerator: 'CmdOrCtrl+L',
             click: () => {
@@ -611,8 +665,15 @@ app.whenReady().then(() => {
   sidebar.setBackgroundColor('#00000000')
   win.contentView.addChildView(sidebar)
 
-  if (process.env.ELECTRON_RENDERER_URL) void sidebar.webContents.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else void sidebar.webContents.loadFile(join(__dirname, '../renderer/index.html'))
+  loadUi(sidebar)
+
+  // Loaded up front so ⌘K opens instantly; only attached while open.
+  palette = new WebContentsView({
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
+  })
+  palette.setBackgroundColor('#00000000')
+  loadUi(palette, 'palette')
+  palette.webContents.on('blur', closePalette)
 
   win.on('resize', layout)
   win.on('closed', () => app.quit())

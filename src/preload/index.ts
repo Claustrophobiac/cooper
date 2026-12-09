@@ -26,6 +26,11 @@ const api: CooperApi = {
   spaceMenu: call('spaceMenu'),
   moveTrail: call('moveTrail'),
   setSpaceIsolated: call('setSpaceIsolated'),
+  openPalette: call('openPalette'),
+  closePalette: call('closePalette'),
+  search: call('search') as CooperApi['search'],
+  openResult: call('openResult'),
+  openInput: call('openInput'),
   ready: call('ready') as () => Promise<Snapshot>,
   onState(cb) {
     const fn = (_: unknown, s: Snapshot) => cb(s)

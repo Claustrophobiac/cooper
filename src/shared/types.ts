@@ -40,6 +40,20 @@ export interface TrailWithNodes extends Trail {
   nodes: TrailNode[]
 }
 
+export interface SearchHit {
+  nodeId: string
+  trailId: string
+  spaceId: string
+  title: string
+  url: string
+  favicon: string | null
+  trailTitle: string
+  spaceName: string
+  spaceHue: number
+  lastSeen: number
+  score: number
+}
+
 export interface Snapshot {
   spaces: Space[]
   activeSpaceId: string
@@ -63,6 +77,7 @@ export type UiCommand =
   | { type: 'edit-node'; nodeId: string }
   | { type: 'closed'; label: string }
   | { type: 'rename-space'; spaceId: string }
+  | { type: 'palette-open' }
 
 export interface CooperApi {
   newTrail(): Promise<void>
@@ -85,6 +100,13 @@ export interface CooperApi {
   spaceMenu(spaceId: string): Promise<void>
   moveTrail(trailId: string, spaceId: string): Promise<void>
   setSpaceIsolated(spaceId: string, isolated: boolean): Promise<void>
+  openPalette(): Promise<void>
+  closePalette(): Promise<void>
+  search(query: string): Promise<SearchHit[]>
+  /** Opens a search result; `newTrail` opens its page as a fresh trail. */
+  openResult(nodeId: string, newTrail: boolean): Promise<void>
+  /** Opens typed text (address or search) as a new trail. */
+  openInput(input: string): Promise<void>
   ready(): Promise<Snapshot>
   onState(cb: (s: Snapshot) => void): () => void
   onCommand(cb: (c: UiCommand) => void): () => void
