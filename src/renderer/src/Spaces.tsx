@@ -1,4 +1,4 @@
-import { motion } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react'
 import type { Space } from '../../shared/types'
 
@@ -9,61 +9,167 @@ export function spaceLetter(space: Space): string {
   return space.icon || space.name.trim().slice(0, 1).toUpperCase() || '·'
 }
 
-/** The row of spaces at the bottom of the sidebar. */
-export function SpaceBar({ spaces, activeId, start }: { spaces: Space[]; activeId: string; start?: React.ReactNode }) {
+const EASE_OUT = [0.23, 1, 0.32, 1] as const
+
+/**
+ * The bottom of the sidebar: `start` (downloads) on the left, the space
+ * switcher centered, new space on the right. The switcher is just the space's
+ * tile and name; its list pops up above it. Dragging a trail onto it opens
+ * the list so the trail can be dropped on another space.
+ */
+export function SpaceBar({ spaces, activeId, start }: { spaces: Space[]; activeId: string; start?: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const [focus, setFocus] = useState(0)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  const active = spaces.find((sp) => sp.id === activeId) ?? spaces[0]
+
+  useEffect(() => {
+    if (!open) return
+    setFocus(Math.max(0, spaces.findIndex((sp) => sp.id === activeId)))
+    const close = () => setOpen(false)
+    const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && close()
+    window.addEventListener('pointerdown', onDown)
+    // A click on the page blurs this window.
+    window.addEventListener('blur', close)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('blur', close)
+    }
+  }, [open])
+
+  const choose = (id: string) => {
+    setOpen(false)
+    if (id !== activeId) void api.switchSpace(id)
+  }
+
   return (
     <footer className="spacebar">
-      {start}
-      <div className="spacebar-spaces" role="tablist" aria-label="Spaces">
-        {spaces.map((sp, i) => {
-          const active = sp.id === activeId
-          return (
-            <button
-              key={sp.id}
-              role="tab"
-              aria-selected={active}
-              className="space-btn"
-              data-drop={dropTarget === sp.id || undefined}
-              style={{ '--space-h': sp.hue } as React.CSSProperties}
-              title={`${sp.name}${i < 9 ? `  ⌃${i + 1}` : ''}${sp.isolated ? '  · separate logins' : ''}`}
-              onClick={() => api.switchSpace(sp.id)}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                void api.spaceMenu(sp.id)
-              }}
-              onDragOver={(e) => {
-                if (!e.dataTransfer.types.includes(TRAIL_DRAG_TYPE) || active) return
-                e.preventDefault()
-                e.dataTransfer.dropEffect = 'move'
-                setDropTarget(sp.id)
-              }}
-              onDragLeave={() => setDropTarget((d) => (d === sp.id ? null : d))}
-              onDrop={(e) => {
-                setDropTarget(null)
-                const trailId = e.dataTransfer.getData(TRAIL_DRAG_TYPE)
-                if (trailId) void api.moveTrail(trailId, sp.id)
-              }}
+      <div className="spacebar-side">{start}</div>
+      <div
+        className="space-switch-anchor"
+        ref={ref}
+        onKeyDown={(e) => {
+          if (!open) {
+            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+            setOpen(true)
+          } else if (e.key === 'Escape') setOpen(false)
+          else if (e.key === 'ArrowDown') setFocus((f) => Math.min(spaces.length - 1, f + 1))
+          else if (e.key === 'ArrowUp') setFocus((f) => Math.max(0, f - 1))
+          else if (e.key === 'Enter') choose(spaces[focus].id)
+          else return
+          e.preventDefault()
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            setDropTarget(null)
+            setOpen(false)
+          }
+        }}
+      >
+        <button
+          className="space-switch"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          data-open={open || undefined}
+          title={`${active.name}${active.isolated ? '  · separate logins' : ''}`}
+          onClick={() => setOpen((o) => !o)}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            void api.spaceMenu(active.id)
+          }}
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes(TRAIL_DRAG_TYPE)) return
+            e.preventDefault()
+            setOpen(true)
+          }}
+        >
+          <span className="space-glyph" style={{ '--space-h': active.hue } as React.CSSProperties}>
+            {spaceLetter(active)}
+          </span>
+          <span className="space-switch-name">{active.name}</span>
+          {active.isolated && <LockIcon />}
+          <svg className="space-switch-chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+            <path d="M2.5 4L5 6.5 7.5 4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              className="space-menu"
+              role="listbox"
+              aria-label="Spaces"
+              initial={{ opacity: 0, scale: 0.96, y: 4 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.98, y: 2, transition: { duration: 0.12, ease: EASE_OUT } }}
+              transition={{ duration: 0.18, ease: EASE_OUT }}
             >
-              {active && (
-                <motion.span
-                  layoutId="space-pill"
-                  className="space-pill"
-                  transition={{ type: 'spring', duration: 0.35, bounce: 0.15 }}
-                />
-              )}
-              <span className="space-glyph">{spaceLetter(sp)}</span>
-              {sp.isolated && <span className="space-lock" aria-label="Separate logins" />}
-            </button>
-          )
-        })}
+              {spaces.map((sp, i) => (
+                <button
+                  key={sp.id}
+                  role="option"
+                  aria-selected={sp.id === activeId}
+                  className="space-option"
+                  data-focus={i === focus || undefined}
+                  data-drop={dropTarget === sp.id || undefined}
+                  onPointerEnter={() => setFocus(i)}
+                  onClick={() => choose(sp.id)}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    setOpen(false)
+                    void api.spaceMenu(sp.id)
+                  }}
+                  onDragOver={(e) => {
+                    if (!e.dataTransfer.types.includes(TRAIL_DRAG_TYPE) || sp.id === activeId) return
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'move'
+                    setDropTarget(sp.id)
+                  }}
+                  onDrop={(e) => {
+                    setDropTarget(null)
+                    setOpen(false)
+                    const trailId = e.dataTransfer.getData(TRAIL_DRAG_TYPE)
+                    if (trailId) void api.moveTrail(trailId, sp.id)
+                  }}
+                >
+                  <span className="space-glyph" style={{ '--space-h': sp.hue } as React.CSSProperties}>
+                    {spaceLetter(sp)}
+                  </span>
+                  <span className="space-option-name">{sp.name}</span>
+                  {sp.isolated && <LockIcon />}
+                  <span className="space-option-trail">
+                    {sp.id === activeId ? (
+                      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+                        <path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    ) : (
+                      i < 9 && <kbd>⌃{i + 1}</kbd>
+                    )}
+                  </span>
+                </button>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
-      <button className="icon-btn" aria-label="New space (⌃⌘N)" title="New space  ⌃⌘N" onClick={() => api.createSpace()}>
-        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
-          <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-      </button>
+      <div className="spacebar-side spacebar-end">
+        <button className="icon-btn" aria-label="New space (⌃⌘N)" title="New space  ⌃⌘N" onClick={() => api.createSpace()}>
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+            <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </button>
+      </div>
     </footer>
+  )
+}
+
+function LockIcon() {
+  return (
+    <svg className="space-lock-icon" width="10" height="10" viewBox="0 0 10 10" aria-label="Separate logins">
+      <rect x="2" y="4.5" width="6" height="4.5" rx="1.2" fill="currentColor" />
+      <path d="M3.4 4.5V3.4a1.6 1.6 0 0 1 3.2 0v1.1" fill="none" stroke="currentColor" strokeWidth="1.2" />
+    </svg>
   )
 }
 

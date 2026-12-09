@@ -68,7 +68,7 @@ The window is an Electron `BaseWindow`. The sidebar is one `WebContentsView`, an
 ## Roadmap
 
 - [x] Trail tree, branching, close/undo, unloading, persistence
-- [x] Spaces (bottom indicator, slide switching, opt-in isolated sessions)
+- [x] Spaces (switcher at the bottom center, slide switching, opt-in isolated sessions)
 - [x] ⌘K search across every trail, auto-collapse inactive trails
 - [x] Find in page, downloads, zoom, settings, sidebar resize + peek, scroll restore
 - [x] Ad and tracker blocking (Ghostery), Chrome Web Store extensions in every space (Bitwarden works; 1Password needs native messaging, not supported)
