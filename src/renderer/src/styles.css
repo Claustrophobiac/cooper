@@ -375,14 +375,6 @@ button {
   flex-shrink: 1;
   min-width: 0;
 }
-.node-site {
-  color: var(--muted);
-  flex-shrink: 0;
-  max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .detour-badge {
   flex-shrink: 0;
   padding: 1px 6px;

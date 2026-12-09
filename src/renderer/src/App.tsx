@@ -372,9 +372,9 @@ function NodeRow({
   const editingThis = editing?.kind === 'node' && editing.nodeId === node.id
   const isTop = node.parentId === null
   const renaming = isTop && editing?.kind === 'rename' && editing.trailId === trail.id
-  const parsed = splitTitle(node.title, node.url)
+  const pageName = pageLabel(node.title, node.url)
   // The top page carries the trail's custom name, if it has one.
-  const { main, site } = isTop && trail.customTitle ? { main: trail.title, site: parsed.site } : parsed
+  const main = isTop && trail.customTitle ? trail.title : pageName
   const ref = useRef<HTMLDivElement>(null)
   const [dropHere, setDropHere] = useState(false)
 
@@ -447,7 +447,7 @@ function NodeRow({
         <Favicon src={node.favicon} url={node.url} loading={loading || detour} />
         {renaming ? (
           <InlineInput
-            initial={trail.customTitle ? trail.title : parsed.main}
+            initial={trail.customTitle ? trail.title : pageName}
             onSubmit={(v) => {
               setEditing(null)
               void api.renameTrail(trail.id, v)
@@ -470,11 +470,7 @@ function NodeRow({
             onDoubleClick={isTop ? () => setEditing({ kind: 'rename', trailId: trail.id }) : undefined}
           >
             <span className="node-title">{main}</span>
-            {detour ? (
-              <span className="detour-badge">signing in…</span>
-            ) : (
-              site && <span className="node-site">{site}</span>
-            )}
+            {detour && <span className="detour-badge">signing in…</span>}
           </span>
         )}
         <CloseButton
@@ -494,23 +490,17 @@ function NodeRow({
   )
 }
 
-/** "Matcha - Wikipedia" → { main: "Matcha", site: "Wikipedia" } */
-function splitTitle(title: string, url: string): { main: string; site: string } {
-  const host = siteLabel(url)
-  if (!title) {
-    // Not loaded yet (e.g. ⌘-clicked): guess a name from the URL path.
-    let slug = ''
-    try {
-      slug = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).at(-1) ?? '')
-    } catch {
-      /* not a URL */
-    }
-    slug = slug.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' ').trim()
-    return slug ? { main: slug, site: host } : { main: host || url, site: '' }
+/** The page's own title; before it loads, a name guessed from the URL. */
+function pageLabel(title: string, url: string): string {
+  if (title) return title
+  let slug = ''
+  try {
+    slug = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).at(-1) ?? '')
+  } catch {
+    /* not a URL */
   }
-  const m = title.match(/^(.*\S)\s+[-–—|·]\s+([^-–—|·]{2,40})$/)
-  if (m) return { main: m[1], site: m[2] }
-  return { main: title, site: host }
+  slug = slug.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' ').trim()
+  return slug || siteLabel(url) || url
 }
 
 // ── small parts ───────────────────────────────────────────────
