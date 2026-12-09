@@ -25,9 +25,7 @@ import { searchNodes } from './search'
 import { Store } from './store'
 import { SPACE_HUES, TrailEngine } from './trails'
 
-const INSET = 8
-/** With the sidebar hidden the page nearly fills the window. */
-const HIDDEN_INSET = 4
+const INSET = 4
 /** Chromium zoom levels are log base 1.2 of the factor; we step through these. */
 const ZOOM_STEPS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
 /** Pages kept alive besides the visible one. Everything else unloads. */
@@ -166,11 +164,8 @@ function moveEdge(to: number, ms: number, done?: () => void): void {
 
 function pageRect() {
   const { width, height } = win.getContentBounds()
-  const x = edgeX ?? (sidebarVisible ? settings.sidebarWidth : HIDDEN_INSET)
-  // The margin follows the edge: 8px beside the sidebar, 4px once it's gone.
-  const t = Math.min(1, Math.max(0, (x - HIDDEN_INSET) / Math.max(1, SIDEBAR_MIN - HIDDEN_INSET)))
-  const m = Math.round(HIDDEN_INSET + (INSET - HIDDEN_INSET) * t)
-  return { x, y: m, width: Math.max(0, width - x - m), height: Math.max(0, height - m * 2) }
+  const x = edgeX ?? (sidebarVisible ? settings.sidebarWidth : INSET)
+  return { x, y: INSET, width: Math.max(0, width - x - INSET), height: Math.max(0, height - INSET * 2) }
 }
 
 function layout(): void {
@@ -798,7 +793,7 @@ const actions = {
   endSidebarResize(raw: number) {
     if (raw < SIDEBAR_MIN - COLLAPSE_PAST) {
       if (process.platform === 'darwin') win.setWindowButtonVisibility(false)
-      moveEdge(HIDDEN_INSET, 200, () => {
+      moveEdge(INSET, 200, () => {
         sidebarVisible = false
         syncWindowButtons()
         changed()
@@ -905,7 +900,7 @@ const actions = {
       sidebarVisible = false
       edgeX = from
       syncWindowButtons()
-      moveEdge(HIDDEN_INSET, ms)
+      moveEdge(INSET, ms)
     } else {
       // Show: the sidebar is behind the page; slide the page off it.
       sidebarVisible = true
@@ -1029,7 +1024,7 @@ ipcMain.on('cooper:resize', (e, x: number) => {
   if (e.sender !== sidebar.webContents || typeof x !== 'number' || !sidebarVisible) return
   edgeTween?.cancel()
   edgeTween = null
-  edgeX = Math.max(HIDDEN_INSET, Math.round(x))
+  edgeX = Math.max(INSET, Math.round(x))
   layout()
 })
 
