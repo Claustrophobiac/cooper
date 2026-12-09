@@ -714,7 +714,11 @@ function syncWindowButtons(): void {
   const show = sidebarVisible || peekRaised
   win.setWindowButtonVisibility(show)
   // macOS puts the buttons back at their default spot when they reappear.
-  if (show) win.setWindowButtonPosition(TRAFFIC_LIGHTS)
+  // On the floating card they move in with it, into its top bar.
+  if (show)
+    win.setWindowButtonPosition(
+      peekRaised ? { x: TRAFFIC_LIGHTS.x + PEEK_MARGIN, y: TRAFFIC_LIGHTS.y + PEEK_MARGIN } : TRAFFIC_LIGHTS
+    )
 }
 
 function setPeek(on: boolean): void {
