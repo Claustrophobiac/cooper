@@ -140,10 +140,10 @@ button {
 
 .spacebar {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   height: 44px;
-  padding: 0 8px 2px 10px;
+  padding: 0 8px 2px 6px;
   flex-shrink: 0;
 }
 .spacebar-side {
@@ -223,17 +223,16 @@ button {
 
 .space-menu {
   position: absolute;
-  left: 50%;
+  left: -2px;
   bottom: calc(100% + 8px);
-  width: 224px;
-  translate: -50% 0;
+  width: min(224px, calc(var(--sidebar-w, 280px) - 16px));
   padding: 5px;
   border-radius: 14px;
   background: var(--bg);
   box-shadow:
     0 0 0 1px var(--active),
     0 12px 32px -10px rgb(0 0 0 / 0.4);
-  transform-origin: bottom center;
+  transform-origin: bottom left;
   z-index: 20;
 }
 .space-option {

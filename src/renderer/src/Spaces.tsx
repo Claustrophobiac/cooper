@@ -12,8 +12,8 @@ export function spaceLetter(space: Space): string {
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
 /**
- * The bottom of the sidebar: the space switcher centered (new space lives in
- * its list), `end` (downloads) on the right. The switcher is just the space's
+ * The bottom of the sidebar: the space switcher on the left (new space lives
+ * in its list), `end` (downloads) on the right. The switcher is just the space's
  * tile and name; its list pops up above it. Dragging a trail onto it opens
  * the list so the trail can be dropped on another space.
  */
@@ -65,7 +65,6 @@ export function SpaceBar({
 
   return (
     <footer className="spacebar">
-      <div className="spacebar-side" />
       <div
         className="space-switch-anchor"
         ref={ref}
