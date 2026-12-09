@@ -111,7 +111,31 @@ export class TrailEngine {
   trailsInSpace(spaceId: string): Trail[] {
     return [...this.trails.values()]
       .filter((t) => t.spaceId === spaceId)
-      .sort((a, b) => b.createdAt - a.createdAt)
+      .sort((a, b) => a.order - b.order || b.createdAt - a.createdAt)
+  }
+
+  /** An order value that puts a trail above every other in the space. */
+  private topOrder(spaceId: string, except?: string): number {
+    const others = this.trailsInSpace(spaceId).filter((t) => t.id !== except)
+    return others.length ? others[0].order - 1 : 0
+  }
+
+  /**
+   * Drag and drop: puts a trail just before `beforeTrailId`, or last when
+   * null. Renumbers the space so orders stay simple integers.
+   */
+  reorderTrail(trailId: string, beforeTrailId: string | null): void {
+    const trail = this.trails.get(trailId)
+    if (!trail || trailId === beforeTrailId) return
+    const list = this.trailsInSpace(trail.spaceId).filter((t) => t.id !== trailId)
+    const at = beforeTrailId ? list.findIndex((t) => t.id === beforeTrailId) : -1
+    list.splice(at < 0 ? list.length : at, 0, trail)
+    list.forEach((t, i) => {
+      if (t.order !== i) {
+        t.order = i
+        this.markTrail(t)
+      }
+    })
   }
 
   /** The trail you used most recently in a space, to land on after one goes. */
@@ -211,6 +235,7 @@ export class TrailEngine {
     const target = this.spaces.get(spaceId)
     if (!trail || !target || trail.spaceId === spaceId) return
     const from = trail.spaceId
+    trail.order = this.topOrder(spaceId)
     trail.spaceId = spaceId
     this.markTrail(trail)
     target.currentTrailId = trailId
@@ -236,7 +261,8 @@ export class TrailEngine {
       collapsed: false,
       currentNodeId: null,
       createdAt: t,
-      lastUsedAt: t
+      lastUsedAt: t,
+      order: this.topOrder(spaceId)
     }
     this.trails.set(trail.id, trail)
     this.markTrail(trail)
@@ -391,11 +417,12 @@ export class TrailEngine {
 
   /**
    * Drag and drop: moves a page and its branch under `parentId`, in any trail
-   * of the same space. `null` makes it the top page of a new trail. A trail
+   * of the same space. `null` makes it the top page of a new trail, placed
+   * before `beforeTrailId` (or last). A trail
    * left with no pages goes. The page on screen stays on screen. Returns
    * false when the move is impossible or changes nothing.
    */
-  moveNode(nodeId: string, parentId: string | null): boolean {
+  moveNode(nodeId: string, parentId: string | null, beforeTrailId: string | null = null): boolean {
     const node = this.nodes.get(nodeId)
     const source = node && this.trails.get(node.trailId)
     if (!node || !source || parentId === node.parentId) return false
@@ -404,6 +431,7 @@ export class TrailEngine {
     if (!parentId && this.trailNodes(source.id).length === branch.length) return false
 
     const target = parentId ? this.trails.get(this.nodes.get(parentId)!.trailId)! : this.makeTrail(source.spaceId)
+    if (!parentId) this.reorderTrail(target.id, beforeTrailId)
     const onScreen = this.currentTrailId === source.id && branch.includes(source.currentNodeId ?? '')
     const movedCurrent = branch.includes(source.currentNodeId ?? '') ? source.currentNodeId : null
 

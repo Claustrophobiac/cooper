@@ -261,7 +261,7 @@ describe('TrailEngine', () => {
 })
 
 describe('trail order', () => {
-  it('lists trails newest first and using one does not move it', () => {
+  it('using a trail does not move it', () => {
     const { e, trail: first } = setup()
     const a = e.addNode(first.id, null, 'https://a.com', { focus: true })
     const second = e.createTrail(e.activeSpaceId!)
@@ -342,5 +342,60 @@ describe('moving pages', () => {
     e.moveNode(google.id, coffee.id)
     expect(e.trails.has(trail.id)).toBe(false)
     expect(e.drainChanges().deletedTrailIds).toContain(trail.id)
+  })
+})
+
+describe('reordering trails', () => {
+  function three() {
+    const { e, trail: a } = setup()
+    e.addNode(a.id, null, 'https://a.com', { focus: true })
+    const b = e.createTrail(e.activeSpaceId!)
+    e.addNode(b.id, null, 'https://b.com', { focus: true })
+    const c = e.createTrail(e.activeSpaceId!)
+    e.addNode(c.id, null, 'https://c.com', { focus: true })
+    const ids = () => e.trailsInSpace(e.activeSpaceId!).map((t) => t.id)
+    return { e, a, b, c, ids }
+  }
+
+  it('new trails go on top', () => {
+    const { a, b, c, ids } = three()
+    expect(ids()).toEqual([c.id, b.id, a.id])
+  })
+
+  it('moves a trail before another, or to the end', () => {
+    const { e, a, b, c, ids } = three()
+    e.reorderTrail(a.id, c.id)
+    expect(ids()).toEqual([a.id, c.id, b.id])
+    e.reorderTrail(a.id, null)
+    expect(ids()).toEqual([c.id, b.id, a.id])
+    e.reorderTrail(c.id, a.id)
+    expect(ids()).toEqual([b.id, c.id, a.id])
+  })
+
+  it('persists the new order', () => {
+    const { e, a, c } = three()
+    e.drainChanges()
+    const before = new Map([...e.trails.values()].map((t) => [t.id, t.order]))
+    e.reorderTrail(a.id, c.id)
+    const saved = new Map(e.drainChanges().trails.map((t) => [t.id, t.order]))
+    // Every trail whose position value changed is written out.
+    for (const t of e.trails.values()) if (t.order !== before.get(t.id)) expect(saved.get(t.id)).toBe(t.order)
+    expect(saved.size).toBeGreaterThan(0)
+  })
+
+  it('a page pulled out becomes a trail where it was dropped', () => {
+    const { e, a, b, c, ids } = three()
+    const child = e.addNode(c.id, e.children(null, c.id)[0].id, 'https://c.com/x', { focus: true })
+    e.moveNode(child.id, null, a.id)
+    const t = e.node(child.id)!.trailId
+    expect(ids()).toEqual([c.id, b.id, t, a.id])
+  })
+
+  it('a trail moved to another space goes on top there', () => {
+    const { e, a } = three()
+    const work = e.createSpace('Work')
+    const w = e.createTrail(work.id)
+    e.moveTrail(a.id, work.id)
+    expect(e.trailsInSpace(work.id).map((t) => t.id)).toEqual([a.id, w.id])
   })
 })

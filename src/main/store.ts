@@ -42,6 +42,12 @@ export class Store {
     if (!cols.has('hue')) this.db.exec('ALTER TABLE spaces ADD COLUMN hue REAL NOT NULL DEFAULT 110')
     if (!cols.has('current_trail_id')) this.db.exec('ALTER TABLE spaces ADD COLUMN current_trail_id TEXT')
     const nodeCols = new Set((this.db.prepare('PRAGMA table_info(nodes)').all() as Row[]).map((r) => r.name as string))
+    const trailCols = new Set((this.db.prepare('PRAGMA table_info(trails)').all() as Row[]).map((r) => r.name as string))
+    // Trails are ordered by hand; existing ones start newest first.
+    if (!trailCols.has('sort_order')) {
+      this.db.exec('ALTER TABLE trails ADD COLUMN sort_order REAL NOT NULL DEFAULT 0')
+      this.db.exec('UPDATE trails SET sort_order = -created_at')
+    }
     if (!nodeCols.has('scroll_y')) this.db.exec('ALTER TABLE nodes ADD COLUMN scroll_y REAL NOT NULL DEFAULT 0')
   }
 
@@ -80,7 +86,8 @@ export class Store {
         collapsed: !!r.collapsed,
         currentNodeId: (r.current_node_id as string) ?? null,
         createdAt: r.created_at as number,
-        lastUsedAt: r.last_used_at as number
+        lastUsedAt: r.last_used_at as number,
+        order: r.sort_order as number
       })
     )
     const nodes = (this.db.prepare('SELECT * FROM nodes').all() as Row[]).map(
@@ -108,8 +115,8 @@ export class Store {
     )
     const delSpace = this.db.prepare('DELETE FROM spaces WHERE id = ?')
     const upTrail = this.db.prepare(
-      `INSERT OR REPLACE INTO trails (id, space_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO trails (id, space_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     const upNode = this.db.prepare(
       `INSERT OR REPLACE INTO nodes (id, trail_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at)
@@ -125,7 +132,7 @@ export class Store {
         upSpace.run(s.id, s.name, s.icon, s.hue, +s.isolated, s.order, s.currentTrailId, s.createdAt)
       for (const id of c.deletedSpaceIds) delSpace.run(id)
       for (const t of c.trails)
-        upTrail.run(t.id, t.spaceId, t.title, +t.customTitle, +t.collapsed, t.currentNodeId, t.createdAt, t.lastUsedAt)
+        upTrail.run(t.id, t.spaceId, t.title, +t.customTitle, +t.collapsed, t.currentNodeId, t.createdAt, t.lastUsedAt, t.order)
       for (const n of c.nodes)
         upNode.run(n.id, n.trailId, n.parentId, n.url, n.title, n.favicon, n.scrollY, n.createdAt, n.lastVisitedAt)
       for (const id of c.deletedTrailIds) delTrail.run(id)

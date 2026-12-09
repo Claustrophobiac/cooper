@@ -743,8 +743,13 @@ const actions = {
     showNode(nodeId)
   },
   /** Drag and drop: move a page and its branch under another page, or out into a new trail. */
-  moveNode(nodeId: string, parentId: string | null) {
-    if (engine.moveNode(nodeId, parentId)) showCurrent()
+  moveNode(nodeId: string, parentId: string | null, beforeTrailId: string | null = null) {
+    if (engine.moveNode(nodeId, parentId, beforeTrailId)) showCurrent()
+  },
+  /** Drag and drop: put a trail before another, or last. */
+  reorderTrail(trailId: string, beforeTrailId: string | null) {
+    engine.reorderTrail(trailId, beforeTrailId)
+    changed()
   },
   /** Middle-click: frees the page's memory; it reloads when next opened. */
   unloadNode(nodeId: string) {

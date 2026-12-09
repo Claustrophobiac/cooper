@@ -28,6 +28,8 @@ export interface Trail {
   currentNodeId: string | null
   createdAt: number
   lastUsedAt: number
+  /** Position in the sidebar, lowest first. Set by drag and drop. */
+  order: number
 }
 
 export interface TrailNode {
@@ -122,8 +124,10 @@ export interface CooperApi {
   selectNode(nodeId: string): Promise<void>
   navigateNode(nodeId: string, input: string): Promise<void>
   closeNode(nodeId: string, mode: CloseMode): Promise<void>
-  /** Drag and drop: under another page, or `null` for a new trail. */
-  moveNode(nodeId: string, parentId: string | null): Promise<void>
+  /** Drag and drop: under another page, or `null` for a new trail placed before `beforeTrailId` (or last). */
+  moveNode(nodeId: string, parentId: string | null, beforeTrailId?: string | null): Promise<void>
+  /** Drag and drop: put a trail before another, or last when null. */
+  reorderTrail(trailId: string, beforeTrailId: string | null): Promise<void>
   /** Middle-click: unload the page (goes to the trail's top page if it is on screen). */
   unloadNode(nodeId: string): Promise<void>
   closeTrail(trailId: string): Promise<void>

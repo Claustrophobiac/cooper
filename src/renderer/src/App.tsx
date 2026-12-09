@@ -170,8 +170,8 @@ export function App() {
               <nav
                 className="trails"
                 aria-label={`Trails in ${activeSpace.name}`}
-                data-drop={dropOnList || undefined}
-                // A page dropped between trails, not on a page, becomes its own trail.
+                data-drop={dropOnList ? (draggingNode?.wholeTrail ? 'end' : 'new') : undefined}
+                // Dropped below the trails: a trail moves to the end, a page becomes the last trail.
                 onDragOver={(e) => {
                   if (!draggingNode) return
                   e.preventDefault()
@@ -185,27 +185,22 @@ export function App() {
                   setDropOnList(false)
                   if (!draggingNode) return
                   e.preventDefault()
-                  void api.moveNode(draggingNode.id, null)
+                  if (draggingNode.wholeTrail) void api.reorderTrail(draggingNode.trailId, null)
+                  else void api.moveNode(draggingNode.id, null, null)
                   draggingNode = null
                 }}
               >
                 <AnimatePresence initial={false}>
-                  {withDateHeaders(s.trails).map((item) =>
-                    item.kind === 'header' ? (
-                      <motion.div key={`h:${item.label}`} {...rowMotion} className="date-header">
-                        {item.label}
-                      </motion.div>
-                    ) : (
-                      <motion.div key={item.trail.id} {...rowMotion} className="trail-wrap">
-                        <TrailRow
-                          trail={item.trail}
-                          ctx={ctx}
-                          // Trails not used today fold down to their top page.
-                          autoFold={!item.usedToday && item.trail.id !== s.currentTrailId}
-                        />
-                      </motion.div>
-                    )
-                  )}
+                  {s.trails.map((trail) => (
+                    <motion.div key={trail.id} {...rowMotion} className="trail-wrap">
+                      <TrailRow
+                        trail={trail}
+                        ctx={ctx}
+                        // Trails not used today fold down to their top page.
+                        autoFold={!usedToday(trail) && trail.id !== s.currentTrailId}
+                      />
+                    </motion.div>
+                  ))}
                 </AnimatePresence>
               </nav>
             </SpaceSlide>
@@ -272,22 +267,8 @@ function ResizeHandle({ width }: { width: number }) {
   )
 }
 
-type ListItem = { kind: 'header'; label: string } | { kind: 'trail'; trail: TrailWithNodes; usedToday: boolean }
-
-/** Trails arrive newest first; insert a header where the day range changes. */
-function withDateHeaders(trails: TrailWithNodes[]): ListItem[] {
-  const out: ListItem[] = []
-  let last = ''
-  const now = Date.now()
-  for (const trail of trails) {
-    // Trails keep the order they were made in, so they are grouped by that too.
-    const bucket = dateBucket(trail.createdAt, now)
-    if (bucket !== last) out.push({ kind: 'header', label: bucket })
-    last = bucket
-    out.push({ kind: 'trail', trail, usedToday: dateBucket(trail.lastUsedAt, now) === 'Today' })
-  }
-  // A single "Today" header on a fresh list is noise.
-  return out.length && out.every((i) => i.kind === 'trail' || i.label === 'Today') ? out.filter((i) => i.kind === 'trail') : out
+function usedToday(trail: TrailWithNodes): boolean {
+  return dateBucket(trail.lastUsedAt, Date.now()) === 'Today'
 }
 
 // ── trail & node rows ─────────────────────────────────────────
@@ -352,8 +333,11 @@ function TrailRow({ trail, ctx, autoFold }: { trail: TrailWithNodes; ctx: TreeCt
 
 const NODE_DRAG_TYPE = 'application/x-cooper-node'
 
-/** The page being dragged and its branch (where it can't be dropped). Drag data isn't readable mid-drag. */
-let draggingNode: { id: string; branch: Set<string> } | null = null
+/**
+ * The page being dragged, its branch (where it can't be dropped) and whether
+ * it carries its whole trail. Drag data isn't readable mid-drag.
+ */
+let draggingNode: { id: string; trailId: string; branch: Set<string>; wholeTrail: boolean } | null = null
 
 function branchOf(id: string, byParent: Map<string | null, TrailNode[]>): Set<string> {
   const out = new Set([id])
@@ -392,7 +376,7 @@ function NodeRow({
   // The top page carries the trail's custom name, if it has one.
   const main = isTop && trail.customTitle ? trail.title : pageName
   const ref = useRef<HTMLDivElement>(null)
-  const [dropHere, setDropHere] = useState(false)
+  const [dropHere, setDropHere] = useState<'into' | 'before' | null>(null)
 
   useEffect(() => {
     if (active) ref.current?.scrollIntoView({ block: 'nearest' })
@@ -405,35 +389,51 @@ function NodeRow({
         draggable={!editingThis && !renaming}
         onDragStart={(e) => {
           e.stopPropagation()
-          draggingNode = { id: node.id, branch: branchOf(node.id, byParent) }
+          draggingNode = {
+            id: node.id,
+            trailId: trail.id,
+            branch: branchOf(node.id, byParent),
+            wholeTrail: isTop && (byParent.get(null)?.length ?? 0) === 1
+          }
           e.dataTransfer.setData(NODE_DRAG_TYPE, node.id)
           // The top page stands for its trail: it can also go to another space.
           if (isTop) e.dataTransfer.setData(TRAIL_DRAG_TYPE, trail.id)
           e.dataTransfer.effectAllowed = 'move'
         }}
         onDragEnd={() => (draggingNode = null)}
-        data-drop={dropHere || undefined}
+        data-drop={dropHere ?? undefined}
         onDragOver={(e) => {
           if (!draggingNode) return
-          // Over its own branch: no drop here, and not the list's "new trail" either.
           e.stopPropagation()
-          if (draggingNode.branch.has(node.id)) return
+          // The top edge of a trail's top page: drop the trail (or page) above this trail.
+          const r = e.currentTarget.getBoundingClientRect()
+          const zone = isTop && e.clientY < r.top + r.height * 0.35 ? 'before' : 'into'
+          // Over its own branch: nothing to do, and not the list's drop either.
+          if (zone === 'into' && draggingNode.branch.has(node.id)) return setDropHere(null)
+          if (zone === 'before' && draggingNode.wholeTrail && draggingNode.trailId === trail.id) return setDropHere(null)
           e.preventDefault()
           e.dataTransfer.dropEffect = 'move'
-          setDropHere(true)
+          setDropHere(zone)
         }}
         onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropHere(false)
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropHere(null)
         }}
         onDrop={(e) => {
-          setDropHere(false)
-          if (!draggingNode || draggingNode.branch.has(node.id)) return
-          e.preventDefault()
+          const zone = dropHere
+          setDropHere(null)
+          // A row never lets a drop fall through to the list behind it.
           e.stopPropagation()
-          void api.moveNode(draggingNode.id, node.id)
+          if (!draggingNode || !zone) return
+          e.preventDefault()
+          if (zone === 'before') {
+            if (draggingNode.wholeTrail) void api.reorderTrail(draggingNode.trailId, trail.id)
+            else void api.moveNode(draggingNode.id, null, trail.id)
+          } else {
+            void api.moveNode(draggingNode.id, node.id)
+            // Show what just landed here.
+            if (!open) toggleFold(node.id)
+          }
           draggingNode = null
-          // Show what just landed here.
-          if (!open) toggleFold(node.id)
         }}
         className="row node-row"
         style={{ paddingLeft: depth * 16 }}
