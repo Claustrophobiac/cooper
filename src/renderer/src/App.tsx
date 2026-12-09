@@ -351,6 +351,13 @@ function NodeRow({
         data-active={active || undefined}
         data-unloaded={!live || undefined}
         onClick={() => !editingThis && api.selectNode(node.id)}
+        // Middle-click unloads the page (no autoscroll cursor on press).
+        onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+        onAuxClick={(e) => {
+          if (e.button !== 1) return
+          e.preventDefault()
+          void api.unloadNode(node.id)
+        }}
       >
         <button
           className="chevron"
@@ -398,8 +405,8 @@ function NodeRow({
           </span>
         )}
         <CloseButton
-          label="Close page (⌥-click keeps its branch)"
-          onClose={(alt) => api.closeNode(node.id, alt)}
+          label="Close page (⌥-click closes its whole branch)"
+          onClose={(alt) => api.closeNode(node.id, alt ? 'branch' : 'page')}
         />
       </div>
       <AnimatePresence initial={false}>

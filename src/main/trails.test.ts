@@ -70,33 +70,59 @@ describe('TrailEngine', () => {
     expect(e.currentNode?.id).toBe(sencha.id)
   })
 
-  it('closing a node removes its branch and moves current to the parent', () => {
+  it('closing a page hands its place to its oldest child', () => {
+    const { e, trail, google, tea, matcha, sencha } = teaTrail()
+    const genmaicha = e.addNode(trail.id, tea.id, 'https://en.wikipedia.org/wiki/Genmaicha', { focus: false })
+    e.closeNode(tea.id, 'page')
+    expect(e.node(tea.id)).toBeUndefined()
+    expect(e.node(matcha.id)?.parentId).toBe(google.id)
+    expect(e.node(genmaicha.id)?.parentId).toBe(matcha.id)
+    expect(e.node(sencha.id)?.parentId).toBe(matcha.id)
+    expect(e.currentNode?.id).toBe(sencha.id)
+  })
+
+  it('closing the top page keeps the trail and makes the next page its top', () => {
     const { e, trail, google, tea } = teaTrail()
-    e.closeNode(tea.id, false)
+    e.select(google.id)
+    e.closeNode(google.id, 'page')
+    expect(e.trails.has(trail.id)).toBe(true)
+    expect(e.children(null, trail.id).map((n) => n.id)).toEqual([tea.id])
+    expect(e.currentNode?.id).toBe(tea.id)
+    expect(e.trails.get(trail.id)?.title).toBe(tea.title)
+  })
+
+  it('closing the current page moves to its parent', () => {
+    const { e, matcha, sencha } = teaTrail()
+    e.closeNode(sencha.id, 'page')
+    expect(e.currentNode?.id).toBe(matcha.id)
+  })
+
+  it('closing a branch removes the node and everything under it', () => {
+    const { e, trail, google, tea } = teaTrail()
+    e.closeNode(tea.id, 'branch')
     expect(e.trailNodes(trail.id).map((n) => n.id)).toEqual([google.id])
     expect(e.currentNode?.id).toBe(google.id)
   })
 
-  it('alt-close removes only the node and promotes its children', () => {
-    const { e, trail, google, tea, matcha } = teaTrail()
-    e.closeNode(tea.id, true)
-    expect(e.node(matcha.id)?.parentId).toBe(google.id)
-    expect(e.trailNodes(trail.id)).toHaveLength(3)
-  })
-
   it('undo restores a closed branch and the current page', () => {
     const { e, trail, tea, sencha } = teaTrail()
-    e.closeNode(tea.id, false)
+    e.closeNode(tea.id, 'branch')
     expect(e.undoClose()).toBe(sencha.id)
     expect(e.trailNodes(trail.id)).toHaveLength(4)
     expect(e.currentNode?.id).toBe(sencha.id)
   })
 
-  it('undo restores promoted children to their old parent', () => {
-    const { e, tea, matcha } = teaTrail()
-    e.closeNode(tea.id, true)
+  it('undo restores the hand-over to the old parents', () => {
+    const { e, trail, google, tea, matcha } = teaTrail()
+    const genmaicha = e.addNode(trail.id, tea.id, 'https://en.wikipedia.org/wiki/Genmaicha', { focus: false })
+    e.closeNode(google.id, 'page')
+    e.closeNode(tea.id, 'page')
     e.undoClose()
+    e.undoClose()
+    expect(e.node(tea.id)?.parentId).toBe(google.id)
     expect(e.node(matcha.id)?.parentId).toBe(tea.id)
+    expect(e.node(genmaicha.id)?.parentId).toBe(tea.id)
+    expect(e.children(null, trail.id).map((n) => n.id)).toEqual([google.id])
   })
 
   it('closing and undoing a whole trail', () => {
@@ -113,7 +139,7 @@ describe('TrailEngine', () => {
   it('reports dirty rows and deletions for persistence', () => {
     const { e, tea } = teaTrail()
     e.drainChanges()
-    e.closeNode(tea.id, false)
+    e.closeNode(tea.id, 'branch')
     const c = e.drainChanges()
     expect(c.deletedNodeIds).toHaveLength(3)
     expect(e.drainChanges().deletedNodeIds).toHaveLength(0)
@@ -149,7 +175,7 @@ describe('TrailEngine', () => {
       const login = e.addNode(trail.id, home.id, 'https://apparath.com/login', { focus: true })
       e.startDetour(login.id)
       e.updateNode(login.id, { url: 'https://accounts.google.com/signin' })
-      e.closeNode(login.id, false)
+      e.closeNode(login.id, 'branch')
       e.undoClose()
       expect(e.node(login.id)?.url).toBe('https://apparath.com/login')
     })

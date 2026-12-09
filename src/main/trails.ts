@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Space, Trail, TrailNode } from '../shared/types'
+import type { CloseMode, Space, Trail, TrailNode } from '../shared/types'
 
 /** Everything a close removed or moved, so it can be put back. */
 interface ClosedRecord {
@@ -377,34 +377,39 @@ export class TrailEngine {
   // ── closing & undo ─────────────────────────────────────────
 
   /**
-   * Closes a node. Default removes its whole branch; with
-   * `promoteChildren` only the node goes and its children move up.
+   * Closes a node. `'page'` removes only the node: its oldest child takes its
+   * place and the other children move under that heir, so closing a trail's
+   * top page keeps the trail. `'branch'` removes the node and its subtree.
    */
-  closeNode(nodeId: string, promoteChildren: boolean): void {
+  closeNode(nodeId: string, mode: CloseMode): void {
     const node = this.nodes.get(nodeId)
     const trail = node && this.trails.get(node.trailId)
     if (!node || !trail) return
 
-    const removed = promoteChildren ? [nodeId] : this.subtree(nodeId)
+    const removed = mode === 'page' ? [nodeId] : this.subtree(nodeId)
     removed.forEach((id) => this.revertDetour(id))
     const record = this.beginRecord(node.title || node.url, trail)
 
-    if (promoteChildren) {
-      for (const c of this.children(nodeId, trail.id)) {
+    let heir: TrailNode | undefined
+    if (mode === 'page') {
+      const [first, ...rest] = this.children(nodeId, trail.id)
+      heir = first
+      const moves: [TrailNode, string | null][] = first
+        ? [[first, node.parentId], ...rest.map((c): [TrailNode, string | null] => [c, first.id])]
+        : []
+      for (const [c, parentId] of moves) {
         record.reparented.push({ id: c.id, parentId: c.parentId })
-        c.parentId = node.parentId
+        c.parentId = parentId
         this.dirtyNodes.add(c.id)
       }
     }
 
     if (trail.currentNodeId && removed.includes(trail.currentNodeId)) {
-      const firstPromoted = promoteChildren ? record.reparented[0]?.id : undefined
-      const fallback =
+      trail.currentNodeId =
         node.parentId ??
-        firstPromoted ??
+        heir?.id ??
         this.children(null, trail.id).find((r) => r.id !== nodeId)?.id ??
         null
-      trail.currentNodeId = fallback
       this.markTrail(trail)
     }
 
@@ -413,7 +418,7 @@ export class TrailEngine {
       this.deleteNode(id)
     }
 
-    // Root replaced by promotion: re-title from the new first root.
+    // The top page may have changed: re-title from the new first root.
     if (!trail.customTitle) {
       trail.title = this.children(null, trail.id)[0]?.title ?? trail.title
       this.markTrail(trail)

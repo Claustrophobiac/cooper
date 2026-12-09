@@ -31,8 +31,9 @@ npm run typecheck
 | ⌘[ / ⌘] | Back to the parent / forward to the most recent child. Never deletes |
 | Back, then click elsewhere | Creates a sibling branch |
 | ⌘L | Changes the current node's page in place |
-| ⌘W / × | Closes the page and its branch |
-| ⌥⌘W / ⌥-click × | Closes only the page and moves its children up |
+| ⌘W / × | Closes the page; its oldest child takes its place, so closing a trail's top page keeps the trail |
+| ⌥⌘W / ⌥-click × | Closes the page and its whole branch |
+| Middle-click a page in the sidebar | Unloads it to free memory (goes to the trail's top page if it was on screen) |
 | ⇧⌘T / toast "Undo" | Reopens the last closed page or trail |
 | Double-click a trail title | Renames it. Clear the name to go back to auto-naming |
 | ⌘S | Toggles the sidebar. When hidden, hover the left edge to peek |

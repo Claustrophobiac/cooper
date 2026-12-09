@@ -12,7 +12,7 @@ import {
 } from 'electron'
 import { join } from 'node:path'
 import { normalizeSettings, SEARCH_ENGINES, SIDEBAR_MAX, SIDEBAR_MIN, type Settings } from '../shared/settings'
-import type { Snapshot, UiCommand } from '../shared/types'
+import type { CloseMode, Snapshot, UiCommand } from '../shared/types'
 import { resolveInput as resolveRaw } from '../shared/url'
 import { decideNavigation } from './detour'
 import { AdBlock } from './adblock'
@@ -332,9 +332,13 @@ function rekey(from: string, to: string): void {
   if (loading.delete(from)) loading.add(to)
 }
 
+/** Pages Cooper itself is closing; their 'destroyed' is not an extension closing a tab. */
+const closing = new WeakSet<WebContents>()
+
 function destroyView(nodeId: string): void {
   const view = pages.get(nodeId)
   if (!view) return
+  closing.add(view.webContents)
   pages.delete(nodeId)
   lru = lru.filter((id) => id !== nodeId)
   loading.delete(nodeId)
@@ -400,7 +404,7 @@ function dropDownloadOnlyNode(wc: WebContents): void {
   setImmediate(() => {
     destroyView(node.id)
     if (onlyPage) engine.closeTrail(node.trailId)
-    else engine.closeNode(node.id, false)
+    else engine.closeNode(node.id, 'page')
     showCurrent()
   })
 }
@@ -633,8 +637,11 @@ const tabHost = {
     if (id) actions.openResult(id, false)
   },
   removeTab(wc: WebContents) {
+    // The extensions library also calls this when any page is destroyed,
+    // including pages we unload; only a real chrome.tabs.remove closes a node.
+    if (closing.has(wc) || wc.isDestroyed()) return
     const id = nodeIdOf(wc)
-    if (id) actions.closeNode(id, false)
+    if (id) actions.closeNode(id, 'page')
   }
 }
 
@@ -729,6 +736,22 @@ const actions = {
   selectNode(nodeId: string) {
     showNode(nodeId)
   },
+  /**
+   * Middle-click: frees the page's memory; it reloads when next opened. If it
+   * is the page on screen, go to its trail's top page first.
+   */
+  unloadNode(nodeId: string) {
+    let node = engine.node(nodeId)
+    if (!node) return
+    if (engine.currentNode?.id === nodeId) {
+      while (node.parentId) node = engine.node(node.parentId)!
+      if (node.id === nodeId) return // the top page on screen has nowhere to go
+      showNode(node.id)
+    }
+    engine.revertDetour(nodeId)
+    destroyView(nodeId)
+    changed()
+  },
   /** ⌘L: change this node's page in place. */
   navigateNode(nodeId: string, input: string) {
     const url = resolveInput(input)
@@ -741,15 +764,13 @@ const actions = {
     }
     showNode(nodeId)
   },
-  closeNode(nodeId: string, promoteChildren: boolean) {
+  closeNode(nodeId: string, mode: CloseMode) {
     const node = engine.node(nodeId)
     if (!node) return
-    // The top page is the trail. Closing it (with its branch) closes the trail.
-    const roots = engine.children(null, node.trailId)
-    const emptiesTrail = !promoteChildren || !engine.children(nodeId, node.trailId).length
-    if (node.parentId === null && roots.length === 1 && emptiesTrail) return actions.closeTrail(node.trailId)
-    const gone = promoteChildren ? [nodeId] : engine.subtree(nodeId)
-    engine.closeNode(nodeId, promoteChildren)
+    const gone = mode === 'page' ? [nodeId] : engine.subtree(nodeId)
+    // Nothing left after this close: close the trail itself.
+    if (gone.length === engine.trailNodes(node.trailId).length) return actions.closeTrail(node.trailId)
+    engine.closeNode(nodeId, mode)
     gone.forEach(destroyView)
     showCurrent()
     command({ type: 'closed', label: engine.peekUndoLabel() ?? 'Page' })
@@ -968,16 +989,16 @@ function buildMenu(): void {
             accelerator: 'CmdOrCtrl+W',
             click: () => {
               const n = engine.currentNode
-              if (n) actions.closeNode(n.id, false)
+              if (n) actions.closeNode(n.id, 'page')
               else if (engine.currentTrail) actions.closeTrail(engine.currentTrail.id)
             }
           },
           {
-            label: 'Close Page, Keep Branch',
+            label: 'Close Branch',
             accelerator: 'Alt+CmdOrCtrl+W',
             click: () => {
               const n = engine.currentNode
-              if (n) actions.closeNode(n.id, true)
+              if (n) actions.closeNode(n.id, 'branch')
             }
           },
           { label: 'Reopen Closed', accelerator: 'Shift+CmdOrCtrl+T', click: actions.undoClose }

@@ -1,3 +1,6 @@
+/** How much a close removes: the page alone (its oldest child takes its place), or it and everything under it. */
+export type CloseMode = 'page' | 'branch'
+
 import type { Settings } from './settings'
 
 export interface Space {
@@ -118,7 +121,9 @@ export interface CooperApi {
   submitTrail(trailId: string, input: string): Promise<void>
   selectNode(nodeId: string): Promise<void>
   navigateNode(nodeId: string, input: string): Promise<void>
-  closeNode(nodeId: string, promoteChildren: boolean): Promise<void>
+  closeNode(nodeId: string, mode: CloseMode): Promise<void>
+  /** Middle-click: unload the page (goes to the trail's top page if it is on screen). */
+  unloadNode(nodeId: string): Promise<void>
   closeTrail(trailId: string): Promise<void>
   renameTrail(trailId: string, title: string): Promise<void>
   toggleTrail(trailId: string): Promise<void>
