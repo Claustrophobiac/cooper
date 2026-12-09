@@ -335,7 +335,8 @@ function ResizeHandle({ width, onDrag }: { width: number; onDrag: (d: EdgeDrag |
       onPointerMove={(e) => {
         tipY.current = e.clientY
         if (tipShown.current) api.resizeTip(e.clientY)
-        line.current?.style.setProperty('transform', `translateY(${e.clientY}px)`)
+        // `translate`, not `transform`: the drag's `scale` would stretch a transform offset too.
+        line.current?.style.setProperty('translate', `0 ${e.clientY}px`)
       }}
       role="separator"
       aria-orientation="vertical"
