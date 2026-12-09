@@ -180,6 +180,10 @@ export interface CooperApi {
   openWebStore(): Promise<void>
 
   setSidebarWidth(width: number): Promise<void>
+  /** A drag on the sidebar edge ended at this (unclamped) width. */
+  endSidebarResize(raw: number): Promise<void>
+  /** Live drag: moves only the page edge. */
+  resizeLive(x: number): void
   peekSidebar(on: boolean): Promise<void>
   ready(): Promise<Snapshot>
   onState(cb: (s: Snapshot) => void): () => void

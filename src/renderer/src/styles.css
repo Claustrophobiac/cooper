@@ -735,13 +735,53 @@ kbd {
   top: 0;
   right: 0;
   bottom: 0;
-  width: 6px;
+  width: 8px;
   cursor: col-resize;
   z-index: 2;
 }
-.resize-handle:hover,
-.resize-handle:active {
-  background: linear-gradient(90deg, transparent 2px, var(--active) 2px, var(--active) 4px, transparent 4px);
+/* A 2px line on the edge: fades in after a beat on hover (so passing over
+   doesn't flash it), instantly while dragging. */
+.resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  right: 1px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--faint);
+  opacity: 0;
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .resize-handle:hover::after {
+    opacity: 1;
+    transition-delay: 150ms;
+  }
+}
+.resize-handle[data-dragging]::after {
+  opacity: 1;
+  background: var(--focus);
+  transition-delay: 0ms;
+}
+/* Keep the resize cursor and no text selection for the whole drag. */
+:root[data-resizing],
+:root[data-resizing] * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+/* Dragged far enough past the minimum: letting go hides the sidebar. */
+.sidebar > :not(.resize-handle) {
+  transition: opacity 150ms ease-out;
+}
+.sidebar[data-collapsing] > :not(.resize-handle) {
+  opacity: 0.4;
+}
+@media (prefers-reduced-motion: reduce) {
+  .resize-handle::after,
+  .sidebar > :not(.resize-handle) {
+    transition: none;
+  }
 }
 .peek-strip {
   position: fixed;

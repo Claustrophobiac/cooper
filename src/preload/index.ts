@@ -51,6 +51,8 @@ const api: CooperApi = {
   removeExtension: call('removeExtension') as CooperApi['removeExtension'],
   openWebStore: call('openWebStore'),
   setSidebarWidth: call('setSidebarWidth'),
+  endSidebarResize: call('endSidebarResize'),
+  resizeLive: (x: number) => ipcRenderer.send('cooper:resize', x),
   peekSidebar: call('peekSidebar'),
   ready: call('ready') as () => Promise<Snapshot>,
   onState(cb) {

@@ -2,6 +2,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Snapshot, TrailNode, TrailWithNodes } from '../../shared/types'
 import { dateBucket } from '../../shared/dates'
+import { SIDEBAR_MAX, SIDEBAR_MIN } from '../../shared/settings'
 import { siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
 import { SpaceBar, SpaceHeader, SpaceSlide, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
@@ -22,6 +23,8 @@ export function App() {
   const [editing, setEditing] = useState<Editing | null>(null)
   const [renamingSpace, setRenamingSpace] = useState<string | null>(null)
   const [dropOnList, setDropOnList] = useState(false)
+  // The sidebar edge mid-drag: its (rubber-banded) width, and whether letting go hides it.
+  const [edgeDrag, setEdgeDrag] = useState<EdgeDrag | null>(null)
   // However a drag ends (dropped on a page, cancelled), the list hint goes.
   useEffect(() => {
     const off = () => setDropOnList(false)
@@ -131,12 +134,13 @@ export function App() {
       )}
       <div
         className="sidebar"
-        style={{ width: s.sidebarWidth }}
+        style={{ width: edgeDrag?.width ?? s.sidebarWidth }}
+        data-collapsing={edgeDrag?.collapsing || undefined}
         data-hidden={!s.sidebarVisible || undefined}
         onMouseEnter={s.peeking ? keepPeek : undefined}
         onMouseLeave={s.peeking ? endPeekSoon : undefined}
       >
-        {s.sidebarVisible && <ResizeHandle width={s.sidebarWidth} />}
+        {s.sidebarVisible && <ResizeHandle width={s.sidebarWidth} onDrag={setEdgeDrag} />}
         <header className="topbar">
           <IconButton label="Toggle sidebar (⌘S)" onClick={() => api.toggleSidebar()}>
             <SidebarIcon />
@@ -240,26 +244,74 @@ export function App() {
   )
 }
 
-/** Drag the sidebar's right edge to resize it. */
-function ResizeHandle({ width }: { width: number }) {
+interface EdgeDrag {
+  width: number
+  collapsing: boolean
+}
+
+/** How far past a limit the edge may stretch, at most. */
+const STRETCH = 48
+/** Dragging this far below the minimum hides the sidebar on release (matches main). */
+const COLLAPSE_PAST = 72
+
+/** Resistance past a limit: follows at first, then stiffens toward STRETCH. */
+function rubber(over: number): number {
+  return STRETCH * (1 - 1 / ((over * 0.55) / STRETCH + 1))
+}
+
+/**
+ * Drag the sidebar's right edge to resize it. The edge follows the pointer
+ * 1:1 between the limits and stretches with resistance past them; well past
+ * the minimum, the sidebar dims to say letting go will hide it. Release
+ * settles (main animates the snap-back or the collapse). Double-click resets.
+ */
+function ResizeHandle({ width, onDrag }: { width: number; onDrag: (d: EdgeDrag | null) => void }) {
   return (
     <div
       className="resize-handle"
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize sidebar"
+      aria-valuemin={SIDEBAR_MIN}
+      aria-valuemax={SIDEBAR_MAX}
+      aria-valuenow={width}
+      title="Drag to resize · double-click to reset"
       onPointerDown={(e) => {
+        if (e.button !== 0) return
         e.preventDefault()
         const startX = e.clientX
         const el = e.currentTarget
         el.setPointerCapture(e.pointerId)
-        const move = (ev: PointerEvent) => void api.setSidebarWidth(width + ev.clientX - startX)
+        el.setAttribute('data-dragging', '')
+        document.documentElement.setAttribute('data-resizing', '')
+        let raw = width
+        let moved = false
+        const visual = (r: number) =>
+          r > SIDEBAR_MAX ? SIDEBAR_MAX + rubber(r - SIDEBAR_MAX) : r < SIDEBAR_MIN ? SIDEBAR_MIN - rubber(SIDEBAR_MIN - r) : r
+        const move = (ev: PointerEvent) => {
+          // Chromium already delivers pointermove once per frame.
+          raw = width + ev.clientX - startX
+          moved ||= Math.abs(ev.clientX - startX) > 1
+          const w = Math.round(visual(raw))
+          onDrag({ width: w, collapsing: raw < SIDEBAR_MIN - COLLAPSE_PAST })
+          api.resizeLive(w)
+        }
         const up = () => {
           el.removeEventListener('pointermove', move)
           el.removeEventListener('pointerup', up)
+          el.removeEventListener('pointercancel', up)
+          el.removeAttribute('data-dragging')
+          document.documentElement.removeAttribute('data-resizing')
+          if (!moved) return onDrag(null)
+          const collapsing = raw < SIDEBAR_MIN - COLLAPSE_PAST
+          void api.endSidebarResize(raw).then(() =>
+            // Stay dimmed while the page slides shut over it.
+            collapsing ? setTimeout(() => onDrag(null), 220) : onDrag(null)
+          )
         }
         el.addEventListener('pointermove', move)
         el.addEventListener('pointerup', up)
+        el.addEventListener('pointercancel', up)
       }}
       onDoubleClick={() => api.setSidebarWidth(280)}
     />

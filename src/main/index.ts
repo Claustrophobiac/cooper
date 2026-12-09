@@ -7,6 +7,7 @@ import {
   Menu,
   MenuItem,
   session,
+  systemPreferences,
   WebContentsView,
   type WebContents
 } from 'electron'
@@ -19,6 +20,7 @@ import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
 import { Extensions } from './extensions'
 import { peekPage } from './peek'
+import { tween, type Tween } from './tween'
 import { searchNodes } from './search'
 import { Store } from './store'
 import { SPACE_HUES, TrailEngine } from './trails'
@@ -135,9 +137,34 @@ function snapshot(): Snapshot {
 
 // ── page views ───────────────────────────────────────────────
 
+/** While dragging or animating the sidebar edge: where the page starts. */
+let edgeX: number | null = null
+let edgeTween: Tween | null = null
+/** Dragging this far below the minimum width hides the sidebar on release. */
+const COLLAPSE_PAST = 72
+
+function reducedMotion(): boolean {
+  return systemPreferences.getAnimationSettings().prefersReducedMotion
+}
+
+/** Slides the page's left edge to `to`, then settles (edgeX back to the setting). */
+function moveEdge(to: number, ms: number, done?: () => void): void {
+  edgeTween?.cancel()
+  const from = edgeX ?? pageRect().x
+  edgeTween = tween(from, to, reducedMotion() ? 0 : ms, (v) => {
+    edgeX = Math.round(v)
+    layout()
+  }, () => {
+    edgeTween = null
+    edgeX = null
+    done?.()
+    layout()
+  })
+}
+
 function pageRect() {
   const { width, height } = win.getContentBounds()
-  const x = sidebarVisible ? settings.sidebarWidth : INSET
+  const x = edgeX ?? (sidebarVisible ? settings.sidebarWidth : INSET)
   return { x, y: INSET, width: Math.max(0, width - x - INSET), height: Math.max(0, height - INSET * 2) }
 }
 
@@ -743,15 +770,29 @@ const actions = {
     closeSettings()
     openInNewTrail('https://chromewebstore.google.com/category/extensions')
   },
+  /** Double-click on the edge, or a settled drag: glide the edge to `width`. */
   setSidebarWidth(width: number) {
     const w = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(width)))
-    if (w === settings.sidebarWidth) return
+    const from = edgeX ?? settings.sidebarWidth
     settings = { ...settings, sidebarWidth: w }
-    layout()
     changed()
-    // Dragging fires constantly; persist once it settles.
-    clearTimeout(widthSaveTimer)
-    widthSaveTimer = setTimeout(() => store.saveSettings(settings), 300)
+    store.saveSettings(settings)
+    if (sidebarVisible) moveEdge(w, from === w ? 0 : 220)
+  },
+  /**
+   * A drag on the sidebar edge ended at `raw` (the unclamped pointer width).
+   * Past the minimum by enough, the sidebar slides shut; otherwise it settles
+   * within the limits, springing back if it was stretched past one.
+   */
+  endSidebarResize(raw: number) {
+    if (raw < SIDEBAR_MIN - COLLAPSE_PAST) {
+      moveEdge(INSET, 200, () => {
+        sidebarVisible = false
+        changed()
+      })
+      return
+    }
+    actions.setSidebarWidth(raw)
   },
   peekSidebar: (on: boolean) => setPeek(on),
   submitTrail(trailId: string, input: string) {
@@ -844,6 +885,9 @@ const actions = {
       peeking = false
       win.contentView.addChildView(sidebar, 0)
     }
+    edgeTween?.cancel()
+    edgeTween = null
+    edgeX = null
     sidebarVisible = !sidebarVisible
     layout()
     changed()
@@ -915,7 +959,6 @@ const actions = {
   }
 }
 
-let widthSaveTimer: NodeJS.Timeout | undefined
 
 const HUE_NAMES = ['Olive', 'Blue', 'Rose', 'Teal', 'Amber', 'Violet', 'Green', 'Coral']
 
@@ -957,6 +1000,15 @@ async function deleteSpace(spaceId: string): Promise<void> {
 }
 
 type ActionName = keyof typeof actions
+
+// Live sidebar-edge drags: only the page view moves, no state broadcast.
+ipcMain.on('cooper:resize', (e, x: number) => {
+  if (e.sender !== sidebar.webContents || typeof x !== 'number' || !sidebarVisible) return
+  edgeTween?.cancel()
+  edgeTween = null
+  edgeX = Math.max(INSET, Math.round(x))
+  layout()
+})
 
 ipcMain.on('cooper:scroll', (e, y: number) => {
   const meta = metaOf.get(e.sender)
