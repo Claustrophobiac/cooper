@@ -1,10 +1,10 @@
-import { app, BaseWindow, ipcMain, Menu, WebContentsView, type WebContents } from 'electron'
+import { app, BaseWindow, dialog, ipcMain, Menu, WebContentsView, type WebContents } from 'electron'
 import { join } from 'node:path'
 import type { Snapshot, UiCommand } from '../shared/types'
 import { resolveInput } from '../shared/url'
 import { decideNavigation } from './detour'
 import { Store } from './store'
-import { TrailEngine } from './trails'
+import { SPACE_HUES, TrailEngine } from './trails'
 
 const SIDEBAR_W = 280
 const INSET = 8
@@ -59,7 +59,7 @@ function changed(): void {
 
 function flush(): void {
   saveTimer = null
-  store.save(engine.drainChanges(), engine.currentTrailId)
+  store.save(engine.drainChanges(), engine.currentTrailId, engine.activeSpaceId)
 }
 
 function command(c: UiCommand): void {
@@ -68,11 +68,11 @@ function command(c: UiCommand): void {
 }
 
 function snapshot(): Snapshot {
-  const space = engine.ensureSpace()
+  const space = engine.activeSpace
   const back = engine.backTarget()
   const fwd = engine.forwardTarget()
   return {
-    spaces: [...engine.spaces.values()],
+    spaces: engine.orderedSpaces(),
     activeSpaceId: space.id,
     trails: engine.trailsInSpace(space.id).map((t) => ({ ...t, nodes: engine.trailNodes(t.id) })),
     currentTrailId: engine.currentTrailId,
@@ -98,9 +98,21 @@ function layout(): void {
   view.setBounds({ x, y: INSET, width: Math.max(0, width - x - INSET), height: Math.max(0, height - INSET * 2) })
 }
 
+/** Isolated spaces get their own cookies and storage. */
+function partitionFor(nodeId: string): string | undefined {
+  const trail = engine.trails.get(engine.node(nodeId)?.trailId ?? '')
+  const space = trail && engine.spaces.get(trail.spaceId)
+  return space?.isolated ? `persist:space-${space.id}` : undefined
+}
+
 function createPage(nodeId: string): WebContentsView {
   const view = new WebContentsView({
-    webPreferences: { sandbox: true, contextIsolation: true, preload: join(__dirname, '../preload/page.js') }
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      preload: join(__dirname, '../preload/page.js'),
+      partition: partitionFor(nodeId)
+    }
   })
   view.setBorderRadius(10)
   view.setBackgroundColor('#ffffff')
@@ -282,7 +294,9 @@ function showCurrent(): void {
 
 function newTrail(): void {
   const cur = engine.currentTrail
-  const trail = cur && engine.trailNodes(cur.id).length === 0 ? cur : engine.createTrail(engine.ensureSpace().id)
+  const space = engine.activeSpace
+  const trail =
+    cur && cur.spaceId === space.id && engine.trailNodes(cur.id).length === 0 ? cur : engine.createTrail(space.id)
   detach()
   changed()
   command({ type: 'edit-trail', trailId: trail.id })
@@ -291,7 +305,7 @@ function newTrail(): void {
 function openInNewTrail(input: string): void {
   const url = resolveInput(input)
   if (!url) return
-  const trail = engine.createTrail(engine.ensureSpace().id)
+  const trail = engine.createTrail(engine.activeSpace.id)
   showNode(engine.addNode(trail.id, null, url, { focus: true }).id)
 }
 
@@ -367,7 +381,108 @@ const actions = {
   },
   ready() {
     return snapshot()
+  },
+
+  // ── spaces ──
+  switchSpace(spaceId: string) {
+    if (spaceId === engine.activeSpaceId || !engine.spaces.has(spaceId)) return
+    detach()
+    engine.switchSpace(spaceId)
+    if (engine.currentTrail) showCurrent()
+    else newTrail()
+  },
+  createSpace() {
+    const space = engine.createSpace(`Space ${engine.spaces.size + 1}`)
+    actions.switchSpace(space.id)
+    command({ type: 'rename-space', spaceId: space.id })
+  },
+  renameSpace(spaceId: string, name: string) {
+    engine.updateSpace(spaceId, { name })
+    changed()
+  },
+  moveTrail(trailId: string, spaceId: string) {
+    const wasCurrent = engine.currentTrailId === trailId
+    engine.moveTrail(trailId, spaceId)
+    if (wasCurrent) {
+      detach()
+      if (engine.currentTrail) showCurrent()
+      else newTrail()
+    } else changed()
+  },
+  setSpaceIsolated(spaceId: string, isolated: boolean) {
+    setIsolated(spaceId, isolated)
+  },
+  spaceMenu(spaceId: string) {
+    const space = engine.spaces.get(spaceId)
+    if (!space) return
+    Menu.buildFromTemplate([
+      { label: 'Rename…', click: () => command({ type: 'rename-space', spaceId }) },
+      {
+        label: 'Color',
+        submenu: SPACE_HUES.map((hue, i) => ({
+          label: HUE_NAMES[i],
+          type: 'radio' as const,
+          checked: Math.round(space.hue) === hue,
+          click: () => {
+            engine.updateSpace(spaceId, { hue })
+            changed()
+          }
+        }))
+      },
+      {
+        label: 'Separate Cookies & Logins',
+        type: 'checkbox',
+        checked: space.isolated,
+        click: () => setIsolated(spaceId, !space.isolated)
+      },
+      { type: 'separator' },
+      { label: 'New Space', click: actions.createSpace },
+      {
+        label: 'Delete Space…',
+        enabled: engine.spaces.size > 1,
+        click: () => void deleteSpace(spaceId)
+      }
+    ]).popup({ window: win })
   }
+}
+
+const HUE_NAMES = ['Olive', 'Blue', 'Rose', 'Teal', 'Amber', 'Violet', 'Green', 'Coral']
+
+function spaceNodeIds(spaceId: string): string[] {
+  return engine.trailsInSpace(spaceId).flatMap((t) => engine.trailNodes(t.id).map((n) => n.id))
+}
+
+/** Switching cookie jars means every live page of the space must reload. */
+function setIsolated(spaceId: string, isolated: boolean): void {
+  engine.updateSpace(spaceId, { isolated })
+  spaceNodeIds(spaceId).forEach(destroyView)
+  if (spaceId === engine.activeSpaceId) showCurrent()
+  else changed()
+}
+
+async function deleteSpace(spaceId: string): Promise<void> {
+  const space = engine.spaces.get(spaceId)
+  if (!space) return
+  const count = engine.trailsInSpace(spaceId).length
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    message: `Delete “${space.name}”?`,
+    detail:
+      count > 0
+        ? `Its ${count} trail${count === 1 ? '' : 's'} will be deleted too. This can't be undone.`
+        : "This can't be undone.",
+    buttons: ['Delete Space', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1
+  })
+  if (response !== 0) return
+  spaceNodeIds(spaceId).forEach(destroyView)
+  const wasActive = engine.activeSpaceId === spaceId
+  engine.deleteSpace(spaceId)
+  if (wasActive) {
+    if (engine.currentTrail) showCurrent()
+    else newTrail()
+  } else changed()
 }
 
 type ActionName = keyof typeof actions
@@ -437,6 +552,21 @@ function buildMenu(): void {
             accelerator: 'Alt+Shift+CmdOrCtrl+I',
             click: () => sidebar.webContents.openDevTools({ mode: 'detach' })
           }
+        ]
+      },
+      {
+        label: 'Spaces',
+        submenu: [
+          { label: 'New Space', accelerator: 'Ctrl+CmdOrCtrl+N', click: actions.createSpace },
+          { type: 'separator' },
+          ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
+            label: `Space ${n}`,
+            accelerator: `Ctrl+${n}`,
+            click: () => {
+              const s = engine.orderedSpaces()[n - 1]
+              if (s) actions.switchSpace(s.id)
+            }
+          }))
         ]
       },
       {

@@ -20,6 +20,12 @@ const api: CooperApi = {
   reload: call('reload'),
   undoClose: call('undoClose'),
   toggleSidebar: call('toggleSidebar'),
+  switchSpace: call('switchSpace'),
+  createSpace: call('createSpace'),
+  renameSpace: call('renameSpace'),
+  spaceMenu: call('spaceMenu'),
+  moveTrail: call('moveTrail'),
+  setSpaceIsolated: call('setSpaceIsolated'),
   ready: call('ready') as () => Promise<Snapshot>,
   onState(cb) {
     const fn = (_: unknown, s: Snapshot) => cb(s)

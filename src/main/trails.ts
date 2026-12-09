@@ -14,6 +14,7 @@ interface ClosedRecord {
 
 export interface Changes {
   spaces: Space[]
+  deletedSpaceIds: string[]
   trails: Trail[]
   nodes: TrailNode[]
   deletedTrailIds: string[]
@@ -25,9 +26,12 @@ export interface EngineData {
   trails: Trail[]
   nodes: TrailNode[]
   currentTrailId?: string | null
+  activeSpaceId?: string | null
 }
 
 const UNDO_LIMIT = 20
+/** Hues new spaces cycle through: olive, blue, rose, teal, amber, violet, green, coral. */
+export const SPACE_HUES = [110, 250, 10, 190, 75, 295, 145, 35]
 
 /**
  * The trail model: Space → Trails → Nodes (a tree per trail).
@@ -38,6 +42,7 @@ export class TrailEngine {
   trails = new Map<string, Trail>()
   nodes = new Map<string, TrailNode>()
   currentTrailId: string | null = null
+  activeSpaceId: string | null = null
 
   private undoStack: ClosedRecord[] = []
   /** Nodes inside a sign-in/payment flow → the page they started on. */
@@ -47,6 +52,7 @@ export class TrailEngine {
   private dirtyNodes = new Set<string>()
   private deletedTrails = new Set<string>()
   private deletedNodes = new Set<string>()
+  private deletedSpaces = new Set<string>()
 
   constructor(
     data?: EngineData,
@@ -58,9 +64,24 @@ export class TrailEngine {
     for (const n of data?.nodes ?? []) this.nodes.set(n.id, n)
     this.currentTrailId = data?.currentTrailId ?? null
     if (this.currentTrailId && !this.trails.has(this.currentTrailId)) this.currentTrailId = null
+    this.activeSpaceId = data?.activeSpaceId ?? this.currentTrail?.spaceId ?? null
+    if (this.activeSpaceId && !this.spaces.has(this.activeSpaceId)) this.activeSpaceId = null
   }
 
   // ── queries ────────────────────────────────────────────────
+
+  /** The space on screen. Creates a default one if none exist. */
+  get activeSpace(): Space {
+    const s = this.activeSpaceId ? this.spaces.get(this.activeSpaceId) : undefined
+    if (s) return s
+    const first = this.ensureSpace()
+    this.activeSpaceId = first.id
+    return first
+  }
+
+  orderedSpaces(): Space[] {
+    return [...this.spaces.values()].sort((a, b) => a.order - b.order)
+  }
 
   get currentTrail(): Trail | null {
     return this.currentTrailId ? (this.trails.get(this.currentTrailId) ?? null) : null
@@ -104,13 +125,91 @@ export class TrailEngine {
 
   // ── spaces & trails ────────────────────────────────────────
 
-  ensureSpace(name = 'Personal'): Space {
-    const first = [...this.spaces.values()].sort((a, b) => a.order - b.order)[0]
-    if (first) return first
-    const space: Space = { id: this.newId(), name, isolated: false, order: 0, createdAt: this.now() }
+  ensureSpace(): Space {
+    return this.orderedSpaces()[0] ?? this.createSpace('Personal')
+  }
+
+  createSpace(name: string): Space {
+    const all = this.orderedSpaces()
+    const space: Space = {
+      id: this.newId(),
+      name,
+      icon: '',
+      hue: SPACE_HUES[all.length % SPACE_HUES.length],
+      isolated: false,
+      order: (all.at(-1)?.order ?? -1) + 1,
+      currentTrailId: null,
+      createdAt: this.now()
+    }
     this.spaces.set(space.id, space)
     this.dirtySpaces.add(space.id)
     return space
+  }
+
+  updateSpace(spaceId: string, patch: Partial<Pick<Space, 'name' | 'icon' | 'hue' | 'isolated'>>): void {
+    const space = this.spaces.get(spaceId)
+    if (!space) return
+    if (patch.name !== undefined) patch.name = patch.name.trim() || space.name
+    Object.assign(space, patch)
+    this.dirtySpaces.add(spaceId)
+  }
+
+  /**
+   * Deletes a space and all its trails (not undoable; the UI confirms first).
+   * The last space can't be deleted. Returns the removed node ids.
+   */
+  deleteSpace(spaceId: string): string[] {
+    const ordered = this.orderedSpaces()
+    if (ordered.length < 2 || !this.spaces.has(spaceId)) return []
+    const removed: string[] = []
+    const goneTrails = new Set(this.trailsInSpace(spaceId).map((t) => t.id))
+    for (const t of this.trailsInSpace(spaceId)) {
+      for (const n of this.trailNodes(t.id)) {
+        this.detours.delete(n.id)
+        this.deleteNode(n.id)
+        removed.push(n.id)
+      }
+      this.trails.delete(t.id)
+      this.dirtyTrails.delete(t.id)
+      this.deletedTrails.add(t.id)
+    }
+    // Undo records pointing into this space can no longer be restored.
+    this.undoStack = this.undoStack.filter(
+      (r) => r.trail?.spaceId !== spaceId && !goneTrails.has(r.prevTrailCurrent?.trailId ?? '')
+    )
+    for (const r of this.undoStack) if (r.prevTrailId && goneTrails.has(r.prevTrailId)) r.prevTrailId = null
+    this.spaces.delete(spaceId)
+    this.dirtySpaces.delete(spaceId)
+    this.deletedSpaces.add(spaceId)
+    if (this.activeSpaceId === spaceId) {
+      const i = ordered.findIndex((s) => s.id === spaceId)
+      this.switchSpace((ordered[i + 1] ?? ordered[i - 1]).id)
+    }
+    return removed
+  }
+
+  /** Shows another space, back on the trail you last had open there. */
+  switchSpace(spaceId: string): void {
+    const space = this.spaces.get(spaceId)
+    if (!space) return
+    this.activeSpaceId = spaceId
+    const remembered = space.currentTrailId ? this.trails.get(space.currentTrailId) : undefined
+    this.currentTrailId = remembered?.spaceId === spaceId ? remembered.id : (this.trailsInSpace(spaceId)[0]?.id ?? null)
+  }
+
+  /** Moves a trail to another space. You stay where you are. */
+  moveTrail(trailId: string, spaceId: string): void {
+    const trail = this.trails.get(trailId)
+    const target = this.spaces.get(spaceId)
+    if (!trail || !target || trail.spaceId === spaceId) return
+    const from = trail.spaceId
+    trail.spaceId = spaceId
+    this.markTrail(trail)
+    target.currentTrailId = trailId
+    this.dirtySpaces.add(spaceId)
+    if (this.currentTrailId === trailId) {
+      this.setCurrentTrail(this.trailsInSpace(from)[0]?.id ?? null, from)
+    }
   }
 
   createTrail(spaceId: string): Trail {
@@ -126,8 +225,8 @@ export class TrailEngine {
       lastUsedAt: t
     }
     this.trails.set(trail.id, trail)
-    this.currentTrailId = trail.id
     this.markTrail(trail)
+    this.setCurrentTrail(trail.id)
     return trail
   }
 
@@ -183,7 +282,7 @@ export class TrailEngine {
     node.lastVisitedAt = t
     trail.currentNodeId = node.id
     trail.lastUsedAt = t
-    this.currentTrailId = trail.id
+    this.setCurrentTrail(trail.id)
     this.dirtyNodes.add(node.id)
     this.markTrail(trail)
     return node
@@ -192,7 +291,7 @@ export class TrailEngine {
   selectTrail(trailId: string): void {
     const trail = this.trails.get(trailId)
     if (!trail) return
-    this.currentTrailId = trailId
+    this.setCurrentTrail(trailId)
   }
 
   updateNode(nodeId: string, patch: Partial<Pick<TrailNode, 'url' | 'title' | 'favicon'>>): void {
@@ -335,7 +434,7 @@ export class TrailEngine {
     this.deletedTrails.add(trailId)
     this.dirtyTrails.delete(trailId)
     if (this.currentTrailId === trailId) {
-      this.currentTrailId = this.trailsInSpace(trail.spaceId)[0]?.id ?? null
+      this.setCurrentTrail(this.trailsInSpace(trail.spaceId)[0]?.id ?? null, trail.spaceId)
     }
     this.pushRecord(record)
   }
@@ -373,7 +472,7 @@ export class TrailEngine {
         this.markTrail(t)
       }
     }
-    this.currentTrailId = r.prevTrailId
+    this.setCurrentTrail(r.prevTrailId)
     return r.prevNodeId
   }
 
@@ -386,12 +485,14 @@ export class TrailEngine {
   drainChanges(): Changes {
     const c: Changes = {
       spaces: [...this.dirtySpaces].map((id) => this.spaces.get(id)!).filter(Boolean),
+      deletedSpaceIds: [...this.deletedSpaces],
       trails: [...this.dirtyTrails].map((id) => this.trails.get(id)!).filter(Boolean),
       nodes: [...this.dirtyNodes].map((id) => this.nodes.get(id)!).filter(Boolean),
       deletedTrailIds: [...this.deletedTrails],
       deletedNodeIds: [...this.deletedNodes]
     }
     this.dirtySpaces.clear()
+    this.deletedSpaces.clear()
     this.dirtyTrails.clear()
     this.dirtyNodes.clear()
     this.deletedTrails.clear()
@@ -422,6 +523,22 @@ export class TrailEngine {
     this.nodes.delete(id)
     this.dirtyNodes.delete(id)
     this.deletedNodes.add(id)
+  }
+
+  /**
+   * The one place the current trail changes. Keeps the active space and
+   * each space's "last trail" in sync. `spaceId` is needed when id is null.
+   */
+  private setCurrentTrail(id: string | null, spaceId?: string): void {
+    this.currentTrailId = id
+    const sid = (id ? this.trails.get(id)?.spaceId : spaceId) ?? null
+    if (!sid) return
+    this.activeSpaceId = sid
+    const space = this.spaces.get(sid)
+    if (space && space.currentTrailId !== id) {
+      space.currentTrailId = id
+      this.dirtySpaces.add(sid)
+    }
   }
 
   private markTrail(t: Trail): void {

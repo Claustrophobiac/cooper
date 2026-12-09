@@ -31,6 +31,15 @@ export class Store {
     this.db = new DatabaseSync(path)
     this.db.exec('PRAGMA journal_mode = WAL;')
     this.db.exec(SCHEMA)
+    this.migrate()
+  }
+
+  /** Adds columns introduced after the first release of the schema. */
+  private migrate(): void {
+    const cols = new Set((this.db.prepare('PRAGMA table_info(spaces)').all() as Row[]).map((r) => r.name as string))
+    if (!cols.has('icon')) this.db.exec("ALTER TABLE spaces ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
+    if (!cols.has('hue')) this.db.exec('ALTER TABLE spaces ADD COLUMN hue REAL NOT NULL DEFAULT 110')
+    if (!cols.has('current_trail_id')) this.db.exec('ALTER TABLE spaces ADD COLUMN current_trail_id TEXT')
   }
 
   load(): EngineData {
@@ -38,7 +47,10 @@ export class Store {
       (r): Space => ({
         id: r.id as string,
         name: r.name as string,
+        icon: (r.icon as string) ?? '',
+        hue: (r.hue as number) ?? 110,
         isolated: !!r.isolated,
+        currentTrailId: (r.current_trail_id as string) ?? null,
         order: r.ord as number,
         createdAt: r.created_at as number
       })
@@ -67,14 +79,17 @@ export class Store {
         lastVisitedAt: r.last_visited_at as number
       })
     )
-    const cur = this.db.prepare("SELECT value FROM meta WHERE key = 'currentTrailId'").get() as Row | undefined
-    return { spaces, trails, nodes, currentTrailId: (cur?.value as string) ?? null }
+    const meta = (key: string) =>
+      ((this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as Row | undefined)?.value as string) ?? null
+    return { spaces, trails, nodes, currentTrailId: meta('currentTrailId'), activeSpaceId: meta('activeSpaceId') }
   }
 
-  save(c: Changes, currentTrailId: string | null): void {
+  save(c: Changes, currentTrailId: string | null, activeSpaceId: string | null): void {
     const upSpace = this.db.prepare(
-      'INSERT OR REPLACE INTO spaces (id, name, isolated, ord, created_at) VALUES (?, ?, ?, ?, ?)'
+      `INSERT OR REPLACE INTO spaces (id, name, icon, hue, isolated, ord, current_trail_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
+    const delSpace = this.db.prepare('DELETE FROM spaces WHERE id = ?')
     const upTrail = this.db.prepare(
       `INSERT OR REPLACE INTO trails (id, space_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
@@ -89,7 +104,9 @@ export class Store {
 
     this.db.exec('BEGIN')
     try {
-      for (const s of c.spaces) upSpace.run(s.id, s.name, +s.isolated, s.order, s.createdAt)
+      for (const s of c.spaces)
+        upSpace.run(s.id, s.name, s.icon, s.hue, +s.isolated, s.order, s.currentTrailId, s.createdAt)
+      for (const id of c.deletedSpaceIds) delSpace.run(id)
       for (const t of c.trails)
         upTrail.run(t.id, t.spaceId, t.title, +t.customTitle, +t.collapsed, t.currentNodeId, t.createdAt, t.lastUsedAt)
       for (const n of c.nodes)
@@ -97,6 +114,7 @@ export class Store {
       for (const id of c.deletedTrailIds) delTrail.run(id)
       for (const id of c.deletedNodeIds) delNode.run(id)
       setMeta.run('currentTrailId', currentTrailId)
+      setMeta.run('activeSpaceId', activeSpaceId)
       this.db.exec('COMMIT')
     } catch (err) {
       this.db.exec('ROLLBACK')

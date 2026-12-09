@@ -1,33 +1,43 @@
+/* Every colour derives from the active space's hue (--h), so switching
+   spaces re-tints the sidebar. @property lets the hue itself animate. */
+@property --h {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 110;
+}
+
 :root {
-  --bg: #e3e5c2;
-  --bg-deep: #d9dcb4;
-  --text: #2b2c1e;
-  --muted: #8f9173;
-  --faint: #b4b697;
-  --hover: rgb(60 62 20 / 0.06);
-  --active: rgb(60 62 20 / 0.11);
+  --h: 110;
+  --bg: oklch(0.915 0.055 var(--h));
+  --bg-deep: oklch(0.885 0.06 var(--h));
+  --text: oklch(0.27 0.025 var(--h));
+  --muted: oklch(0.6 0.045 var(--h));
+  --faint: oklch(0.76 0.045 var(--h));
+  --hover: oklch(0.35 0.06 var(--h) / 0.06);
+  --active: oklch(0.35 0.06 var(--h) / 0.11);
   --input-bg: rgb(255 255 255 / 0.55);
-  --focus: #6d7a1f;
-  --toast-bg: #2b2c1e;
-  --toast-text: #f2f3e2;
-  --toast-accent: #d8e27a;
+  --focus: oklch(0.52 0.13 var(--h));
+  --toast-bg: oklch(0.27 0.025 var(--h));
+  --toast-text: oklch(0.96 0.02 var(--h));
+  --toast-accent: oklch(0.87 0.13 var(--h));
   color-scheme: light;
+  transition: --h 450ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: #23241b;
-    --bg-deep: #1c1d15;
-    --text: #e9eacf;
-    --muted: #9a9c7e;
-    --faint: #5f6149;
-    --hover: rgb(240 242 200 / 0.05);
-    --active: rgb(240 242 200 / 0.1);
+    --bg: oklch(0.255 0.018 var(--h));
+    --bg-deep: oklch(0.225 0.016 var(--h));
+    --text: oklch(0.93 0.03 var(--h));
+    --muted: oklch(0.68 0.04 var(--h));
+    --faint: oklch(0.47 0.035 var(--h));
+    --hover: oklch(0.95 0.05 var(--h) / 0.05);
+    --active: oklch(0.95 0.05 var(--h) / 0.1);
     --input-bg: rgb(0 0 0 / 0.25);
-    --focus: #c4d05a;
-    --toast-bg: #f2f3e2;
-    --toast-text: #23241b;
-    --toast-accent: #5e6b10;
+    --focus: oklch(0.82 0.13 var(--h));
+    --toast-bg: oklch(0.95 0.025 var(--h));
+    --toast-text: oklch(0.25 0.02 var(--h));
+    --toast-accent: oklch(0.48 0.13 var(--h));
     color-scheme: dark;
   }
 }
@@ -108,11 +118,115 @@ button {
   opacity: 0.35;
 }
 
+.space-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.space-slide {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+.space-header {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 14px;
+  flex-shrink: 0;
+}
+.space-name {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.space-name-input {
+  font-size: 11px;
+  font-weight: 600;
+  margin-left: -6px;
+}
+
 .trails {
   flex: 1;
   overflow-y: auto;
-  padding: 2px 8px 72px;
+  padding: 2px 8px 64px;
   scrollbar-width: none;
+}
+
+.spacebar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 10px 2px 12px;
+  flex-shrink: 0;
+}
+.spacebar-spaces {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.space-btn {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  transition: transform 120ms ease;
+}
+.space-btn:active {
+  transform: scale(0.92);
+}
+.space-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: var(--active);
+}
+.space-glyph {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: oklch(0.98 0.02 var(--space-h));
+  background: oklch(0.62 0.12 var(--space-h));
+  opacity: 0.55;
+  transition: opacity 150ms ease;
+}
+.space-btn:hover .space-glyph,
+.space-btn[aria-selected='true'] .space-glyph {
+  opacity: 1;
+}
+.space-btn[data-drop] {
+  background: var(--hover);
+  outline: 1.5px dashed var(--focus);
+  outline-offset: -1px;
+}
+.space-lock {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 0 0 1.5px var(--bg-deep);
 }
 .trail-wrap {
   overflow: hidden;
@@ -310,7 +424,7 @@ button:focus-visible {
   position: absolute;
   left: 10px;
   right: 10px;
-  bottom: 12px;
+  bottom: 52px;
   display: flex;
   align-items: center;
   gap: 10px;

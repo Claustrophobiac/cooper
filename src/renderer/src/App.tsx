@@ -1,7 +1,8 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Snapshot, TrailNode, TrailWithNodes } from '../../shared/types'
 import { siteLabel } from '../../shared/url'
+import { SpaceBar, SpaceHeader, SpaceSlide, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 const api = window.cooper
 const ease = [0.23, 1, 0.32, 1] as const
@@ -12,11 +13,12 @@ const rowMotion = {
   transition: { duration: 0.2, ease }
 }
 
-type Editing = { kind: 'address'; trailId: string } | { kind: 'rename'; trailId: string } | { kind: 'node'; nodeId: string }
+type Editing = { kind: 'rename'; trailId: string } | { kind: 'node'; nodeId: string }
 
 export function App() {
   const [s, setS] = useState<Snapshot | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
+  const [renamingSpace, setRenamingSpace] = useState<string | null>(null)
   const [toast, setToast] = useState<{ label: string; key: number } | null>(null)
   const [folded, setFolded] = useState<Set<string>>(new Set())
 
@@ -24,9 +26,9 @@ export function App() {
     void api.ready().then(setS)
     const offState = api.onState(setS)
     const offCmd = api.onCommand((c) => {
-      if (c.type === 'edit-trail') setEditing({ kind: 'address', trailId: c.trailId })
       if (c.type === 'edit-node') setEditing({ kind: 'node', nodeId: c.nodeId })
       if (c.type === 'closed') setToast({ label: c.label, key: Date.now() })
+      if (c.type === 'rename-space') setRenamingSpace(c.spaceId)
     })
     return () => {
       offState()
@@ -40,7 +42,28 @@ export function App() {
     return () => clearTimeout(t)
   }, [toast])
 
-  if (!s) return null
+  // Slide direction follows the order of spaces in the bar.
+  const spaceIndex = s ? s.spaces.findIndex((sp) => sp.id === s.activeSpaceId) : 0
+  const prevIndex = useRef(spaceIndex)
+  const dir = spaceIndex >= prevIndex.current ? 1 : -1
+  useEffect(() => {
+    prevIndex.current = spaceIndex
+  }, [spaceIndex])
+
+  const activeSpace = s?.spaces.find((sp) => sp.id === s.activeSpaceId)
+
+  // The whole sidebar is tinted by the active space's hue.
+  useLayoutEffect(() => {
+    if (activeSpace) document.documentElement.style.setProperty('--h', String(activeSpace.hue))
+  }, [activeSpace?.hue])
+
+  const onWheel = useSpaceSwipe((d) => {
+    if (!s) return
+    const next = s.spaces[spaceIndex + d]
+    if (next) void api.switchSpace(next.id)
+  })
+
+  if (!s || !activeSpace) return null
 
   const ctx: TreeCtx = {
     s,
@@ -75,15 +98,28 @@ export function App() {
           </IconButton>
         </header>
 
-        <nav className="trails" aria-label="Trails">
-          <AnimatePresence initial={false}>
-            {s.trails.map((t) => (
-              <motion.div key={t.id} {...rowMotion} className="trail-wrap">
-                <TrailRow trail={t} ctx={ctx} />
-              </motion.div>
-            ))}
+        <div className="space-viewport" onWheel={onWheel}>
+          <AnimatePresence initial={false} mode="popLayout" custom={dir}>
+            <SpaceSlide key={activeSpace.id} spaceKey={activeSpace.id} dir={dir}>
+              <SpaceHeader
+                space={activeSpace}
+                renaming={renamingSpace === activeSpace.id}
+                setRenaming={(v) => setRenamingSpace(v ? activeSpace.id : null)}
+              />
+              <nav className="trails" aria-label={`Trails in ${activeSpace.name}`}>
+                <AnimatePresence initial={false}>
+                  {s.trails.map((t) => (
+                    <motion.div key={t.id} {...rowMotion} className="trail-wrap">
+                      <TrailRow trail={t} ctx={ctx} />
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+              </nav>
+            </SpaceSlide>
           </AnimatePresence>
-        </nav>
+        </div>
+
+        <SpaceBar spaces={s.spaces} activeId={activeSpace.id} />
 
         <AnimatePresence>
           {toast && (
@@ -210,6 +246,11 @@ function NodeRow({
     <>
       <div
         ref={ref}
+        draggable={isTop && !editingThis && !renaming}
+        onDragStart={(e) => {
+          e.dataTransfer.setData(TRAIL_DRAG_TYPE, trail.id)
+          e.dataTransfer.effectAllowed = 'move'
+        }}
         className="row node-row"
         style={{ paddingLeft: depth * 16 }}
         data-active={active || undefined}

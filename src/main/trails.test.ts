@@ -154,4 +154,82 @@ describe('TrailEngine', () => {
       expect(e.node(login.id)?.url).toBe('https://apparath.com/login')
     })
   })
+
+  describe('spaces', () => {
+    it('each space remembers its own current trail', () => {
+      const { e, trail } = setup()
+      const home = e.activeSpace
+      e.addNode(trail.id, null, 'https://a.com', { focus: true })
+      const work = e.createSpace('Work')
+      e.switchSpace(work.id)
+      expect(e.currentTrailId).toBeNull()
+      const wt = e.createTrail(work.id)
+      expect(e.activeSpaceId).toBe(work.id)
+      e.switchSpace(home.id)
+      expect(e.currentTrailId).toBe(trail.id)
+      e.switchSpace(work.id)
+      expect(e.currentTrailId).toBe(wt.id)
+    })
+
+    it('selecting a node in another space switches to that space', () => {
+      const { e, trail } = setup()
+      const n = e.addNode(trail.id, null, 'https://a.com', { focus: true })
+      const work = e.createSpace('Work')
+      e.switchSpace(work.id)
+      e.select(n.id)
+      expect(e.activeSpaceId).toBe(trail.spaceId)
+    })
+
+    it('cycles hues and orders new spaces last', () => {
+      const { e } = setup()
+      const b = e.createSpace('B')
+      const c = e.createSpace('C')
+      expect(e.orderedSpaces().map((s) => s.name)).toEqual(['Personal', 'B', 'C'])
+      expect(b.hue).not.toBe(c.hue)
+    })
+
+    it('moving the current trail away keeps you in your space', () => {
+      const { e, trail } = setup()
+      const other = e.createTrail(trail.spaceId)
+      e.addNode(other.id, null, 'https://b.com', { focus: false })
+      e.selectTrail(trail.id)
+      const work = e.createSpace('Work')
+      e.moveTrail(trail.id, work.id)
+      expect(e.activeSpaceId).toBe(other.spaceId)
+      expect(e.currentTrailId).toBe(other.id)
+      e.switchSpace(work.id)
+      expect(e.currentTrailId).toBe(trail.id)
+    })
+
+    it('deleting a space removes its trails and moves to a neighbour', () => {
+      const { e, trail } = setup()
+      e.addNode(trail.id, null, 'https://a.com', { focus: true })
+      const home = e.activeSpace
+      const work = e.createSpace('Work')
+      e.switchSpace(work.id)
+      const wt = e.createTrail(work.id)
+      const n = e.addNode(wt.id, null, 'https://w.com', { focus: true })
+      expect(e.deleteSpace(work.id)).toEqual([n.id])
+      expect(e.trails.has(wt.id)).toBe(false)
+      expect(e.activeSpaceId).toBe(home.id)
+      expect(e.currentTrailId).toBe(trail.id)
+      expect(e.drainChanges().deletedSpaceIds).toEqual([work.id])
+    })
+
+    it('refuses to delete the last space', () => {
+      const { e } = setup()
+      expect(e.deleteSpace(e.activeSpace.id)).toEqual([])
+      expect(e.spaces.size).toBe(1)
+    })
+
+    it('undo of a trail closed in another space brings you back there', () => {
+      const { e, trail } = setup()
+      e.addNode(trail.id, null, 'https://a.com', { focus: true })
+      e.closeTrail(trail.id)
+      const work = e.createSpace('Work')
+      e.switchSpace(work.id)
+      e.undoClose()
+      expect(e.activeSpaceId).toBe(trail.spaceId)
+    })
+  })
 })

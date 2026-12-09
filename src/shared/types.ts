@@ -1,8 +1,14 @@
 export interface Space {
   id: string
   name: string
+  /** A letter or emoji shown in the space switcher. Empty = first letter of name. */
+  icon: string
+  /** Tint of the sidebar for this space (OKLCH hue, 0–360). */
+  hue: number
   /** Opt-in: separate cookies/storage for this space. */
   isolated: boolean
+  /** The trail you were on last time you were in this space. */
+  currentTrailId: string | null
   order: number
   createdAt: number
 }
@@ -56,6 +62,7 @@ export type UiCommand =
   | { type: 'edit-trail'; trailId: string }
   | { type: 'edit-node'; nodeId: string }
   | { type: 'closed'; label: string }
+  | { type: 'rename-space'; spaceId: string }
 
 export interface CooperApi {
   newTrail(): Promise<void>
@@ -71,6 +78,13 @@ export interface CooperApi {
   reload(): Promise<void>
   undoClose(): Promise<void>
   toggleSidebar(): Promise<void>
+  switchSpace(spaceId: string): Promise<void>
+  createSpace(): Promise<void>
+  renameSpace(spaceId: string, name: string): Promise<void>
+  /** Opens the native right-click menu for a space. */
+  spaceMenu(spaceId: string): Promise<void>
+  moveTrail(trailId: string, spaceId: string): Promise<void>
+  setSpaceIsolated(spaceId: string, isolated: boolean): Promise<void>
   ready(): Promise<Snapshot>
   onState(cb: (s: Snapshot) => void): () => void
   onCommand(cb: (c: UiCommand) => void): () => void
