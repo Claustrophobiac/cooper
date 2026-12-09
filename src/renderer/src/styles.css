@@ -295,11 +295,11 @@ button {
   padding-left: 4px;
   padding-right: 10px;
 }
-/* The chevron sits 3px further in (10px from the highlight's edge, like the
-   right side) by borrowing from the gap before the favicon, which stays put. */
+/* The chevron sits 1px further in (8px from the highlight's edge) by
+   borrowing from the gap before the favicon, which stays put. */
 .trails .row > .chevron {
-  margin-left: 3px;
-  margin-right: -3px;
+  margin-left: 1px;
+  margin-right: -1px;
 }
 .row:hover {
   background: var(--hover);
