@@ -137,8 +137,7 @@ export interface CooperApi {
   forward(): Promise<void>
   reload(): Promise<void>
   undoClose(): Promise<void>
-  /** `animate` slides the page edge (pointer-initiated); omitted for ⌘S. */
-  toggleSidebar(animate?: boolean): Promise<void>
+  toggleSidebar(): Promise<void>
   switchSpace(spaceId: string): Promise<void>
   createSpace(): Promise<void>
   renameSpace(spaceId: string, name: string): Promise<void>

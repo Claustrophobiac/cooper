@@ -183,7 +183,7 @@ export function App() {
       >
         {s.sidebarVisible && <ResizeHandle width={s.sidebarWidth} onDrag={setEdgeDrag} />}
         <header className="topbar">
-          <IconButton label="Toggle sidebar (⌘S)" onClick={() => api.toggleSidebar(true)}>
+          <IconButton label="Toggle sidebar (⌘S)" onClick={() => api.toggleSidebar()}>
             <SidebarIcon />
           </IconButton>
           <IconButton label="Back (⌘[)" disabled={!s.canGoBack} onClick={() => api.back()}>

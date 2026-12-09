@@ -887,9 +887,8 @@ const actions = {
     if (id) showNode(id)
     else showCurrent()
   },
-  /** `animate` comes from the toolbar button; ⌘S stays instant. */
-  toggleSidebar(animate = false) {
-    const ms = animate === true ? 220 : 0
+  toggleSidebar() {
+    const ms = 220
     if (peeking) {
       // Pinning a peeking sidebar: it's already on top; put it back underneath.
       peeking = false
