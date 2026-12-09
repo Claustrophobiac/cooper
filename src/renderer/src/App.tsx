@@ -436,7 +436,7 @@ function NodeRow({
           draggingNode = null
         }}
         className="row node-row"
-        style={{ paddingLeft: depth * 16 }}
+        style={{ paddingLeft: 4 + depth * 16 }}
         data-active={active || undefined}
         data-unloaded={!live || undefined}
         onClick={() => !editingThis && api.selectNode(node.id)}

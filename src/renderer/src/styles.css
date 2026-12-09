@@ -285,6 +285,14 @@ button {
   border-radius: 8px;
   transition: background-color 120ms ease;
 }
+/* Trail rows: the hover/active background reaches 4px further out on both
+   sides than the content, so the chevron has breathing room without the
+   content moving. (Node rows add their depth indent inline.) */
+.trails .row {
+  margin-inline: -4px;
+  padding-left: 4px;
+  padding-right: 10px;
+}
 .row:hover {
   background: var(--hover);
 }
