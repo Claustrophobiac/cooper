@@ -746,18 +746,19 @@ kbd {
   cursor: col-resize;
   z-index: 2;
 }
-/* A full-height accent line on the edge: fades in after a beat on hover (so
-   passing over doesn't flash it), instantly while dragging. */
+/* A 2px line on the edge: fades in after a beat on hover (so passing over
+   doesn't flash it), instantly while dragging. */
 .resize-handle::after {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 0;
+  top: 8px;
+  bottom: 8px;
+  right: 1px;
   width: 2px;
-  background: var(--focus);
+  border-radius: 1px;
+  background: var(--faint);
   opacity: 0;
-  transition: opacity 150ms ease;
+  transition: opacity 150ms ease, background-color 150ms ease;
 }
 /* The hint sits on the sidebar side of the line: the page view covers
    everything to its right. */
@@ -798,6 +799,7 @@ kbd {
 }
 .resize-handle[data-dragging]::after {
   opacity: 1;
+  background: var(--focus);
   transition-delay: 0ms;
 }
 /* Gone the moment a drag starts. */
