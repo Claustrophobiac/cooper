@@ -149,7 +149,6 @@ button {
 .space-name-input {
   font-size: 11px;
   font-weight: 600;
-  margin-left: -6px;
 }
 
 .trails {
@@ -436,11 +435,11 @@ button {
   flex: 1;
   min-width: 0;
   height: 22px;
-  padding: 0 6px;
+  /* Typed straight into the row: no box, the text sits where the title was. */
+  padding: 0;
   border: 0;
-  border-radius: 5px;
   outline: none;
-  background: var(--input-bg);
+  background: transparent;
   color: var(--text);
   font: inherit;
   font-weight: 500;
@@ -449,9 +448,6 @@ button {
 .inline-input::placeholder {
   color: var(--muted);
   font-weight: 400;
-}
-.inline-input:focus {
-  box-shadow: 0 0 0 1.5px var(--focus);
 }
 
 button:focus-visible {
