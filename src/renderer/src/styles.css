@@ -813,3 +813,24 @@ kbd {
   gap: 8px;
   margin-top: 4px;
 }
+
+/* ── extensions ── */
+.extension-actions {
+  display: flex;
+  align-items: center;
+  -webkit-app-region: no-drag;
+}
+.extension-actions::part(action) {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background-size: 16px;
+}
+.extension-actions::part(action):hover {
+  background-color: var(--hover);
+}
+.settings-ext {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}

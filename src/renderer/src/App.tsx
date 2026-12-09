@@ -55,6 +55,7 @@ export function App() {
   }, [spaceIndex])
 
   const activeSpace = s?.spaces.find((sp) => sp.id === s.activeSpaceId)
+  const actionPartition = activeSpace?.isolated ? `persist:space-${activeSpace.id}` : undefined
 
   // The whole sidebar is tinted by the active space's hue.
   useLayoutEffect(() => {
@@ -120,6 +121,12 @@ export function App() {
             <ArrowIcon dir="right" />
           </IconButton>
           <span className="topbar-spacer" />
+          <browser-action-list
+            key={actionPartition ?? 'default'}
+            className="extension-actions"
+            alignment="bottom right"
+            partition={actionPartition}
+          />
           <IconButton label="New trail (⌘T)" onClick={() => api.newTrail()}>
             <PlusIcon />
           </IconButton>

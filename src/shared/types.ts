@@ -55,6 +55,12 @@ export interface DownloadInfo {
   startedAt: number
 }
 
+export interface ExtensionInfo {
+  id: string
+  name: string
+  version: string
+}
+
 export interface FindResult {
   active: number
   total: number
@@ -156,6 +162,12 @@ export interface CooperApi {
   closeSettings(): Promise<void>
 
   // sidebar
+  // extensions
+  listExtensions(): Promise<ExtensionInfo[]>
+  removeExtension(id: string): Promise<ExtensionInfo[]>
+  /** Opens the Chrome Web Store in a new trail. */
+  openWebStore(): Promise<void>
+
   setSidebarWidth(width: number): Promise<void>
   peekSidebar(on: boolean): Promise<void>
   ready(): Promise<Snapshot>

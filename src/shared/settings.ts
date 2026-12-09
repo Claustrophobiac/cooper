@@ -18,6 +18,8 @@ export interface Settings {
   /** Empty = the system Downloads folder. */
   downloadsDir: string
   askWhereToSave: boolean
+  /** Built-in ad and tracker blocking. */
+  adBlock: boolean
   sidebarWidth: number
   /** Zoom level per hostname (Chromium zoom levels; 0 = 100%). */
   zoom: Record<string, number>
@@ -29,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   signInHosts: [],
   downloadsDir: '',
   askWhereToSave: false,
+  adBlock: true,
   sidebarWidth: 280,
   zoom: {}
 }

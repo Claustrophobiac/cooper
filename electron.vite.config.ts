@@ -6,6 +6,8 @@ export default defineConfig({
   main: {},
   preload: {
     build: {
+      // Sandboxed preloads can't require node_modules, so bundle this one in.
+      externalizeDeps: { exclude: ['electron-chrome-extensions'] },
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),

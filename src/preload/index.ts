@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { injectBrowserAction } from 'electron-chrome-extensions/browser-action'
 import type { CooperApi, Snapshot, UiCommand } from '../shared/types'
 
 const call =
@@ -43,6 +44,9 @@ const api: CooperApi = {
   chooseDownloadsDir: call('chooseDownloadsDir') as CooperApi['chooseDownloadsDir'],
   openSettings: call('openSettings'),
   closeSettings: call('closeSettings'),
+  listExtensions: call('listExtensions') as CooperApi['listExtensions'],
+  removeExtension: call('removeExtension') as CooperApi['removeExtension'],
+  openWebStore: call('openWebStore'),
   setSidebarWidth: call('setSidebarWidth'),
   peekSidebar: call('peekSidebar'),
   ready: call('ready') as () => Promise<Snapshot>,
@@ -59,3 +63,6 @@ const api: CooperApi = {
 }
 
 contextBridge.exposeInMainWorld('cooper', api)
+
+// Extension action buttons (<browser-action-list>) live in the sidebar only.
+if (!location.hash) injectBrowserAction()

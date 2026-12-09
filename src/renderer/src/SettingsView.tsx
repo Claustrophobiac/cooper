@@ -1,7 +1,7 @@
 import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { SEARCH_ENGINES, type SearchEngineId, type Settings } from '../../shared/settings'
-import type { Space } from '../../shared/types'
+import type { ExtensionInfo, Space } from '../../shared/types'
 
 const api = window.cooper
 
@@ -11,6 +11,7 @@ export function SettingsView() {
   const [s, setS] = useState<Settings | null>(null)
   const [spaces, setSpaces] = useState<Space[]>([])
   const [hosts, setHosts] = useState('')
+  const [exts, setExts] = useState<ExtensionInfo[]>([])
 
   useEffect(
     () =>
@@ -21,6 +22,7 @@ export function SettingsView() {
           setS(v)
           setHosts(v.signInHosts.join('\n'))
         })
+        void api.listExtensions().then(setExts)
         void api.ready().then((snap) => {
           setSpaces(snap.spaces)
           const sp = snap.spaces.find((x) => x.id === snap.activeSpaceId)
@@ -73,6 +75,35 @@ export function SettingsView() {
         </header>
 
         <div className="settings-body">
+          <Field label="Privacy">
+            <label className="settings-check">
+              <input type="checkbox" checked={s.adBlock} onChange={(e) => update({ adBlock: e.target.checked })} />
+              Block ads and trackers
+            </label>
+          </Field>
+
+          <Field
+            label="Extensions"
+            hint="Install from the Chrome Web Store with “Add to Chrome”. Bitwarden works; 1Password’s extension needs its desktop app connection, which isn’t supported."
+          >
+            {exts.length === 0 && <div className="settings-path">No extensions yet.</div>}
+            {exts.map((x) => (
+              <div className="settings-row" key={x.id}>
+                <span className="settings-ext">
+                  {x.name} <span className="settings-path">{x.version}</span>
+                </span>
+                <button className="settings-btn" onClick={async () => setExts(await api.removeExtension(x.id))}>
+                  Remove
+                </button>
+              </div>
+            ))}
+            <div>
+              <button className="settings-btn" onClick={() => api.openWebStore()}>
+                Get extensions…
+              </button>
+            </div>
+          </Field>
+
           <Field label="Search engine" hint="Used when you type words instead of an address.">
             <select
               value={s.searchEngine}

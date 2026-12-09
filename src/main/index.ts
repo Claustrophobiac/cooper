@@ -1,10 +1,23 @@
-import { app, BaseWindow, dialog, ipcMain, Menu, session, WebContentsView, type WebContents } from 'electron'
+import {
+  app,
+  BaseWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  Menu,
+  MenuItem,
+  session,
+  WebContentsView,
+  type WebContents
+} from 'electron'
 import { join } from 'node:path'
 import { normalizeSettings, SEARCH_ENGINES, SIDEBAR_MAX, SIDEBAR_MIN, type Settings } from '../shared/settings'
 import type { Snapshot, UiCommand } from '../shared/types'
 import { resolveInput as resolveRaw } from '../shared/url'
 import { decideNavigation } from './detour'
+import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
+import { Extensions } from './extensions'
 import { searchNodes } from './search'
 import { Store } from './store'
 import { SPACE_HUES, TrailEngine } from './trails'
@@ -32,6 +45,8 @@ let engine: TrailEngine
 let store: Store
 let settings: Settings
 let downloads: Downloads
+let extensions: Extensions
+let adblock: AdBlock
 let sidebarVisible = true
 /** Hidden sidebar shown floating over the page while the pointer is on it. */
 let peeking = false
@@ -151,7 +166,10 @@ function partitionFor(nodeId: string): string | undefined {
   const space = trail && engine.spaces.get(trail.spaceId)
   if (!space?.isolated) return undefined
   const partition = `persist:space-${space.id}`
-  downloads.hook(session.fromPartition(partition))
+  const s = session.fromPartition(partition)
+  downloads.hook(s)
+  adblock.add(s)
+  void extensions.ensure(s)
   return partition
 }
 
@@ -179,6 +197,8 @@ function createPage(nodeId: string): WebContentsView {
   view.setBorderRadius(10)
   view.setBackgroundColor('#ffffff')
   const wc = view.webContents
+  extensions.addTab(wc)
+  wc.on('context-menu', (_e, params) => pageMenu(wc, params))
   const meta: PageMeta = { nodeId, programmatic: false, lastGesture: 0, pendingGesture: false, histLen: 0, histIndex: -1 }
   metaOf.set(wc, meta)
 
@@ -332,9 +352,10 @@ function detach(): void {
   attached = null
 }
 
-function showNode(nodeId: string): void {
-  const node = engine.select(nodeId)
-  if (!node) return
+/** The node's live page, creating and loading it if it was unloaded. */
+function ensureView(nodeId: string): WebContentsView | null {
+  const node = engine.node(nodeId)
+  if (!node) return null
   let view = pages.get(nodeId)
   if (!view) {
     view = createPage(nodeId)
@@ -342,12 +363,22 @@ function showNode(nodeId: string): void {
     metaOf.get(view.webContents)!.programmatic = true
     restoreScroll(view.webContents, node.scrollY)
     void view.webContents.loadURL(node.url)
+    // Warm but not visible: keep it just behind the current page in the LRU.
+    if (!lru.includes(nodeId)) lru.splice(1, 0, nodeId)
   }
+  return view
+}
+
+function showNode(nodeId: string): void {
+  const node = engine.select(nodeId)
+  if (!node) return
+  const view = ensureView(nodeId)!
   if (attached !== nodeId) {
     closeFind()
     detach() // also abandons a sign-in left half-way
     win.contentView.addChildView(view)
     attached = nodeId
+    extensions.selectTab(view.webContents)
   }
   layout()
 
@@ -496,6 +527,7 @@ function saveSettings(patch: Partial<Settings>): Settings {
   settings = normalizeSettings({ ...settings, ...patch })
   store.saveSettings(settings)
   if (settings.sidebarWidth !== prevWidth) layout()
+  adblock.setEnabled(settings.adBlock)
   changed()
   return settings
 }
@@ -514,6 +546,96 @@ function closeSettings(): void {
   settingsOpen = false
   win.contentView.removeChildView(settingsView)
   focusPage()
+}
+
+// ── page context menu ──
+
+function nodeIdOf(wc: WebContents): string | undefined {
+  return metaOf.get(wc)?.nodeId
+}
+
+function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
+  const items: Electron.MenuItemConstructorOptions[] = []
+  const sep = () => items.length && items.at(-1)?.type !== 'separator' && items.push({ type: 'separator' })
+  if (p.linkURL) {
+    const parentId = nodeIdOf(wc)
+    items.push(
+      {
+        label: 'Open Link in Background Branch',
+        click: () => {
+          const parent = parentId && engine.node(parentId)
+          if (parent) {
+            engine.addNode(parent.trailId, parent.id, p.linkURL, { focus: false })
+            changed()
+          }
+        }
+      },
+      { label: 'Open Link in New Trail', click: () => openInNewTrail(p.linkURL) },
+      { label: 'Copy Link', click: () => clipboard.writeText(p.linkURL) }
+    )
+    sep()
+  }
+  if (p.hasImageContents && p.srcURL) {
+    items.push(
+      { label: 'Open Image in New Trail', click: () => openInNewTrail(p.srcURL) },
+      { label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) },
+      { label: 'Copy Image Address', click: () => clipboard.writeText(p.srcURL) }
+    )
+    sep()
+  }
+  if (p.isEditable) {
+    items.push({ role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy }, { role: 'paste', enabled: p.editFlags.canPaste }, { role: 'selectAll' })
+    sep()
+  } else if (p.selectionText.trim()) {
+    const text = p.selectionText.trim()
+    items.push(
+      { role: 'copy' },
+      { label: `Search for “${text.length > 24 ? text.slice(0, 24) + '…' : text}”`, click: () => openInNewTrail(text) }
+    )
+    sep()
+  }
+  if (!p.linkURL && !p.isEditable && !p.selectionText.trim() && !p.hasImageContents) {
+    items.push(
+      { label: 'Back', enabled: !!engine.backTarget(), click: actions.back },
+      { label: 'Forward', enabled: !!engine.forwardTarget(), click: actions.forward },
+      { label: 'Reload', click: () => wc.reload() }
+    )
+    sep()
+  }
+  const ext = extensions.contextMenuItems(wc, p)
+  if (ext.length) {
+    for (const item of ext) items.push(item as unknown as Electron.MenuItemConstructorOptions)
+    sep()
+  }
+  items.push({ label: 'Inspect Element', click: () => wc.inspectElement(p.x, p.y) })
+  const menu = Menu.buildFromTemplate([])
+  for (const it of items) menu.append(it instanceof MenuItem ? it : new MenuItem(it))
+  menu.popup({ window: win })
+}
+
+/** Extensions' chrome.tabs calls, mapped onto trails. */
+const tabHost = {
+  window: () => win,
+  createTab(url: string, active: boolean) {
+    const parent = engine.currentNode
+    const node = parent
+      ? engine.addNode(parent.trailId, parent.id, url, { focus: false })
+      : engine.addNode(engine.createTrail(engine.activeSpace.id).id, null, url, { focus: false })
+    if (active) showNode(node.id)
+    else {
+      ensureView(node.id)
+      changed()
+    }
+    return pages.get(node.id)?.webContents ?? null
+  },
+  selectTab(wc: WebContents) {
+    const id = nodeIdOf(wc)
+    if (id) actions.openResult(id, false)
+  },
+  removeTab(wc: WebContents) {
+    const id = nodeIdOf(wc)
+    if (id) actions.closeNode(id, false)
+  }
 }
 
 // ── sidebar peek ──
@@ -579,6 +701,15 @@ const actions = {
   },
   openSettings,
   closeSettings,
+  listExtensions: () => extensions.list(),
+  async removeExtension(id: string) {
+    await extensions.remove(id)
+    return extensions.list()
+  },
+  openWebStore() {
+    closeSettings()
+    openInNewTrail('https://chromewebstore.google.com/category/extensions')
+  },
   setSidebarWidth(width: number) {
     const w = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(width)))
     if (w === settings.sidebarWidth) return
@@ -942,6 +1073,22 @@ app.whenReady().then(() => {
   engine.ensureSpace()
   downloads = new Downloads(() => settings, changed, dropDownloadOnlyNode)
   downloads.hook(session.defaultSession)
+  adblock = new AdBlock(join(app.getPath('userData'), 'adblock.bin'))
+  adblock.add(session.defaultSession)
+  void adblock.init(settings.adBlock)
+  extensions = new Extensions(tabHost, join(app.getPath('userData'), 'Extensions'), session.defaultSession)
+  // Extensions should be loaded before pages, so their content scripts run.
+  const extensionsReady = extensions
+    .init()
+    // Isolated spaces too, so their extension buttons work before a page loads.
+    .then(() =>
+      Promise.all(
+        [...engine.spaces.values()]
+          .filter((sp) => sp.isolated)
+          .map((sp) => extensions.ensure(session.fromPartition(`persist:space-${sp.id}`)))
+      )
+    )
+    .catch((err) => console.error('[extensions]', err))
 
   win = new BaseWindow({
     width: 1280,
@@ -971,7 +1118,8 @@ app.whenReady().then(() => {
   layout()
   buildMenu()
 
-  sidebar.webContents.once('did-finish-load', () => {
+  sidebar.webContents.once('did-finish-load', async () => {
+    await extensionsReady
     showCurrent()
     for (const url of pendingUrls.splice(0)) openExternal(url)
     if (!engine.currentTrail) newTrail()
