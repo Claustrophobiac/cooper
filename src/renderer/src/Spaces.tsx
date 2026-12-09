@@ -17,12 +17,31 @@ const EASE_OUT = [0.23, 1, 0.32, 1] as const
  * tile and name; its list pops up above it. Dragging a trail onto it opens
  * the list so the trail can be dropped on another space.
  */
-export function SpaceBar({ spaces, activeId, start }: { spaces: Space[]; activeId: string; start?: ReactNode }) {
+export function SpaceBar({
+  spaces,
+  activeId,
+  start,
+  renamingId,
+  setRenamingId
+}: {
+  spaces: Space[]
+  activeId: string
+  start?: ReactNode
+  /** The space being renamed (double-click, its menu, or a brand-new space). */
+  renamingId: string | null
+  setRenamingId: (id: string | null) => void
+}) {
   const [open, setOpen] = useState(false)
   const [focus, setFocus] = useState(0)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const active = spaces.find((sp) => sp.id === activeId) ?? spaces[0]
+  const renamingActive = renamingId === active.id
+
+  // Renaming another space happens in its row, so the list must be open.
+  useEffect(() => {
+    if (renamingId && renamingId !== activeId) setOpen(true)
+  }, [renamingId])
 
   useEffect(() => {
     if (!open) return
@@ -67,32 +86,46 @@ export function SpaceBar({ spaces, activeId, start }: { spaces: Space[]; activeI
           }
         }}
       >
-        <button
-          className="space-switch"
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          data-open={open || undefined}
-          title={`${active.name}${active.isolated ? '  · separate logins' : ''}`}
-          onClick={() => setOpen((o) => !o)}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            void api.spaceMenu(active.id)
-          }}
-          onDragOver={(e) => {
-            if (!e.dataTransfer.types.includes(TRAIL_DRAG_TYPE)) return
-            e.preventDefault()
-            setOpen(true)
-          }}
-        >
-          <span className="space-glyph" style={{ '--space-h': active.hue } as React.CSSProperties}>
-            {spaceLetter(active)}
-          </span>
-          <span className="space-switch-name">{active.name}</span>
-          {active.isolated && <LockIcon />}
-          <svg className="space-switch-chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden>
-            <path d="M2.5 4L5 6.5 7.5 4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
+        {renamingActive ? (
+          // Same look as the switcher, but not a button: an input can't live in one.
+          <div className="space-switch" data-open>
+            <span className="space-glyph" style={{ '--space-h': active.hue } as React.CSSProperties}>
+              {spaceLetter(active)}
+            </span>
+            <SpaceNameInput space={active} className="space-switch-input" onDone={() => setRenamingId(null)} />
+          </div>
+        ) : (
+          <button
+            className="space-switch"
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            data-open={open || undefined}
+            title={`${active.name}${active.isolated ? '  · separate logins' : ''}  ·  double-click to rename`}
+            onClick={() => setOpen((o) => !o)}
+            onDoubleClick={() => {
+              setOpen(false)
+              setRenamingId(active.id)
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              void api.spaceMenu(active.id)
+            }}
+            onDragOver={(e) => {
+              if (!e.dataTransfer.types.includes(TRAIL_DRAG_TYPE)) return
+              e.preventDefault()
+              setOpen(true)
+            }}
+          >
+            <span className="space-glyph" style={{ '--space-h': active.hue } as React.CSSProperties}>
+              {spaceLetter(active)}
+            </span>
+            <span className="space-switch-name">{active.name}</span>
+            {active.isolated && <LockIcon />}
+            <svg className="space-switch-chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+              <path d="M2.5 4L5 6.5 7.5 4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
 
         <AnimatePresence>
           {open && (
@@ -105,50 +138,65 @@ export function SpaceBar({ spaces, activeId, start }: { spaces: Space[]; activeI
               exit={{ opacity: 0, scale: 0.98, y: 2, transition: { duration: 0.12, ease: EASE_OUT } }}
               transition={{ duration: 0.18, ease: EASE_OUT }}
             >
-              {spaces.map((sp, i) => (
-                <button
-                  key={sp.id}
-                  role="option"
-                  aria-selected={sp.id === activeId}
-                  className="space-option"
-                  data-focus={i === focus || undefined}
-                  data-drop={dropTarget === sp.id || undefined}
-                  onPointerEnter={() => setFocus(i)}
-                  onClick={() => choose(sp.id)}
-                  onContextMenu={(e) => {
-                    e.preventDefault()
-                    setOpen(false)
-                    void api.spaceMenu(sp.id)
-                  }}
-                  onDragOver={(e) => {
-                    if (!e.dataTransfer.types.includes(TRAIL_DRAG_TYPE) || sp.id === activeId) return
-                    e.preventDefault()
-                    e.dataTransfer.dropEffect = 'move'
-                    setDropTarget(sp.id)
-                  }}
-                  onDrop={(e) => {
-                    setDropTarget(null)
-                    setOpen(false)
-                    const trailId = e.dataTransfer.getData(TRAIL_DRAG_TYPE)
-                    if (trailId) void api.moveTrail(trailId, sp.id)
-                  }}
-                >
-                  <span className="space-glyph" style={{ '--space-h': sp.hue } as React.CSSProperties}>
-                    {spaceLetter(sp)}
-                  </span>
-                  <span className="space-option-name">{sp.name}</span>
-                  {sp.isolated && <LockIcon />}
-                  <span className="space-option-trail">
-                    {sp.id === activeId ? (
-                      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
-                        <path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    ) : (
-                      i < 9 && <kbd>⌃{i + 1}</kbd>
-                    )}
-                  </span>
-                </button>
-              ))}
+              {spaces.map((sp, i) =>
+                renamingId === sp.id && sp.id !== activeId ? (
+                  <div key={sp.id} className="space-option" data-focus>
+                    <span className="space-glyph" style={{ '--space-h': sp.hue } as React.CSSProperties}>
+                      {spaceLetter(sp)}
+                    </span>
+                    <SpaceNameInput
+                      space={sp}
+                      className="space-option-input"
+                      onDone={() => {
+                        setRenamingId(null)
+                        setOpen(false)
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <button
+                    key={sp.id}
+                    role="option"
+                    aria-selected={sp.id === activeId}
+                    className="space-option"
+                    data-focus={i === focus || undefined}
+                    data-drop={dropTarget === sp.id || undefined}
+                    onPointerEnter={() => setFocus(i)}
+                    onClick={() => choose(sp.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      void api.spaceMenu(sp.id)
+                    }}
+                    onDragOver={(e) => {
+                      if (!e.dataTransfer.types.includes(TRAIL_DRAG_TYPE) || sp.id === activeId) return
+                      e.preventDefault()
+                      e.dataTransfer.dropEffect = 'move'
+                      setDropTarget(sp.id)
+                    }}
+                    onDrop={(e) => {
+                      setDropTarget(null)
+                      setOpen(false)
+                      const trailId = e.dataTransfer.getData(TRAIL_DRAG_TYPE)
+                      if (trailId) void api.moveTrail(trailId, sp.id)
+                    }}
+                  >
+                    <span className="space-glyph" style={{ '--space-h': sp.hue } as React.CSSProperties}>
+                      {spaceLetter(sp)}
+                    </span>
+                    <span className="space-option-name">{sp.name}</span>
+                    {sp.isolated && <LockIcon />}
+                    <span className="space-option-trail">
+                      {sp.id === activeId ? (
+                        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+                          <path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      ) : (
+                        i < 9 && <kbd>⌃{i + 1}</kbd>
+                      )}
+                    </span>
+                  </button>
+                )
+              )}
             </motion.div>
           )}
         </AnimatePresence>
@@ -173,49 +221,32 @@ function LockIcon() {
   )
 }
 
-/** The space's name above its trails. Double-click (or the menu) renames it. */
-export function SpaceHeader({
-  space,
-  renaming,
-  setRenaming
-}: {
-  space: Space
-  renaming: boolean
-  setRenaming: (v: boolean) => void
-}) {
+/** Inline rename for a space's name, in the switcher or its list row. */
+function SpaceNameInput({ space, className, onDone }: { space: Space; className: string; onDone: () => void }) {
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => {
-    if (renaming) {
-      ref.current?.focus()
-      ref.current?.select()
-    }
-  }, [renaming])
-
+    ref.current?.focus()
+    ref.current?.select()
+  }, [])
   const commit = (v: string) => {
-    setRenaming(false)
-    void api.renameSpace(space.id, v)
+    onDone()
+    if (v.trim() && v.trim() !== space.name) void api.renameSpace(space.id, v.trim())
   }
-
   return (
-    <div className="space-header">
-      {renaming ? (
-        <input
-          ref={ref}
-          className="inline-input space-name-input"
-          defaultValue={space.name}
-          spellCheck={false}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') commit(e.currentTarget.value)
-            if (e.key === 'Escape') setRenaming(false)
-          }}
-          onBlur={(e) => commit(e.currentTarget.value)}
-        />
-      ) : (
-        <span className="space-name" title="Double-click to rename" onDoubleClick={() => setRenaming(true)}>
-          {space.name}
-        </span>
-      )}
-    </div>
+    <input
+      ref={ref}
+      className={`inline-input ${className}`}
+      defaultValue={space.name}
+      spellCheck={false}
+      aria-label="Space name"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter') commit(e.currentTarget.value)
+        if (e.key === 'Escape') onDone()
+      }}
+      onBlur={(e) => commit(e.currentTarget.value)}
+    />
   )
 }
 

@@ -5,7 +5,7 @@ import { dateBucket } from '../../shared/dates'
 import { SIDEBAR_MAX, SIDEBAR_MIN } from '../../shared/settings'
 import { siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
-import { SpaceBar, SpaceHeader, SpaceSlide, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
+import { SpaceBar, SpaceSlide, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 const api = window.cooper
 const ease = [0.23, 1, 0.32, 1] as const
@@ -166,11 +166,6 @@ export function App() {
         <div className="space-viewport" onWheel={onWheel}>
           <AnimatePresence initial={false} mode="popLayout" custom={dir}>
             <SpaceSlide key={activeSpace.id} spaceKey={activeSpace.id} dir={dir}>
-              <SpaceHeader
-                space={activeSpace}
-                renaming={renamingSpace === activeSpace.id}
-                setRenaming={(v) => setRenamingSpace(v ? activeSpace.id : null)}
-              />
               <nav
                 className="trails"
                 aria-label={`Trails in ${activeSpace.name}`}
@@ -211,7 +206,13 @@ export function App() {
           </AnimatePresence>
         </div>
 
-        <SpaceBar spaces={s.spaces} activeId={activeSpace.id} start={<DownloadsButton items={s.downloads} />} />
+        <SpaceBar
+          spaces={s.spaces}
+          activeId={activeSpace.id}
+          start={<DownloadsButton items={s.downloads} />}
+          renamingId={renamingSpace}
+          setRenamingId={setRenamingSpace}
+        />
 
         <AnimatePresence>
           {toast && (
