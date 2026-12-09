@@ -13,7 +13,7 @@ import {
 } from 'electron'
 import { join } from 'node:path'
 import { normalizeSettings, SEARCH_ENGINES, SIDEBAR_MAX, SIDEBAR_MIN, type Settings } from '../shared/settings'
-import type { CloseMode, Snapshot, UiCommand } from '../shared/types'
+import type { CloseMode, PeekBackdrop, Snapshot, UiCommand } from '../shared/types'
 import { resolveInput as resolveRaw } from '../shared/url'
 import { decideNavigation } from './detour'
 import { AdBlock } from './adblock'
@@ -55,6 +55,11 @@ let adblock: AdBlock
 let sidebarVisible = true
 /** Hidden sidebar shown floating over the page while the pointer is on it. */
 let peeking = false
+/** The peek card is drawn and lifted above the page (the renderer asks once it has painted). */
+let peekRaised = false
+/** The floating sidebar keeps its own width, whatever the docked one is. */
+const PEEK_W = 260
+const PEEK_MARGIN = 8
 
 function resolveInput(input: string): string {
   return resolveRaw(input, SEARCH_ENGINES[settings.searchEngine].url)
@@ -173,7 +178,8 @@ function pageRect() {
 function layout(): void {
   const { width, height } = win.getContentBounds()
   // While peeking, the sidebar floats above the page but must not cover it.
-  sidebar.setBounds(peeking ? { x: 0, y: 0, width: settings.sidebarWidth + 24, height } : { x: 0, y: 0, width, height })
+  // Room beside the card for its shadow.
+  sidebar.setBounds(peekRaised ? { x: 0, y: 0, width: PEEK_W + PEEK_MARGIN + 32, height } : { x: 0, y: 0, width, height })
   palette?.setBounds({ x: 0, y: 0, width, height })
   settingsView?.setBounds({ x: 0, y: 0, width, height })
   const r = pageRect()
@@ -705,7 +711,7 @@ const tabHost = {
 /** The traffic lights live in the sidebar's top bar; with no sidebar they'd float over the page. */
 function syncWindowButtons(): void {
   if (process.platform !== 'darwin') return
-  const show = sidebarVisible || peeking
+  const show = sidebarVisible || peekRaised
   win.setWindowButtonVisibility(show)
   // macOS puts the buttons back at their default spot when they reappear.
   if (show) win.setWindowButtonPosition(TRAFFIC_LIGHTS)
@@ -714,10 +720,13 @@ function syncWindowButtons(): void {
 function setPeek(on: boolean): void {
   if (sidebarVisible || peeking === on) return
   peeking = on
+  // Showing waits for raisePeek(): the renderer lifts the card once it has
+  // painted it, so the page never sees a frame of the docked layout on top.
+  if (!on && peekRaised) {
+    peekRaised = false
+    win.contentView.addChildView(sidebar, 0)
+  }
   syncWindowButtons()
-  // Re-adding moves a view to the top; index 0 sends it back underneath.
-  if (on) win.contentView.addChildView(sidebar)
-  else win.contentView.addChildView(sidebar, 0)
   layout()
   changed()
 }
@@ -809,6 +818,42 @@ const actions = {
     actions.setSidebarWidth(raw)
   },
   peekSidebar: (on: boolean) => setPeek(on),
+  /**
+   * A small, blurred-to-be copy of the page behind where the card will float:
+   * the card is a separate view, so CSS can't blur the page through it.
+   */
+  async peekBackdrop(): Promise<PeekBackdrop | null> {
+    const view = attached ? pages.get(attached) : undefined
+    if (!peeking || !view || view.webContents.isDestroyed()) return null
+    const r = pageRect()
+    const { height } = win.getContentBounds()
+    const pad = 32
+    const x0 = Math.max(r.x, PEEK_MARGIN - pad)
+    const y0 = Math.max(r.y, PEEK_MARGIN - pad)
+    const x1 = Math.min(r.x + r.width, PEEK_MARGIN + PEEK_W + pad)
+    const y1 = Math.min(r.y + r.height, height - PEEK_MARGIN + pad)
+    if (x1 - x0 < 8 || y1 - y0 < 8) return null
+    try {
+      // A page that isn't painting (loading, occluded) may never answer: don't hold the card.
+      const img = await Promise.race([
+        view.webContents.capturePage({ x: x0 - r.x, y: y0 - r.y, width: x1 - x0, height: y1 - y0 }),
+        new Promise<null>((r) => setTimeout(() => r(null), 150))
+      ])
+      if (!img || img.isEmpty()) return null
+      const small = img.resize({ width: Math.max(8, Math.round((x1 - x0) / 4)), quality: 'good' })
+      return { url: 'data:image/jpeg;base64,' + small.toJPEG(70).toString('base64'), x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+    } catch {
+      return null
+    }
+  },
+  /** The renderer has painted the card's starting state: lift it over the page. */
+  raisePeek() {
+    if (!peeking || peekRaised || sidebarVisible) return
+    peekRaised = true
+    win.contentView.addChildView(sidebar)
+    layout()
+    syncWindowButtons()
+  },
   submitTrail(trailId: string, input: string) {
     const url = resolveInput(input)
     if (!url || !engine.trails.has(trailId)) return
@@ -898,6 +943,7 @@ const actions = {
     if (peeking) {
       // Pinning a peeking sidebar: it's already on top; put it back underneath.
       peeking = false
+      peekRaised = false
       win.contentView.addChildView(sidebar, 0)
     }
     const from = edgeX ?? pageRect().x

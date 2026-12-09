@@ -85,6 +85,15 @@ export interface SearchHit {
   score: number
 }
 
+/** A downscaled shot of the page behind the peek card, in window coordinates. */
+export interface PeekBackdrop {
+  url: string
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export interface Snapshot {
   spaces: Space[]
   activeSpaceId: string
@@ -188,6 +197,8 @@ export interface CooperApi {
   /** The sidebar-edge hint beside the pointer at `y`, or hidden with null. */
   resizeTip(y: number | null): void
   peekSidebar(on: boolean): Promise<void>
+  peekBackdrop(): Promise<PeekBackdrop | null>
+  raisePeek(): Promise<void>
   ready(): Promise<Snapshot>
   onState(cb: (s: Snapshot) => void): () => void
   onCommand(cb: (c: UiCommand) => void): () => void

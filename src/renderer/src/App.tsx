@@ -1,11 +1,15 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Snapshot, TrailNode, TrailWithNodes } from '../../shared/types'
+import type { PeekBackdrop, Snapshot, TrailNode, TrailWithNodes } from '../../shared/types'
 import { dateBucket } from '../../shared/dates'
 import { SIDEBAR_MAX, SIDEBAR_MIN } from '../../shared/settings'
 import { siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
 import { SpaceBar, SpaceSlide, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
+
+/** Must match main's PEEK_W / PEEK_MARGIN. */
+const PEEK_W = 260
+const PEEK_MARGIN = 8
 
 const api = window.cooper
 const ease = [0.23, 1, 0.32, 1] as const
@@ -83,15 +87,63 @@ export function App() {
   })
 
   // Peek mode paints the sidebar as a floating card; the body goes see-through.
-  // 'closing' plays the exit before main drops the card back under the page.
-  const [peekClosing, setPeekClosing] = useState(false)
+  // 'pre': painted at its starting point while still under the page; 'open':
+  // lifted over the page and sliding in; 'closing': sliding out before main
+  // drops it back under.
+  const [peekPhase, setPeekPhase] = useState<'pre' | 'open' | 'closing'>('pre')
+  const [backdrop, setBackdrop] = useState<PeekBackdrop | null>(null)
   useLayoutEffect(() => {
     const root = document.documentElement
-    if (s?.peeking) root.setAttribute('data-peek', peekClosing ? 'closing' : '')
+    if (s?.peeking) root.setAttribute('data-peek', peekPhase)
     else root.removeAttribute('data-peek')
-  }, [s?.peeking, peekClosing])
+  }, [s?.peeking, peekPhase])
   useEffect(() => {
-    if (!s?.peeking) setPeekClosing(false)
+    if (!s?.peeking) {
+      setPeekPhase('pre')
+      setBackdrop(null)
+      return
+    }
+    let live = true
+    void (async () => {
+      const shot = await api.peekBackdrop()
+      if (!live) return
+      if (shot) {
+        // Decoded before the card is lifted, so it never pops in.
+        const img = new Image()
+        img.src = shot.url
+        await img.decode().catch(() => {})
+        if (!live) return
+        setBackdrop(shot)
+      }
+      // Two frames: the starting state is on screen in this view. (rAF can
+      // stall while the view is covered, so a timer backs it up.)
+      await new Promise((r) => {
+        requestAnimationFrame(() => requestAnimationFrame(r))
+        setTimeout(r, 50)
+      })
+      if (!live) return
+      await api.raisePeek()
+      if (live) setPeekPhase('open')
+    })()
+    return () => {
+      live = false
+    }
+  }, [s?.peeking])
+
+  // While peeking this view is just the card and its margins: being anywhere
+  // in it (the pointer starts in the left margin) counts as being on the card.
+  const peekHover = useRef({ keep: () => {}, end: () => {} })
+  useEffect(() => {
+    if (!s?.peeking) return
+    const root = document.documentElement
+    const enter = () => peekHover.current.keep()
+    const leave = () => peekHover.current.end()
+    root.addEventListener('mouseenter', enter)
+    root.addEventListener('mouseleave', leave)
+    return () => {
+      root.removeEventListener('mouseenter', enter)
+      root.removeEventListener('mouseleave', leave)
+    }
   }, [s?.peeking])
 
   // With the sidebar hidden, its contents go invisible: wait out the page's
@@ -127,15 +179,19 @@ export function App() {
     peekTimer.current = setTimeout(() => {
       // An open menu or popover inside the card keeps it out.
       if (document.querySelector('.space-menu, .downloads-pop')) return endPeekSoon()
-      setPeekClosing(true)
+      setPeekPhase('closing')
       const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
       peekTimer.current = setTimeout(() => api.peekSidebar(false), reduce ? 0 : 160)
     }, 300)
   }
   const keepPeek = () => {
     clearPeekTimer()
-    setPeekClosing(false)
+    setPeekPhase((p) => (p === 'closing' ? 'open' : p))
   }
+
+  peekHover.current = { keep: keepPeek, end: endPeekSoon }
+
+  const sidebarW = s.peeking ? PEEK_W : (edgeDrag?.width ?? s.sidebarWidth)
 
   const ctx: TreeCtx = {
     s,
@@ -174,13 +230,26 @@ export function App() {
       )}
       <div
         className="sidebar"
-        style={{ width: edgeDrag?.width ?? s.sidebarWidth, '--sidebar-w': `${edgeDrag?.width ?? s.sidebarWidth}px` } as React.CSSProperties}
+        style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSProperties}
         data-collapsing={edgeDrag?.collapsing || undefined}
         data-hidden={!s.sidebarVisible || undefined}
         data-contents-hidden={contentsHidden || undefined}
-        onMouseEnter={s.peeking ? keepPeek : undefined}
-        onMouseLeave={s.peeking ? endPeekSoon : undefined}
       >
+        {s.peeking && backdrop && (
+          // The page behind the card, blurred: positioned in window space
+          // (the card's corner sits at PEEK_MARGIN, PEEK_MARGIN).
+          <img
+            className="peek-backdrop"
+            src={backdrop.url}
+            alt=""
+            style={{
+              left: backdrop.x - PEEK_MARGIN,
+              top: backdrop.y - PEEK_MARGIN,
+              width: backdrop.width,
+              height: backdrop.height
+            }}
+          />
+        )}
         {s.sidebarVisible && <ResizeHandle width={s.sidebarWidth} onDrag={setEdgeDrag} />}
         <header className="topbar">
           <IconButton label="Toggle sidebar (⌘S)" onClick={() => api.toggleSidebar()}>
