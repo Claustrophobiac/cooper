@@ -10,10 +10,11 @@ export function spaceLetter(space: Space): string {
 }
 
 /** The row of spaces at the bottom of the sidebar. */
-export function SpaceBar({ spaces, activeId }: { spaces: Space[]; activeId: string }) {
+export function SpaceBar({ spaces, activeId, start }: { spaces: Space[]; activeId: string; start?: React.ReactNode }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   return (
     <footer className="spacebar">
+      {start}
       <div className="spacebar-spaces" role="tablist" aria-label="Spaces">
         {spaces.map((sp, i) => {
           const active = sp.id === activeId

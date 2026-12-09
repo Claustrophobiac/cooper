@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { Snapshot, TrailNode, TrailWithNodes } from '../../shared/types'
 import { dateBucket } from '../../shared/dates'
 import { siteLabel } from '../../shared/url'
-import { DownloadsTray } from './Downloads'
+import { DownloadsButton } from './Downloads'
 import { SpaceBar, SpaceHeader, SpaceSlide, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 const api = window.cooper
@@ -207,8 +207,7 @@ export function App() {
           </AnimatePresence>
         </div>
 
-        <DownloadsTray items={s.downloads} />
-        <SpaceBar spaces={s.spaces} activeId={activeSpace.id} />
+        <SpaceBar spaces={s.spaces} activeId={activeSpace.id} start={<DownloadsButton items={s.downloads} />} />
 
         <AnimatePresence>
           {toast && (

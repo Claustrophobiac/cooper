@@ -706,15 +706,64 @@ kbd {
   }
 }
 
-/* ── downloads tray ── */
-.downloads {
+/* ── downloads: button at the bottom-left, list pops up above it ── */
+.downloads-anchor {
+  position: relative;
   flex-shrink: 0;
-  overflow: hidden;
 }
-.downloads-inner {
-  margin: 0 8px;
-  padding: 4px 0;
-  border-top: 1px solid var(--active);
+.downloads-btn {
+  position: relative;
+}
+.downloads-btn[data-active] {
+  color: var(--focus);
+}
+.downloads-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  rotate: -90deg;
+  pointer-events: none;
+}
+.downloads-ring circle {
+  fill: none;
+  stroke-width: 1.5;
+  stroke: var(--active);
+}
+.downloads-ring circle + circle {
+  stroke: var(--focus);
+  stroke-linecap: round;
+  transition: stroke-dasharray 250ms linear;
+}
+.downloads-pop {
+  position: absolute;
+  left: -4px;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  width: 264px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow:
+    0 0 0 1px var(--active),
+    0 10px 30px -8px rgb(0 0 0 / 0.35);
+  transform-origin: bottom left;
+}
+.downloads-head {
+  padding: 4px 6px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.downloads-empty {
+  margin: 0;
+  padding: 10px 6px 12px;
+  color: var(--muted);
+}
+.downloads-list {
+  max-height: 320px;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 .download-row {
   height: auto;
