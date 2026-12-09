@@ -309,11 +309,15 @@ function rubber(over: number): number {
  */
 function ResizeHandle({ width, onDrag }: { width: number; onDrag: (d: EdgeDrag | null) => void }) {
   const tip = useRef<HTMLSpanElement>(null)
+  const line = useRef<HTMLSpanElement>(null)
   return (
     <div
       className="resize-handle"
-      // The hint rides alongside the pointer.
-      onPointerMove={(e) => tip.current?.style.setProperty('top', `${e.clientY}px`)}
+      // The line and the hint ride along with the pointer.
+      onPointerMove={(e) => {
+        tip.current?.style.setProperty('top', `${e.clientY}px`)
+        line.current?.style.setProperty('transform', `translateY(${e.clientY}px)`)
+      }}
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize sidebar"
@@ -359,6 +363,7 @@ function ResizeHandle({ width, onDrag }: { width: number; onDrag: (d: EdgeDrag |
       }}
       onDoubleClick={() => api.setSidebarWidth(280)}
     >
+      <span ref={line} className="resize-line" aria-hidden />
       <span ref={tip} className="resize-tip" aria-hidden>
         Drag to resize sidebar
       </span>

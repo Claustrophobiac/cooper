@@ -746,19 +746,21 @@ kbd {
   cursor: col-resize;
   z-index: 2;
 }
-/* A 2px line on the edge: fades in after a beat on hover (so passing over
-   doesn't flash it), instantly while dragging. */
-.resize-handle::after {
-  content: '';
+/* A short 2px line beside the pointer, fading out at both ends: fades in
+   after a beat on hover (so passing over doesn't flash it), instantly while
+   dragging. */
+.resize-line {
   position: absolute;
-  top: 8px;
-  bottom: 8px;
+  top: -80px;
   right: 1px;
   width: 2px;
+  height: 160px;
   border-radius: 1px;
-  background: var(--faint);
+  color: var(--faint);
+  background: linear-gradient(transparent, currentColor 35%, currentColor 65%, transparent);
   opacity: 0;
-  transition: opacity 150ms ease, background-color 150ms ease;
+  pointer-events: none;
+  transition: opacity 150ms ease, color 150ms ease;
 }
 /* The hint sits on the sidebar side of the line: the page view covers
    everything to its right. */
@@ -786,7 +788,7 @@ kbd {
     transform 125ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 @media (hover: hover) and (pointer: fine) {
-  .resize-handle:hover::after {
+  .resize-handle:hover .resize-line {
     opacity: 1;
     transition-delay: 150ms;
   }
@@ -797,9 +799,9 @@ kbd {
     transition-delay: 500ms;
   }
 }
-.resize-handle[data-dragging]::after {
+.resize-handle[data-dragging] .resize-line {
   opacity: 1;
-  background: var(--focus);
+  color: var(--focus);
   transition-delay: 0ms;
 }
 /* Gone the moment a drag starts. */
@@ -821,7 +823,7 @@ kbd {
   opacity: 0.4;
 }
 @media (prefers-reduced-motion: reduce) {
-  .resize-handle::after,
+  .resize-line,
   .sidebar > :not(.resize-handle) {
     transition: none;
   }
