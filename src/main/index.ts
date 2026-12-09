@@ -18,6 +18,7 @@ import { decideNavigation } from './detour'
 import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
 import { Extensions } from './extensions'
+import { peekPage } from './peek'
 import { searchNodes } from './search'
 import { Store } from './store'
 import { SPACE_HUES, TrailEngine } from './trails'
@@ -247,11 +248,30 @@ function createPage(nodeId: string): WebContentsView {
     if (!parent) return { action: 'deny' }
     // ⌘-click / middle-click arrive as background-tab: branch quietly.
     const child = engine.addNode(parent.trailId, parent.id, url, { focus: false })
-    if (disposition === 'background-tab') changed()
-    else showNode(child.id)
+    if (disposition === 'background-tab') {
+      peekTitle(child.id)
+      changed()
+    } else showNode(child.id)
     return { action: 'deny' }
   })
   return view
+}
+
+/**
+ * A page opened in the background isn't loaded, so fetch just its head for
+ * a real title and icon. Skipped if the page loads (and names itself) first.
+ */
+function peekTitle(nodeId: string): void {
+  const node = engine.node(nodeId)
+  if (!node || node.title) return
+  const url = node.url
+  const partition = partitionFor(nodeId)
+  void peekPage(partition ? session.fromPartition(partition) : session.defaultSession, url).then((head) => {
+    const n = engine.node(nodeId)
+    if (!head?.title || !n || n.title || n.url !== url || pages.has(nodeId)) return
+    engine.updateNode(nodeId, { title: head.title, favicon: n.favicon ?? head.icon })
+    changed()
+  })
 }
 
 /** Every committed main-frame navigation decides where the trail goes. */
@@ -575,7 +595,7 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
         click: () => {
           const parent = parentId && engine.node(parentId)
           if (parent) {
-            engine.addNode(parent.trailId, parent.id, p.linkURL, { focus: false })
+            peekTitle(engine.addNode(parent.trailId, parent.id, p.linkURL, { focus: false }).id)
             changed()
           }
         }
@@ -1155,6 +1175,8 @@ app.whenReady().then(() => {
   sidebar.webContents.once('did-finish-load', async () => {
     await extensionsReady
     showCurrent()
+    // Rows opened in the background before titles were peeked: name them now.
+    for (const n of engine.nodes.values()) if (!n.title) peekTitle(n.id)
     for (const url of pendingUrls.splice(0)) openExternal(url)
     if (!engine.currentTrail) newTrail()
   })

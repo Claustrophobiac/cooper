@@ -27,7 +27,7 @@ npm run typecheck
 |---|---|
 | `+` / ⌘T | New trail. The empty row is the address bar |
 | Click a link | Adds a child node and continues there |
-| ⌘-click / middle-click | Adds a child node in the background |
+| ⌘-click / middle-click | Adds a child node in the background. It stays unloaded, but its title and icon are fetched right away |
 | ⌘[ / ⌘] | Back to the parent / forward to the most recent child. Never deletes |
 | Back, then click elsewhere | Creates a sibling branch |
 | ⌘L | Changes the current node's page in place |
