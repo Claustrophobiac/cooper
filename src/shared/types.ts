@@ -117,6 +117,7 @@ export type UiCommand =
   | { type: 'settings-open' }
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-open' }
+  | { type: 'tip-show' }
 
 export interface CooperApi {
   newTrail(): Promise<void>
@@ -184,6 +185,8 @@ export interface CooperApi {
   endSidebarResize(raw: number): Promise<void>
   /** Live drag: moves only the page edge. */
   resizeLive(x: number): void
+  /** The sidebar-edge hint beside the pointer at `y`, or hidden with null. */
+  resizeTip(y: number | null): void
   peekSidebar(on: boolean): Promise<void>
   ready(): Promise<Snapshot>
   onState(cb: (s: Snapshot) => void): () => void

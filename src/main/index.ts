@@ -44,6 +44,7 @@ let findBar: WebContentsView
 let findOpen = false
 /** ⌘, settings: a full-window transparent view, like the palette. */
 let settingsView: WebContentsView
+let tipView: WebContentsView
 let settingsOpen = false
 let engine: TrailEngine
 let store: Store
@@ -1033,6 +1034,22 @@ ipcMain.on('cooper:resize', (e, x: number) => {
   layout()
 })
 
+// The sidebar-edge hint lives in its own view so it can sit over the page.
+let tipOpen = false
+ipcMain.on('cooper:tip', (e, y: number | null) => {
+  if (e.sender !== sidebar.webContents) return
+  if (typeof y !== 'number' || !sidebarVisible) {
+    if (tipOpen) win.contentView.removeChildView(tipView)
+    tipOpen = false
+    return
+  }
+  tipView.setBounds({ x: pageRect().x + 6, y: Math.round(y) - 24, width: 200, height: 48 })
+  if (tipOpen) return
+  tipOpen = true
+  win.contentView.addChildView(tipView)
+  tipView.webContents.send('command', { type: 'tip-show' } satisfies UiCommand)
+})
+
 ipcMain.on('cooper:scroll', (e, y: number) => {
   const meta = metaOf.get(e.sender)
   if (!meta || typeof y !== 'number') return
@@ -1241,6 +1258,7 @@ app.whenReady().then(() => {
   palette.webContents.on('blur', closePalette)
   findBar = overlayView('find')
   settingsView = overlayView('settings')
+  tipView = overlayView('tip')
 
   win.on('resize', layout)
   win.on('closed', () => app.quit())

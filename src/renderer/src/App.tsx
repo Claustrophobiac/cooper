@@ -308,14 +308,33 @@ function rubber(over: number): number {
  * settles (main animates the snap-back or the collapse). Double-click resets.
  */
 function ResizeHandle({ width, onDrag }: { width: number; onDrag: (d: EdgeDrag | null) => void }) {
-  const tip = useRef<HTMLSpanElement>(null)
   const line = useRef<HTMLSpanElement>(null)
+  // The hint waits for the pointer to settle, then rides along with it.
+  const tipTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const tipShown = useRef(false)
+  const tipY = useRef(0)
+  const hideTip = () => {
+    if (tipTimer.current) clearTimeout(tipTimer.current)
+    tipTimer.current = null
+    if (tipShown.current) api.resizeTip(null)
+    tipShown.current = false
+  }
+  useEffect(() => hideTip, [])
   return (
     <div
       className="resize-handle"
-      // The line and the hint ride along with the pointer.
+      onPointerEnter={(e) => {
+        tipY.current = e.clientY
+        if (e.buttons) return
+        tipTimer.current = setTimeout(() => {
+          tipShown.current = true
+          api.resizeTip(tipY.current)
+        }, 500)
+      }}
+      onPointerLeave={hideTip}
       onPointerMove={(e) => {
-        tip.current?.style.setProperty('top', `${e.clientY}px`)
+        tipY.current = e.clientY
+        if (tipShown.current) api.resizeTip(e.clientY)
         line.current?.style.setProperty('transform', `translateY(${e.clientY}px)`)
       }}
       role="separator"
@@ -327,6 +346,7 @@ function ResizeHandle({ width, onDrag }: { width: number; onDrag: (d: EdgeDrag |
       onPointerDown={(e) => {
         if (e.button !== 0) return
         e.preventDefault()
+        hideTip()
         const startX = e.clientX
         const el = e.currentTarget
         el.setPointerCapture(e.pointerId)
@@ -364,9 +384,6 @@ function ResizeHandle({ width, onDrag }: { width: number; onDrag: (d: EdgeDrag |
       onDoubleClick={() => api.setSidebarWidth(280)}
     >
       <span ref={line} className="resize-line" aria-hidden />
-      <span ref={tip} className="resize-tip" aria-hidden>
-        Drag to resize sidebar
-      </span>
     </div>
   )
 }

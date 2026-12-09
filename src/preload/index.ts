@@ -53,6 +53,7 @@ const api: CooperApi = {
   setSidebarWidth: call('setSidebarWidth'),
   endSidebarResize: call('endSidebarResize'),
   resizeLive: (x: number) => ipcRenderer.send('cooper:resize', x),
+  resizeTip: (y: number | null) => ipcRenderer.send('cooper:tip', y),
   peekSidebar: call('peekSidebar'),
   ready: call('ready') as () => Promise<Snapshot>,
   onState(cb) {

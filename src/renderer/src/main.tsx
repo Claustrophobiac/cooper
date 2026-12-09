@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { FindBar } from './Find'
 import { Palette } from './Palette'
+import { ResizeTip } from './ResizeTip'
 import { SettingsView } from './SettingsView'
 import './styles.css'
 
@@ -11,7 +12,8 @@ const view = location.hash.slice(1)
 const overlays: Record<string, () => ReactNode> = {
   palette: () => <Palette />,
   find: () => <FindBar />,
-  settings: () => <SettingsView />
+  settings: () => <SettingsView />,
+  tip: () => <ResizeTip />
 }
 if (overlays[view]) document.documentElement.dataset.view = 'overlay'
 
