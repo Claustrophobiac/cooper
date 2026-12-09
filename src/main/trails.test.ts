@@ -259,3 +259,88 @@ describe('TrailEngine', () => {
     })
   })
 })
+
+describe('trail order', () => {
+  it('lists trails newest first and using one does not move it', () => {
+    const { e, trail: first } = setup()
+    const a = e.addNode(first.id, null, 'https://a.com', { focus: true })
+    const second = e.createTrail(e.activeSpaceId!)
+    e.addNode(second.id, null, 'https://b.com', { focus: true })
+    e.select(a.id)
+    expect(e.trailsInSpace(e.activeSpaceId!).map((t) => t.id)).toEqual([second.id, first.id])
+  })
+
+  it('after closing a trail, falls back to the most recently used one', () => {
+    const { e, trail: first } = setup()
+    const a = e.addNode(first.id, null, 'https://a.com', { focus: true })
+    const second = e.createTrail(e.activeSpaceId!)
+    e.addNode(second.id, null, 'https://b.com', { focus: true })
+    const third = e.createTrail(e.activeSpaceId!)
+    e.addNode(third.id, null, 'https://c.com', { focus: true })
+    e.select(a.id)
+    e.select(e.children(null, third.id)[0].id)
+    e.closeTrail(third.id)
+    expect(e.currentTrailId).toBe(first.id)
+  })
+})
+
+describe('moving pages', () => {
+  function twoTrails() {
+    const { e, google, tea, matcha, sencha, trail } = teaTrail()
+    const other = e.createTrail(e.activeSpaceId!)
+    const coffee = e.addNode(other.id, null, 'https://en.wikipedia.org/wiki/Coffee', { focus: true })
+    return { e, trail, google, tea, matcha, sencha, other, coffee }
+  }
+
+  it('moves a page and its branch under a page in another trail', () => {
+    const { e, trail, google, tea, matcha, sencha, other, coffee } = twoTrails()
+    expect(e.moveNode(tea.id, coffee.id)).toBe(true)
+    expect(e.node(tea.id)).toMatchObject({ parentId: coffee.id, trailId: other.id })
+    expect(e.node(matcha.id)?.trailId).toBe(other.id)
+    expect(e.node(sencha.id)?.trailId).toBe(other.id)
+    expect(e.trailNodes(trail.id).map((n) => n.id)).toEqual([google.id])
+  })
+
+  it('moves within a trail', () => {
+    const { e, google, tea, sencha } = teaTrail()
+    e.moveNode(sencha.id, tea.id)
+    expect(e.node(sencha.id)?.parentId).toBe(tea.id)
+    e.moveNode(sencha.id, google.id)
+    expect(e.node(sencha.id)?.parentId).toBe(google.id)
+  })
+
+  it('refuses to move a page under itself or its own branch', () => {
+    const { e, tea, sencha } = teaTrail()
+    expect(e.moveNode(tea.id, sencha.id)).toBe(false)
+    expect(e.moveNode(tea.id, tea.id)).toBe(false)
+    expect(e.node(tea.id)?.parentId).not.toBe(sencha.id)
+  })
+
+  it('moving the page on screen keeps it on screen in its new trail', () => {
+    const { e, trail, google, sencha, other, coffee } = twoTrails()
+    e.select(sencha.id)
+    e.moveNode(sencha.id, coffee.id)
+    expect(e.currentTrailId).toBe(other.id)
+    expect(e.currentNode?.id).toBe(sencha.id)
+    expect(e.trails.get(trail.id)?.currentNodeId).not.toBe(sencha.id)
+    expect(e.node(e.trails.get(trail.id)!.currentNodeId!)).toBeDefined()
+    void google
+  })
+
+  it('a page dropped on no page becomes its own trail', () => {
+    const { e, trail, tea, matcha } = teaTrail()
+    expect(e.moveNode(tea.id, null)).toBe(true)
+    const t = e.trails.get(e.node(tea.id)!.trailId)!
+    expect(t.id).not.toBe(trail.id)
+    expect(e.node(tea.id)?.parentId).toBeNull()
+    expect(e.node(matcha.id)?.trailId).toBe(t.id)
+    expect(t.title).toBe(tea.title)
+  })
+
+  it('moving the last pages out of a trail removes the empty trail', () => {
+    const { e, trail, google, coffee } = twoTrails()
+    e.moveNode(google.id, coffee.id)
+    expect(e.trails.has(trail.id)).toBe(false)
+    expect(e.drainChanges().deletedTrailIds).toContain(trail.id)
+  })
+})

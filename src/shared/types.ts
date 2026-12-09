@@ -122,6 +122,8 @@ export interface CooperApi {
   selectNode(nodeId: string): Promise<void>
   navigateNode(nodeId: string, input: string): Promise<void>
   closeNode(nodeId: string, mode: CloseMode): Promise<void>
+  /** Drag and drop: under another page, or `null` for a new trail. */
+  moveNode(nodeId: string, parentId: string | null): Promise<void>
   /** Middle-click: unload the page (goes to the trail's top page if it is on screen). */
   unloadNode(nodeId: string): Promise<void>
   closeTrail(trailId: string): Promise<void>

@@ -736,6 +736,10 @@ const actions = {
   selectNode(nodeId: string) {
     showNode(nodeId)
   },
+  /** Drag and drop: move a page and its branch under another page, or out into a new trail. */
+  moveNode(nodeId: string, parentId: string | null) {
+    if (engine.moveNode(nodeId, parentId)) showCurrent()
+  },
   /**
    * Middle-click: frees the page's memory; it reloads when next opened. If it
    * is the page on screen, go to its trail's top page first.

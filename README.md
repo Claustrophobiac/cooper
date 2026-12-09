@@ -33,6 +33,7 @@ npm run typecheck
 | ⌘L | Changes the current node's page in place |
 | ⌘W / × | Closes the page; its oldest child takes its place, so closing a trail's top page keeps the trail |
 | ⌥⌘W / ⌥-click × | Closes the page and its whole branch |
+| Drag a page onto another page | Moves it, with its branch, under that page, in any trail. Drop it in the empty space below the trails for a new trail |
 | Middle-click a page in the sidebar | Unloads it to free memory (goes to the trail's top page if it was on screen) |
 | ⇧⌘T / toast "Undo" | Reopens the last closed page or trail |
 | Double-click a trail title | Renames it. Clear the name to go back to auto-naming |
@@ -69,6 +70,6 @@ The window is an Electron `BaseWindow`. The sidebar is one `WebContentsView`, an
 - [x] ⌘K search across every trail, date headers, auto-collapse inactive trails
 - [x] Find in page, downloads, zoom, settings, sidebar resize + peek, scroll restore
 - [x] Ad and tracker blocking (Ghostery), Chrome Web Store extensions in every space (Bitwarden works; 1Password needs native messaging, not supported)
-- Later: drag nodes between trails, split view, auto-update, Windows/Linux builds, sync
+- Later: split view, auto-update, Windows/Linux builds, sync
 
 MIT licensed.

@@ -234,6 +234,28 @@ button {
 .trail-wrap + .trail-wrap {
   margin-top: 6px;
 }
+/* Drag a page: onto a page to move it under that page, or onto the open list
+   space for a new trail. */
+.node-row[data-drop] {
+  background: var(--hover);
+  outline: 1.5px dashed var(--focus);
+  outline-offset: -1px;
+}
+.trails[data-drop]::after {
+  content: 'Drop here for a new trail';
+  display: block;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1.5px dashed var(--focus);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.trails:has(.node-row[data-drop])::after {
+  display: none;
+}
+
 .trails .trail > div {
   overflow: hidden;
 }

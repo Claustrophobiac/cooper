@@ -14,6 +14,7 @@ const api: CooperApi = {
   navigateNode: call('navigateNode'),
   closeNode: call('closeNode'),
   unloadNode: call('unloadNode'),
+  moveNode: call('moveNode'),
   closeTrail: call('closeTrail'),
   renameTrail: call('renameTrail'),
   toggleTrail: call('toggleTrail'),

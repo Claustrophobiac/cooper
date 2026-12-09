@@ -111,7 +111,15 @@ export class TrailEngine {
   trailsInSpace(spaceId: string): Trail[] {
     return [...this.trails.values()]
       .filter((t) => t.spaceId === spaceId)
-      .sort((a, b) => b.lastUsedAt - a.lastUsedAt)
+      .sort((a, b) => b.createdAt - a.createdAt)
+  }
+
+  /** The trail you used most recently in a space, to land on after one goes. */
+  recentTrail(spaceId: string): Trail | undefined {
+    return this.trailsInSpace(spaceId).reduce<Trail | undefined>(
+      (best, t) => (!best || t.lastUsedAt > best.lastUsedAt ? t : best),
+      undefined
+    )
   }
 
   /** All node ids in the subtree rooted at nodeId, including it. */
@@ -194,7 +202,7 @@ export class TrailEngine {
     if (!space) return
     this.activeSpaceId = spaceId
     const remembered = space.currentTrailId ? this.trails.get(space.currentTrailId) : undefined
-    this.currentTrailId = remembered?.spaceId === spaceId ? remembered.id : (this.trailsInSpace(spaceId)[0]?.id ?? null)
+    this.currentTrailId = remembered?.spaceId === spaceId ? remembered.id : (this.recentTrail(spaceId)?.id ?? null)
   }
 
   /** Moves a trail to another space. You stay where you are. */
@@ -208,11 +216,17 @@ export class TrailEngine {
     target.currentTrailId = trailId
     this.dirtySpaces.add(spaceId)
     if (this.currentTrailId === trailId) {
-      this.setCurrentTrail(this.trailsInSpace(from)[0]?.id ?? null, from)
+      this.setCurrentTrail(this.recentTrail(from)?.id ?? null, from)
     }
   }
 
   createTrail(spaceId: string): Trail {
+    const trail = this.makeTrail(spaceId)
+    this.setCurrentTrail(trail.id)
+    return trail
+  }
+
+  private makeTrail(spaceId: string): Trail {
     const t = this.now()
     const trail: Trail = {
       id: this.newId(),
@@ -226,7 +240,6 @@ export class TrailEngine {
     }
     this.trails.set(trail.id, trail)
     this.markTrail(trail)
-    this.setCurrentTrail(trail.id)
     return trail
   }
 
@@ -374,6 +387,58 @@ export class TrailEngine {
     for (const id of [...this.detours.keys()]) this.revertDetour(id)
   }
 
+  // ── moving ─────────────────────────────────────────────────
+
+  /**
+   * Drag and drop: moves a page and its branch under `parentId`, in any trail
+   * of the same space. `null` makes it the top page of a new trail. A trail
+   * left with no pages goes. The page on screen stays on screen. Returns
+   * false when the move is impossible or changes nothing.
+   */
+  moveNode(nodeId: string, parentId: string | null): boolean {
+    const node = this.nodes.get(nodeId)
+    const source = node && this.trails.get(node.trailId)
+    if (!node || !source || parentId === node.parentId) return false
+    const branch = this.subtree(nodeId)
+    if (parentId && (branch.includes(parentId) || !this.nodes.has(parentId))) return false
+    if (!parentId && this.trailNodes(source.id).length === branch.length) return false
+
+    const target = parentId ? this.trails.get(this.nodes.get(parentId)!.trailId)! : this.makeTrail(source.spaceId)
+    const onScreen = this.currentTrailId === source.id && branch.includes(source.currentNodeId ?? '')
+    const movedCurrent = branch.includes(source.currentNodeId ?? '') ? source.currentNodeId : null
+
+    const oldParent = node.parentId
+    for (const id of branch) {
+      this.nodes.get(id)!.trailId = target.id
+      this.dirtyNodes.add(id)
+    }
+    node.parentId = parentId
+
+    if (target !== source) {
+      // The source trail falls back to where the page hung from.
+      if (movedCurrent) source.currentNodeId = oldParent ?? this.trailNodes(source.id).at(-1)?.id ?? null
+      if (movedCurrent && (onScreen || !target.currentNodeId)) target.currentNodeId = movedCurrent
+      if (!target.currentNodeId) target.currentNodeId = nodeId
+      this.markTrail(source)
+      this.markTrail(target)
+    }
+
+    for (const t of [source, target]) {
+      if (!t.customTitle) t.title = this.children(null, t.id)[0]?.title || t.title
+    }
+
+    if (!this.trailNodes(source.id).length) {
+      this.trails.delete(source.id)
+      this.dirtyTrails.delete(source.id)
+      this.deletedTrails.add(source.id)
+      if (this.currentTrailId === source.id && !onScreen) {
+        this.setCurrentTrail(this.recentTrail(source.spaceId)?.id ?? null, source.spaceId)
+      }
+    }
+    if (onScreen) this.setCurrentTrail(target.id)
+    return true
+  }
+
   // ── closing & undo ─────────────────────────────────────────
 
   /**
@@ -440,7 +505,7 @@ export class TrailEngine {
     this.deletedTrails.add(trailId)
     this.dirtyTrails.delete(trailId)
     if (this.currentTrailId === trailId) {
-      this.setCurrentTrail(this.trailsInSpace(trail.spaceId)[0]?.id ?? null, trail.spaceId)
+      this.setCurrentTrail(this.recentTrail(trail.spaceId)?.id ?? null, trail.spaceId)
     }
     this.pushRecord(record)
   }
