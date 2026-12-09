@@ -265,6 +265,7 @@ export class TrailEngine {
       url,
       title: '',
       favicon: null,
+      scrollY: 0,
       createdAt: t,
       lastVisitedAt: opts.focus ? t : 0
     }
@@ -294,7 +295,7 @@ export class TrailEngine {
     this.setCurrentTrail(trailId)
   }
 
-  updateNode(nodeId: string, patch: Partial<Pick<TrailNode, 'url' | 'title' | 'favicon'>>): void {
+  updateNode(nodeId: string, patch: Partial<Pick<TrailNode, 'url' | 'title' | 'favicon' | 'scrollY'>>): void {
     const node = this.nodes.get(nodeId)
     if (!node) return
     if (this.detours.has(nodeId)) {

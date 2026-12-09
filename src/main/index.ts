@@ -1,14 +1,17 @@
-import { app, BaseWindow, dialog, ipcMain, Menu, WebContentsView, type WebContents } from 'electron'
+import { app, BaseWindow, dialog, ipcMain, Menu, session, WebContentsView, type WebContents } from 'electron'
 import { join } from 'node:path'
+import { normalizeSettings, SEARCH_ENGINES, SIDEBAR_MAX, SIDEBAR_MIN, type Settings } from '../shared/settings'
 import type { Snapshot, UiCommand } from '../shared/types'
-import { resolveInput } from '../shared/url'
+import { resolveInput as resolveRaw } from '../shared/url'
 import { decideNavigation } from './detour'
+import { Downloads } from './downloads'
 import { searchNodes } from './search'
 import { Store } from './store'
 import { SPACE_HUES, TrailEngine } from './trails'
 
-const SIDEBAR_W = 280
 const INSET = 8
+/** Chromium zoom levels are log base 1.2 of the factor; we step through these. */
+const ZOOM_STEPS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
 /** Pages kept alive besides the visible one. Everything else unloads. */
 const WARM = 3
 /** A navigation this soon after a real click/keypress counts as the person's. */
@@ -19,9 +22,23 @@ let sidebar: WebContentsView
 /** ⌘K palette: a transparent view stacked above the page when open. */
 let palette: WebContentsView
 let paletteOpen = false
+/** ⌘F bar: a small transparent view over the page's top-right corner. */
+let findBar: WebContentsView
+let findOpen = false
+/** ⌘, settings: a full-window transparent view, like the palette. */
+let settingsView: WebContentsView
+let settingsOpen = false
 let engine: TrailEngine
 let store: Store
+let settings: Settings
+let downloads: Downloads
 let sidebarVisible = true
+/** Hidden sidebar shown floating over the page while the pointer is on it. */
+let peeking = false
+
+function resolveInput(input: string): string {
+  return resolveRaw(input, SEARCH_ENGINES[settings.searchEngine].url)
+}
 
 /** nodeId → live page. A node without a view is "unloaded". */
 const pages = new Map<string, WebContentsView>()
@@ -49,6 +66,11 @@ const metaOf = new WeakMap<WebContents, PageMeta>()
 let pendingSend = false
 let saveTimer: NodeJS.Timeout | null = null
 
+function scheduleSave(): void {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(flush, 250)
+}
+
 function changed(): void {
   if (!pendingSend) {
     pendingSend = true
@@ -57,8 +79,7 @@ function changed(): void {
       if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send('state', snapshot())
     })
   }
-  if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(flush, 250)
+  scheduleSave()
 }
 
 function flush(): void {
@@ -66,8 +87,8 @@ function flush(): void {
   store.save(engine.drainChanges(), engine.currentTrailId, engine.activeSpaceId)
 }
 
-function command(c: UiCommand): void {
-  sidebar.webContents.focus()
+function command(c: UiCommand, focus = true): void {
+  if (focus) sidebar.webContents.focus()
   sidebar.webContents.send('command', c)
 }
 
@@ -87,27 +108,63 @@ function snapshot(): Snapshot {
     canGoBack: !!back,
     canGoForward: !!fwd,
     canUndoClose: engine.canUndoClose,
-    sidebarVisible
+    sidebarVisible,
+    sidebarWidth: settings.sidebarWidth,
+    peeking,
+    downloads: downloads.list()
   }
 }
 
 // ── page views ───────────────────────────────────────────────
 
+function pageRect() {
+  const { width, height } = win.getContentBounds()
+  const x = sidebarVisible ? settings.sidebarWidth : INSET
+  return { x, y: INSET, width: Math.max(0, width - x - INSET), height: Math.max(0, height - INSET * 2) }
+}
+
 function layout(): void {
   const { width, height } = win.getContentBounds()
-  sidebar.setBounds({ x: 0, y: 0, width, height })
+  // While peeking, the sidebar floats above the page but must not cover it.
+  sidebar.setBounds(peeking ? { x: 0, y: 0, width: settings.sidebarWidth + 24, height } : { x: 0, y: 0, width, height })
   palette?.setBounds({ x: 0, y: 0, width, height })
+  settingsView?.setBounds({ x: 0, y: 0, width, height })
+  const r = pageRect()
+  findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
   const view = attached ? pages.get(attached) : undefined
-  if (!view) return
-  const x = sidebarVisible ? SIDEBAR_W : INSET
-  view.setBounds({ x, y: INSET, width: Math.max(0, width - x - INSET), height: Math.max(0, height - INSET * 2) })
+  view?.setBounds(r)
+}
+
+/** Overlay views (palette, find, settings) share one transparent setup. */
+function overlayView(hash: string): WebContentsView {
+  const v = new WebContentsView({
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
+  })
+  v.setBackgroundColor('#00000000')
+  loadUi(v, hash)
+  return v
 }
 
 /** Isolated spaces get their own cookies and storage. */
 function partitionFor(nodeId: string): string | undefined {
   const trail = engine.trails.get(engine.node(nodeId)?.trailId ?? '')
   const space = trail && engine.spaces.get(trail.spaceId)
-  return space?.isolated ? `persist:space-${space.id}` : undefined
+  if (!space?.isolated) return undefined
+  const partition = `persist:space-${space.id}`
+  downloads.hook(session.fromPartition(partition))
+  return partition
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return ''
+  }
+}
+
+function applyZoom(wc: WebContents, url: string): void {
+  wc.setZoomLevel(settings.zoom[hostOf(url)] ?? 0)
 }
 
 function createPage(nodeId: string): WebContentsView {
@@ -128,7 +185,17 @@ function createPage(nodeId: string): WebContentsView {
   wc.on('did-start-navigation', (_e, _url, isSameDocument, isMainFrame) => {
     if (isMainFrame && !isSameDocument) meta.pendingGesture = Date.now() - meta.lastGesture < GESTURE_MS
   })
-  wc.on('did-navigate', (_e, url) => onNavigate(meta, url))
+  wc.on('did-navigate', (_e, url) => {
+    applyZoom(wc, url)
+    onNavigate(meta, url)
+  })
+  wc.on('found-in-page', (_e, r) => {
+    if (findOpen && attached === meta.nodeId)
+      findBar.webContents.send('command', {
+        type: 'find-result',
+        result: { active: r.activeMatchOrdinal, total: r.matches }
+      } satisfies UiCommand)
+  })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
     // #hash and SPA route changes stay in the same node.
     if (!isMainFrame) return
@@ -191,7 +258,8 @@ function onNavigate(meta: PageMeta, url: string): void {
     toUrl: url,
     inDetour: engine.inDetour(node.id),
     userGesture: meta.pendingGesture,
-    replaced
+    replaced,
+    extraAuthHosts: settings.signInHosts
   })
   meta.pendingGesture = false
 
@@ -272,9 +340,11 @@ function showNode(nodeId: string): void {
     view = createPage(nodeId)
     pages.set(nodeId, view)
     metaOf.get(view.webContents)!.programmatic = true
+    restoreScroll(view.webContents, node.scrollY)
     void view.webContents.loadURL(node.url)
   }
   if (attached !== nodeId) {
+    closeFind()
     detach() // also abandons a sign-in left half-way
     win.contentView.addChildView(view)
     attached = nodeId
@@ -284,6 +354,35 @@ function showNode(nodeId: string): void {
   lru = [nodeId, ...lru.filter((id) => id !== nodeId)]
   for (const id of lru.slice(WARM + 1)) destroyView(id)
   changed()
+}
+
+/**
+ * A page that never showed anything because its address was a file
+ * download leaves no trace: its node goes, quietly.
+ */
+function dropDownloadOnlyNode(wc: WebContents): void {
+  const meta = metaOf.get(wc)
+  if (!meta?.programmatic) return // the page had loaded; the download came from a link on it
+  const node = engine.node(meta.nodeId)
+  if (!node || engine.children(node.id, node.trailId).length) return
+  const onlyPage = engine.trailNodes(node.trailId).length === 1
+  setImmediate(() => {
+    destroyView(node.id)
+    if (onlyPage) engine.closeTrail(node.trailId)
+    else engine.closeNode(node.id, false)
+    showCurrent()
+  })
+}
+
+/** An unloaded page comes back where you left it. */
+function restoreScroll(wc: WebContents, y: number): void {
+  if (y <= 0) return
+  const js = `window.scrollTo(0, ${Math.round(y)})`
+  wc.once('did-finish-load', () => {
+    void wc.executeJavaScript(js).catch(() => {})
+    // Late layout (images, fonts) can shorten the page at first; try once more.
+    setTimeout(() => !wc.isDestroyed() && void wc.executeJavaScript(js).catch(() => {}), 600)
+  })
 }
 
 function showCurrent(): void {
@@ -328,13 +427,105 @@ function openPalette(): void {
   palette.webContents.send('command', { type: 'palette-open' } satisfies UiCommand)
 }
 
+function focusPage(): void {
+  const page = attached ? pages.get(attached) : undefined
+  if (page) page.webContents.focus()
+  else sidebar.webContents.focus()
+}
+
 function closePalette(): void {
   if (!paletteOpen) return
   paletteOpen = false
   win.contentView.removeChildView(palette)
+  focusPage()
+}
+
+// ── find in page ──
+
+let lastFind = ''
+
+function openFind(): void {
+  if (!attached) return
+  if (!findOpen) {
+    findOpen = true
+    win.contentView.addChildView(findBar)
+    layout()
+  }
+  findBar.webContents.focus()
+  findBar.webContents.send('command', { type: 'find-open', text: lastFind } satisfies UiCommand)
+}
+
+function closeFind(): void {
+  if (!findOpen) return
+  findOpen = false
+  win.contentView.removeChildView(findBar)
   const page = attached ? pages.get(attached) : undefined
-  if (page) page.webContents.focus()
-  else sidebar.webContents.focus()
+  page?.webContents.stopFindInPage('clearSelection')
+  focusPage()
+}
+
+function findStep(forward: boolean): void {
+  const wc = attached ? pages.get(attached)?.webContents : undefined
+  if (!wc || !lastFind) return openFind()
+  wc.findInPage(lastFind, { forward, findNext: false })
+}
+
+// ── zoom ──
+
+function zoom(dir: 1 | -1 | 0): void {
+  const wc = attached ? pages.get(attached)?.webContents : undefined
+  if (!wc) return
+  const host = hostOf(wc.getURL())
+  const current = Math.round(Math.pow(1.2, wc.getZoomLevel()) * 100)
+  let pct = 100
+  if (dir > 0) pct = ZOOM_STEPS.find((p) => p > current + 1) ?? ZOOM_STEPS.at(-1)!
+  if (dir < 0) pct = [...ZOOM_STEPS].reverse().find((p) => p < current - 1) ?? ZOOM_STEPS[0]
+  const level = Math.log(pct / 100) / Math.log(1.2)
+  wc.setZoomLevel(level)
+  const z = { ...settings.zoom }
+  if (pct === 100) delete z[host]
+  else z[host] = level
+  saveSettings({ zoom: z })
+  command({ type: 'toast', label: `Zoom ${pct}%${host ? ` on ${host.replace(/^www\./, '')}` : ''}` }, false)
+}
+
+// ── settings ──
+
+function saveSettings(patch: Partial<Settings>): Settings {
+  const prevWidth = settings.sidebarWidth
+  settings = normalizeSettings({ ...settings, ...patch })
+  store.saveSettings(settings)
+  if (settings.sidebarWidth !== prevWidth) layout()
+  changed()
+  return settings
+}
+
+function openSettings(): void {
+  if (settingsOpen) return
+  settingsOpen = true
+  win.contentView.addChildView(settingsView)
+  layout()
+  settingsView.webContents.focus()
+  settingsView.webContents.send('command', { type: 'settings-open' } satisfies UiCommand)
+}
+
+function closeSettings(): void {
+  if (!settingsOpen) return
+  settingsOpen = false
+  win.contentView.removeChildView(settingsView)
+  focusPage()
+}
+
+// ── sidebar peek ──
+
+function setPeek(on: boolean): void {
+  if (sidebarVisible || peeking === on) return
+  peeking = on
+  // Re-adding moves a view to the top; index 0 sends it back underneath.
+  if (on) win.contentView.addChildView(sidebar)
+  else win.contentView.addChildView(sidebar, 0)
+  layout()
+  changed()
 }
 
 const actions = {
@@ -360,6 +551,45 @@ const actions = {
     closePalette()
     openInNewTrail(input)
   },
+  find(text: string, opts: { forward: boolean; newSearch: boolean }) {
+    const wc = attached ? pages.get(attached)?.webContents : undefined
+    if (!wc) return
+    lastFind = text
+    if (!text) {
+      wc.stopFindInPage('clearSelection')
+      findBar.webContents.send('command', { type: 'find-result', result: { active: 0, total: 0 } } satisfies UiCommand)
+      return
+    }
+    wc.findInPage(text, { forward: opts.forward, findNext: opts.newSearch })
+  },
+  closeFind,
+  openFind,
+  zoom: (dir: 1 | -1 | 0) => zoom(dir),
+  openDownload: (id: string) => downloads.open(id),
+  revealDownload: (id: string) => downloads.reveal(id),
+  clearDownload: (id: string) => downloads.clear(id),
+  getSettings: () => settings,
+  updateSettings: (patch: Partial<Settings>) => saveSettings(patch),
+  async chooseDownloadsDir() {
+    const r = await dialog.showOpenDialog(win, {
+      properties: ['openDirectory', 'createDirectory'],
+      defaultPath: settings.downloadsDir || app.getPath('downloads')
+    })
+    return r.canceled || !r.filePaths[0] ? settings : saveSettings({ downloadsDir: r.filePaths[0] })
+  },
+  openSettings,
+  closeSettings,
+  setSidebarWidth(width: number) {
+    const w = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(width)))
+    if (w === settings.sidebarWidth) return
+    settings = { ...settings, sidebarWidth: w }
+    layout()
+    changed()
+    // Dragging fires constantly; persist once it settles.
+    clearTimeout(widthSaveTimer)
+    widthSaveTimer = setTimeout(() => store.saveSettings(settings), 300)
+  },
+  peekSidebar: (on: boolean) => setPeek(on),
   submitTrail(trailId: string, input: string) {
     const url = resolveInput(input)
     if (!url || !engine.trails.has(trailId)) return
@@ -424,6 +654,11 @@ const actions = {
     else showCurrent()
   },
   toggleSidebar() {
+    if (peeking) {
+      // Pinning a peeking sidebar: it's already on top; put it back underneath.
+      peeking = false
+      win.contentView.addChildView(sidebar, 0)
+    }
     sidebarVisible = !sidebarVisible
     layout()
     changed()
@@ -495,6 +730,8 @@ const actions = {
   }
 }
 
+let widthSaveTimer: NodeJS.Timeout | undefined
+
 const HUE_NAMES = ['Olive', 'Blue', 'Rose', 'Teal', 'Amber', 'Violet', 'Green', 'Coral']
 
 function spaceNodeIds(spaceId: string): string[] {
@@ -536,6 +773,13 @@ async function deleteSpace(spaceId: string): Promise<void> {
 
 type ActionName = keyof typeof actions
 
+ipcMain.on('cooper:scroll', (e, y: number) => {
+  const meta = metaOf.get(e.sender)
+  if (!meta || typeof y !== 'number') return
+  engine.updateNode(meta.nodeId, { scrollY: y })
+  scheduleSave()
+})
+
 ipcMain.on('cooper:gesture', (e) => {
   const meta = metaOf.get(e.sender)
   if (meta) meta.lastGesture = Date.now()
@@ -553,7 +797,22 @@ function buildMenu(): void {
   const page = () => (attached ? pages.get(attached)?.webContents : undefined)
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: 'appMenu' },
+      {
+        label: app.name,
+        submenu: [
+          { role: 'about' },
+          { type: 'separator' },
+          { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: openSettings },
+          { type: 'separator' },
+          { role: 'services' },
+          { type: 'separator' },
+          { role: 'hide' },
+          { role: 'hideOthers' },
+          { role: 'unhide' },
+          { type: 'separator' },
+          { role: 'quit' }
+        ]
+      },
       {
         label: 'File',
         submenu: [
@@ -593,12 +852,33 @@ function buildMenu(): void {
           { label: 'Reopen Closed', accelerator: 'Shift+CmdOrCtrl+T', click: actions.undoClose }
         ]
       },
-      { role: 'editMenu' },
+      {
+        label: 'Edit',
+        submenu: [
+          { role: 'undo' },
+          { role: 'redo' },
+          { type: 'separator' },
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'pasteAndMatchStyle' },
+          { role: 'selectAll' },
+          { type: 'separator' },
+          { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: openFind },
+          { label: 'Find Next', accelerator: 'CmdOrCtrl+G', click: () => findStep(true) },
+          { label: 'Find Previous', accelerator: 'Shift+CmdOrCtrl+G', click: () => findStep(false) }
+        ]
+      },
       {
         label: 'View',
         submenu: [
           { label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+S', click: actions.toggleSidebar },
           { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: actions.reload },
+          { type: 'separator' },
+          { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(1) },
+          { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => zoom(1), visible: false },
+          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-1) },
+          { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => zoom(0) },
           { type: 'separator' },
           { label: 'Developer Tools', accelerator: 'Alt+CmdOrCtrl+I', click: () => page()?.toggleDevTools() },
           {
@@ -641,14 +921,27 @@ const pendingUrls: string[] = []
 app.on('open-url', (e, url) => {
   // Links from outside (Slack, Mail…) always start a new trail.
   e.preventDefault()
-  if (app.isReady() && win) openInNewTrail(url)
+  if (app.isReady() && win) openExternal(url)
   else pendingUrls.push(url)
 })
 
+/** Links from other apps open in the space chosen in Settings, else the active one. */
+function openExternal(url: string): void {
+  const target = settings.externalLinksSpaceId
+  if (target && engine.spaces.has(target) && target !== engine.activeSpaceId) {
+    detach()
+    engine.switchSpace(target)
+  }
+  openInNewTrail(url)
+}
+
 app.whenReady().then(() => {
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
+  settings = store.loadSettings()
   engine = new TrailEngine(store.load())
   engine.ensureSpace()
+  downloads = new Downloads(() => settings, changed, dropDownloadOnlyNode)
+  downloads.hook(session.defaultSession)
 
   win = new BaseWindow({
     width: 1280,
@@ -667,13 +960,11 @@ app.whenReady().then(() => {
 
   loadUi(sidebar)
 
-  // Loaded up front so ⌘K opens instantly; only attached while open.
-  palette = new WebContentsView({
-    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
-  })
-  palette.setBackgroundColor('#00000000')
-  loadUi(palette, 'palette')
+  // Overlays load up front so they open instantly; attached only while open.
+  palette = overlayView('palette')
   palette.webContents.on('blur', closePalette)
+  findBar = overlayView('find')
+  settingsView = overlayView('settings')
 
   win.on('resize', layout)
   win.on('closed', () => app.quit())
@@ -682,7 +973,7 @@ app.whenReady().then(() => {
 
   sidebar.webContents.once('did-finish-load', () => {
     showCurrent()
-    for (const url of pendingUrls.splice(0)) openInNewTrail(url)
+    for (const url of pendingUrls.splice(0)) openExternal(url)
     if (!engine.currentTrail) newTrail()
   })
 })

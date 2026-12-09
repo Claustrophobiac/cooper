@@ -1,11 +1,18 @@
-import { StrictMode } from 'react'
+import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { FindBar } from './Find'
 import { Palette } from './Palette'
+import { SettingsView } from './SettingsView'
 import './styles.css'
 
-// The same bundle renders the sidebar, or the ⌘K overlay when loaded with #palette.
-const isPalette = location.hash === '#palette'
-if (isPalette) document.documentElement.dataset.view = 'palette'
+// One bundle, several views: the sidebar, or an overlay picked by the URL hash.
+const view = location.hash.slice(1)
+const overlays: Record<string, () => ReactNode> = {
+  palette: () => <Palette />,
+  find: () => <FindBar />,
+  settings: () => <SettingsView />
+}
+if (overlays[view]) document.documentElement.dataset.view = 'overlay'
 
-createRoot(document.getElementById('root')!).render(<StrictMode>{isPalette ? <Palette /> : <App />}</StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode>{overlays[view]?.() ?? <App />}</StrictMode>)

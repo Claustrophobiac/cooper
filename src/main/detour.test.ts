@@ -80,4 +80,18 @@ describe('decideNavigation', () => {
   it('a site linking to its own login page is a normal step', () => {
     expect(walk('https://apparath.com/', [{ url: 'https://apparath.com/login' }])).toEqual(['branch'])
   })
+
+  it('honours sign-in hosts added in Settings', () => {
+    expect(isAuthUrl('https://portal.acme.io/start')).toBe(false)
+    expect(isAuthUrl('https://portal.acme.io/start', ['acme.io'])).toBe(true)
+    const d = decideNavigation({
+      fromUrl: 'https://app.example.com/',
+      toUrl: 'https://portal.acme.io/start',
+      inDetour: false,
+      userGesture: true,
+      replaced: false,
+      extraAuthHosts: ['portal.acme.io']
+    })
+    expect(d).toBe('detour-start')
+  })
 })

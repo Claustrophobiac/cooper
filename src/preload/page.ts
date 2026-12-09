@@ -22,3 +22,17 @@ window.addEventListener(
 window.addEventListener('blur', (e) => {
   if (document.activeElement?.tagName === 'IFRAME') ping(e)
 })
+
+// Report scroll position (throttled) so an unloaded page can come back to it.
+let scrollTimer: ReturnType<typeof setTimeout> | null = null
+window.addEventListener(
+  'scroll',
+  () => {
+    if (scrollTimer) return
+    scrollTimer = setTimeout(() => {
+      scrollTimer = null
+      ipcRenderer.send('cooper:scroll', Math.round(window.scrollY))
+    }, 400)
+  },
+  { passive: true }
+)

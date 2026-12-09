@@ -1,3 +1,5 @@
+import type { Settings } from './settings'
+
 export interface Space {
   id: string
   name: string
@@ -32,12 +34,30 @@ export interface TrailNode {
   url: string
   title: string
   favicon: string | null
+  /** Where you'd scrolled to, restored when an unloaded page reloads. */
+  scrollY: number
   createdAt: number
   lastVisitedAt: number
 }
 
 export interface TrailWithNodes extends Trail {
   nodes: TrailNode[]
+}
+
+export interface DownloadInfo {
+  id: string
+  filename: string
+  url: string
+  state: 'progressing' | 'completed' | 'cancelled' | 'interrupted'
+  received: number
+  total: number
+  savePath: string
+  startedAt: number
+}
+
+export interface FindResult {
+  active: number
+  total: number
 }
 
 export interface SearchHit {
@@ -69,6 +89,10 @@ export interface Snapshot {
   canGoForward: boolean
   canUndoClose: boolean
   sidebarVisible: boolean
+  sidebarWidth: number
+  /** Sidebar is hidden but shown floating because the pointer is at the edge. */
+  peeking: boolean
+  downloads: DownloadInfo[]
 }
 
 /** Commands main asks the sidebar UI to perform. */
@@ -76,6 +100,10 @@ export type UiCommand =
   | { type: 'edit-trail'; trailId: string }
   | { type: 'edit-node'; nodeId: string }
   | { type: 'closed'; label: string }
+  | { type: 'toast'; label: string }
+  | { type: 'find-open'; text: string }
+  | { type: 'find-result'; result: FindResult }
+  | { type: 'settings-open' }
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-open' }
 
@@ -107,6 +135,29 @@ export interface CooperApi {
   openResult(nodeId: string, newTrail: boolean): Promise<void>
   /** Opens typed text (address or search) as a new trail. */
   openInput(input: string): Promise<void>
+
+  // find in page
+  find(text: string, opts: { forward: boolean; newSearch: boolean }): Promise<void>
+  closeFind(): Promise<void>
+  openFind(): Promise<void>
+  /** 1 = in, -1 = out, 0 = actual size, for the current site. */
+  zoom(dir: 1 | -1 | 0): Promise<void>
+
+  // downloads
+  openDownload(id: string): Promise<void>
+  revealDownload(id: string): Promise<void>
+  clearDownload(id: string): Promise<void>
+
+  // settings
+  getSettings(): Promise<Settings>
+  updateSettings(patch: Partial<Settings>): Promise<Settings>
+  chooseDownloadsDir(): Promise<Settings>
+  openSettings(): Promise<void>
+  closeSettings(): Promise<void>
+
+  // sidebar
+  setSidebarWidth(width: number): Promise<void>
+  peekSidebar(on: boolean): Promise<void>
   ready(): Promise<Snapshot>
   onState(cb: (s: Snapshot) => void): () => void
   onCommand(cb: (c: UiCommand) => void): () => void

@@ -35,7 +35,12 @@ npm run typecheck
 | ⌥⌘W / ⌥-click × | Closes only the page and moves its children up |
 | ⇧⌘T / toast "Undo" | Reopens the last closed page or trail |
 | Double-click a trail title | Renames it. Clear the name to go back to auto-naming |
-| ⌘S | Toggles the sidebar |
+| ⌘S | Toggles the sidebar. When hidden, hover the left edge to peek |
+| ⌘K | Searches every page in every trail and space |
+| ⌘F / ⌘G | Find in page / next match |
+| ⌘+ / ⌘- / ⌘0 | Zoom, remembered per site |
+| ⌘, | Settings: search engine, where outside links open, sign-in sites, downloads |
+| ⌃1–9 / ⌃⌘N | Switch space / new space. Right-click a space for more |
 
 A node is created for a link click or form submit to a new document. Redirects merge into the final page. `#hash` and SPA route changes update the same node. Real popups (OAuth, payments) open as popup windows.
 
@@ -59,10 +64,10 @@ The window is an Electron `BaseWindow`. The sidebar is one `WebContentsView`, an
 ## Roadmap
 
 - [x] Trail tree, branching, close/undo, unloading, persistence
-- [ ] Spaces (bottom indicator, slide switching, opt-in isolated sessions)
-- [ ] ⌘K search across every trail, date headers, auto-collapse inactive trails
+- [x] Spaces (bottom indicator, slide switching, opt-in isolated sessions)
+- [x] ⌘K search across every trail, date headers, auto-collapse inactive trails
+- [x] Find in page, downloads, zoom, settings, sidebar resize + peek, scroll restore
 - [ ] Native ad blocking, Chrome extensions, password manager
-- [ ] Find in page, downloads, zoom, settings
 - Later: drag nodes between trails, split view, auto-update, Windows/Linux builds, sync
 
 MIT licensed.

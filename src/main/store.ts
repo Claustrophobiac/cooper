@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { Space, Trail, TrailNode } from '../shared/types'
+import { normalizeSettings, type Settings } from '../shared/settings'
 import type { Changes, EngineData } from './trails'
 
 const SCHEMA = `
@@ -40,6 +41,21 @@ export class Store {
     if (!cols.has('icon')) this.db.exec("ALTER TABLE spaces ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
     if (!cols.has('hue')) this.db.exec('ALTER TABLE spaces ADD COLUMN hue REAL NOT NULL DEFAULT 110')
     if (!cols.has('current_trail_id')) this.db.exec('ALTER TABLE spaces ADD COLUMN current_trail_id TEXT')
+    const nodeCols = new Set((this.db.prepare('PRAGMA table_info(nodes)').all() as Row[]).map((r) => r.name as string))
+    if (!nodeCols.has('scroll_y')) this.db.exec('ALTER TABLE nodes ADD COLUMN scroll_y REAL NOT NULL DEFAULT 0')
+  }
+
+  loadSettings(): Settings {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'settings'").get() as Row | undefined
+    try {
+      return normalizeSettings(row?.value ? JSON.parse(row.value as string) : {})
+    } catch {
+      return normalizeSettings({})
+    }
+  }
+
+  saveSettings(s: Settings): void {
+    this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('settings', ?)").run(JSON.stringify(s))
   }
 
   load(): EngineData {
@@ -75,6 +91,7 @@ export class Store {
         url: r.url as string,
         title: r.title as string,
         favicon: (r.favicon as string) ?? null,
+        scrollY: (r.scroll_y as number) ?? 0,
         createdAt: r.created_at as number,
         lastVisitedAt: r.last_visited_at as number
       })
@@ -95,8 +112,8 @@ export class Store {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
     const upNode = this.db.prepare(
-      `INSERT OR REPLACE INTO nodes (id, trail_id, parent_id, url, title, favicon, created_at, last_visited_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO nodes (id, trail_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     const delTrail = this.db.prepare('DELETE FROM trails WHERE id = ?')
     const delNode = this.db.prepare('DELETE FROM nodes WHERE id = ?')
@@ -110,7 +127,7 @@ export class Store {
       for (const t of c.trails)
         upTrail.run(t.id, t.spaceId, t.title, +t.customTitle, +t.collapsed, t.currentNodeId, t.createdAt, t.lastUsedAt)
       for (const n of c.nodes)
-        upNode.run(n.id, n.trailId, n.parentId, n.url, n.title, n.favicon, n.createdAt, n.lastVisitedAt)
+        upNode.run(n.id, n.trailId, n.parentId, n.url, n.title, n.favicon, n.scrollY, n.createdAt, n.lastVisitedAt)
       for (const id of c.deletedTrailIds) delTrail.run(id)
       for (const id of c.deletedNodeIds) delNode.run(id)
       setMeta.run('currentTrailId', currentTrailId)

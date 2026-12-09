@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { Snapshot, TrailNode, TrailWithNodes } from '../../shared/types'
 import { dateBucket } from '../../shared/dates'
 import { siteLabel } from '../../shared/url'
+import { DownloadsTray } from './Downloads'
 import { SpaceBar, SpaceHeader, SpaceSlide, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 const api = window.cooper
@@ -20,7 +21,8 @@ export function App() {
   const [s, setS] = useState<Snapshot | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [renamingSpace, setRenamingSpace] = useState<string | null>(null)
-  const [toast, setToast] = useState<{ label: string; key: number } | null>(null)
+  const [toast, setToast] = useState<{ label: string; key: number; undo: boolean } | null>(null)
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [folded, setFolded] = useState<Set<string>>(new Set())
 
   useEffect(() => {
@@ -28,7 +30,8 @@ export function App() {
     const offState = api.onState(setS)
     const offCmd = api.onCommand((c) => {
       if (c.type === 'edit-node') setEditing({ kind: 'node', nodeId: c.nodeId })
-      if (c.type === 'closed') setToast({ label: c.label, key: Date.now() })
+      if (c.type === 'closed') setToast({ label: `Closed “${c.label || 'page'}”`, key: Date.now(), undo: true })
+      if (c.type === 'toast') setToast({ label: c.label, key: Date.now(), undo: false })
       if (c.type === 'rename-space') setRenamingSpace(c.spaceId)
     })
     return () => {
@@ -64,7 +67,20 @@ export function App() {
     if (next) void api.switchSpace(next.id)
   })
 
+  // Peek mode paints the sidebar as a floating card; the body goes see-through.
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-peek', !!s?.peeking)
+  }, [s?.peeking])
+
   if (!s || !activeSpace) return null
+
+  const endPeekSoon = () => {
+    if (peekTimer.current) clearTimeout(peekTimer.current)
+    peekTimer.current = setTimeout(() => api.peekSidebar(false), 250)
+  }
+  const keepPeek = () => {
+    if (peekTimer.current) clearTimeout(peekTimer.current)
+  }
 
   const ctx: TreeCtx = {
     s,
@@ -82,7 +98,17 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="sidebar" data-hidden={!s.sidebarVisible || undefined}>
+      {!s.sidebarVisible && !s.peeking && (
+        <div className="peek-strip" aria-hidden onMouseEnter={() => api.peekSidebar(true)} />
+      )}
+      <div
+        className="sidebar"
+        style={{ width: s.sidebarWidth }}
+        data-hidden={!s.sidebarVisible || undefined}
+        onMouseEnter={s.peeking ? keepPeek : undefined}
+        onMouseLeave={s.peeking ? endPeekSoon : undefined}
+      >
+        {s.sidebarVisible && <ResizeHandle width={s.sidebarWidth} />}
         <header className="topbar">
           <IconButton label="Toggle sidebar (⌘S)" onClick={() => api.toggleSidebar()}>
             <SidebarIcon />
@@ -131,6 +157,7 @@ export function App() {
           </AnimatePresence>
         </div>
 
+        <DownloadsTray items={s.downloads} />
         <SpaceBar spaces={s.spaces} activeId={activeSpace.id} />
 
         <AnimatePresence>
@@ -144,21 +171,49 @@ export function App() {
               exit={{ opacity: 0, y: 4 }}
               transition={{ duration: 0.2, ease }}
             >
-              <span className="toast-label">Closed “{toast.label || 'page'}”</span>
-              <button
-                className="toast-undo"
-                onClick={() => {
-                  setToast(null)
-                  void api.undoClose()
-                }}
-              >
-                Undo
-              </button>
+              <span className="toast-label">{toast.label}</span>
+              {toast.undo && (
+                <button
+                  className="toast-undo"
+                  onClick={() => {
+                    setToast(null)
+                    void api.undoClose()
+                  }}
+                >
+                  Undo
+                </button>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
       </div>
     </MotionConfig>
+  )
+}
+
+/** Drag the sidebar's right edge to resize it. */
+function ResizeHandle({ width }: { width: number }) {
+  return (
+    <div
+      className="resize-handle"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize sidebar"
+      onPointerDown={(e) => {
+        e.preventDefault()
+        const startX = e.clientX
+        const el = e.currentTarget
+        el.setPointerCapture(e.pointerId)
+        const move = (ev: PointerEvent) => void api.setSidebarWidth(width + ev.clientX - startX)
+        const up = () => {
+          el.removeEventListener('pointermove', move)
+          el.removeEventListener('pointerup', up)
+        }
+        el.addEventListener('pointermove', move)
+        el.addEventListener('pointerup', up)
+      }}
+      onDoubleClick={() => api.setSidebarWidth(280)}
+    />
   )
 }
 

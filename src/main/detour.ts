@@ -55,11 +55,12 @@ function hostMatches(host: string, known: string): boolean {
 }
 
 /** True for pages that are sign-in, payment or verification steps. */
-export function isAuthUrl(url: string): boolean {
+export function isAuthUrl(url: string, extraHosts: readonly string[] = []): boolean {
   const u = parse(url)
   if (!u || !/^https?:$/.test(u.protocol)) return false
   const host = u.hostname.toLowerCase()
   if (KNOWN_HOSTS.some((k) => hostMatches(host, k))) return true
+  if (extraHosts.some((k) => hostMatches(host, k))) return true
   if (KNOWN_PATHS.some(([h, p]) => host === h && p.test(u.pathname))) return true
   if (AUTH_HOST.test(host) || AUTH_PATH.test(u.pathname)) return true
   // An OAuth/SAML return lands on the app with these in the query.
@@ -98,10 +99,12 @@ export interface NavInput {
   userGesture: boolean
   /** The navigation replaced the history entry (location.replace etc). */
   replaced: boolean
+  /** User-added sign-in hosts from Settings. */
+  extraAuthHosts?: readonly string[]
 }
 
 export function decideNavigation(n: NavInput): NavDecision {
-  const toAuth = isAuthUrl(n.toUrl)
+  const toAuth = isAuthUrl(n.toUrl, n.extraAuthHosts)
   if (n.inDetour) return toAuth ? 'detour-step' : 'detour-end'
   // Only a jump to *another site's* sign-in starts a detour. Clicking around
   // accounts.google.com after typing it yourself is ordinary browsing.
