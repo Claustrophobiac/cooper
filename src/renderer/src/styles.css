@@ -279,7 +279,6 @@ button {
 }
 .space-new .space-option-name {
   color: var(--muted);
-  font-weight: 400;
 }
 .space-new-icon {
   width: 18px;
@@ -423,7 +422,7 @@ button {
 
 .trail-row {
   padding-left: 0;
-  font-weight: 600;
+  font-weight: 500;
 }
 .trail-badge {
   width: 18px;
@@ -580,7 +579,6 @@ button {
 }
 .inline-input::placeholder {
   color: var(--muted);
-  font-weight: 400;
 }
 
 button:focus-visible {
@@ -1243,6 +1241,7 @@ kbd {
 }
 .suggest-label {
   flex: 1;
+  font-weight: 500;
   min-width: 0;
   padding-right: 8px;
   overflow: hidden;
