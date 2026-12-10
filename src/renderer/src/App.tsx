@@ -1970,6 +1970,7 @@ function NodeRow({
         data-active={active || undefined}
         data-menu-open={ctx.menuNodeId === node.id || undefined}
         data-unloaded={!live || undefined}
+        data-sound={sound || undefined}
         onClick={() => !editingThis && api.selectNode(node.id)}
         onContextMenu={(e) => {
           if ((e.target as HTMLElement).closest('input')) return
@@ -1999,38 +2000,23 @@ function NodeRow({
           {kids.length ? <ChevronIcon open={open} /> : <span className="dot" />}
         </button>
         <LoadLayer loading={loading} progress={s.loadProgress[node.id]} />
-        {sound ? (
-          // Sound takes the favicon's place, and its button mutes rather than reloads.
-          <button
-            className="favicon-btn favicon-sound"
-            aria-label={sound === 'muted' ? 'Unmute page' : 'Mute page'}
-            title={sound === 'muted' ? 'Unmute' : 'Mute'}
-            onClick={(e) => {
-              e.stopPropagation()
-              void api.toggleMute(node.id)
-            }}
-          >
-            {sound === 'muted' ? <IconVolumeOff size={15} stroke={1.75} aria-hidden /> : <IconVolume size={15} stroke={1.75} aria-hidden />}
-          </button>
-        ) : (
-          <button
-            className="favicon-btn"
-            aria-label="Reload page"
-            title="Reload"
-            onClick={(e) => {
-              e.stopPropagation()
-              void api.reloadNode(node.id)
-            }}
-          >
-            <Favicon
-              src={node.favicon}
-              url={node.url}
-              loading={detour}
-              lettersOnly={s.prefs.trailIcons === 'letters'}
-            />
-            <IconReload className="favicon-reload" size={14} stroke={2} aria-hidden />
-          </button>
-        )}
+        <button
+          className="favicon-btn"
+          aria-label="Reload page"
+          title="Reload"
+          onClick={(e) => {
+            e.stopPropagation()
+            void api.reloadNode(node.id)
+          }}
+        >
+          <Favicon
+            src={node.favicon}
+            url={node.url}
+            loading={detour}
+            lettersOnly={s.prefs.trailIcons === 'letters'}
+          />
+          <IconReload className="favicon-reload" size={14} stroke={2} aria-hidden />
+        </button>
         {renaming ? (
           <InlineInput
             initial={trail.customTitle ? trail.title : pageName}
@@ -2058,6 +2044,20 @@ function NodeRow({
             <span className="node-title">{main}</span>
             {detour && <span className="detour-badge">signing in…</span>}
           </span>
+        )}
+        {sound && (
+          // Sound sits at the row's right end; on hover it steps aside for the close button.
+          <button
+            className="row-sound"
+            aria-label={sound === 'muted' ? 'Unmute page' : 'Mute page'}
+            title={sound === 'muted' ? 'Unmute' : 'Mute'}
+            onClick={(e) => {
+              e.stopPropagation()
+              void api.toggleMute(node.id)
+            }}
+          >
+            {sound === 'muted' ? <IconVolumeOff size={14} stroke={1.75} aria-hidden /> : <IconVolume size={14} stroke={1.75} aria-hidden />}
+          </button>
         )}
         {active && (ctx.cmdHeld || ctx.shiftHeld) && !editingThis && !renaming ? (
           ctx.cmdHeld ? (

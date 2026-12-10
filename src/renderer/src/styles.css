@@ -2661,14 +2661,43 @@ kbd {
 .favicon-btn:focus-visible .favicon-reload {
   opacity: 1;
 }
-/* Sound: the speaker is the icon itself; hovering brightens it. */
-.favicon-sound {
+/* Sound: a speaker at the row's right end. On hover the close button takes
+   that spot and the speaker steps one slot left, still clickable to mute. */
+.trails .row > .row-sound {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
   color: var(--muted);
+  transition: right 150ms ease, background-color 100ms ease, color 100ms ease;
+}
+.trails .row:hover > .row-sound,
+.trails .row:focus-within > .row-sound,
+.trails .row:has(> .branch-hint) > .row-sound {
+  right: 26px;
+}
+.trails .row[data-sound] {
+  --clear: 26px;
+}
+.trails .row[data-sound]:hover,
+.trails .row[data-sound]:focus-within,
+.trails .row[data-sound]:has(> .branch-hint) {
+  --clear: 46px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .favicon-sound:hover {
+  .trails .row > .row-sound:hover {
+    background: var(--active);
     color: var(--text);
   }
+}
+.row-sound:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 /* Swipe back/forward: the page's snapshot slides off a darker well, uncovering a chevron. */
