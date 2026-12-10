@@ -1,4 +1,4 @@
-import { IconChevronDown, IconLayoutSidebar, IconPlus, IconReload, IconSearch, IconVolume, IconVolumeOff, IconWorld, IconX } from '@tabler/icons-react'
+import { IconChevronDown, IconChevronLeft, IconChevronRight, IconLayoutSidebar, IconPlus, IconReload, IconSearch, IconVolume, IconVolumeOff, IconWorld, IconX } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PeekBackdrop, SearchHit, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
@@ -240,6 +240,7 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <SwipeChevron />
       {parkedNode && (
         <div className="parked-page" style={{ left: s.sidebarVisible ? s.sidebarWidth : 0 }}>
           <Favicon src={parkedNode.favicon} url={parkedNode.url} loading={false} />
@@ -1005,4 +1006,36 @@ function PlusIcon() {
 
 function SidebarIcon() {
   return <IconLayoutSidebar size={16} stroke={1.75} aria-hidden />
+}
+
+/**
+ * Swiping back/forward slides the page aside; this chevron sits in the gap it
+ * leaves (this view is under the page). It firms up once letting go will go.
+ */
+function SwipeChevron() {
+  const [sw, setSw] = useState<{ dir: 'back' | 'forward'; progress: number; x: number; y: number } | null>(null)
+  useEffect(
+    () =>
+      api.onCommand((c) => {
+        if (c.type === 'swipe') setSw(c.dir ? { dir: c.dir, progress: c.progress, x: c.x, y: c.y } : null)
+      }),
+    []
+  )
+  if (!sw) return null
+  const Icon = sw.dir === 'back' ? IconChevronLeft : IconChevronRight
+  return (
+    <div
+      className="swipe-chevron"
+      data-armed={sw.progress >= 1 || undefined}
+      style={{
+        left: sw.dir === 'back' ? sw.x + 14 : undefined,
+        right: sw.dir === 'forward' ? window.innerWidth - sw.x + 14 : undefined,
+        top: sw.y,
+        opacity: Math.min(1, sw.progress * 1.4)
+      }}
+      aria-hidden
+    >
+      <Icon size={18} stroke={2} />
+    </div>
+  )
 }

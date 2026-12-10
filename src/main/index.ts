@@ -214,7 +214,7 @@ function layout(): void {
   const r = pageRect()
   findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
   const view = attached ? pages.get(attached) : undefined
-  view?.setBounds(r)
+  view?.setBounds({ ...r, x: r.x + Math.round(swipeOffset) })
 }
 
 /** Overlay views (palette, find, settings) share one transparent setup. */
@@ -1216,17 +1216,76 @@ ipcMain.on('cooper:scroll', (e, y: number) => {
   scheduleSave()
 })
 
-// A two-finger swipe on the page on screen (see preload/page.ts). The
-// swipe's momentum carries on into the page it lands on, so for a moment
-// after a step, further swipes are ignored: one swipe, one step.
+// ── swipe back/forward ──
+// The page on screen reports a two-finger swipe's travel (preload/page.ts).
+// The page slides aside with it, uncovering a chevron; past the threshold
+// when the swipe ends, it goes. Momentum can carry into the page it lands
+// on, so for a moment after a step further swipes are ignored.
+const SWIPE_GO = 160 // travel (px of wheel delta) that commits
+const SWIPE_SLIDE = 170 // how far the page slides at the threshold
+let swipeOffset = 0
+let swipeTween: Tween | null = null
 let lastSwipe = 0
-ipcMain.on('cooper:swipe', (e, dir: 'back' | 'forward') => {
+
+function canSwipe(dir: 'back' | 'forward'): boolean {
+  const h = attachedHistory()
+  return dir === 'back' ? !!(h?.canGoBack() || engine.backTarget()) : !!(h?.canGoForward() || engine.forwardTarget())
+}
+
+function setSwipeOffset(x: number): void {
+  swipeOffset = x
+  const view = attached ? pages.get(attached) : undefined
+  const r = pageRect()
+  view?.setBounds({ ...r, x: r.x + Math.round(x) })
+}
+
+/** The chevron uncovered beside the page (drawn by the sidebar view, under it). */
+function swipeChevron(dir: 'back' | 'forward' | null, p = 0): void {
+  const r = pageRect()
+  sidebar.webContents.send('command', {
+    type: 'swipe',
+    dir,
+    progress: p,
+    x: dir === 'forward' ? r.x + r.width : r.x,
+    y: r.y + r.height / 2
+  } satisfies UiCommand)
+}
+
+function settleSwipe(ms: number): void {
+  swipeTween?.cancel()
+  const from = swipeOffset
+  swipeTween = tween(from, 0, ms, setSwipeOffset, () => (swipeTween = null))
+  swipeChevron(null)
+}
+
+ipcMain.on('cooper:swipe', (e, msg: { phase: 'move' | 'end'; dx: number }) => {
   const meta = metaOf.get(e.sender)
-  if (!meta || meta.nodeId !== attached) return
+  if (!meta || meta.nodeId !== attached || typeof msg?.dx !== 'number') return
   if (Date.now() - lastSwipe < 800) return
-  lastSwipe = Date.now()
-  if (dir === 'back') actions.back()
-  else if (dir === 'forward') actions.forward()
+  // Fingers moving right scroll content right (dx < 0): back.
+  const dir = msg.dx < 0 ? 'back' : 'forward'
+  const p = Math.abs(msg.dx) / SWIPE_GO
+  if (msg.phase === 'move') {
+    if (!canSwipe(dir)) return
+    swipeTween?.cancel()
+    swipeTween = null
+    const travel = p <= 1 ? p : 1 + (p - 1) * 0.25 // rubber band past the threshold
+    setSwipeOffset((dir === 'back' ? 1 : -1) * Math.min(travel, 1.2) * SWIPE_SLIDE)
+    swipeChevron(dir, p)
+    return
+  }
+  if (p >= 1 && canSwipe(dir)) {
+    lastSwipe = Date.now()
+    const before = attached
+    if (dir === 'back') actions.back()
+    else actions.forward()
+    // A new page arrives at rest; the same page (its own history) slides home.
+    if (attached !== before) {
+      swipeOffset = 0
+      swipeChevron(null)
+      layout()
+    } else settleSwipe(160)
+  } else settleSwipe(220)
 })
 
 ipcMain.on('cooper:gesture', (e) => {
@@ -1438,7 +1497,7 @@ app.whenReady().then(() => {
   tipView = overlayView('tip')
 
   win.on('resize', layout)
-  // Three-finger swipe between pages, when macOS is set up for it.
+  // Three-finger swipe between pages, when macOS is set up for it (no peek: macOS gives no travel).
   win.on('swipe', (_e, dir) => {
     if (dir === 'right') actions.back()
     else if (dir === 'left') actions.forward()

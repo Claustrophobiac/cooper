@@ -142,6 +142,8 @@ export type UiCommand =
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-open' }
   | { type: 'tip-show' }
+  /** A swipe back/forward in progress: where the chevron sits (window px) and how far along (1 = it will go). */
+  | { type: 'swipe'; dir: 'back' | 'forward' | null; progress: number; x: number; y: number }
 
 export interface CooperApi {
   newTrail(): Promise<void>
