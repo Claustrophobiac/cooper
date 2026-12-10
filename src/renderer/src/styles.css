@@ -558,6 +558,12 @@ button {
 .close-btn:focus-visible {
   opacity: 1;
 }
+/* In the close button's place while ⌘ is held; it marks, it isn't pressed. */
+.close-btn.branch-hint {
+  opacity: 1;
+  color: var(--text);
+  pointer-events: none;
+}
 
 .inline-input {
   flex: 1;

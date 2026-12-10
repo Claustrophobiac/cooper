@@ -142,6 +142,8 @@ export type UiCommand =
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-open' }
   | { type: 'tip-show' }
+  /** ⌘ went down or up: a link clicked now branches off the current page. */
+  | { type: 'cmd-held'; held: boolean }
   /** Swipe back/forward, for the bubble: the swipe's travel (progress 1 =
    *  letting go will go) and its end (go: it went). */
   | { type: 'swipe'; phase: 'move'; dir: 'back' | 'forward'; progress: number }

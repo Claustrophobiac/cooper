@@ -1,4 +1,4 @@
-import { IconChevronDown, IconLayoutSidebar, IconPlus, IconReload, IconSearch, IconVolume, IconVolumeOff, IconWorld, IconX } from '@tabler/icons-react'
+import { IconArrowDown, IconChevronDown, IconLayoutSidebar, IconPlus, IconReload, IconSearch, IconVolume, IconVolumeOff, IconWorld, IconX } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PeekBackdrop, SearchHit, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
@@ -43,6 +43,7 @@ export function App() {
   const [toast, setToast] = useState<{ label: string; key: number; undo: boolean } | null>(null)
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [folded, setFolded] = useState<Set<string>>(new Set())
+  const [cmdHeld, setCmdHeld] = useState(false)
 
   useEffect(() => {
     void api.ready().then(setS)
@@ -52,6 +53,7 @@ export function App() {
       if (c.type === 'closed') setToast({ label: `Closed “${c.label || 'page'}”`, key: Date.now(), undo: true })
       if (c.type === 'toast') setToast({ label: c.label, key: Date.now(), undo: false })
       if (c.type === 'rename-space') setRenamingSpace(c.spaceId)
+      if (c.type === 'cmd-held') setCmdHeld(c.held)
     })
     return () => {
       offState()
@@ -220,6 +222,7 @@ export function App() {
 
   const ctx: TreeCtx = {
     s,
+    cmdHeld,
     editing,
     setEditing,
     folded,
@@ -491,6 +494,8 @@ interface TreeCtx {
   setEditing: (e: Editing | null) => void
   folded: Set<string>
   toggleFold: (id: string) => void
+  /** ⌘ is down: the current page's row shows where a ⌘-click lands. */
+  cmdHeld: boolean
 }
 
 function TrailRow({ trail, ctx, autoFold }: { trail: TrailWithNodes; ctx: TreeCtx; autoFold: boolean }) {
@@ -844,10 +849,17 @@ function NodeRow({
             {detour && <span className="detour-badge">signing in…</span>}
           </span>
         )}
-        <CloseButton
-          label="Close page (⌥-click closes its whole branch)"
-          onClose={(alt) => api.closeNode(node.id, alt ? 'branch' : 'page')}
-        />
+        {active && ctx.cmdHeld && !editingThis && !renaming ? (
+          // ⌘ held: a link clicked now opens under this page.
+          <span className="close-btn branch-hint" title="⌘-clicked links open under this page">
+            <IconArrowDown size={12} stroke={2} aria-hidden />
+          </span>
+        ) : (
+          <CloseButton
+            label="Close page (⌥-click closes its whole branch)"
+            onClose={(alt) => api.closeNode(node.id, alt ? 'branch' : 'page')}
+          />
+        )}
       </div>
       <AnimatePresence initial={false}>
         {open &&

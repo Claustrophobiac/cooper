@@ -266,6 +266,7 @@ function createPage(nodeId: string): WebContentsView {
   view.setBackgroundColor('#ffffff')
   const wc = view.webContents
   wc.on('input-event', (_e, ev) => swipeInput(wc, ev.type))
+  wc.on('before-input-event', (_e, i) => i.key === 'Meta' && setCmdHeld(i.type !== 'keyUp'))
   extensions.addTab(wc)
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
   const meta: PageMeta = { nodeId, programmatic: false, lastGesture: 0, pendingGesture: false, histLen: 0, histIndex: -1 }
@@ -1218,6 +1219,14 @@ ipcMain.on('cooper:scroll', (e, y: number) => {
   scheduleSave()
 })
 
+// ⌘ held anywhere in the window: the sidebar marks where a ⌘-clicked link will land.
+let cmdHeld = false
+function setCmdHeld(held: boolean): void {
+  if (held === cmdHeld) return
+  cmdHeld = held
+  sidebar.webContents.send('command', { type: 'cmd-held', held } satisfies UiCommand)
+}
+
 // ── swipe back/forward ──
 // A two-finger swipe's movement arrives from the page (preload/page.ts). The
 // page stays put; a bubble with a chevron comes in from the side it's going,
@@ -1527,6 +1536,9 @@ app.whenReady().then(() => {
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
   })
   sidebar.setBackgroundColor('#00000000')
+  sidebar.webContents.on('before-input-event', (_e, i) => i.key === 'Meta' && setCmdHeld(i.type !== 'keyUp'))
+  // A ⌘ let go of elsewhere never comes back up here.
+  win.on('blur', () => setCmdHeld(false))
   win.contentView.addChildView(sidebar)
 
   loadUi(sidebar)
