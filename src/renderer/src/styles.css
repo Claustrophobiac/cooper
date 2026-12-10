@@ -16,6 +16,8 @@
   --hover: oklch(0.35 0.06 var(--h) / 0.06);
   --active: oklch(0.35 0.06 var(--h) / 0.11);
   --input-bg: rgb(255 255 255 / 0.55);
+  /* A field being typed in: told apart by fill, never by an outline. */
+  --field-focus: rgb(255 255 255 / 0.75);
   --focus: oklch(0.52 0.13 var(--h));
   --toast-bg: oklch(0.27 0.025 var(--h));
   --toast-text: oklch(0.96 0.02 var(--h));
@@ -34,6 +36,7 @@
     --hover: oklch(0.95 0.05 var(--h) / 0.05);
     --active: oklch(0.95 0.05 var(--h) / 0.1);
     --input-bg: rgb(0 0 0 / 0.25);
+    --field-focus: oklch(0.95 0.05 var(--h) / 0.14);
     --focus: oklch(0.82 0.13 var(--h));
     --toast-bg: oklch(0.95 0.025 var(--h));
     --toast-text: oklch(0.25 0.02 var(--h));
@@ -1077,8 +1080,11 @@ kbd {
   color: var(--muted);
   background: var(--active);
 }
+.settings-search:hover {
+  background: var(--field-focus);
+}
 .settings-search:focus-within {
-  box-shadow: 0 0 0 1.5px var(--focus);
+  background: var(--field-focus);
 }
 .settings-search input {
   flex: 1;
@@ -1219,15 +1225,14 @@ kbd {
   padding: 0;
 }
 /* The text box is the row itself: no box inside a box. */
-.settings-row-block textarea {
+.settings .settings-row-block textarea {
   background: transparent;
   padding: 10px 12px;
   border-radius: 0;
   resize: none;
 }
-.settings-row-block textarea:focus-visible {
-  box-shadow: inset 0 0 0 1.5px var(--focus);
-  border-radius: 10px;
+.settings .settings-row-block textarea:focus {
+  background: var(--field-focus);
 }
 .settings-row-text {
   flex: 1;
@@ -1265,7 +1270,7 @@ kbd {
 .settings textarea {
   font: inherit;
   color: var(--text);
-  background: var(--input-bg);
+  background-color: var(--active);
   border: 0;
   border-radius: 7px;
   padding: 5px 8px;
@@ -1288,9 +1293,9 @@ kbd {
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   font-size: 12px;
 }
-.settings select:focus-visible,
-.settings textarea:focus-visible {
-  box-shadow: 0 0 0 1.5px var(--focus);
+.settings select:hover,
+.settings select:focus-visible {
+  background-color: var(--field-focus);
 }
 .settings-btn {
   flex-shrink: 0;
@@ -1374,8 +1379,7 @@ kbd {
   background: var(--hover);
 }
 .profile-name:focus {
-  background: var(--input-bg);
-  box-shadow: 0 0 0 1.5px var(--focus);
+  background: var(--field-focus);
 }
 .profile-colors {
   display: flex;
