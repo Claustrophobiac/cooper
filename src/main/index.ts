@@ -119,7 +119,10 @@ function changed(): void {
     pendingSend = true
     setImmediate(() => {
       pendingSend = false
-      if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send('state', snapshot())
+      const snap = snapshot()
+      if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send('state', snap)
+      // Settings lists the profiles; keep it in step while it's open.
+      if (settingsOpen && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('state', snap)
     })
   }
   scheduleSave()
@@ -636,13 +639,14 @@ function saveSettings(patch: Partial<Settings>): Settings {
   return settings
 }
 
-function openSettings(): void {
-  if (settingsOpen) return
-  settingsOpen = true
-  win.contentView.addChildView(settingsView)
-  layout()
+function openSettings(section?: 'profiles'): void {
+  if (!settingsOpen) {
+    settingsOpen = true
+    win.contentView.addChildView(settingsView)
+    layout()
+  }
   settingsView.webContents.focus()
-  settingsView.webContents.send('command', { type: 'settings-open' } satisfies UiCommand)
+  settingsView.webContents.send('command', { type: 'settings-open', section } satisfies UiCommand)
 }
 
 function closeSettings(): void {
@@ -1048,8 +1052,10 @@ const actions = {
     if (engine.currentTrail) showCurrent()
     else newTrail()
   },
-  createSpace() {
-    const space = engine.createSpace(`Space ${engine.spaces.size + 1}`)
+  /** From Settings (`stay`), the new profile is just added; elsewhere you go to it and name it. */
+  createSpace(stay?: boolean) {
+    const space = engine.createSpace(`Profile ${engine.spaces.size + 1}`)
+    if (stay === true) return changed()
     actions.switchSpace(space.id)
     command({ type: 'rename-space', spaceId: space.id })
   },
@@ -1068,6 +1074,13 @@ const actions = {
   },
   setSpaceIsolated(spaceId: string, isolated: boolean) {
     setIsolated(spaceId, isolated)
+  },
+  setSpaceHue(spaceId: string, hue: number) {
+    engine.updateSpace(spaceId, { hue })
+    changed()
+  },
+  deleteSpace(spaceId: string) {
+    return deleteSpace(spaceId)
   },
   spaceMenu(spaceId: string) {
     const space = engine.spaces.get(spaceId)
@@ -1093,9 +1106,10 @@ const actions = {
         click: () => setIsolated(spaceId, !space.isolated)
       },
       { type: 'separator' },
-      { label: 'New Space', click: actions.createSpace },
+      { label: 'New Profile', click: () => actions.createSpace() },
+      { label: 'Profile Settings…', click: () => openSettings('profiles') },
       {
-        label: 'Delete Space…',
+        label: 'Delete Profile…',
         enabled: engine.spaces.size > 1,
         click: () => void deleteSpace(spaceId)
       }
@@ -1129,7 +1143,7 @@ async function deleteSpace(spaceId: string): Promise<void> {
       count > 0
         ? `Its ${count} trail${count === 1 ? '' : 's'} will be deleted too. This can't be undone.`
         : "This can't be undone.",
-    buttons: ['Delete Space', 'Cancel'],
+    buttons: ['Delete Profile', 'Cancel'],
     defaultId: 1,
     cancelId: 1
   })
@@ -1199,7 +1213,7 @@ function buildMenu(): void {
         submenu: [
           { role: 'about' },
           { type: 'separator' },
-          { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: openSettings },
+          { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => openSettings() },
           { type: 'separator' },
           { role: 'services' },
           { type: 'separator' },
@@ -1286,12 +1300,12 @@ function buildMenu(): void {
         ]
       },
       {
-        label: 'Spaces',
+        label: 'Profiles',
         submenu: [
-          { label: 'New Space', accelerator: 'Ctrl+CmdOrCtrl+N', click: actions.createSpace },
+          { label: 'New Profile', accelerator: 'Ctrl+CmdOrCtrl+N', click: () => actions.createSpace() },
           { type: 'separator' },
           ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
-            label: `Space ${n}`,
+            label: `Profile ${n}`,
             accelerator: `Ctrl+${n}`,
             click: () => {
               const s = engine.orderedSpaces()[n - 1]
@@ -1337,6 +1351,11 @@ app.whenReady().then(() => {
   settings = store.loadSettings()
   engine = new TrailEngine(store.load())
   engine.ensureSpace()
+  // Spaces are called profiles now: carry over the old default names.
+  for (const sp of engine.spaces.values()) {
+    const m = /^Space (\d+)$/.exec(sp.name)
+    if (m) engine.updateSpace(sp.id, { name: `Profile ${m[1]}` })
+  }
   downloads = new Downloads(() => settings, changed, dropDownloadOnlyNode)
   downloads.hook(session.defaultSession)
   adblock = new AdBlock(join(app.getPath('userData'), 'adblock.bin'))

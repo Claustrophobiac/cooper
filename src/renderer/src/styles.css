@@ -1133,6 +1133,72 @@ kbd {
 .extension-actions::part(action):hover {
   background-color: var(--hover);
 }
+/* Profiles: each one sits on a slightly lighter card, no border. */
+.profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 10px;
+  background: oklch(from var(--bg) calc(l + 0.03) c h);
+}
+.profile-name {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  margin-left: -2px;
+  font: inherit;
+  font-weight: 500;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+}
+.profile-name:hover {
+  background: var(--hover);
+}
+.profile-name:focus {
+  background: var(--input-bg);
+  box-shadow: 0 0 0 1.5px var(--focus);
+}
+.profile-colors {
+  display: flex;
+  gap: 4px;
+  padding-left: 26px;
+}
+.profile-color {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.profile-color .space-orb {
+  width: 16px;
+  height: 16px;
+}
+.profile-color:hover {
+  background: var(--hover);
+}
+.profile-color[aria-checked='true'] {
+  box-shadow: 0 0 0 1.5px var(--focus);
+}
+.profile-card .settings-check {
+  margin-top: 0;
+  padding-left: 26px;
+}
+.settings-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
 .settings-ext {
   flex: 1;
   min-width: 0;

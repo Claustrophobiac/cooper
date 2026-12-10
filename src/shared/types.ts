@@ -3,6 +3,9 @@ export type CloseMode = 'page' | 'branch'
 
 import type { Settings } from './settings'
 
+/** The colors a space can take (OKLCH hues), in the order new spaces get them. */
+export const SPACE_HUES = [110, 250, 10, 190, 75, 295, 145, 35]
+
 export interface Space {
   id: string
   name: string
@@ -135,7 +138,7 @@ export type UiCommand =
   | { type: 'toast'; label: string }
   | { type: 'find-open'; text: string }
   | { type: 'find-result'; result: FindResult }
-  | { type: 'settings-open' }
+  | { type: 'settings-open'; section?: 'profiles' }
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-open' }
   | { type: 'tip-show' }
@@ -163,12 +166,15 @@ export interface CooperApi {
   undoClose(): Promise<void>
   toggleSidebar(): Promise<void>
   switchSpace(spaceId: string): Promise<void>
-  createSpace(): Promise<void>
+  createSpace(stay?: boolean): Promise<void>
   renameSpace(spaceId: string, name: string): Promise<void>
   /** Opens the native right-click menu for a space. */
   spaceMenu(spaceId: string): Promise<void>
   moveTrail(trailId: string, spaceId: string): Promise<void>
   setSpaceIsolated(spaceId: string, isolated: boolean): Promise<void>
+  setSpaceHue(spaceId: string, hue: number): Promise<void>
+  /** Asks to confirm, then deletes the space and its trails. */
+  deleteSpace(spaceId: string): Promise<void>
   openPalette(): Promise<void>
   closePalette(): Promise<void>
   search(query: string): Promise<SearchHit[]>
@@ -194,7 +200,7 @@ export interface CooperApi {
   getSettings(): Promise<Settings>
   updateSettings(patch: Partial<Settings>): Promise<Settings>
   chooseDownloadsDir(): Promise<Settings>
-  openSettings(): Promise<void>
+  openSettings(section?: 'profiles'): Promise<void>
   closeSettings(): Promise<void>
 
   // sidebar

@@ -1,8 +1,9 @@
-import { IconX } from '@tabler/icons-react'
+import { IconPlus, IconTrash, IconX } from '@tabler/icons-react'
 import { motion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SEARCH_ENGINES, type SearchEngineId, type Settings } from '../../shared/settings'
-import type { ExtensionInfo, Space } from '../../shared/types'
+import { SPACE_HUES, type ExtensionInfo, type Space } from '../../shared/types'
+import { SpaceOrb } from './SpaceOrb'
 
 const api = window.cooper
 
@@ -13,12 +14,15 @@ export function SettingsView() {
   const [spaces, setSpaces] = useState<Space[]>([])
   const [hosts, setHosts] = useState('')
   const [exts, setExts] = useState<ExtensionInfo[]>([])
+  const [section, setSection] = useState<'profiles' | undefined>()
+  const profilesRef = useRef<HTMLDivElement>(null)
 
   useEffect(
     () =>
       api.onCommand((c) => {
         if (c.type !== 'settings-open') return
         setOpen(true)
+        setSection(c.section)
         void api.getSettings().then((v) => {
           setS(v)
           setHosts(v.signInHosts.join('\n'))
@@ -32,6 +36,14 @@ export function SettingsView() {
       }),
     []
   )
+
+  // Profiles change from here and from the sidebar; keep the list live.
+  useEffect(() => api.onState((snap) => setSpaces(snap.spaces)), [])
+
+  // Opened from the profile list: bring the Profiles section into view.
+  useEffect(() => {
+    if (open && s && section === 'profiles') profilesRef.current?.scrollIntoView({ block: 'start' })
+  }, [open, !!s, section])
 
   const update = async (patch: Partial<Settings>) => setS(await api.updateSettings(patch))
   const saveHosts = () => update({ signInHosts: hosts.split(/[\s,]+/).filter(Boolean) })
@@ -74,6 +86,22 @@ export function SettingsView() {
         </header>
 
         <div className="settings-body">
+          <div ref={profilesRef}>
+            <Field label="Profiles" hint="Each profile keeps its own trails. Separate logins gives it its own cookies, so you can be signed in to different accounts.">
+              {[...spaces]
+                .sort((a, b) => a.order - b.order)
+                .map((sp) => (
+                  <Profile key={sp.id} space={sp} canDelete={spaces.length > 1} />
+                ))}
+              <div>
+                <button className="settings-btn settings-btn-icon" onClick={() => api.createSpace(true)}>
+                  <IconPlus size={13} stroke={2} aria-hidden />
+                  New profile
+                </button>
+              </div>
+            </Field>
+          </div>
+
           <Field label="Privacy">
             <label className="settings-check">
               <input type="checkbox" checked={s.adBlock} onChange={(e) => update({ adBlock: e.target.checked })} />
@@ -121,7 +149,7 @@ export function SettingsView() {
               value={s.externalLinksSpaceId ?? ''}
               onChange={(e) => update({ externalLinksSpaceId: e.target.value || null })}
             >
-              <option value="">The space you're in</option>
+              <option value="">The profile you're in</option>
               {spaces.map((sp) => (
                 <option key={sp.id} value={sp.id}>
                   {sp.name}
@@ -176,6 +204,70 @@ export function SettingsView() {
         </div>
       </motion.div>
     </motion.div>
+  )
+}
+
+/** One profile in Settings: its name, color and logins. */
+function Profile({ space, canDelete }: { space: Space; canDelete: boolean }) {
+  const [name, setName] = useState(space.name)
+  useEffect(() => setName(space.name), [space.name])
+  const commit = () => {
+    if (name.trim() && name.trim() !== space.name) void api.renameSpace(space.id, name.trim())
+    else setName(space.name)
+  }
+  return (
+    <div className="profile-card">
+      <div className="settings-row">
+        <SpaceOrb hue={space.hue} />
+        <input
+          className="profile-name"
+          value={name}
+          spellCheck={false}
+          aria-label="Profile name"
+          onChange={(e) => setName(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+            if (e.key === 'Escape') {
+              e.stopPropagation()
+              setName(space.name)
+              requestAnimationFrame(() => (e.target as HTMLInputElement).blur())
+            }
+          }}
+        />
+        <button
+          className="icon-btn"
+          aria-label={`Delete ${space.name}`}
+          title={canDelete ? 'Delete profile' : "The last profile can't be deleted"}
+          disabled={!canDelete}
+          onClick={() => api.deleteSpace(space.id)}
+        >
+          <IconTrash size={14} stroke={1.75} aria-hidden />
+        </button>
+      </div>
+      <div className="profile-colors" role="radiogroup" aria-label="Color">
+        {SPACE_HUES.map((hue) => (
+          <button
+            key={hue}
+            role="radio"
+            aria-checked={Math.round(space.hue) === hue}
+            aria-label={`Hue ${hue}`}
+            className="profile-color"
+            onClick={() => api.setSpaceHue(space.id, hue)}
+          >
+            <SpaceOrb hue={hue} />
+          </button>
+        ))}
+      </div>
+      <label className="settings-check">
+        <input
+          type="checkbox"
+          checked={space.isolated}
+          onChange={(e) => api.setSpaceIsolated(space.id, e.target.checked)}
+        />
+        Separate cookies and logins
+      </label>
+    </div>
   )
 }
 

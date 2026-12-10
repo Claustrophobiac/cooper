@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { CloseMode, Space, Trail, TrailNode } from '../shared/types'
+import { SPACE_HUES, type CloseMode, type Space, type Trail, type TrailNode } from '../shared/types'
 
 /** Everything a close removed or moved, so it can be put back. */
 interface ClosedRecord {
@@ -31,7 +31,7 @@ export interface EngineData {
 
 const UNDO_LIMIT = 20
 /** Hues new spaces cycle through: olive, blue, rose, teal, amber, violet, green, coral. */
-export const SPACE_HUES = [110, 250, 10, 190, 75, 295, 145, 35]
+export { SPACE_HUES }
 
 /**
  * The trail model: Space → Trails → Nodes (a tree per trail).

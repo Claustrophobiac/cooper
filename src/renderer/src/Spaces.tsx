@@ -1,4 +1,4 @@
-import { IconCheck, IconChevronDown, IconLock, IconPlus } from '@tabler/icons-react'
+import { IconCheck, IconChevronDown, IconLock, IconPlus, IconSettings } from '@tabler/icons-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react'
 import type { Space } from '../../shared/types'
@@ -56,6 +56,22 @@ export function SpaceSwitcher({
     setOpen(false)
     if (id !== activeId) void api.switchSpace(id)
   }
+  // Below the profiles, the list has two more rows: New profile and Profile settings.
+  const NEW = spaces.length
+  const SETTINGS = spaces.length + 1
+  const createProfile = () => {
+    setOpen(false)
+    void api.createSpace()
+  }
+  const openProfileSettings = () => {
+    setOpen(false)
+    void api.openSettings('profiles')
+  }
+  const activate = (i: number) => {
+    if (i === NEW) createProfile()
+    else if (i === SETTINGS) openProfileSettings()
+    else choose(spaces[i].id)
+  }
 
   return (
       <div
@@ -66,9 +82,9 @@ export function SpaceSwitcher({
             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
             setOpen(true)
           } else if (e.key === 'Escape') setOpen(false)
-          else if (e.key === 'ArrowDown') setFocus((f) => Math.min(spaces.length - 1, f + 1))
+          else if (e.key === 'ArrowDown') setFocus((f) => Math.min(SETTINGS, f + 1))
           else if (e.key === 'ArrowUp') setFocus((f) => Math.max(0, f - 1))
-          else if (e.key === 'Enter') choose(spaces[focus].id)
+          else if (e.key === 'Enter') activate(focus)
           else return
           e.preventDefault()
         }}
@@ -117,7 +133,7 @@ export function SpaceSwitcher({
             <motion.div
               className="space-menu"
               role="listbox"
-              aria-label="Spaces"
+              aria-label="Profiles"
               initial={{ opacity: 0, transform: 'scale(0.97)' }}
               animate={{ opacity: 1, transform: 'scale(1)' }}
               exit={{ opacity: 0, transition: { duration: 0.12, ease: EASE_OUT } }}
@@ -179,18 +195,29 @@ export function SpaceSwitcher({
               <div className="space-menu-sep" />
               <button
                 className="space-option space-new"
-                onClick={() => {
-                  setOpen(false)
-                  void api.createSpace()
-                }}
+                data-focus={focus === NEW || undefined}
+                onPointerEnter={() => setFocus(NEW)}
+                onClick={createProfile}
               >
                 <span className="space-new-icon" aria-hidden>
                   <IconPlus size={12} stroke={2} />
                 </span>
-                <span className="space-option-name">New space</span>
+                <span className="space-option-name">New profile</span>
                 <span className="space-option-trail">
                   <kbd>⌃⌘N</kbd>
                 </span>
+              </button>
+              <button
+                className="space-option space-new"
+                data-focus={focus === SETTINGS || undefined}
+                onPointerEnter={() => setFocus(SETTINGS)}
+                onClick={openProfileSettings}
+              >
+                <span className="space-new-icon" aria-hidden>
+                  <IconSettings size={13} stroke={1.75} />
+                </span>
+                <span className="space-option-name">Profile settings</span>
+                <span className="space-option-trail" />
               </button>
             </motion.div>
           )}
@@ -220,7 +247,7 @@ function SpaceNameInput({ space, className, onDone }: { space: Space; className:
       className={`inline-input ${className}`}
       defaultValue={space.name}
       spellCheck={false}
-      aria-label="Space name"
+      aria-label="Profile name"
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation()

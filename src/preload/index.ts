@@ -32,6 +32,8 @@ const api: CooperApi = {
   spaceMenu: call('spaceMenu'),
   moveTrail: call('moveTrail'),
   setSpaceIsolated: call('setSpaceIsolated'),
+  setSpaceHue: call('setSpaceHue'),
+  deleteSpace: call('deleteSpace'),
   openPalette: call('openPalette'),
   closePalette: call('closePalette'),
   search: call('search') as CooperApi['search'],
