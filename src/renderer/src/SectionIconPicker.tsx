@@ -1,0 +1,200 @@
+import {
+  IconArchive,
+  IconBolt,
+  IconBook,
+  IconBookmark,
+  IconBriefcase,
+  IconCode,
+  IconCompass,
+  IconFlame,
+  IconHome,
+  IconPalette,
+  IconSparkles,
+  IconStar
+} from '@tabler/icons-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+
+const api = window.cooper
+const EASE_OUT = [0.23, 1, 0.32, 1] as const
+
+const ICONS = [
+  { id: '', label: 'Archive', Icon: IconArchive },
+  { id: 'icon:home', label: 'Home', Icon: IconHome },
+  { id: 'icon:briefcase', label: 'Work', Icon: IconBriefcase },
+  { id: 'icon:code', label: 'Code', Icon: IconCode },
+  { id: 'icon:book', label: 'Reading', Icon: IconBook },
+  { id: 'icon:palette', label: 'Design', Icon: IconPalette },
+  { id: 'icon:sparkles', label: 'Ideas', Icon: IconSparkles },
+  { id: 'icon:compass', label: 'Explore', Icon: IconCompass },
+  { id: 'icon:star', label: 'Favorites', Icon: IconStar },
+  { id: 'icon:bolt', label: 'Focus', Icon: IconBolt },
+  { id: 'icon:bookmark', label: 'Saved', Icon: IconBookmark },
+  { id: 'icon:flame', label: 'Active', Icon: IconFlame }
+] as const
+
+const EMOJIS = [
+  '🗂️', '💼', '🎨', '💻', '📚', '🔬',
+  '✍️', '🎵', '🏠', '🌿', '⚡️', '🧠',
+  '🚀', '🎯', '🛒', '✈️', '💬', '🧪',
+  '⭐️', '🔥', '📷', '🎮', '💡', '📌'
+]
+
+export function SectionGlyph({ icon }: { icon: string }) {
+  if (!icon || icon === 'icon:archive') return <IconArchive size={15} stroke={1.75} aria-hidden />
+  const builtIn = ICONS.find((x) => x.id === icon)
+  if (builtIn) {
+    const Glyph = builtIn.Icon
+    return <Glyph size={15} stroke={1.75} aria-hidden />
+  }
+  return (
+    <span className="section-emoji" aria-hidden>
+      {icon}
+    </span>
+  )
+}
+
+/**
+ * Clickable Space icon (Archive by default): opens a raised borderless popover
+ * to pick a built-in icon or any emoji, rendered in a portal so it never clips.
+ */
+export function SectionIconButton({
+  sectionId,
+  icon,
+  open,
+  onOpenChange
+}: {
+  sectionId: string
+  icon: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const btnRef = useRef<HTMLButtonElement>(null)
+  const popRef = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ top: number; left: number; above: boolean }>({ top: 0, left: 8, above: false })
+  const [custom, setCustom] = useState('')
+
+  useLayoutEffect(() => {
+    if (!open || !btnRef.current) return
+    const r = btnRef.current.getBoundingClientRect()
+    const popH = 216
+    const above = r.bottom + popH + 12 > window.innerHeight && r.top > popH + 12
+    const top = above ? Math.max(8, r.top - popH - 6) : Math.min(window.innerHeight - popH - 8, r.bottom + 6)
+    const left = Math.max(8, Math.min(r.left - 8, 24))
+    setPos({ top, left, above })
+    setCustom('')
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const close = () => onOpenChange(false)
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (btnRef.current?.contains(t) || popRef.current?.contains(t)) return
+      close()
+    }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('blur', close)
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('blur', close)
+    }
+  }, [open, onOpenChange])
+
+  const pick = (val: string) => {
+    onOpenChange(false)
+    void api.setSectionIcon(sectionId, val)
+  }
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        className="favicon-btn section-icon-btn"
+        aria-label="Choose space icon"
+        aria-expanded={open}
+        title="Click to choose icon or emoji"
+        onClick={(e) => {
+          e.stopPropagation()
+          onOpenChange(!open)
+        }}
+      >
+        <SectionGlyph icon={icon} />
+      </button>
+      {createPortal(
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              ref={popRef}
+              className="icon-picker-pop"
+              role="dialog"
+              aria-label="Choose space icon"
+              style={{
+                top: pos.top,
+                left: pos.left,
+                transformOrigin: pos.above ? '24px bottom' : '24px top'
+              }}
+              initial={{ opacity: 0, transform: 'scale(0.97)' }}
+              animate={{ opacity: 1, transform: 'scale(1)' }}
+              exit={{ opacity: 0, transition: { duration: 0.12, ease: EASE_OUT } }}
+              transition={{ duration: 0.16, ease: EASE_OUT }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="icon-picker-label">Icons</div>
+              <div className="icon-picker-grid">
+                {ICONS.map(({ id, label, Icon }) => {
+                  const selected = icon === id || (!icon && id === '')
+                  return (
+                    <button
+                      key={id || 'archive'}
+                      className="icon-picker-cell"
+                      aria-label={label}
+                      title={label}
+                      data-selected={selected || undefined}
+                      onClick={() => pick(id)}
+                    >
+                      <Icon size={15} stroke={1.75} aria-hidden />
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="icon-picker-label">Emoji</div>
+              <div className="icon-picker-grid">
+                {EMOJIS.map((em) => (
+                  <button
+                    key={em}
+                    className="icon-picker-cell icon-picker-emoji"
+                    aria-label={em}
+                    data-selected={icon === em || undefined}
+                    onClick={() => pick(em)}
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+              <input
+                className="icon-picker-input"
+                placeholder="Type or paste any emoji…"
+                value={custom}
+                spellCheck={false}
+                onChange={(e) => {
+                  const v = e.target.value.trim()
+                  setCustom(e.target.value)
+                  if (v) {
+                    const first = [...new Intl.Segmenter().segment(v)][0]?.segment
+                    if (first) pick(first)
+                  }
+                }}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
+    </>
+  )
+}

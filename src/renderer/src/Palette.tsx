@@ -1,8 +1,9 @@
 import { IconSearch } from '@tabler/icons-react'
 import { MotionConfig, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
+import type { SearchEngineId, SiteShortcut } from '../../shared/settings'
 import type { SearchHit } from '../../shared/types'
-import { siteLabel } from '../../shared/url'
+import { matchSiteShortcut, siteLabel } from '../../shared/url'
 
 const api = window.cooper
 const ease = [0.23, 1, 0.32, 1] as const
@@ -20,6 +21,8 @@ export function Palette() {
   const [hits, setHits] = useState<SearchHit[]>([])
   const [sel, setSel] = useState(0)
   const [activeSpace, setActiveSpace] = useState<string | null>(null)
+  const [siteShortcuts, setSiteShortcuts] = useState<SiteShortcut[]>([])
+  const [shiftEngine, setShiftEngine] = useState<SearchEngineId | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const seq = useRef(0)
@@ -33,6 +36,8 @@ export function Palette() {
         setOpen(true)
         void api.ready().then((s) => {
           setActiveSpace(s.activeSpaceId)
+          setSiteShortcuts(s.prefs.siteShortcuts)
+          setShiftEngine(s.prefs.shiftReturnEngine)
           const sp = s.spaces.find((x) => x.id === s.activeSpaceId)
           if (sp) document.documentElement.style.setProperty('--h', String(sp.hue))
         })
@@ -53,11 +58,12 @@ export function Palette() {
   }, [query, open])
 
   const q = query.trim()
-  const web: Row | null = q ? { kind: 'web', text: q, isAddress: looksLikeAddress(q) } : null
+  const shortcutHit = matchSiteShortcut(q, siteShortcuts)
+  const web: Row | null = q ? { kind: 'web', text: q, isAddress: !shortcutHit && looksLikeAddress(q) } : null
   const rows: Row[] = [
-    ...(web?.kind === 'web' && web.isAddress ? [web] : []),
+    ...(web?.kind === 'web' && (web.isAddress || shortcutHit) ? [web] : []),
     ...hits.map((hit): Row => ({ kind: 'hit', hit })),
-    ...(web?.kind === 'web' && !web.isAddress ? [web] : [])
+    ...(web?.kind === 'web' && !web.isAddress && !shortcutHit ? [web] : [])
   ]
 
   useEffect(() => {
@@ -69,10 +75,10 @@ export function Palette() {
     void api.closePalette()
   }
 
-  const choose = (row: Row | undefined, newTrail: boolean) => {
+  const choose = (row: Row | undefined, newTrail: boolean, altEngine?: SearchEngineId) => {
     if (!row) return
     setOpen(false)
-    if (row.kind === 'web') void api.openInput(row.text)
+    if (row.kind === 'web') void api.openInput(row.text, altEngine)
     else void api.openResult(row.hit.nodeId, newTrail)
   }
 
@@ -120,7 +126,12 @@ export function Palette() {
                       setSel((i) => Math.max(0, i - 1))
                     } else if (e.key === 'Enter') {
                       e.preventDefault()
-                      choose(rows[sel], e.metaKey)
+                      if (e.shiftKey && shiftEngine && q) {
+                        setOpen(false)
+                        void api.openInput(q, shiftEngine)
+                      } else {
+                        choose(rows[sel], e.metaKey)
+                      }
                     } else if (e.key === 'Escape') {
                       e.preventDefault()
                       close()
@@ -147,7 +158,11 @@ export function Palette() {
                           <SearchGlyph small />
                         </span>
                         <span className="palette-title">
-                          {row.isAddress ? `Open ${row.text}` : `Search the web for “${row.text}”`}
+                          {shortcutHit
+                            ? `Search ${shortcutHit.shortcut.name} for “${shortcutHit.query}”`
+                            : row.isAddress
+                              ? `Open ${row.text}`
+                              : `Search the web for “${row.text}”`}
                         </span>
                         <span className="palette-meta">new trail</span>
                       </>

@@ -5,6 +5,7 @@ import {
   IconHandStop,
   IconInfoCircle,
   IconKeyboard,
+  IconMinus,
   IconPlus,
   IconPuzzle,
   IconSearch,
@@ -21,10 +22,16 @@ import {
   MAILTO_HANDLERS,
   SEARCH_ENGINES,
   WARM_OPTIONS,
+  type AutoFoldMode,
+  type CmdClickLinkMode,
   type DownloadsClickMode,
   type MailtoHandlerId,
+  type MiddleClickRowMode,
+  type NewTrailPosition,
+  type SameSiteLinksMode,
   type SearchEngineId,
   type Settings,
+  type SiteShortcut,
   type StartupMode,
   type ThemeMode,
   type TrailIconMode
@@ -255,19 +262,6 @@ export function SettingsView() {
                       {info?.isDefaultBrowser ? 'Default' : 'Make default'}
                     </button>
                   </Row>
-                  <Row label="External links open in" hint="Links you click in other apps start a new trail in this profile.">
-                    <select
-                      value={s.externalLinksSpaceId ?? ''}
-                      onChange={(e) => update({ externalLinksSpaceId: e.target.value || null })}
-                    >
-                      <option value="">The profile you're in</option>
-                      {spaces.map((sp) => (
-                        <option key={sp.id} value={sp.id}>
-                          {sp.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Row>
                   <Row
                     label="Email links open in"
                     hint="Write in Gmail or another webmail in a new trail, instead of your mail app."
@@ -279,20 +273,6 @@ export function SettingsView() {
                       {Object.entries(MAILTO_HANDLERS).map(([id, m]) => (
                         <option key={id} value={id}>
                           {m.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Row>
-                </Group>
-                <Group title="Search" keywords={`engine ${Object.values(SEARCH_ENGINES).map((e) => e.name).join(' ')}`}>
-                  <Row label="Search engine" hint="Used when you type words instead of an address.">
-                    <select
-                      value={s.searchEngine}
-                      onChange={(e) => update({ searchEngine: e.target.value as SearchEngineId })}
-                    >
-                      {Object.entries(SEARCH_ENGINES).map(([id, e]) => (
-                        <option key={id} value={id}>
-                          {e.name}
                         </option>
                       ))}
                     </select>
@@ -480,28 +460,6 @@ export function SettingsView() {
                   </Row>
                 </Group>
 
-                <Group title="Page zoom" keywords="scale text size font">
-                  <Row label="Default zoom" hint="Applied to sites without a custom zoom level.">
-                    <select
-                      value={s.defaultZoom}
-                      onChange={(e) => update({ defaultZoom: Number(e.target.value) })}
-                    >
-                      {DEFAULT_ZOOM_OPTIONS.map((pct) => (
-                        <option key={pct} value={pct}>
-                          {pct}%
-                        </option>
-                      ))}
-                    </select>
-                  </Row>
-                  {customZoomHosts.length > 0 && (
-                    <Row label="Sites with custom zoom" hint={customZoomHosts.join(', ')}>
-                      <button className="settings-btn" onClick={() => update({ zoom: {} })}>
-                        Reset all
-                      </button>
-                    </Row>
-                  )}
-                </Group>
-
                 <Group title="Advanced" collapsible count={2} keywords="motion animations snappier reduce space switches">
                   <Row
                     label="Snappier profile switches"
@@ -521,15 +479,102 @@ export function SettingsView() {
 
             {show('trails') && (
               <SettingsPage title={label('trails')} q={q.trim()}>
-                <Group title="Organization" keywords="collapse fold today history">
+                <Group title="Opening & branching" keywords="new trail position top bottom cmd command click link same site folder">
+                  <Row label="New trails appear at" hint="Where newly opened trails are added in the sidebar or folder.">
+                    <div className="settings-segmented" role="radiogroup" aria-label="New trails appear at">
+                      {(
+                        [
+                          { id: 'top', label: 'Top' },
+                          { id: 'bottom', label: 'Bottom' }
+                        ] as { id: NewTrailPosition; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          role="radio"
+                          aria-checked={s.newTrailPosition === opt.id}
+                          className="settings-seg-btn"
+                          onClick={() => update({ newTrailPosition: opt.id })}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </Row>
+                  <Row label="⌘-click a link" hint="Also applies to middle-clicking links on a page.">
+                    <select
+                      value={s.cmdClickLink}
+                      onChange={(e) => update({ cmdClickLink: e.target.value as CmdClickLinkMode })}
+                    >
+                      <option value="background">Background branch</option>
+                      <option value="foreground">Open and switch to it</option>
+                      <option value="new-trail">New trail</option>
+                    </select>
+                  </Row>
                   <Row
-                    label="Auto-collapse older trails"
-                    hint="Trails you haven't visited today fold down to their top page."
+                    label="Same-site links"
+                    hint="Choose whether clicking a link on the same site adds a child page or stays in place."
                   >
-                    <Toggle checked={s.autoFoldTrails} onChange={(v) => update({ autoFoldTrails: v })} />
+                    <select
+                      value={s.sameSiteLinks}
+                      onChange={(e) => update({ sameSiteLinks: e.target.value as SameSiteLinksMode })}
+                    >
+                      <option value="branch">Add to trail</option>
+                      <option value="replace">Stay on same page</option>
+                    </select>
+                  </Row>
+                  <Row
+                    label="⌘T inside a folder"
+                    hint="When you’re viewing a trail inside a folder, start new trails in that same folder."
+                  >
+                    <Toggle
+                      checked={s.newTrailInActiveFolder}
+                      onChange={(v) => update({ newTrailInActiveFolder: v })}
+                    />
                   </Row>
                 </Group>
-                <Group title="Memory" keywords="unload ram warm background sleep">
+
+                <Group title="Closing & clicks" keywords="close branch promote child middle click unload sidebar">
+                  <Row
+                    label="Closing a page with children"
+                    hint="Applies to ⌘W and clicking ×. ⌥-click always does the opposite."
+                  >
+                    <select
+                      value={s.defaultCloseMode}
+                      onChange={(e) => update({ defaultCloseMode: e.target.value as 'page' | 'branch' })}
+                    >
+                      <option value="page">Promote oldest child</option>
+                      <option value="branch">Close whole branch</option>
+                    </select>
+                  </Row>
+                  <Row label="Middle-click a sidebar row" hint="Action when middle-clicking a page in the trails list.">
+                    <select
+                      value={s.middleClickRow}
+                      onChange={(e) => update({ middleClickRow: e.target.value as MiddleClickRowMode })}
+                    >
+                      <option value="unload">Unload page</option>
+                      <option value="close">Close page</option>
+                      <option value="none">Do nothing</option>
+                    </select>
+                  </Row>
+                </Group>
+
+                <Group title="Folding" keywords="collapse fold today inactive accordion history">
+                  <Row
+                    label="Auto-collapse trails"
+                    hint="Folds trails down to their top page automatically to keep the sidebar calm."
+                  >
+                    <select
+                      value={s.autoFoldMode}
+                      onChange={(e) => update({ autoFoldMode: e.target.value as AutoFoldMode })}
+                    >
+                      <option value="never">Never</option>
+                      <option value="older">Not used today</option>
+                      <option value="inactive">Inactive trails</option>
+                    </select>
+                  </Row>
+                </Group>
+
+                <Group title="Memory" keywords="unload ram warm background sleep audio music sound">
                   <Row
                     label="Background pages kept loaded"
                     hint="Pages beyond this limit unload to save memory and reload when you return."
@@ -542,26 +587,93 @@ export function SettingsView() {
                       ))}
                     </select>
                   </Row>
+                  <Row
+                    label="Keep pages playing audio loaded"
+                    hint="Prevents music, podcasts and calls from unloading while you browse other trails."
+                  >
+                    <Toggle checked={s.keepAudibleLoaded} onChange={(v) => update({ keepAudibleLoaded: v })} />
+                  </Row>
                 </Group>
               </SettingsPage>
             )}
 
             {show('browsing') && (
               <SettingsPage title={label('browsing')} q={q.trim()}>
-                <Group title="Page behavior" keywords="scroll position branch command hint link">
+                <Group
+                  title="Searching"
+                  keywords={`engine autocomplete privacy suggestions bangs keyword ${Object.values(SEARCH_ENGINES).map((e) => e.name).join(' ')}`}
+                >
+                  <Row label="Search with" hint="Where words that aren't an address go.">
+                    <select
+                      value={s.searchEngine}
+                      onChange={(e) => update({ searchEngine: e.target.value as SearchEngineId })}
+                    >
+                      {Object.entries(SEARCH_ENGINES).map(([id, e]) => (
+                        <option key={id} value={id}>
+                          {e.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Row>
+                  <Row
+                    label="Suggestions from your search engine"
+                    hint={`What you type is sent to ${SEARCH_ENGINES[s.searchEngine].name} as you type.`}
+                  >
+                    <Toggle checked={s.searchSuggestions} onChange={(v) => update({ searchSuggestions: v })} />
+                  </Row>
+                  <SiteShortcutsEditor
+                    shortcuts={s.siteShortcuts}
+                    onChange={(siteShortcuts) => update({ siteShortcuts })}
+                  />
+                </Group>
+
+                <Group title="Links" keywords="external mail slack profile branch command hint">
+                  <Row
+                    label="Open links from other apps in"
+                    hint="Links you click in Mail, Slack and other apps start a new trail in this profile."
+                  >
+                    <select
+                      value={s.externalLinksSpaceId ?? ''}
+                      onChange={(e) => update({ externalLinksSpaceId: e.target.value || null })}
+                    >
+                      <option value="">The profile you're in</option>
+                      {spaces.map((sp) => (
+                        <option key={sp.id} value={sp.id}>
+                          {sp.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Row>
+                  <Row
+                    label="Show branch hint when holding ⌘"
+                    hint="Marks the current row and cursor when holding ⌘ over a link."
+                  >
+                    <Toggle checked={s.showCmdHint} onChange={(v) => update({ showCmdHint: v })} />
+                  </Row>
+                </Group>
+
+                <Group title="Pages" keywords="zoom scale font scroll position sso login auth hosts detour">
+                  <Row
+                    label="Page zoom"
+                    hint="Where every site starts. ⌘+ and ⌘- are kept per site."
+                  >
+                    <ZoomStepper value={s.defaultZoom} onChange={(defaultZoom) => update({ defaultZoom })} />
+                  </Row>
+                  {customZoomHosts.length > 0 && (
+                    <Row label="Sites with custom zoom" hint={customZoomHosts.join(', ')}>
+                      <button className="settings-btn" onClick={() => update({ zoom: {} })}>
+                        Reset all
+                      </button>
+                    </Row>
+                  )}
                   <Row
                     label="Remember scroll position"
                     hint="Returns to where you left off when an unloaded page reloads."
                   >
                     <Toggle checked={s.restoreScroll} onChange={(v) => update({ restoreScroll: v })} />
                   </Row>
-                  <Row
-                    label="Show branch hint when holding ⌘"
-                    hint="Marks the current row and cursor when holding ⌘ over a link to open a background branch."
-                  >
-                    <Toggle checked={s.showCmdHint} onChange={(v) => update({ showCmdHint: v })} />
-                  </Row>
                 </Group>
+
                 <Group
                   title="Sign-in sites"
                   keywords="sso login auth hosts detour oauth"
@@ -578,6 +690,53 @@ export function SettingsView() {
                       onBlur={saveHosts}
                     />
                   </Block>
+                </Group>
+
+                <Group
+                  title="Advanced"
+                  collapsible
+                  count={4}
+                  keywords="shift return alternate engine suggestion existing trail fullscreen esc escape"
+                >
+                  <Row
+                    label="Shift-Return searches with"
+                    hint="Off: Shift-Return does what Return does."
+                  >
+                    <select
+                      value={s.shiftReturnEngine ?? ''}
+                      onChange={(e) =>
+                        update({ shiftReturnEngine: (e.target.value || null) as SearchEngineId | null })
+                      }
+                    >
+                      <option value="">Off</option>
+                      {Object.entries(SEARCH_ENGINES).map(([id, e]) => (
+                        <option key={id} value={id}>
+                          {e.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Row>
+                  <Row
+                    label="Return takes the top suggestion"
+                    hint="Return goes to the place on top of the list, not a search for what you typed."
+                  >
+                    <Toggle
+                      checked={s.returnTakesTopSuggestion}
+                      onChange={(v) => update({ returnTakesTopSuggestion: v })}
+                    />
+                  </Row>
+                  <Row
+                    label="Go to a trail that has the page"
+                    hint="A link from another app switches to that page instead of opening a new trail."
+                  >
+                    <Toggle checked={s.reuseExistingTrail} onChange={(v) => update({ reuseExistingTrail: v })} />
+                  </Row>
+                  <Row
+                    label="Press Esc twice to leave full screen"
+                    hint="Prevents a single Escape keypress from accidentally exiting full screen."
+                  >
+                    <Toggle checked={s.doubleEscFullscreen} onChange={(v) => update({ doubleEscFullscreen: v })} />
+                  </Row>
                 </Group>
               </SettingsPage>
             )}
@@ -604,14 +763,6 @@ export function SettingsView() {
                 <Group title="Blocking" keywords="ad block tracker ghostery">
                   <Row label="Block ads and trackers" hint="Built-in content blocking powered by Ghostery.">
                     <Toggle checked={s.adBlock} onChange={(v) => update({ adBlock: v })} />
-                  </Row>
-                </Group>
-                <Group title="Search privacy" keywords="autocomplete suggestions query">
-                  <Row
-                    label="Live search suggestions"
-                    hint="Sends what you type in a new trail to your search engine for query completions."
-                  >
-                    <Toggle checked={s.searchSuggestions} onChange={(v) => update({ searchSuggestions: v })} />
                   </Row>
                 </Group>
                 <Group title="Browsing data" keywords="cookies cache storage sign out clear reset">
@@ -890,6 +1041,145 @@ function ThumbDrawing({
         <span />
       </span>
     </span>
+  )
+}
+
+/** Inline − 100% + stepper for default page zoom. */
+function ZoomStepper({ value, onChange }: { value: number; onChange: (pct: number) => void }) {
+  const idx = DEFAULT_ZOOM_OPTIONS.indexOf(value as (typeof DEFAULT_ZOOM_OPTIONS)[number])
+  const prev =
+    idx > 0
+      ? DEFAULT_ZOOM_OPTIONS[idx - 1]
+      : [...DEFAULT_ZOOM_OPTIONS].reverse().find((p) => p < value)
+  const next =
+    idx >= 0 && idx < DEFAULT_ZOOM_OPTIONS.length - 1
+      ? DEFAULT_ZOOM_OPTIONS[idx + 1]
+      : DEFAULT_ZOOM_OPTIONS.find((p) => p > value)
+  return (
+    <div className="settings-stepper" aria-label="Default page zoom">
+      <button
+        className="settings-step-btn"
+        aria-label="Zoom out"
+        disabled={prev === undefined}
+        onClick={() => prev !== undefined && onChange(prev)}
+      >
+        <IconMinus size={12} stroke={2} aria-hidden />
+      </button>
+      <button
+        className="settings-step-val"
+        title="Click to reset to 100%"
+        onClick={() => value !== 100 && onChange(100)}
+      >
+        {value}%
+      </button>
+      <button
+        className="settings-step-btn"
+        aria-label="Zoom in"
+        disabled={next === undefined}
+        onClick={() => next !== undefined && onChange(next)}
+      >
+        <IconPlus size={12} stroke={2} aria-hidden />
+      </button>
+    </div>
+  )
+}
+
+/** Site shortcuts row + inline list and add form ("yt cats" → YouTube). */
+function SiteShortcutsEditor({
+  shortcuts,
+  onChange
+}: {
+  shortcuts: SiteShortcut[]
+  onChange: (next: SiteShortcut[]) => void
+}) {
+  const [adding, setAdding] = useState(false)
+  const [kw, setKw] = useState('')
+  const [name, setName] = useState('')
+  const [url, setUrl] = useState('')
+  const m = useMatch(
+    'Site shortcuts',
+    'A word before your search sends it to that site: "yt cats"',
+    shortcuts.map((s) => `${s.keyword} ${s.name}`).join(' ')
+  )
+  if (!m.show) return null
+
+  const submit = () => {
+    const keyword = kw.trim().toLowerCase().replace(/\s+/g, '')
+    const cleanUrl = url.trim()
+    if (!keyword || !cleanUrl) return
+    const nextUrl = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`
+    const next: SiteShortcut = { keyword, name: name.trim() || keyword, url: nextUrl }
+    onChange([...shortcuts.filter((x) => x.keyword !== keyword), next])
+    setKw('')
+    setName('')
+    setUrl('')
+    setAdding(false)
+  }
+
+  return (
+    <div className="settings-row settings-row-visual">
+      <div className="shortcut-head">
+        <div className="settings-row-text">
+          <span className="settings-row-label">Site shortcuts</span>
+          <span className="settings-row-hint">A word before your search sends it to that site: “yt cats”</span>
+        </div>
+        <button className="settings-btn" onClick={() => setAdding((a) => !a)}>
+          {adding ? 'Done' : 'Add'}
+        </button>
+      </div>
+      {adding && (
+        <div className="shortcut-form">
+          <input
+            className="shortcut-input shortcut-kw"
+            placeholder="Keyword (yt)"
+            value={kw}
+            spellCheck={false}
+            aria-label="Shortcut keyword"
+            onChange={(e) => setKw(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && submit()}
+          />
+          <input
+            className="shortcut-input shortcut-name"
+            placeholder="Name (YouTube)"
+            value={name}
+            spellCheck={false}
+            aria-label="Site name"
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && submit()}
+          />
+          <input
+            className="shortcut-input shortcut-url"
+            placeholder="URL with %s (https://youtube.com/results?search_query=%s)"
+            value={url}
+            spellCheck={false}
+            aria-label="Search URL"
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && submit()}
+          />
+          <button className="settings-btn" disabled={!kw.trim() || !url.trim()} onClick={submit}>
+            Save
+          </button>
+        </div>
+      )}
+      {shortcuts.length > 0 && (
+        <div className="shortcut-list">
+          {shortcuts.map((sc) => (
+            <div key={sc.keyword} className="shortcut-item">
+              <kbd className="settings-kbd">{sc.keyword}</kbd>
+              <span className="shortcut-item-name">{sc.name}</span>
+              <span className="shortcut-item-url">{sc.url}</span>
+              <button
+                className="icon-btn"
+                aria-label={`Remove ${sc.name} shortcut`}
+                onClick={() => onChange(shortcuts.filter((x) => x.keyword !== sc.keyword))}
+              >
+                <IconX size={12} stroke={2} aria-hidden />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 

@@ -101,6 +101,8 @@ export interface NavInput {
   replaced: boolean
   /** User-added sign-in hosts from Settings. */
   extraAuthHosts?: readonly string[]
+  /** Whether clicking a link on the same site branches or stays on the current page. */
+  sameSiteLinks?: 'branch' | 'replace'
 }
 
 export function decideNavigation(n: NavInput): NavDecision {
@@ -110,5 +112,6 @@ export function decideNavigation(n: NavInput): NavDecision {
   // accounts.google.com after typing it yourself is ordinary browsing.
   if (toAuth && siteOf(n.toUrl) !== siteOf(n.fromUrl)) return 'detour-start'
   if (!n.userGesture || n.replaced) return 'merge'
+  if (n.sameSiteLinks === 'replace' && siteOf(n.toUrl) && siteOf(n.toUrl) === siteOf(n.fromUrl)) return 'merge'
   return 'branch'
 }

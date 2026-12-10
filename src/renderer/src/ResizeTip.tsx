@@ -1,4 +1,4 @@
-import { IconArrowDown } from '@tabler/icons-react'
+import { IconGitBranch } from '@tabler/icons-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 const api = window.cooper
@@ -51,7 +51,7 @@ export function ResizeTip() {
 export function LinkHint() {
   return (
     <Tip origin="left top" className="link-hint-view">
-      <IconArrowDown size={12} stroke={2} aria-hidden />
+      <IconGitBranch size={12} stroke={2} aria-hidden />
       Opens under this page
     </Tip>
   )

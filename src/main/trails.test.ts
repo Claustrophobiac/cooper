@@ -628,4 +628,165 @@ describe('folders', () => {
     expect(deleted.deletedFolderIds).toEqual([f.id])
     expect(e.activeSpaceId).toBe(space.id)
   })
+
+  it('creates new trails at the bottom when position is bottom', () => {
+    const { e, space, a, b, c, topIds } = sample()
+    const d = e.createTrail(space.id, null, { position: 'bottom' })
+    expect(topIds()).toEqual([`trail:${c.id}`, `trail:${b.id}`, `trail:${a.id}`, `trail:${d.id}`])
+
+    const f = e.createFolder(space.id, 'Log')
+    const t1 = e.createTrail(space.id, f.id, { position: 'bottom' })
+    const t2 = e.createTrail(space.id, f.id, { position: 'bottom' })
+    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([t1.id, t2.id])
+  })
+})
+
+describe('sections (sidebar spaces) & before/after placement', () => {
+  function sample() {
+    const e = new TrailEngine()
+    const space = e.createSpace('Personal')
+    const a = e.createTrail(space.id)
+    const aRoot = e.addNode(a.id, null, 'https://a.com', { focus: true })
+    const b = e.createTrail(space.id)
+    const bRoot = e.addNode(b.id, null, 'https://b.com', { focus: true })
+    const c = e.createTrail(space.id)
+    const cRoot = e.addNode(c.id, null, 'https://c.com', { focus: true })
+    // Top-level order is [c, b, a] (newest first).
+    const topIds = () => e.topItems(space.id).map((x) => `${x.kind}:${x.item.id}`)
+    const secIds = (sid: string) => e.sectionItems(sid).map((x) => `${x.kind}:${x.item.id}`)
+    return { e, space, a, b, c, aRoot, bRoot, cRoot, topIds, secIds }
+  }
+
+  it('creates, renames, sets icon, toggles, and reorders sections with before/after', () => {
+    const { e, space, a, b, c, topIds } = sample()
+    const s1 = e.createSection(space.id, 'Design')
+    expect(s1.icon).toBe('')
+    expect(topIds()).toEqual([`section:${s1.id}`, `trail:${c.id}`, `trail:${b.id}`, `trail:${a.id}`])
+
+    e.renameSection(s1.id, 'Studio')
+    e.setSectionIcon(s1.id, '🎨')
+    e.toggleSection(s1.id)
+    expect(e.sections.get(s1.id)?.name).toBe('Studio')
+    expect(e.sections.get(s1.id)?.icon).toBe('🎨')
+    expect(e.sections.get(s1.id)?.collapsed).toBe(true)
+
+    // Place section right after trail b
+    e.placeSection(s1.id, { kind: 'trail', id: b.id }, 'after')
+    expect(topIds()).toEqual([`trail:${c.id}`, `trail:${b.id}`, `section:${s1.id}`, `trail:${a.id}`])
+
+    // Place section right before trail c
+    e.placeSection(s1.id, { kind: 'trail', id: c.id }, 'before')
+    expect(topIds()).toEqual([`section:${s1.id}`, `trail:${c.id}`, `trail:${b.id}`, `trail:${a.id}`])
+  })
+
+  it('places trails and folders before/after siblings at top level, inside folders, and inside sections', () => {
+    const { e, space, a, b, c, topIds, secIds } = sample()
+    // Reorder top-level trail c right after trail a (to the very end)
+    e.placeTrail(c.id, { folderId: null, sectionId: null, ref: { kind: 'trail', id: a.id }, pos: 'after' })
+    expect(topIds()).toEqual([`trail:${b.id}`, `trail:${a.id}`, `trail:${c.id}`])
+
+    // Create a section and move a folder + trail inside it
+    const sec = e.createSection(space.id, 'Work')
+    const f1 = e.createFolder(space.id, 'Docs')
+    const f2 = e.createFolder(space.id, 'Specs')
+
+    e.placeFolder(f1.id, { sectionId: sec.id, ref: null })
+    e.placeTrail(b.id, { folderId: null, sectionId: sec.id, ref: null })
+    e.placeFolder(f2.id, { sectionId: sec.id, ref: { kind: 'folder', id: f1.id }, pos: 'after' })
+    expect(secIds(sec.id)).toEqual([`folder:${f1.id}`, `folder:${f2.id}`, `trail:${b.id}`])
+
+    // Move trail b before f2 inside the section
+    e.placeTrail(b.id, { folderId: null, sectionId: sec.id, ref: { kind: 'folder', id: f2.id }, pos: 'before' })
+    expect(secIds(sec.id)).toEqual([`folder:${f1.id}`, `trail:${b.id}`, `folder:${f2.id}`])
+
+    // Move trail a into f1, then pull f1 out to top level after trail c
+    e.placeTrail(a.id, { folderId: f1.id, sectionId: null, ref: null })
+    expect(e.trails.get(a.id)?.folderId).toBe(f1.id)
+    expect(e.trails.get(a.id)?.sectionId).toBeNull()
+    expect(e.sectionOfTrail(e.trails.get(a.id)!)).toBe(sec.id)
+
+    e.placeFolder(f1.id, { sectionId: null, ref: { kind: 'trail', id: c.id }, pos: 'after' })
+    expect(e.folders.get(f1.id)?.sectionId).toBeNull()
+    expect(topIds()).toEqual([`section:${sec.id}`, `trail:${c.id}`, `folder:${f1.id}`])
+    expect(e.sectionOfTrail(e.trails.get(a.id)!)).toBeNull()
+  })
+
+  it('selecting a node inside a collapsed folder inside a collapsed section expands both', () => {
+    const { e, space, a, aRoot } = sample()
+    const sec = e.createSection(space.id, 'Deep')
+    const f = e.createFolder(space.id, 'Inner', sec.id)
+    e.placeTrail(a.id, { folderId: f.id, sectionId: null, ref: null })
+    e.setFolderCollapsed(f.id, true)
+    e.setSectionCollapsed(sec.id, true)
+
+    e.select(aRoot.id)
+    expect(e.folders.get(f.id)?.collapsed).toBe(false)
+    expect(e.sections.get(sec.id)?.collapsed).toBe(false)
+  })
+
+  it('ungroupSection lifts its folders and direct trails to top level where the section stood', () => {
+    const { e, space, a, b, c, topIds } = sample()
+    const sec = e.createSectionWith({ trailId: b.id }, 'Group')!
+    const f = e.createFolder(space.id, 'Nested', sec.id)
+    e.placeTrail(a.id, { folderId: f.id, sectionId: null, ref: null })
+    expect(topIds()).toEqual([`trail:${c.id}`, `section:${sec.id}`])
+
+    e.ungroupSection(sec.id)
+    expect(e.sections.has(sec.id)).toBe(false)
+    expect(e.folders.get(f.id)?.sectionId).toBeNull()
+    expect(e.trails.get(b.id)?.sectionId).toBeNull()
+    expect(e.trails.get(a.id)?.folderId).toBe(f.id)
+    expect(topIds()).toEqual([`trail:${c.id}`, `folder:${f.id}`, `trail:${b.id}`])
+  })
+
+  it('closeSection and undoClose remove and restore the section, its folders, and all trails', () => {
+    const { e, space, a, b, c, aRoot } = sample()
+    const sec = e.createSectionWith({ trailId: b.id }, 'Launch')!
+    const f = e.createFolder(space.id, 'Docs', sec.id)
+    e.placeTrail(a.id, { folderId: f.id, sectionId: null, ref: null })
+    e.select(aRoot.id)
+
+    const removed = e.closeSection(sec.id)
+    expect(removed).toHaveLength(2)
+    expect(e.sections.has(sec.id)).toBe(false)
+    expect(e.folders.has(f.id)).toBe(false)
+    expect(e.trails.has(a.id)).toBe(false)
+    expect(e.trails.has(b.id)).toBe(false)
+    expect(e.currentTrailId).toBe(c.id)
+
+    expect(e.undoClose()).toBe(aRoot.id)
+    expect(e.sections.has(sec.id)).toBe(true)
+    expect(e.folders.get(f.id)?.sectionId).toBe(sec.id)
+    expect(e.trails.get(b.id)?.sectionId).toBe(sec.id)
+    expect(e.trails.get(a.id)?.folderId).toBe(f.id)
+    expect(e.currentNode?.id).toBe(aRoot.id)
+  })
+
+  it('moves a section with its folders and trails to another profile and cleans up on deleteSpace', () => {
+    const { e, space, a, b, c, aRoot } = sample()
+    const work = e.createSpace('Work')
+    const sec = e.createSectionWith({ trailId: b.id }, 'Habits')!
+    const f = e.createFolder(space.id, 'Daily', sec.id)
+    e.placeTrail(a.id, { folderId: f.id, sectionId: null, ref: null })
+    e.select(aRoot.id)
+
+    e.moveSection(sec.id, work.id)
+    expect(e.sections.get(sec.id)?.spaceId).toBe(work.id)
+    expect(e.folders.get(f.id)?.spaceId).toBe(work.id)
+    expect(e.folders.get(f.id)?.sectionId).toBe(sec.id)
+    expect(e.trails.get(b.id)?.spaceId).toBe(work.id)
+    expect(e.trails.get(b.id)?.sectionId).toBe(sec.id)
+    expect(e.trails.get(a.id)?.spaceId).toBe(work.id)
+    expect(e.trails.get(a.id)?.folderId).toBe(f.id)
+    expect(e.currentTrailId).toBe(c.id)
+
+    const changed = e.drainChanges()
+    expect(changed.sections.some((x) => x.id === sec.id)).toBe(true)
+
+    e.deleteSpace(work.id)
+    const deleted = e.drainChanges()
+    expect(deleted.deletedSectionIds).toEqual([sec.id])
+    expect(deleted.deletedFolderIds).toEqual([f.id])
+    expect(e.activeSpaceId).toBe(space.id)
+  })
 })

@@ -1,7 +1,7 @@
 /** How much a close removes: the page alone (its oldest child takes its place), or it and everything under it. */
 export type CloseMode = 'page' | 'branch'
 
-import type { Settings } from './settings'
+import type { SearchEngineId, Settings } from './settings'
 
 /** The colors a space can take (OKLCH hues), in the order new spaces get them. */
 export const SPACE_HUES = [110, 250, 10, 190, 75, 295, 145, 35]
@@ -21,12 +21,27 @@ export interface Space {
   createdAt: number
 }
 
-export interface Folder {
+/** A sidebar Space (section / habit) inside a profile, above folders and trails. */
+export interface Section {
   id: string
   spaceId: string
   name: string
+  /** Empty = default archive icon; 'icon:<id>' = built-in icon; otherwise an emoji string. */
+  icon: string
   collapsed: boolean
-  /** Position among top-level items (folders and unfiled trails) in the space, lowest first. */
+  /** Position among top-level items in the profile, lowest first. */
+  order: number
+  createdAt: number
+}
+
+export interface Folder {
+  id: string
+  spaceId: string
+  /** Sidebar Space this folder lives in, or null if at the profile's top level. */
+  sectionId: string | null
+  name: string
+  collapsed: boolean
+  /** Position in its container (top level or its Space), lowest first. */
   order: number
   createdAt: number
 }
@@ -34,7 +49,9 @@ export interface Folder {
 export interface Trail {
   id: string
   spaceId: string
-  /** Folder this trail lives in, or null if it's at the top level of the space. */
+  /** Sidebar Space this trail lives in when not inside a folder, or null. */
+  sectionId: string | null
+  /** Folder this trail lives in, or null if not inside a folder. */
   folderId: string | null
   title: string
   /** True once the user renamed it; auto-titling stops. */
@@ -43,9 +60,12 @@ export interface Trail {
   currentNodeId: string | null
   createdAt: number
   lastUsedAt: number
-  /** Position in its container (top level or its folder), lowest first. Set by drag and drop. */
+  /** Position in its container (top level, its Space, or its folder), lowest first. */
   order: number
 }
+
+export type ItemRef = { kind: 'section' | 'folder' | 'trail'; id: string }
+export type PlacePos = 'before' | 'after'
 
 export interface TrailNode {
   id: string
@@ -140,6 +160,8 @@ export type SettingsSection =
 export interface Snapshot {
   spaces: Space[]
   activeSpaceId: string
+  /** Sidebar Spaces (sections) of the active profile, in display order. */
+  sections: Section[]
   /** Folders of the active space, in display order. */
   folders: Folder[]
   /** Trails of the active space, in display order. */
@@ -164,7 +186,9 @@ export interface Snapshot {
   /** Sidebar UI preferences synced live with Settings. */
   prefs: Pick<
     Settings,
-    | 'autoFoldTrails'
+    | 'autoFoldMode'
+    | 'defaultCloseMode'
+    | 'middleClickRow'
     | 'autoOpenDownloads'
     | 'alwaysShowDownloadsButton'
     | 'downloadsClickMode'
@@ -174,6 +198,9 @@ export interface Snapshot {
     | 'trailIcons'
     | 'snappySpaces'
     | 'reduceMotion'
+    | 'siteShortcuts'
+    | 'shiftReturnEngine'
+    | 'returnTakesTopSuggestion'
   >
   /** Sidebar is hidden but shown floating because the pointer is at the edge. */
   peeking: boolean
@@ -187,6 +214,8 @@ export type UiCommand =
   | { type: 'edit-trail'; trailId: string }
   | { type: 'rename-trail'; trailId: string }
   | { type: 'rename-folder'; folderId: string }
+  | { type: 'rename-section'; sectionId: string }
+  | { type: 'pick-section-icon'; sectionId: string }
   | { type: 'edit-node'; nodeId: string }
   | { type: 'toggle-fold'; nodeId: string }
   | { type: 'closed'; label: string }
@@ -208,21 +237,25 @@ export type UiCommand =
 
 export interface CooperApi {
   newTrail(): Promise<void>
-  submitTrail(trailId: string, input: string): Promise<void>
+  submitTrail(trailId: string, input: string, engine?: SearchEngineId): Promise<void>
   selectNode(nodeId: string): Promise<void>
   navigateNode(nodeId: string, input: string): Promise<void>
   closeNode(nodeId: string, mode: CloseMode): Promise<void>
-  /** Drag and drop: under another page, or `null` for a new trail placed before `beforeTrailId` (or last / inside a folder). */
+  /** Drag and drop: under another page, or `null` for a new trail placed in a container / before or after a sibling. */
   moveNode(
     nodeId: string,
     parentId: string | null,
     beforeTrailId?: string | null,
-    opts?: { folderId?: string | null; beforeFolderId?: string | null }
+    opts?: { folderId?: string | null; sectionId?: string | null; beforeFolderId?: string | null; ref?: ItemRef | null; pos?: PlacePos }
   ): Promise<void>
   /** Drag and drop: put a trail before another, or last when null. */
   reorderTrail(trailId: string, beforeTrailId: string | null): Promise<void>
+  placeTrail(
+    trailId: string,
+    target: { folderId: string | null; sectionId?: string | null; ref?: ItemRef | null; pos?: PlacePos }
+  ): Promise<void>
   /** Folders */
-  createFolder(trailId?: string): Promise<void>
+  createFolder(trailId?: string, sectionId?: string | null): Promise<void>
   newTrailInFolder(folderId: string): Promise<void>
   renameFolder(folderId: string, name: string): Promise<void>
   toggleFolder(folderId: string): Promise<void>
@@ -232,9 +265,20 @@ export interface CooperApi {
     before?: { kind: 'folder' | 'trail'; id: string } | null
   ): Promise<void>
   reorderFolder(folderId: string, before: { kind: 'folder' | 'trail'; id: string } | null): Promise<void>
+  placeFolder(folderId: string, target: { sectionId: string | null; ref?: ItemRef | null; pos?: PlacePos }): Promise<void>
   moveFolder(folderId: string, spaceId: string): Promise<void>
   /** Opens the native right-click menu for a folder. */
   folderMenu(folderId: string): Promise<void>
+  /** Sidebar Spaces (sections) */
+  createSection(initial?: { trailId?: string; folderId?: string }): Promise<void>
+  newTrailInSection(sectionId: string): Promise<void>
+  renameSection(sectionId: string, name: string): Promise<void>
+  setSectionIcon(sectionId: string, icon: string): Promise<void>
+  toggleSection(sectionId: string): Promise<void>
+  placeSection(sectionId: string, ref: ItemRef | null, pos?: PlacePos): Promise<void>
+  moveSection(sectionId: string, spaceId: string): Promise<void>
+  /** Opens the native right-click menu for a sidebar Space. */
+  sectionMenu(sectionId: string): Promise<void>
   /** Middle-click: unload the page (goes to the trail's top page if it is on screen). */
   unloadNode(nodeId: string): Promise<void>
   closeTrail(trailId: string): Promise<void>
@@ -268,7 +312,7 @@ export interface CooperApi {
   /** Opens a search result; `newTrail` opens its page as a fresh trail. */
   openResult(nodeId: string, newTrail: boolean): Promise<void>
   /** Opens typed text (address or search) as a new trail. */
-  openInput(input: string): Promise<void>
+  openInput(input: string, engine?: SearchEngineId): Promise<void>
 
   // find in page
   find(text: string, opts: { forward: boolean; newSearch: boolean }): Promise<void>

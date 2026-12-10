@@ -152,6 +152,7 @@ button {
 .icon-btn {
   width: 28px;
   height: 28px;
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   border-radius: 999px;
@@ -191,10 +192,11 @@ button {
 
 .spacebar {
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
   align-items: center;
+  gap: 2px;
   height: 44px;
-  padding: 0 8px 2px 6px;
+  padding: 0 8px 2px 8px;
   flex-shrink: 0;
 }
 .spacebar-side {
@@ -354,6 +356,16 @@ button {
 .trail-wrap + .trail-wrap {
   margin-top: 2px;
 }
+/* Sidebar Spaces (sections): extra breathing room above each section. */
+.trail-wrap + .section-wrap {
+  margin-top: 14px;
+}
+.section-wrap + .trail-wrap {
+  margin-top: 8px;
+}
+.section-wrap + .section-wrap {
+  margin-top: 14px;
+}
 /* New trail: a row after the last trail. It sticks to the bottom of the list
    when the list is longer than the sidebar, on a band of the sidebar's own
    color that fades into the trails scrolling under it. */
@@ -409,11 +421,92 @@ button {
   transition: opacity 100ms ease;
 }
 .folder-row:hover .folder-count,
-.folder-row:focus-within .folder-count {
+.folder-row:focus-within .folder-count,
+.section-row:hover .folder-count,
+.section-row:focus-within .folder-count {
   opacity: 0;
 }
-.folder-body {
+.folder-body,
+.section-body {
   overflow: hidden;
+}
+/* Space icon button & raised emoji/icon picker popover */
+.section-icon-btn {
+  color: var(--muted);
+  border-radius: 5px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.section-icon-btn:hover,
+.section-icon-btn[aria-expanded='true'] {
+  background: var(--hover);
+  color: var(--text);
+}
+.section-emoji {
+  font-size: 14px;
+  line-height: 1;
+}
+.icon-picker-pop {
+  position: fixed;
+  z-index: 40;
+  width: 224px;
+  padding: 8px;
+  border-radius: 14px;
+  background: oklch(from var(--bg) calc(l + 0.045) c h);
+  box-shadow:
+    0 16px 40px -12px rgb(0 0 0 / 0.55),
+    0 4px 10px -4px rgb(0 0 0 / 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.icon-picker-label {
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.icon-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
+}
+.icon-picker-cell {
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--muted);
+  transition: background-color 100ms ease, color 100ms ease;
+}
+.icon-picker-cell:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.icon-picker-cell[data-selected] {
+  background: var(--active);
+  color: var(--text);
+}
+.icon-picker-emoji {
+  font-size: 15px;
+  line-height: 1;
+}
+.icon-picker-input {
+  height: 28px;
+  width: 100%;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--active);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.icon-picker-input:focus {
+  background: var(--field-focus);
+}
+.icon-picker-input::placeholder {
+  color: var(--muted);
 }
 .folder-trail-wrap {
   overflow: hidden;
@@ -445,21 +538,37 @@ button {
    open list space to put it last. */
 .node-row[data-drop='into'],
 .folder-row[data-drop='into'],
+.section-row[data-drop='into'],
 .folder-empty[data-drop='into'] {
   background: var(--hover);
   outline: 1.5px dashed var(--focus);
   outline-offset: -1px;
 }
 .node-row[data-drop='before']::before,
-.folder-row[data-drop='before']::before {
+.folder-row[data-drop='before']::before,
+.section-row[data-drop='before']::before {
   content: '';
   position: absolute;
-  top: -2px;
+  top: -1px;
   left: 6px;
   right: 6px;
   height: 2px;
   border-radius: 1px;
   background: var(--focus);
+  pointer-events: none;
+}
+.node-row[data-drop='after']::after,
+.folder-row[data-drop='after']::after,
+.section-row[data-drop='after']::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--focus);
+  pointer-events: none;
 }
 .trails[data-drop]::after {
   display: block;
@@ -524,7 +633,8 @@ button {
   transition: background-color 120ms ease, --clear 150ms ease;
 }
 .trails .row:hover,
-.trails .row:focus-within {
+.trails .row:focus-within,
+.trails .row:has(> .branch-hint) {
   --clear: 26px;
 }
 .trails .node-text {
@@ -701,6 +811,12 @@ button {
   opacity: 1;
   color: var(--text);
   pointer-events: none;
+  animation: branch-hint-in 100ms ease-out;
+}
+@keyframes branch-hint-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .inline-input {
@@ -1025,7 +1141,7 @@ kbd {
   overflow: hidden;
   height: 28px;
   min-width: 28px;
-  max-width: 200px;
+  max-width: min(200px, calc(var(--sidebar-w, 280px) - 52px));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1063,7 +1179,7 @@ kbd {
 /* Raised: lighter than the sidebar, lifted by a soft shadow, no border. */
 .downloads-pop {
   position: absolute;
-  right: -4px;
+  left: 0;
   bottom: calc(100% + 6px);
   z-index: 20;
   /* Fits inside even the narrowest sidebar. */
@@ -1074,7 +1190,7 @@ kbd {
   box-shadow:
     0 16px 40px -12px rgb(0 0 0 / 0.55),
     0 4px 10px -4px rgb(0 0 0 / 0.25);
-  transform-origin: bottom right;
+  transform-origin: bottom left;
 }
 .downloads-head {
   padding: 4px 6px 6px;
@@ -1376,7 +1492,8 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 9px 12px 6px 24px;
+  /* The close button sits 9px from both the top and right edges. */
+  padding: 9px 9px 6px 24px;
 }
 .settings-head h1 {
   margin: 0;
@@ -1788,6 +1905,111 @@ kbd {
   color: var(--text);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.14);
 }
+/* Inline − 100% + stepper */
+.settings-stepper {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--active);
+}
+.settings-step-btn {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--text);
+  transition: background-color 120ms ease;
+}
+.settings-step-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+.settings-step-btn:disabled {
+  opacity: 0.35;
+}
+.settings-step-val {
+  min-width: 44px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.settings-step-val:hover {
+  background: var(--hover);
+}
+/* Site shortcuts editor */
+.shortcut-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.shortcut-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.shortcut-input {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--active);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+.shortcut-input:focus {
+  background: var(--field-focus);
+}
+.shortcut-kw {
+  width: 96px;
+}
+.shortcut-name {
+  width: 120px;
+}
+.shortcut-url {
+  flex: 1;
+  min-width: 180px;
+}
+.shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.shortcut-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 2px 4px 2px 6px;
+  border-radius: 7px;
+  background: oklch(from var(--bg) calc(l + 0.01) c h);
+}
+.shortcut-item-name {
+  font-weight: 500;
+  flex-shrink: 0;
+}
+.shortcut-item-url {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shortcut-item .icon-btn {
+  width: 22px;
+  height: 22px;
+}
 .settings-value {
   flex-shrink: 0;
   font-size: 12.5px;
@@ -1992,12 +2214,17 @@ kbd {
 /* (On the inner trail: Motion keeps an inline opacity on the wrapper.) */
 .trails > .trail-wrap > .trail,
 .trails > .trail-wrap > .folder,
-.folder-trail-wrap > .trail {
+.trails > .trail-wrap > .section,
+.folder-trail-wrap > .trail,
+.folder-trail-wrap > .folder {
   transition: opacity 150ms ease-out;
 }
 .trails:has(.new-trail:focus-within) > .trail-wrap:not(:has(.new-trail:focus-within)) > .trail,
 .trails:has(.new-trail:focus-within) > .trail-wrap:not(:has(.new-trail:focus-within)) > .folder,
-.folder:has(.new-trail:focus-within) .folder-trail-wrap:not(:has(.new-trail:focus-within)) > .trail {
+.trails:has(.new-trail:focus-within) > .trail-wrap:not(:has(.new-trail:focus-within)) > .section,
+.folder:has(.new-trail:focus-within) .folder-trail-wrap:not(:has(.new-trail:focus-within)) > .trail,
+.section:has(.new-trail:focus-within) .folder-trail-wrap:not(:has(.new-trail:focus-within)) > .trail,
+.section:has(.new-trail:focus-within) .folder-trail-wrap:not(:has(.new-trail:focus-within)) > .folder {
   opacity: 0;
   pointer-events: none;
   /* Going away waits a beat; coming back doesn't. */
@@ -2009,6 +2236,8 @@ kbd {
 .trail-wrap:has(.suggest-list),
 .folder-body:has(.new-trail:focus-within),
 .folder-body:has(.suggest-list),
+.section-body:has(.new-trail:focus-within),
+.section-body:has(.suggest-list),
 .folder-trail-wrap:has(.new-trail:focus-within),
 .folder-trail-wrap:has(.suggest-list) {
   position: relative;

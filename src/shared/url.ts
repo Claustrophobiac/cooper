@@ -1,16 +1,34 @@
+import type { MailtoHandlerId, SiteShortcut } from './settings'
+
 const SEARCH = 'https://www.google.com/search?q='
 
-/** Turns what someone typed into a URL: an address, or a search. */
-export function resolveInput(raw: string, searchUrl = SEARCH): string {
+/** Matches a site shortcut prefix like "yt cats" → { shortcut, query }. */
+export function matchSiteShortcut(
+  raw: string,
+  shortcuts: readonly SiteShortcut[] = []
+): { shortcut: SiteShortcut; query: string } | null {
   const input = raw.trim()
-  if (!input) return ''
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(input) || /^(about|data|file):/i.test(input)) return input
-  if (/^localhost(:\d+)?(\/|$)/i.test(input)) return `http://${input}`
-  if (!/\s/.test(input) && /^[^/]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(input)) return `https://${input}`
-  return searchUrl + encodeURIComponent(input)
+  const m = /^([^\s]+)\s+(.+)$/.exec(input)
+  if (!m) return null
+  const kw = m[1].toLowerCase()
+  const shortcut = shortcuts.find((s) => s.keyword.toLowerCase() === kw)
+  return shortcut ? { shortcut, query: m[2].trim() } : null
 }
 
-import type { MailtoHandlerId } from './settings'
+/** Turns what someone typed into a URL: a shortcut search, an address, or a search. */
+export function resolveInput(raw: string, searchUrl = SEARCH, shortcuts: readonly SiteShortcut[] = []): string {
+  const input = raw.trim()
+  if (!input) return ''
+  const hit = matchSiteShortcut(input, shortcuts)
+  if (hit) {
+    const q = encodeURIComponent(hit.query)
+    return hit.shortcut.url.includes('%s') ? hit.shortcut.url.replaceAll('%s', q) : hit.shortcut.url + q
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(input) || /^(about|data|file):/i.test(input)) return input
+  if (/^localhost(:\d+)?(\/|$)/i.test(input)) return `http://${input}`
+  if (!/\s/.test(input) && /^[^/]+\.[a-z]{2,}(\/|:|$)/i.test(input)) return `https://${input}`
+  return searchUrl + encodeURIComponent(input)
+}
 
 /** A short site label for the sidebar: "en.wikipedia.org" → "wikipedia.org". */
 export function siteLabel(url: string): string {

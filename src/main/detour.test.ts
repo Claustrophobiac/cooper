@@ -94,4 +94,25 @@ describe('decideNavigation', () => {
     })
     expect(d).toBe('detour-start')
   })
+
+  it('merges same-site links when sameSiteLinks is replace, while cross-site links still branch', () => {
+    const same = decideNavigation({
+      fromUrl: 'https://en.wikipedia.org/wiki/Green_tea',
+      toUrl: 'https://en.wikipedia.org/wiki/Matcha',
+      inDetour: false,
+      userGesture: true,
+      replaced: false,
+      sameSiteLinks: 'replace'
+    })
+    const cross = decideNavigation({
+      fromUrl: 'https://en.wikipedia.org/wiki/Green_tea',
+      toUrl: 'https://example.org/matcha',
+      inDetour: false,
+      userGesture: true,
+      replaced: false,
+      sameSiteLinks: 'replace'
+    })
+    expect(same).toBe('merge')
+    expect(cross).toBe('branch')
+  })
 })

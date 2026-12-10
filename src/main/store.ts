@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { DownloadInfo, Folder, Space, Trail, TrailNode } from '../shared/types'
+import type { DownloadInfo, Folder, Section, Space, Trail, TrailNode } from '../shared/types'
 import { normalizeSettings, type Settings } from '../shared/settings'
 import type { Changes, EngineData } from './trails'
 
@@ -7,6 +7,10 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS spaces (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, isolated INTEGER NOT NULL,
   ord INTEGER NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sections (
+  id TEXT PRIMARY KEY, space_id TEXT NOT NULL, name TEXT NOT NULL,
+  icon TEXT NOT NULL, collapsed INTEGER NOT NULL, sort_order REAL NOT NULL, created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS folders (
   id TEXT PRIMARY KEY, space_id TEXT NOT NULL, name TEXT NOT NULL,
@@ -51,12 +55,15 @@ export class Store {
     if (!cols.has('current_trail_id')) this.db.exec('ALTER TABLE spaces ADD COLUMN current_trail_id TEXT')
     const nodeCols = new Set((this.db.prepare('PRAGMA table_info(nodes)').all() as Row[]).map((r) => r.name as string))
     const trailCols = new Set((this.db.prepare('PRAGMA table_info(trails)').all() as Row[]).map((r) => r.name as string))
+    const folderCols = new Set((this.db.prepare('PRAGMA table_info(folders)').all() as Row[]).map((r) => r.name as string))
     // Trails are ordered by hand; existing ones start newest first.
     if (!trailCols.has('sort_order')) {
       this.db.exec('ALTER TABLE trails ADD COLUMN sort_order REAL NOT NULL DEFAULT 0')
       this.db.exec('UPDATE trails SET sort_order = -created_at')
     }
     if (!trailCols.has('folder_id')) this.db.exec('ALTER TABLE trails ADD COLUMN folder_id TEXT')
+    if (!trailCols.has('section_id')) this.db.exec('ALTER TABLE trails ADD COLUMN section_id TEXT')
+    if (!folderCols.has('section_id')) this.db.exec('ALTER TABLE folders ADD COLUMN section_id TEXT')
     if (!nodeCols.has('scroll_y')) this.db.exec('ALTER TABLE nodes ADD COLUMN scroll_y REAL NOT NULL DEFAULT 0')
   }
 
@@ -111,10 +118,22 @@ export class Store {
         createdAt: r.created_at as number
       })
     )
+    const sections = (this.db.prepare('SELECT * FROM sections').all() as Row[]).map(
+      (r): Section => ({
+        id: r.id as string,
+        spaceId: r.space_id as string,
+        name: r.name as string,
+        icon: (r.icon as string) ?? '',
+        collapsed: !!r.collapsed,
+        order: r.sort_order as number,
+        createdAt: r.created_at as number
+      })
+    )
     const folders = (this.db.prepare('SELECT * FROM folders').all() as Row[]).map(
       (r): Folder => ({
         id: r.id as string,
         spaceId: r.space_id as string,
+        sectionId: (r.section_id as string) ?? null,
         name: r.name as string,
         collapsed: !!r.collapsed,
         order: r.sort_order as number,
@@ -125,6 +144,7 @@ export class Store {
       (r): Trail => ({
         id: r.id as string,
         spaceId: r.space_id as string,
+        sectionId: (r.section_id as string) ?? null,
         folderId: (r.folder_id as string) ?? null,
         title: r.title as string,
         customTitle: !!r.custom_title,
@@ -150,7 +170,7 @@ export class Store {
     )
     const meta = (key: string) =>
       ((this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as Row | undefined)?.value as string) ?? null
-    return { spaces, folders, trails, nodes, currentTrailId: meta('currentTrailId'), activeSpaceId: meta('activeSpaceId') }
+    return { spaces, sections, folders, trails, nodes, currentTrailId: meta('currentTrailId'), activeSpaceId: meta('activeSpaceId') }
   }
 
   save(c: Changes, currentTrailId: string | null, activeSpaceId: string | null): void {
@@ -159,14 +179,19 @@ export class Store {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
     const delSpace = this.db.prepare('DELETE FROM spaces WHERE id = ?')
+    const upSection = this.db.prepare(
+      `INSERT OR REPLACE INTO sections (id, space_id, name, icon, collapsed, sort_order, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    const delSection = this.db.prepare('DELETE FROM sections WHERE id = ?')
     const upFolder = this.db.prepare(
-      `INSERT OR REPLACE INTO folders (id, space_id, name, collapsed, sort_order, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO folders (id, space_id, section_id, name, collapsed, sort_order, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
     const delFolder = this.db.prepare('DELETE FROM folders WHERE id = ?')
     const upTrail = this.db.prepare(
-      `INSERT OR REPLACE INTO trails (id, space_id, folder_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO trails (id, space_id, section_id, folder_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     const upNode = this.db.prepare(
       `INSERT OR REPLACE INTO nodes (id, trail_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at)
@@ -181,12 +206,15 @@ export class Store {
       for (const s of c.spaces)
         upSpace.run(s.id, s.name, s.icon, s.hue, +s.isolated, s.order, s.currentTrailId, s.createdAt)
       for (const id of c.deletedSpaceIds) delSpace.run(id)
-      for (const f of c.folders) upFolder.run(f.id, f.spaceId, f.name, +f.collapsed, f.order, f.createdAt)
+      for (const sec of c.sections) upSection.run(sec.id, sec.spaceId, sec.name, sec.icon, +sec.collapsed, sec.order, sec.createdAt)
+      for (const id of c.deletedSectionIds) delSection.run(id)
+      for (const f of c.folders) upFolder.run(f.id, f.spaceId, f.sectionId, f.name, +f.collapsed, f.order, f.createdAt)
       for (const id of c.deletedFolderIds) delFolder.run(id)
       for (const t of c.trails)
         upTrail.run(
           t.id,
           t.spaceId,
+          t.sectionId,
           t.folderId,
           t.title,
           +t.customTitle,

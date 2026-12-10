@@ -12,6 +12,11 @@ export type ThemeMode = 'system' | 'light' | 'dark'
 export type StartupMode = 'restore' | 'new-trail'
 export type DownloadsClickMode = 'popover' | 'page'
 export type TrailIconMode = 'favicons' | 'letters'
+export type AutoFoldMode = 'never' | 'older' | 'inactive'
+export type NewTrailPosition = 'top' | 'bottom'
+export type CmdClickLinkMode = 'background' | 'foreground' | 'new-trail'
+export type SameSiteLinksMode = 'branch' | 'replace'
+export type MiddleClickRowMode = 'unload' | 'close' | 'none'
 
 export const MAILTO_HANDLERS = {
   system: { name: 'Your mail app' },
@@ -24,6 +29,19 @@ export const MAILTO_HANDLERS = {
 
 export type MailtoHandlerId = keyof typeof MAILTO_HANDLERS
 
+export interface SiteShortcut {
+  keyword: string
+  name: string
+  /** Target URL with `%s` placeholder for the query (or query appended at end). */
+  url: string
+}
+
+export const DEFAULT_SITE_SHORTCUTS: SiteShortcut[] = [
+  { keyword: 'yt', name: 'YouTube', url: 'https://www.youtube.com/results?search_query=%s' },
+  { keyword: 'w', name: 'Wikipedia', url: 'https://en.wikipedia.org/w/index.php?search=%s' },
+  { keyword: 'gh', name: 'GitHub', url: 'https://github.com/search?q=%s' }
+]
+
 export const WARM_OPTIONS = [1, 3, 5, 8, 12] as const
 export const DEFAULT_ZOOM_OPTIONS = [75, 80, 90, 100, 110, 125, 150] as const
 
@@ -31,8 +49,18 @@ export interface Settings {
   searchEngine: SearchEngineId
   /** Live query completions from the search engine while typing in a new trail. */
   searchSuggestions: boolean
+  /** Keyword search shortcuts, e.g. "yt cats" → YouTube search. */
+  siteShortcuts: SiteShortcut[]
+  /** Alternate search engine used when pressing Shift+Return, or null when off. */
+  shiftReturnEngine: SearchEngineId | null
+  /** Pressing Return in a new trail opens the top suggestion instead of searching typed text. */
+  returnTakesTopSuggestion: boolean
   /** Space that links from other apps open in; null = whichever is active. */
   externalLinksSpaceId: string | null
+  /** Links from other apps switch to an existing page with the same URL instead of opening a new trail. */
+  reuseExistingTrail: boolean
+  /** Require pressing Escape twice to exit full screen. */
+  doubleEscFullscreen: boolean
   /** Where mailto: links open: the system mail app or a webmail compose page. */
   mailtoHandler: MailtoHandlerId
   /** Ask for confirmation before ⌘Q / Quit closes Cooper. */
@@ -73,10 +101,24 @@ export interface Settings {
   sidebarWidth: number
   /** Hovering the left edge floats the sidebar out when it's hidden. */
   peekSidebar: boolean
-  /** Fold trails not used today down to their top page. */
-  autoFoldTrails: boolean
+  /** Fold trails automatically: never, older than today, or any inactive trail. */
+  autoFoldMode: AutoFoldMode
+  /** Where new trails appear in the sidebar or folder. */
+  newTrailPosition: NewTrailPosition
+  /** What ⌘-click / middle-click on a web page link does. */
+  cmdClickLink: CmdClickLinkMode
+  /** Whether clicking a link on the same site branches or stays on the current page. */
+  sameSiteLinks: SameSiteLinksMode
+  /** Default behavior when closing a page with children (⌘W / ×). */
+  defaultCloseMode: 'page' | 'branch'
+  /** What middle-clicking a page row in the sidebar does. */
+  middleClickRow: MiddleClickRowMode
+  /** When pressing ⌘T inside a folder, open the new trail in that folder. */
+  newTrailInActiveFolder: boolean
   /** Number of background pages kept alive in memory besides the visible one. */
   warmPages: number
+  /** Exempt pages currently playing audio from background unloading. */
+  keepAudibleLoaded: boolean
   /** Show branch hint on the current row and cursor when holding ⌘ over a link. */
   showCmdHint: boolean
   /** Restore scroll position when reloading an unloaded page. */
@@ -94,7 +136,12 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   searchEngine: 'google',
   searchSuggestions: true,
+  siteShortcuts: DEFAULT_SITE_SHORTCUTS,
+  shiftReturnEngine: null,
+  returnTakesTopSuggestion: false,
   externalLinksSpaceId: null,
+  reuseExistingTrail: false,
+  doubleEscFullscreen: false,
   mailtoHandler: 'system',
   confirmQuit: false,
   startupMode: 'restore',
@@ -116,8 +163,15 @@ export const DEFAULT_SETTINGS: Settings = {
   reduceMotion: false,
   sidebarWidth: 280,
   peekSidebar: true,
-  autoFoldTrails: true,
+  autoFoldMode: 'older',
+  newTrailPosition: 'top',
+  cmdClickLink: 'background',
+  sameSiteLinks: 'branch',
+  defaultCloseMode: 'page',
+  middleClickRow: 'unload',
+  newTrailInActiveFolder: false,
   warmPages: 3,
+  keepAudibleLoaded: true,
   showCmdHint: true,
   restoreScroll: true,
   swipeNavigation: true,
@@ -131,9 +185,35 @@ export const SIDEBAR_MAX = 420
 
 /** Fills in anything missing or malformed from an older/edited settings blob. */
 export function normalizeSettings(raw: unknown): Settings {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings>
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings> & { autoFoldTrails?: boolean }
   const s = { ...DEFAULT_SETTINGS, ...r }
+  if (r.autoFoldMode === undefined && r.autoFoldTrails === false) s.autoFoldMode = 'never'
+  if (s.autoFoldMode !== 'never' && s.autoFoldMode !== 'older' && s.autoFoldMode !== 'inactive') {
+    s.autoFoldMode = DEFAULT_SETTINGS.autoFoldMode
+  }
+  if (s.newTrailPosition !== 'top' && s.newTrailPosition !== 'bottom') s.newTrailPosition = DEFAULT_SETTINGS.newTrailPosition
+  if (s.cmdClickLink !== 'background' && s.cmdClickLink !== 'foreground' && s.cmdClickLink !== 'new-trail') {
+    s.cmdClickLink = DEFAULT_SETTINGS.cmdClickLink
+  }
+  if (s.sameSiteLinks !== 'branch' && s.sameSiteLinks !== 'replace') s.sameSiteLinks = DEFAULT_SETTINGS.sameSiteLinks
+  if (s.defaultCloseMode !== 'page' && s.defaultCloseMode !== 'branch') s.defaultCloseMode = DEFAULT_SETTINGS.defaultCloseMode
+  if (s.middleClickRow !== 'unload' && s.middleClickRow !== 'close' && s.middleClickRow !== 'none') {
+    s.middleClickRow = DEFAULT_SETTINGS.middleClickRow
+  }
   if (!(s.searchEngine in SEARCH_ENGINES)) s.searchEngine = DEFAULT_SETTINGS.searchEngine
+  if (s.shiftReturnEngine !== null && !(s.shiftReturnEngine in SEARCH_ENGINES)) s.shiftReturnEngine = null
+  if (!Array.isArray(r.siteShortcuts)) {
+    s.siteShortcuts = DEFAULT_SITE_SHORTCUTS.map((x) => ({ ...x }))
+  } else {
+    s.siteShortcuts = r.siteShortcuts
+      .filter((x): x is SiteShortcut => !!x && typeof x.keyword === 'string' && typeof x.url === 'string')
+      .map((x) => ({
+        keyword: x.keyword.trim().toLowerCase().replace(/\s+/g, ''),
+        name: (x.name || x.keyword).trim(),
+        url: x.url.trim()
+      }))
+      .filter((x) => x.keyword && x.url)
+  }
   if (!(s.mailtoHandler in MAILTO_HANDLERS)) s.mailtoHandler = DEFAULT_SETTINGS.mailtoHandler
   if (s.startupMode !== 'restore' && s.startupMode !== 'new-trail') s.startupMode = DEFAULT_SETTINGS.startupMode
   if (s.downloadsClickMode !== 'popover' && s.downloadsClickMode !== 'page') {

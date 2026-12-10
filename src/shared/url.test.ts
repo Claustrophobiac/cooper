@@ -1,6 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeSettings } from './settings'
-import { resolveMailto } from './url'
+import { DEFAULT_SITE_SHORTCUTS, normalizeSettings } from './settings'
+import { matchSiteShortcut, resolveInput, resolveMailto } from './url'
+
+describe('site shortcuts', () => {
+  it('matches keyword prefixes and builds search URLs', () => {
+    const hit = matchSiteShortcut('yt green tea', DEFAULT_SITE_SHORTCUTS)
+    expect(hit).toMatchObject({ query: 'green tea', shortcut: { keyword: 'yt', name: 'YouTube' } })
+    expect(resolveInput('yt green tea', undefined, DEFAULT_SITE_SHORTCUTS)).toBe(
+      'https://www.youtube.com/results?search_query=green%20tea'
+    )
+    expect(resolveInput('YT cats', undefined, DEFAULT_SITE_SHORTCUTS)).toBe(
+      'https://www.youtube.com/results?search_query=cats'
+    )
+    expect(resolveInput('cats', undefined, DEFAULT_SITE_SHORTCUTS)).toContain('google.com/search?q=cats')
+  })
+
+  it('appends query when shortcut URL omits %s', () => {
+    const url = resolveInput('mdn grid', undefined, [{ keyword: 'mdn', name: 'MDN', url: 'https://mdn.io/' }])
+    expect(url).toBe('https://mdn.io/grid')
+  })
+})
 
 describe('resolveMailto', () => {
   it('returns null for system mail app or non-mailto URLs', () => {
@@ -47,5 +66,10 @@ describe('normalizeSettings', () => {
     expect(s.downloadsClickMode).toBe('popover')
     expect(s.warmPages).toBe(12)
     expect(s.defaultZoom).toBe(50)
+  })
+
+  it('migrates legacy autoFoldTrails=false to autoFoldMode=never', () => {
+    expect(normalizeSettings({ autoFoldTrails: false }).autoFoldMode).toBe('never')
+    expect(normalizeSettings({ autoFoldTrails: false, autoFoldMode: 'inactive' }).autoFoldMode).toBe('inactive')
   })
 })
