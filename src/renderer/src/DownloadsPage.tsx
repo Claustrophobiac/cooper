@@ -1,4 +1,4 @@
-import { IconFileCheck, IconFileDownload, IconFileX, IconFolder, IconSearch, IconX } from '@tabler/icons-react'
+import { IconFileCheckFilled, IconFileDownloadFilled, IconFileXFilled, IconFolderFilled, IconSearchFilled, IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { dateBucket } from '../../shared/dates'
 import type { DownloadInfo, Snapshot } from '../../shared/types'
@@ -90,7 +90,7 @@ export function DownloadsPage() {
 
         {all.length > 0 && (
           <label className="settings-search dlpage-search">
-            <IconSearch size={14} stroke={2} aria-hidden />
+            <IconSearchFilled size={14} aria-hidden />
             <input
               value={q}
               placeholder="Search downloads"
@@ -120,7 +120,7 @@ export function DownloadsPage() {
 }
 
 function DownloadRow({ d }: { d: DownloadInfo }) {
-  const Glyph = d.state === 'completed' && !d.missing ? IconFileCheck : d.state === 'progressing' ? IconFileDownload : IconFileX
+  const Glyph = d.state === 'completed' && !d.missing ? IconFileCheckFilled : d.state === 'progressing' ? IconFileDownloadFilled : IconFileXFilled
   const openable = d.state === 'completed' && !d.missing
   const site = host(d.url)
   return (
@@ -136,7 +136,7 @@ function DownloadRow({ d }: { d: DownloadInfo }) {
     >
       <Fill p={progressOf(d)} state={d.state} />
       <span className="download-glyph" aria-hidden>
-        <Glyph size={18} stroke={1.75} />
+        <Glyph size={18} />
       </span>
       <span className="download-text">
         <span className="download-name">{d.filename}</span>
@@ -156,7 +156,7 @@ function DownloadRow({ d }: { d: DownloadInfo }) {
               void api.revealDownload(d.id)
             }}
           >
-            <IconFolder size={15} stroke={1.75} aria-hidden />
+            <IconFolderFilled size={15} aria-hidden />
           </button>
         )}
         <button

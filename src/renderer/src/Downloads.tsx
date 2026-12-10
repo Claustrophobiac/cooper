@@ -1,4 +1,4 @@
-import { IconDownload, IconFileCheck, IconFileDownload, IconFileX, IconX } from '@tabler/icons-react'
+import { IconDownloadFilled, IconFileCheckFilled, IconFileDownloadFilled, IconFileXFilled, IconX } from '@tabler/icons-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import type { DownloadsClickMode } from '../../shared/settings'
@@ -152,7 +152,7 @@ export function DownloadsButton({
         }}
       >
         <Fill p={pct} state={active.length ? 'progressing' : 'idle'} />
-        <IconDownload size={16} stroke={1.75} aria-hidden />
+        <IconDownloadFilled size={16} aria-hidden />
         {label && (
           <>
             <span className="downloads-pill-label">{label}</span>
@@ -174,7 +174,7 @@ export function DownloadsButton({
             {items.length === 0 && <p className="downloads-empty">Nothing downloaded yet</p>}
             <div className="downloads-list">
               {items.slice(0, RECENT).map((d) => {
-                const Glyph = d.state === 'completed' ? IconFileCheck : d.state === 'progressing' ? IconFileDownload : IconFileX
+                const Glyph = d.state === 'completed' ? IconFileCheckFilled : d.state === 'progressing' ? IconFileDownloadFilled : IconFileXFilled
                 return (
                   <div
                     key={d.id}
@@ -187,7 +187,7 @@ export function DownloadsButton({
                   >
                     <Fill p={progressOf(d)} state={d.state} />
                     <span className="download-glyph" aria-hidden>
-                      <Glyph size={16} stroke={1.75} />
+                      <Glyph size={16} />
                     </span>
                     <span className="download-text">
                       <span className="download-name">{d.filename}</span>

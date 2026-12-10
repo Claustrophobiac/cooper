@@ -1,17 +1,17 @@
 import {
   IconChevronDown,
-  IconDownload,
-  IconFolder,
-  IconFolderOpen,
+  IconDownloadFilled,
+  IconFolderFilled,
+  IconFolderOpenFilled,
   IconGitBranch,
-  IconLayoutSidebar,
+  IconLayoutSidebarFilled,
   IconPlus,
   IconReload,
-  IconSearch,
+  IconSearchFilled,
   IconStackPlus,
   IconVolume,
   IconVolumeOff,
-  IconWorld,
+  IconWorldFilled,
   IconX
 } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
@@ -496,7 +496,7 @@ export function App() {
                             <span className="dot" />
                           </span>
                           <span className="favicon-btn downloads-trail-icon" aria-hidden>
-                            <IconDownload size={15} stroke={1.75} />
+                            <IconDownloadFilled size={15} />
                           </span>
                           <span className="node-text">
                             <span className="node-title">Downloads</span>
@@ -1125,7 +1125,7 @@ function FolderRow({
           <ChevronIcon open={open} />
         </button>
         <span className="favicon-btn folder-icon" aria-hidden>
-          {open ? <IconFolderOpen size={15} stroke={1.75} /> : <IconFolder size={15} stroke={1.75} />}
+          {open ? <IconFolderOpenFilled size={15} /> : <IconFolderFilled size={15} />}
         </span>
         {renaming ? (
           <InlineInput
@@ -1433,7 +1433,7 @@ function NewTrailRow({
                 <Favicon src={it.hit.favicon} url={it.hit.url} loading={false} />
               ) : (
                 <span className="favicon favicon-glyph" aria-hidden>
-                  {it.kind === 'go' && it.isUrl ? <IconWorld size={14} stroke={1.75} /> : <SearchIcon />}
+                  {it.kind === 'go' && it.isUrl ? <IconWorldFilled size={14} /> : <SearchIcon />}
                 </span>
               )}
               <span className="suggest-label">
@@ -1900,11 +1900,11 @@ function ChevronIcon({ open }: { open: boolean }) {
 }
 
 function SearchIcon() {
-  return <IconSearch size={14} stroke={1.75} aria-hidden />
+  return <IconSearchFilled size={14} aria-hidden />
 }
 
 function SidebarIcon() {
-  return <IconLayoutSidebar size={16} stroke={1.75} aria-hidden />
+  return <IconLayoutSidebarFilled size={16} aria-hidden />
 }
 
 /**

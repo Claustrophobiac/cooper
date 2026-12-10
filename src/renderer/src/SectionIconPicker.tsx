@@ -1,16 +1,16 @@
 import {
-  IconBolt,
-  IconBook,
-  IconBookmark,
-  IconBriefcase,
-  IconCode,
-  IconCompass,
-  IconFlame,
-  IconHome,
-  IconPalette,
-  IconSparkles,
-  IconStack,
-  IconStar
+  IconBoltFilled,
+  IconBookFilled,
+  IconBookmarkFilled,
+  IconBriefcaseFilled,
+  IconCompassFilled,
+  IconFlameFilled,
+  IconHomeFilled,
+  IconPaletteFilled,
+  IconSparklesFilled,
+  IconStackFilled,
+  IconStarFilled,
+  IconTerminal2Filled
 } from '@tabler/icons-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -20,18 +20,18 @@ const api = window.cooper
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
 const ICONS = [
-  { id: '', label: 'Stack', Icon: IconStack },
-  { id: 'icon:home', label: 'Home', Icon: IconHome },
-  { id: 'icon:briefcase', label: 'Work', Icon: IconBriefcase },
-  { id: 'icon:code', label: 'Code', Icon: IconCode },
-  { id: 'icon:book', label: 'Reading', Icon: IconBook },
-  { id: 'icon:palette', label: 'Design', Icon: IconPalette },
-  { id: 'icon:sparkles', label: 'Ideas', Icon: IconSparkles },
-  { id: 'icon:compass', label: 'Explore', Icon: IconCompass },
-  { id: 'icon:star', label: 'Favorites', Icon: IconStar },
-  { id: 'icon:bolt', label: 'Focus', Icon: IconBolt },
-  { id: 'icon:bookmark', label: 'Saved', Icon: IconBookmark },
-  { id: 'icon:flame', label: 'Active', Icon: IconFlame }
+  { id: '', label: 'Stack', Icon: IconStackFilled },
+  { id: 'icon:home', label: 'Home', Icon: IconHomeFilled },
+  { id: 'icon:briefcase', label: 'Work', Icon: IconBriefcaseFilled },
+  { id: 'icon:code', label: 'Code', Icon: IconTerminal2Filled },
+  { id: 'icon:book', label: 'Reading', Icon: IconBookFilled },
+  { id: 'icon:palette', label: 'Design', Icon: IconPaletteFilled },
+  { id: 'icon:sparkles', label: 'Ideas', Icon: IconSparklesFilled },
+  { id: 'icon:compass', label: 'Explore', Icon: IconCompassFilled },
+  { id: 'icon:star', label: 'Favorites', Icon: IconStarFilled },
+  { id: 'icon:bolt', label: 'Focus', Icon: IconBoltFilled },
+  { id: 'icon:bookmark', label: 'Saved', Icon: IconBookmarkFilled },
+  { id: 'icon:flame', label: 'Active', Icon: IconFlameFilled }
 ] as const
 
 const EMOJIS = [
@@ -43,11 +43,11 @@ const EMOJIS = [
 
 export function SectionGlyph({ icon }: { icon: string }) {
   // 'icon:archive' is the old default; it shows as the stack now too.
-  if (!icon || icon === 'icon:archive') return <IconStack size={15} stroke={1.75} aria-hidden />
+  if (!icon || icon === 'icon:archive') return <IconStackFilled size={15} aria-hidden />
   const builtIn = ICONS.find((x) => x.id === icon)
   if (builtIn) {
     const Glyph = builtIn.Icon
-    return <Glyph size={15} stroke={1.75} aria-hidden />
+    return <Glyph size={15} aria-hidden />
   }
   return (
     <span className="section-emoji" aria-hidden>
@@ -158,7 +158,7 @@ export function SectionIconButton({
                       data-selected={selected || undefined}
                       onClick={() => pick(id)}
                     >
-                      <Icon size={15} stroke={1.75} aria-hidden />
+                      <Icon size={15} aria-hidden />
                     </button>
                   )
                 })}

@@ -1,19 +1,19 @@
 import {
-  IconBrush,
+  IconBinaryTreeFilled,
   IconChevronDown,
-  IconGitBranch,
-  IconHandStop,
-  IconInfoCircle,
-  IconKeyboard,
+  IconInfoCircleFilled,
+  IconKeyboardFilled,
   IconMinus,
+  IconPaletteFilled,
   IconPlus,
-  IconPuzzle,
+  IconPuzzleFilled,
   IconRotateClockwise,
-  IconSearch,
-  IconSettings,
-  IconTrash,
-  IconUsers,
-  IconWorld,
+  IconSearchFilled,
+  IconSettingsFilled,
+  IconShieldFilled,
+  IconTrashFilled,
+  IconUserFilled,
+  IconWorldFilled,
   IconX
 } from '@tabler/icons-react'
 import { motion } from 'motion/react'
@@ -58,21 +58,21 @@ type Page = SettingsSection
 interface NavItem {
   id: Page
   label: string
-  icon: typeof IconSettings
+  icon: typeof IconSettingsFilled
   /** Draws a subtle divider above this section in the sidebar. */
   divide?: boolean
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'general', label: 'General', icon: IconSettings },
-  { id: 'appearance', label: 'Appearance', icon: IconBrush },
-  { id: 'trails', label: 'Trails', icon: IconGitBranch },
-  { id: 'browsing', label: 'Browsing', icon: IconWorld },
-  { id: 'profiles', label: 'Profiles', icon: IconUsers },
-  { id: 'privacy', label: 'Privacy', icon: IconHandStop, divide: true },
-  { id: 'extensions', label: 'Extensions', icon: IconPuzzle },
-  { id: 'shortcuts', label: 'Keyboard & Mouse', icon: IconKeyboard },
-  { id: 'about', label: 'About', icon: IconInfoCircle, divide: true }
+  { id: 'general', label: 'General', icon: IconSettingsFilled },
+  { id: 'appearance', label: 'Appearance', icon: IconPaletteFilled },
+  { id: 'trails', label: 'Trails', icon: IconBinaryTreeFilled },
+  { id: 'browsing', label: 'Browsing', icon: IconWorldFilled },
+  { id: 'profiles', label: 'Profiles', icon: IconUserFilled },
+  { id: 'privacy', label: 'Privacy', icon: IconShieldFilled, divide: true },
+  { id: 'extensions', label: 'Extensions', icon: IconPuzzleFilled },
+  { id: 'shortcuts', label: 'Keyboard & Mouse', icon: IconKeyboardFilled },
+  { id: 'about', label: 'About', icon: IconInfoCircleFilled, divide: true }
 ]
 
 /**
@@ -267,7 +267,7 @@ export function SettingsView() {
       >
         <nav className="settings-nav" aria-label="Settings">
           <label className="settings-search">
-            <IconSearch size={14} stroke={2} aria-hidden />
+            <IconSearchFilled size={14} aria-hidden />
             <input
               value={q}
               placeholder="Search"
@@ -287,7 +287,7 @@ export function SettingsView() {
                   setPage(id)
                 }}
               >
-                <Icon size={16} stroke={1.75} aria-hidden />
+                <Icon size={16} aria-hidden />
                 {navLabel}
               </button>
             </div>
@@ -1042,7 +1042,7 @@ function Profile({ space, canDelete }: { space: Space; canDelete: boolean }) {
             disabled={!canDelete}
             onClick={() => api.deleteSpace(space.id)}
           >
-            <IconTrash size={14} stroke={1.75} aria-hidden />
+            <IconTrashFilled size={14} aria-hidden />
           </button>
         </div>
         <Row label="Color">

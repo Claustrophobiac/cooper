@@ -2449,11 +2449,22 @@ app.whenReady().then(() => {
   loadUi(sidebar)
 
   // Overlays load up front so they open instantly; attached only while open.
+  // If an overlay reloads in dev (Vite full-reload), keep main's open state in sync so a
+  // transparent view never stays stacked over the window eating clicks.
   palette = overlayView('palette')
   palette.webContents.on('blur', closePalette)
+  palette.webContents.on('did-finish-load', () => {
+    if (paletteOpen) closePalette()
+  })
   findBar = overlayView('find')
+  findBar.webContents.on('did-finish-load', () => {
+    if (findOpen) closeFind()
+  })
   settingsView = overlayView('settings')
   settingsView.webContents.on('blur', () => setRecordingShortcut(false))
+  settingsView.webContents.on('did-finish-load', () => {
+    if (settingsOpen) settingsView.webContents.send('command', { type: 'settings-open' } satisfies UiCommand)
+  })
   downloadsView = overlayView('downloads')
   downloadsView.setBorderRadius(pageRadius())
   tipView = overlayView('tip')

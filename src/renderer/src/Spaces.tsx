@@ -1,4 +1,4 @@
-import { IconCheck, IconChevronDown, IconLock, IconPlus, IconSettings } from '@tabler/icons-react'
+import { IconCheck, IconChevronDown, IconLockFilled, IconPlus, IconSettingsFilled } from '@tabler/icons-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react'
 import type { Space } from '../../shared/types'
@@ -229,7 +229,7 @@ export function SpaceSwitcher({
                 onClick={openProfileSettings}
               >
                 <span className="space-new-icon" aria-hidden>
-                  <IconSettings size={13} stroke={1.75} />
+                  <IconSettingsFilled size={13} />
                 </span>
                 <span className="space-option-name">Profile settings</span>
                 <span className="space-option-trail" />
@@ -242,7 +242,7 @@ export function SpaceSwitcher({
 }
 
 function LockIcon() {
-  return <IconLock className="space-lock-icon" size={12} stroke={2} aria-label="Separate logins" />
+  return <IconLockFilled className="space-lock-icon" size={12} aria-label="Separate logins" />
 }
 
 /** Inline rename for a space's name, in the switcher or its list row. */

@@ -1,4 +1,4 @@
-import { IconSearch } from '@tabler/icons-react'
+import { IconSearchFilled } from '@tabler/icons-react'
 import { MotionConfig, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import type { SearchEngineId, SiteShortcut } from '../../shared/settings'
@@ -219,5 +219,5 @@ function HitRow({ hit, otherSpace }: { hit: SearchHit; otherSpace: boolean }) {
 }
 
 function SearchGlyph({ small }: { small?: boolean }) {
-  return <IconSearch className="palette-glyph" size={small ? 13 : 17} stroke={1.75} aria-hidden />
+  return <IconSearchFilled className="palette-glyph" size={small ? 13 : 17} aria-hidden />
 }
