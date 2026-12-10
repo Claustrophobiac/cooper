@@ -340,6 +340,9 @@ button {
   color: var(--faint);
   text-align: left;
 }
+.new-trail-btn .favicon-btn {
+  color: inherit;
+}
 /* Its dot keeps the trails' spacing but isn't drawn. */
 .new-trail-btn .dot {
   visibility: hidden;
