@@ -1,6 +1,16 @@
-import { IconDownload, IconPlus, IconPuzzle, IconSettings, IconShield, IconTrash, IconUsers, IconX } from '@tabler/icons-react'
+import {
+  IconDownload,
+  IconPlus,
+  IconPuzzle,
+  IconSearch,
+  IconSettings,
+  IconShield,
+  IconTrash,
+  IconUsers,
+  IconX
+} from '@tabler/icons-react'
 import { motion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { SEARCH_ENGINES, type SearchEngineId, type Settings } from '../../shared/settings'
 import { SPACE_HUES, type ExtensionInfo, type Space } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
@@ -8,6 +18,29 @@ import { SpaceOrb } from './SpaceOrb'
 const api = window.cooper
 
 type Page = 'general' | 'profiles' | 'privacy' | 'extensions' | 'downloads'
+
+/**
+ * Search: every page renders at once and each row shows only if it matches.
+ * A match on a page or group name keeps everything under it (`hit`).
+ */
+const Search = createContext({ q: '', hit: false })
+
+/** Every word of the query starts a word in `texts` ("cook" finds cookies; "ads" doesn't find Downloads). */
+function matches(q: string, ...texts: (string | undefined)[]): boolean {
+  const words = texts.join(' ').toLowerCase().split(/[^\p{L}\p{N}]+/u)
+  return q
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => words.some((x) => x.startsWith(w)))
+}
+
+/** Shows children if the search is empty, a parent matched, or `texts` match; passes the hit down. */
+function useMatch(...texts: (string | undefined)[]): { show: boolean; hit: boolean; q: string } {
+  const { q, hit } = useContext(Search)
+  const self = !!q && matches(q, ...texts)
+  return { show: !q || hit || self, hit: hit || self, q }
+}
 
 /** ⌘, settings, rendered in its own overlay view above the page. */
 export function SettingsView() {
@@ -17,6 +50,8 @@ export function SettingsView() {
   const [hosts, setHosts] = useState('')
   const [exts, setExts] = useState<ExtensionInfo[]>([])
   const [page, setPage] = useState<Page>('general')
+  const [q, setQ] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(
     () =>
@@ -24,6 +59,8 @@ export function SettingsView() {
         if (c.type !== 'settings-open') return
         setOpen(true)
         setPage(c.section ?? 'general')
+        setQ('')
+        searchRef.current?.focus()
         void api.getSettings().then((v) => {
           setS(v)
           setHosts(v.signInHosts.join('\n'))
@@ -51,7 +88,12 @@ export function SettingsView() {
 
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    // Esc clears a search first, then closes.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (q) setQ('')
+      else close()
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
@@ -65,7 +107,10 @@ export function SettingsView() {
     { id: 'extensions', label: 'Extensions', icon: IconPuzzle },
     { id: 'downloads', label: 'Downloads', icon: IconDownload }
   ]
-  const title = pages.find((p) => p.id === page)!.label
+  const searching = q.trim() !== ''
+  const title = searching ? 'Results' : pages.find((p) => p.id === page)!.label
+  const label = (id: Page) => pages.find((p) => p.id === id)!.label
+  const show = (id: Page) => searching || page === id
 
   return (
     <motion.div
@@ -84,12 +129,27 @@ export function SettingsView() {
         transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
       >
         <nav className="settings-nav" aria-label="Settings">
+          <label className="settings-search">
+            <IconSearch size={14} stroke={2} aria-hidden />
+            <input
+              ref={searchRef}
+              autoFocus
+              value={q}
+              placeholder="Search"
+              spellCheck={false}
+              aria-label="Search settings"
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </label>
           {pages.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               className="settings-nav-item"
-              aria-current={page === id ? 'page' : undefined}
-              onClick={() => setPage(id)}
+              aria-current={!searching && page === id ? 'page' : undefined}
+              onClick={() => {
+                setQ('')
+                setPage(id)
+              }}
             >
               <Icon size={16} stroke={1.75} aria-hidden />
               {label}
@@ -105,10 +165,10 @@ export function SettingsView() {
             </button>
           </header>
 
-          <div className="settings-body" key={page}>
-            {page === 'general' && (
-              <>
-                <Group title="Search">
+          <div className="settings-body" key={searching ? 'search' : page} data-searching={searching || undefined}>
+            {show('general') && (
+              <SettingsPage title={label('general')} q={q.trim()}>
+                <Group title="Search" keywords={`engine ${Object.values(SEARCH_ENGINES).map((e) => e.name).join(' ')}`}>
                   <Row label="Search engine" hint="Used when you type words instead of an address.">
                     <select
                       value={s.searchEngine}
@@ -122,7 +182,7 @@ export function SettingsView() {
                     </select>
                   </Row>
                 </Group>
-                <Group title="Links">
+                <Group title="Links" keywords="external default mail slack">
                   <Row label="Links from other apps open in" hint="Links you click in Mail, Slack and so on start a new trail here.">
                     <select
                       value={s.externalLinksSpaceId ?? ''}
@@ -146,41 +206,39 @@ export function SettingsView() {
                     </Row>
                   </Group>
                 )}
-              </>
+              </SettingsPage>
             )}
 
-            {page === 'profiles' && (
-              <>
+            {show('profiles') && (
+              <SettingsPage title={label('profiles')} q={q.trim()}>
                 {[...spaces]
                   .sort((a, b) => a.order - b.order)
                   .map((sp) => (
                     <Profile key={sp.id} space={sp} canDelete={spaces.length > 1} />
                   ))}
-                <div className="settings-foot">
-                  <button className="settings-btn settings-btn-icon" onClick={() => api.createSpace(true)}>
-                    <IconPlus size={13} stroke={2} aria-hidden />
-                    New profile
-                  </button>
+                <NewProfile />
+                <div className="settings-foot" hidden={searching}>
                   <p className="settings-hint">
                     Each profile keeps its own trails. Separate logins gives it its own cookies, so you can be signed in to
                     different accounts.
                   </p>
                 </div>
-              </>
+              </SettingsPage>
             )}
 
-            {page === 'privacy' && (
-              <>
-                <Group title="Blocking">
+            {show('privacy') && (
+              <SettingsPage title={label('privacy')} q={q.trim()}>
+                <Group title="Blocking" keywords="ad block tracker">
                   <Row label="Block ads and trackers">
                     <Toggle checked={s.adBlock} onChange={(v) => update({ adBlock: v })} />
                   </Row>
                 </Group>
                 <Group
                   title="Sign-in sites"
+                  keywords="sso login auth hosts"
                   hint="One per line, e.g. sso.yourcompany.com. Steps on these sites won't add pages to your trail."
                 >
-                  <div className="settings-row-block">
+                  <Block label="Treat these sites as sign-in">
                     <textarea
                       value={hosts}
                       rows={4}
@@ -190,14 +248,16 @@ export function SettingsView() {
                       onChange={(e) => setHosts(e.target.value)}
                       onBlur={saveHosts}
                     />
-                  </div>
+                  </Block>
                 </Group>
-              </>
+              </SettingsPage>
             )}
 
-            {page === 'extensions' && (
+            {show('extensions') && (
+              <SettingsPage title={label('extensions')} q={q.trim()}>
               <Group
                 title="Installed"
+                keywords="chrome web store bitwarden 1password add-ons"
                 hint="Install from the Chrome Web Store with “Add to Chrome”. Bitwarden works; 1Password’s extension needs its desktop app connection, which isn’t supported."
               >
                 {exts.length === 0 && <Row label="No extensions yet" muted />}
@@ -214,10 +274,12 @@ export function SettingsView() {
                   </button>
                 </Row>
               </Group>
+              </SettingsPage>
             )}
 
-            {page === 'downloads' && (
-              <Group title="Saving">
+            {show('downloads') && (
+              <SettingsPage title={label('downloads')} q={q.trim()}>
+              <Group title="Saving" keywords="folder location file">
                 <Row
                   label="Save files to"
                   detail={s.downloadsDir ? s.downloadsDir.replace(/^\/Users\/[^/]+/, '~') : '~/Downloads'}
@@ -230,7 +292,9 @@ export function SettingsView() {
                   <Toggle checked={s.askWhereToSave} onChange={(v) => update({ askWhereToSave: v })} />
                 </Row>
               </Group>
+              </SettingsPage>
             )}
+            {searching && <p className="settings-empty">No settings match “{q.trim()}”.</p>}
           </div>
         </section>
       </motion.div>
@@ -240,13 +304,18 @@ export function SettingsView() {
 
 /** One profile in Settings: its name, color and logins, as one group. */
 function Profile({ space, canDelete }: { space: Space; canDelete: boolean }) {
+  // Its name (or "profile") keeps the whole profile; otherwise only matching rows show, under its name.
+  const m = useMatch(space.name, 'profile delete rename')
+  const rows = !m.q || m.hit || matches(m.q, 'Color') || matches(m.q, 'Separate cookies and logins')
   const [name, setName] = useState(space.name)
   useEffect(() => setName(space.name), [space.name])
   const commit = () => {
     if (name.trim() && name.trim() !== space.name) void api.renameSpace(space.id, name.trim())
     else setName(space.name)
   }
+  if (!m.show && !rows) return null
   return (
+    <Search.Provider value={{ q: m.q, hit: m.hit }}>
     <div className="settings-group-rows profile-group">
       <div className="settings-row profile-head">
         <SpaceOrb hue={space.hue} />
@@ -296,16 +365,61 @@ function Profile({ space, canDelete }: { space: Space; canDelete: boolean }) {
         <Toggle checked={space.isolated} onChange={(v) => api.setSpaceIsolated(space.id, v)} />
       </Row>
     </div>
+    </Search.Provider>
   )
 }
 
 /** A titled group of rows; rows sit on their own surface, separated by tone. */
-function Group({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+/** One page's groups; under a search, titled by the page (and dropped by CSS when nothing in it matches). */
+function SettingsPage({ title, q, children }: { title: string; q: string; children: React.ReactNode }) {
   return (
-    <div className="settings-group">
-      <h2 className="settings-group-title">{title}</h2>
-      <div className="settings-group-rows">{children}</div>
-      {hint && <p className="settings-hint">{hint}</p>}
+    <Search.Provider value={{ q, hit: !!q && matches(q, title) }}>
+      <div className="settings-page">
+        {q && <h2 className="settings-page-title">{title}</h2>}
+        {children}
+      </div>
+    </Search.Provider>
+  )
+}
+
+function Group({
+  title,
+  hint,
+  keywords,
+  children
+}: {
+  title: string
+  hint?: string
+  /** Extra words a search should find this group by. */
+  keywords?: string
+  children: React.ReactNode
+}) {
+  const m = useMatch(title, hint, keywords)
+  return (
+    <Search.Provider value={{ q: m.q, hit: m.hit }}>
+      <div className="settings-group">
+        <h2 className="settings-group-title">{title}</h2>
+        <div className="settings-group-rows">{children}</div>
+        {hint && <p className="settings-hint">{hint}</p>}
+      </div>
+    </Search.Provider>
+  )
+}
+
+/** A full-width row (a text box); found by its label. */
+function Block({ label, children }: { label: string; children: React.ReactNode }) {
+  if (!useMatch(label).show) return null
+  return <div className="settings-row-block">{children}</div>
+}
+
+function NewProfile() {
+  if (!useMatch('new profile add create').show) return null
+  return (
+    <div>
+      <button className="settings-btn settings-btn-icon" onClick={() => api.createSpace(true)}>
+        <IconPlus size={13} stroke={2} aria-hidden />
+        New profile
+      </button>
     </div>
   )
 }
@@ -324,6 +438,7 @@ function Row({
   muted?: boolean
   children?: React.ReactNode
 }) {
+  if (!useMatch(label, detail, hint).show) return null
   return (
     <div className="settings-row" data-muted={muted || undefined}>
       <div className="settings-row-text">
