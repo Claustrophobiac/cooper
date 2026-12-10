@@ -975,6 +975,13 @@ const actions = {
     if (parked) showNode(parked)
     else if (attached) pages.get(attached)?.webContents.reload()
   },
+  /** The refresh button on a row's favicon: reloads that page, on screen or not. */
+  reloadNode(nodeId: string) {
+    const wc = pages.get(nodeId)?.webContents
+    if (wc && !wc.isDestroyed()) wc.reload()
+    // Unloaded (or parked): opening it loads it fresh.
+    else if (engine.node(nodeId)) showNode(nodeId)
+  },
   undoClose() {
     const id = engine.undoClose()
     if (id) showNode(id)

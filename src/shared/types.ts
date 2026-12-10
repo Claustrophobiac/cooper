@@ -154,6 +154,7 @@ export interface CooperApi {
   back(): Promise<void>
   forward(): Promise<void>
   reload(): Promise<void>
+  reloadNode(nodeId: string): Promise<void>
   undoClose(): Promise<void>
   toggleSidebar(): Promise<void>
   switchSpace(spaceId: string): Promise<void>

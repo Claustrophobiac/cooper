@@ -1,4 +1,4 @@
-import { IconChevronDown, IconLayoutSidebar, IconPlus, IconSearch, IconWorld, IconX } from '@tabler/icons-react'
+import { IconChevronDown, IconLayoutSidebar, IconPlus, IconRefresh, IconSearch, IconWorld, IconX } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PeekBackdrop, SearchHit, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
@@ -788,7 +788,18 @@ function NodeRow({
           {kids.length ? <ChevronIcon open={open} /> : <span className="dot" />}
         </button>
         <LoadLayer loading={loading} progress={s.loadProgress[node.id]} />
-        <Favicon src={node.favicon} url={node.url} loading={detour} />
+        <button
+          className="favicon-btn"
+          aria-label="Reload page"
+          title="Reload"
+          onClick={(e) => {
+            e.stopPropagation()
+            void api.reloadNode(node.id)
+          }}
+        >
+          <Favicon src={node.favicon} url={node.url} loading={detour} />
+          <IconRefresh className="favicon-reload" size={14} stroke={2} aria-hidden />
+        </button>
         {renaming ? (
           <InlineInput
             initial={trail.customTitle ? trail.title : pageName}
