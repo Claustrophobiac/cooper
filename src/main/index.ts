@@ -45,6 +45,7 @@ import { SPACE_HUES, TrailEngine, type TopRef } from './trails'
 
 const INSET = 4
 const TRAFFIC_LIGHTS = { x: 16, y: 16 }
+import { chromeUserAgent } from './ua'
 /** Chromium zoom levels are log base 1.2 of the factor; we step through these. */
 const ZOOM_STEPS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
 /** A navigation this soon after a real click/keypress counts as the person's. */
@@ -3307,6 +3308,8 @@ app.whenReady().then(() => {
     if (i.key === 'Meta') setCmdHeld(i.type !== 'keyUp')
     if (i.key === 'Shift') setShiftHeld(i.type !== 'keyUp')
     if (handleFullscreenEsc(i)) e.preventDefault()
+app.userAgentFallback = chromeUserAgent(app.userAgentFallback)
+
   })
   win.on('leave-full-screen', () => (lastFullscreenEsc = 0))
   // A ⌘/⇧ let go of elsewhere never comes back up here.
