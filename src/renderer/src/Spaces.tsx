@@ -2,13 +2,10 @@ import { IconCheck, IconChevronDown, IconLock, IconPlus } from '@tabler/icons-re
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react'
 import type { Space } from '../../shared/types'
+import { SpaceOrb } from './SpaceOrb'
 
 const api = window.cooper
 export const TRAIL_DRAG_TYPE = 'application/x-cooper-trail'
-
-export function spaceLetter(space: Space): string {
-  return space.icon || space.name.trim().slice(0, 1).toUpperCase() || '·'
-}
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
@@ -129,9 +126,7 @@ export function SpaceSwitcher({
               {spaces.map((sp, i) =>
                 renamingId === sp.id && sp.id !== activeId ? (
                   <div key={sp.id} className="space-option" data-focus>
-                    <span className="space-glyph" style={{ '--space-h': sp.hue } as React.CSSProperties}>
-                      {spaceLetter(sp)}
-                    </span>
+                    <SpaceOrb hue={sp.hue} />
                     <SpaceNameInput
                       space={sp}
                       className="space-option-input"
@@ -168,9 +163,7 @@ export function SpaceSwitcher({
                       if (trailId) void api.moveTrail(trailId, sp.id)
                     }}
                   >
-                    <span className="space-glyph" style={{ '--space-h': sp.hue } as React.CSSProperties}>
-                      {spaceLetter(sp)}
-                    </span>
+                    <SpaceOrb hue={sp.hue} />
                     <span className="space-option-name">{sp.name}</span>
                     {sp.isolated && <LockIcon />}
                     <span className="space-option-trail">

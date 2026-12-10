@@ -209,17 +209,10 @@ button {
   flex-shrink: 0;
   color: var(--muted);
 }
-.space-glyph {
+.space-orb {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 6px;
-  font-size: 10px;
-  font-weight: 700;
-  color: oklch(0.98 0.02 var(--space-h));
-  background: oklch(0.62 0.12 var(--space-h));
 }
 
 .space-menu {
