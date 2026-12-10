@@ -4,7 +4,6 @@ import {
   IconDownload,
   IconFolder,
   IconFolderOpen,
-  IconFolderPlus,
   IconLayoutSidebar,
   IconPlus,
   IconReload,
@@ -456,27 +455,17 @@ export function App() {
                 {!s.trails.some((t) => t.nodes.length === 0) && (
                   <div className="new-trail-dock">
                     <div className="new-trail-band">
-                      <div className="new-trail-actions">
-                        <button className="row new-trail-btn" title="New trail (⌘T)" onClick={() => api.newTrail()}>
-                          <span className="chevron" aria-hidden>
-                            <span className="dot" />
-                          </span>
-                          <span className="favicon-btn" aria-hidden>
-                            <IconPlus size={14} stroke={1.75} />
-                          </span>
-                          <span className="node-text">
-                            <span className="node-title">New trail</span>
-                          </span>
-                        </button>
-                        <button
-                          className="new-folder-btn"
-                          title="New folder (⇧⌘N)"
-                          aria-label="New folder"
-                          onClick={() => api.createFolder()}
-                        >
-                          <IconFolderPlus size={15} stroke={1.75} aria-hidden />
-                        </button>
-                      </div>
+                      <button className="row new-trail-btn" title="New trail (⌘T)" onClick={() => api.newTrail()}>
+                        <span className="chevron" aria-hidden>
+                          <span className="dot" />
+                        </span>
+                        <span className="favicon-btn" aria-hidden>
+                          <IconPlus size={14} stroke={1.75} />
+                        </span>
+                        <span className="node-text">
+                          <span className="node-title">New trail</span>
+                        </span>
+                      </button>
                     </div>
                   </div>
                 )}

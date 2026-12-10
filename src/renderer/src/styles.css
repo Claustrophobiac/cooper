@@ -335,33 +335,13 @@ button {
     background: oklch(from var(--bg) calc(l + 0.025) calc(c * 0.85) calc(h + 8));
   }
 }
-.new-trail-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
 .new-trail-btn {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
   color: var(--faint);
   text-align: left;
 }
 .new-trail-btn .favicon-btn {
   color: inherit;
-}
-.new-folder-btn {
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  color: var(--faint);
-  transition: background-color 120ms ease, color 120ms ease;
-}
-.new-folder-btn:hover {
-  background: var(--hover);
-  color: var(--muted);
 }
 /* ── folders ── */
 .folder-icon {

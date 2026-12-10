@@ -147,7 +147,7 @@ export function DownloadsButton({ items }: { items: DownloadInfo[] }) {
             aria-label="Downloads"
             initial={{ opacity: 0, transform: 'scale(0.97)' }}
             animate={{ opacity: 1, transform: 'scale(1)' }}
-            exit={{ opacity: 0, transition: { duration: 0.12 } }}
+            exit={{ opacity: 0, transition: { duration: 0.12, ease: EASE_OUT } }}
             transition={{ duration: 0.16, ease: EASE_OUT }}
           >
             <header className="downloads-head">Downloads</header>
