@@ -481,6 +481,10 @@ describe('folders', () => {
     e.renameFolder(f.id, '   ') // blank keeps current name
     expect(e.folders.get(f.id)?.name).toBe('Tea Notes')
 
+    expect(f.icon).toBe('')
+    e.setFolderIcon(f.id, '🍵')
+    expect(e.folders.get(f.id)?.icon).toBe('🍵')
+
     e.toggleFolder(f.id)
     expect(e.folders.get(f.id)?.collapsed).toBe(true)
 

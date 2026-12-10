@@ -9,6 +9,53 @@ const ping = (e: Event) => {
   if (e.isTrusted) ipcRenderer.send('cooper:gesture')
 }
 
+function peekableLink(target: EventTarget | null): string | null {
+  const el = target instanceof Element ? target : null
+  if (!el) return null
+  if (el.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return null
+  const a = el.closest('a[href]') as HTMLAnchorElement | null
+  if (!a || !a.href) return null
+  let parsed: URL
+  try {
+    parsed = new URL(a.href, location.href)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+  // Pure same-page #hash jump shouldn't open Peek.
+  if (
+    parsed.hash &&
+    parsed.origin === location.origin &&
+    parsed.pathname === location.pathname &&
+    parsed.search === location.search
+  ) {
+    return null
+  }
+  return parsed.href
+}
+
+// Shift+Click on a link opens Cooper's Arc-style floating Peek preview.
+window.addEventListener(
+  'mousedown',
+  (e) => {
+    if (!e.isTrusted || e.button !== 0 || !e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return
+    if (peekableLink(e.target)) e.preventDefault()
+  },
+  true
+)
+window.addEventListener(
+  'click',
+  (e) => {
+    if (!e.isTrusted || e.button !== 0 || !e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return
+    const url = peekableLink(e.target)
+    if (!url) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    ipcRenderer.send('cooper:peek-link', url)
+  },
+  true
+)
+
 window.addEventListener('pointerdown', ping, true)
 window.addEventListener('submit', ping, true)
 window.addEventListener(

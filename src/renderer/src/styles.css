@@ -411,11 +411,27 @@ button {
   color: inherit;
 }
 /* ── folders ── */
-.folder-icon {
-  color: var(--muted);
-}
 .folder-title {
   font-weight: 500;
+}
+/* A Space is a quiet heading over its folders and trails: no icon, small
+   caps in a soft tint, so the rows under it lead. */
+.section-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.section-row:hover .section-title {
+  color: var(--text);
+}
+/* Renaming keeps the heading's look, so the name doesn't jump in size. */
+.section-row .inline-input {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 .folder-count {
   position: absolute;
@@ -437,18 +453,18 @@ button {
 .section-body {
   overflow: hidden;
 }
-/* Space icon button & raised emoji/icon picker popover */
-.section-icon-btn {
+/* A folder's icon is a button: it opens the icon and emoji picker. */
+.folder-icon-btn {
   color: var(--muted);
   border-radius: 5px;
   transition: background-color 120ms ease, color 120ms ease;
 }
-.section-icon-btn:hover,
-.section-icon-btn[aria-expanded='true'] {
+.folder-icon-btn:hover,
+.folder-icon-btn[aria-expanded='true'] {
   background: var(--hover);
   color: var(--text);
 }
-.section-emoji {
+.icon-emoji {
   font-size: 14px;
   line-height: 1;
 }
@@ -2228,21 +2244,6 @@ kbd {
   border-radius: 8px;
   background: var(--bg);
 }
-.profile-space-icon {
-  width: 26px;
-  height: 26px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 6px;
-  color: var(--muted);
-  transition: background-color 120ms ease, color 120ms ease;
-}
-.profile-space-icon:hover,
-.profile-space-icon[aria-expanded='true'] {
-  background: var(--hover);
-  color: var(--text);
-}
 .profile-space-name {
   flex: 1;
   min-width: 72px;
@@ -2278,20 +2279,6 @@ kbd {
   height: 24px;
   padding: 0 8px;
   font-size: 11.5px;
-}
-.settings-icon-pick-btn {
-  width: 30px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 7px;
-  background: var(--active);
-  color: var(--text);
-  transition: background-color 120ms ease;
-}
-.settings-icon-pick-btn:hover,
-.settings-icon-pick-btn[aria-expanded='true'] {
-  background: var(--field-focus);
 }
 .icon-btn:disabled {
   opacity: 0.35;
@@ -2596,4 +2583,161 @@ kbd {
 .swipe-bubble[data-armed] {
   color: var(--bg);
   background: var(--text);
+}
+
+/* ── Arc-style Shift+Click Link Peek (scoped to the site view only) ── */
+.link-peek-root {
+  position: fixed;
+  inset: 0;
+}
+.link-peek-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.28);
+  backdrop-filter: blur(6px);
+}
+.link-peek-frame {
+  position: fixed;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow:
+    0 28px 80px -16px rgb(0 0 0 / 0.58),
+    0 8px 24px -8px rgb(0 0 0 / 0.32),
+    0 0 0 1px oklch(from var(--text) l c h / 0.1);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.link-peek-snap {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+.link-peek-bar {
+  position: fixed;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.link-peek-pill {
+  pointer-events: auto;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: oklch(from var(--bg) calc(l + 0.04) c h / 0.94);
+  color: var(--text);
+  box-shadow:
+    0 8px 24px -8px rgb(0 0 0 / 0.45),
+    0 0 0 1px oklch(from var(--text) l c h / 0.09);
+  backdrop-filter: blur(16px);
+}
+.link-peek-info {
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: calc(100% - 210px);
+  padding: 0 10px 0 4px;
+  gap: 2px;
+}
+.link-peek-btn {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--muted);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.link-peek-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.link-peek-btn:disabled {
+  opacity: 0.35;
+}
+.link-peek-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 5px 0 3px;
+  background: oklch(from var(--text) l c h / 0.12);
+  flex-shrink: 0;
+}
+.link-peek-fav {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--active);
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 700;
+  margin-right: 6px;
+}
+.link-peek-fav img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.link-peek-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+.link-peek-host {
+  flex-shrink: 0;
+  margin-left: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.link-peek-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.link-peek-action {
+  width: 30px;
+  justify-content: center;
+  color: var(--muted);
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
+}
+.link-peek-action:hover {
+  background: oklch(from var(--bg) calc(l + 0.08) c h / 0.98);
+  color: var(--text);
+}
+.link-peek-action:active,
+.link-peek-expand:active {
+  transform: scale(0.95);
+}
+.link-peek-expand {
+  padding: 0 11px;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+.link-peek-expand:hover {
+  background: oklch(from var(--bg) calc(l + 0.08) c h / 0.98);
+}
+@keyframes peek-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.link-peek-spin {
+  animation: peek-spin 0.9s linear infinite;
 }

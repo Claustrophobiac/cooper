@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { DownloadsPage } from './DownloadsPage'
 import { FindBar } from './Find'
+import { LinkPeek } from './LinkPeek'
 import { Palette } from './Palette'
 import { LinkHint, LoadBar, ResizeTip } from './ResizeTip'
 import { SettingsView } from './SettingsView'
@@ -19,7 +20,8 @@ const overlays: Record<string, () => ReactNode> = {
   tip: () => <ResizeTip />,
   swipe: () => <SwipeBubble />,
   'link-hint': () => <LinkHint />,
-  'load-bar': () => <LoadBar />
+  'load-bar': () => <LoadBar />,
+  peek: () => <LinkPeek />
 }
 if (overlays[view]) document.documentElement.dataset.view = 'overlay'
 

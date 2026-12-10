@@ -1,8 +1,7 @@
 import {
   IconArrowBigDownFilled,
   IconChevronDown,
-  IconFolderFilled,
-  IconFolderOpenFilled,
+  IconEyeFilled,
   IconGitBranch,
   IconLayoutSidebarFilled,
   IconPlus,
@@ -22,7 +21,7 @@ import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/sett
 import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
-import { SectionIconButton } from './SectionIconPicker'
+import { FolderIconButton } from './IconPicker'
 import { FOLDER_DRAG_TYPE, SECTION_DRAG_TYPE, SpaceSlide, SpaceSwitcher, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 /** Must match main's PEEK_W / PEEK_MARGIN. */
@@ -68,21 +67,64 @@ export function App() {
   }, [])
   const [toast, setToast] = useState<{ label: string; key: number; undo: boolean } | null>(null)
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [folded, setFolded] = useState<Set<string>>(new Set())
+  /** Explicit open/collapsed overrides per node (true = expanded, false = collapsed). */
+  const [openOverrides, setOpenOverrides] = useState<Map<string, boolean>>(new Map())
+  const snapRef = useRef<Snapshot | null>(null)
+  snapRef.current = s
   const [cmdHeld, setCmdHeld] = useState(false)
+  const [shiftHeld, setShiftHeld] = useState(false)
   const [menuNodeId, setMenuNodeId] = useState<string | null>(null)
   const [menuFolderId, setMenuFolderId] = useState<string | null>(null)
   const [menuSectionId, setMenuSectionId] = useState<string | null>(null)
-  const [iconPickerSectionId, setIconPickerSectionId] = useState<string | null>(null)
+  const [iconPickerFolderId, setIconPickerFolderId] = useState<string | null>(null)
   const contextMenuOpen = useRef(false)
 
-  const toggleFold = (id: string) =>
-    setFolded((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
+  const toggleFold = (id: string, currentlyOpen?: boolean) =>
+    setOpenOverrides((prev) => {
+      const next = new Map(prev)
+      let wasOpen = currentlyOpen
+      if (wasOpen === undefined) {
+        if (prev.has(id)) {
+          wasOpen = prev.get(id)!
+        } else {
+          const snap = snapRef.current
+          const trail = snap?.trails.find((t) => t.nodes.some((n) => n.id === id))
+          const node = trail?.nodes.find((n) => n.id === id)
+          const autoFold = !!(snap && trail && node && node.parentId === null && shouldAutoFold(trail, snap))
+          wasOpen = !autoFold
+        }
+      }
+      next.set(id, !wasOpen)
       return next
     })
+
+  // Whenever the active page changes, ensure every ancestor above it (and the active
+  // page's own trail) is expanded so you're never on a tab under a collapsed parent.
+  useLayoutEffect(() => {
+    if (!s?.currentNodeId || !s.currentTrailId) return
+    const trail = s.trails.find((t) => t.id === s.currentTrailId)
+    if (!trail) return
+    const byId = new Map(trail.nodes.map((n) => [n.id, n]))
+    const toExpand: string[] = [s.currentNodeId]
+    let cur = byId.get(s.currentNodeId)
+    while (cur?.parentId) {
+      toExpand.push(cur.parentId)
+      cur = byId.get(cur.parentId)
+    }
+    setOpenOverrides((prev) => {
+      let changed = false
+      for (const id of toExpand) {
+        if (prev.has(id)) {
+          changed = true
+          break
+        }
+      }
+      if (!changed) return prev
+      const next = new Map(prev)
+      for (const id of toExpand) next.delete(id)
+      return next
+    })
+  }, [s?.currentNodeId, s?.currentTrailId])
 
   useEffect(() => {
     void api.ready().then(setS)
@@ -92,12 +134,13 @@ export function App() {
       if (c.type === 'rename-trail') setEditing({ kind: 'rename', trailId: c.trailId })
       if (c.type === 'rename-folder') setEditing({ kind: 'rename-folder', folderId: c.folderId })
       if (c.type === 'rename-section') setEditing({ kind: 'rename-section', sectionId: c.sectionId })
-      if (c.type === 'pick-section-icon') setIconPickerSectionId(c.sectionId)
+      if (c.type === 'pick-folder-icon') setIconPickerFolderId(c.folderId)
       if (c.type === 'toggle-fold') toggleFold(c.nodeId)
       if (c.type === 'closed') setToast({ label: `Closed “${c.label || 'page'}”`, key: Date.now(), undo: true })
       if (c.type === 'toast') setToast({ label: c.label, key: Date.now(), undo: false })
       if (c.type === 'rename-space') setRenamingSpace(c.spaceId)
       if (c.type === 'cmd-held') setCmdHeld(c.held)
+      if (c.type === 'shift-held') setShiftHeld(c.held)
     })
     return () => {
       offState()
@@ -346,15 +389,16 @@ export function App() {
   const ctx: TreeCtx = {
     s,
     cmdHeld,
+    shiftHeld,
     editing,
     setEditing,
-    folded,
+    openOverrides,
     toggleFold,
     menuNodeId,
     menuFolderId,
     menuSectionId,
-    iconPickerSectionId,
-    setIconPickerSectionId,
+    iconPickerFolderId,
+    setIconPickerFolderId,
     openNodeMenu,
     openFolderMenu,
     openSectionMenu,
@@ -740,15 +784,17 @@ interface TreeCtx {
   s: Snapshot
   editing: Editing | null
   setEditing: (e: Editing | null) => void
-  folded: Set<string>
-  toggleFold: (id: string) => void
+  openOverrides: Map<string, boolean>
+  toggleFold: (id: string, currentlyOpen?: boolean) => void
   /** ⌘ is down: the current page's row shows where a ⌘-click lands. */
   cmdHeld: boolean
+  /** ⇧ is down: the current page's row shows that a Shift-click opens Peek. */
+  shiftHeld: boolean
   menuNodeId: string | null
   menuFolderId: string | null
   menuSectionId: string | null
-  iconPickerSectionId: string | null
-  setIconPickerSectionId: (id: string | null) => void
+  iconPickerFolderId: string | null
+  setIconPickerFolderId: (id: string | null) => void
   openNodeMenu: (nodeId: string, open: boolean) => void
   openFolderMenu: (folderId: string) => void
   openSectionMenu: (sectionId: string) => void
@@ -769,7 +815,6 @@ function SectionRow({
   const { s, editing, setEditing } = ctx
   const open = !section.collapsed
   const renaming = editing?.kind === 'rename-section' && editing.sectionId === section.id
-  const pickerOpen = ctx.iconPickerSectionId === section.id
   const [dropHere, setDropHere] = useState<'before' | 'into' | 'after' | null>(null)
   const [dropEmpty, setDropEmpty] = useState(false)
 
@@ -783,7 +828,7 @@ function SectionRow({
       <div
         className="row section-row"
         draggable={!renaming}
-        data-menu-open={ctx.menuSectionId === section.id || pickerOpen || undefined}
+        data-menu-open={ctx.menuSectionId === section.id || undefined}
         data-drop={dropHere ?? undefined}
         onClick={() => !renaming && api.toggleSection(section.id)}
         onContextMenu={(e) => {
@@ -881,12 +926,6 @@ function SectionRow({
         >
           <ChevronIcon open={open} />
         </button>
-        <SectionIconButton
-          sectionId={section.id}
-          icon={section.icon}
-          open={pickerOpen}
-          onOpenChange={(next) => ctx.setIconPickerSectionId(next ? section.id : null)}
-        />
         {renaming ? (
           <InlineInput
             initial={section.name}
@@ -906,7 +945,7 @@ function SectionRow({
               setEditing({ kind: 'rename-section', sectionId: section.id })
             }}
           >
-            <span className="node-title folder-title">{section.name}</span>
+            <span className="node-title section-title">{section.name}</span>
           </span>
         )}
         {s.prefs.showSpaceCounts && !open && totalTrails > 0 && !renaming && (
@@ -1027,7 +1066,7 @@ function FolderRow({
         className="row folder-row"
         style={{ paddingLeft: 4 + depth * 16 }}
         draggable={!renaming}
-        data-menu-open={ctx.menuFolderId === folder.id || undefined}
+        data-menu-open={ctx.menuFolderId === folder.id || ctx.iconPickerFolderId === folder.id || undefined}
         data-drop={dropHere ?? undefined}
         onClick={() => !renaming && api.toggleFolder(folder.id)}
         onContextMenu={(e) => {
@@ -1130,9 +1169,13 @@ function FolderRow({
         >
           <ChevronIcon open={open} />
         </button>
-        <span className="favicon-btn folder-icon" aria-hidden>
-          {open ? <IconFolderOpenFilled size={15} /> : <IconFolderFilled size={15} />}
-        </span>
+        <FolderIconButton
+          icon={folder.icon}
+          folderOpen={open}
+          open={ctx.iconPickerFolderId === folder.id}
+          onOpenChange={(next) => ctx.setIconPickerFolderId(next ? folder.id : null)}
+          onPick={(icon) => void api.setFolderIcon(folder.id, icon)}
+        />
         {renaming ? (
           <InlineInput
             initial={folder.name}
@@ -1491,10 +1534,9 @@ function NodeRow({
   /** Folded unless the person expands it (only for a trail's top page). */
   autoFold?: boolean
 }) {
-  const { s, editing, setEditing, folded, toggleFold } = ctx
+  const { s, editing, setEditing, openOverrides, toggleFold } = ctx
   const kids = byParent.get(node.id) ?? []
-  // `folded` holds rows the person toggled away from their default.
-  const open = folded.has(node.id) ? autoFold : !autoFold
+  const open = openOverrides.get(node.id) ?? !autoFold
   const active = s.currentNodeId === node.id && !s.downloadsOpen
   const live = s.liveNodeIds.includes(node.id)
   const loading = s.loadingNodeIds.includes(node.id)
@@ -1615,7 +1657,7 @@ function NodeRow({
           } else {
             void api.moveNode(draggingNode.id, node.id)
             // Show what just landed here.
-            if (!open) toggleFold(node.id)
+            if (!open) toggleFold(node.id, false)
           }
           draggingNode = null
         }}
@@ -1647,7 +1689,7 @@ function NodeRow({
           disabled={!kids.length}
           onClick={(e) => {
             e.stopPropagation()
-            toggleFold(node.id)
+            toggleFold(node.id, open)
           }}
         >
           {kids.length ? <ChevronIcon open={open} /> : <span className="dot" />}
@@ -1713,11 +1755,18 @@ function NodeRow({
             {detour && <span className="detour-badge">signing in…</span>}
           </span>
         )}
-        {active && ctx.cmdHeld && !editingThis && !renaming ? (
-          // ⌘ held: a link clicked now opens under this page.
-          <span className="close-btn branch-hint" title="⌘-clicked links open under this page">
-            <IconGitBranch size={12} stroke={2} aria-hidden />
-          </span>
+        {active && (ctx.cmdHeld || ctx.shiftHeld) && !editingThis && !renaming ? (
+          ctx.cmdHeld ? (
+            // ⌘ held: a link clicked now opens under this page.
+            <span className="close-btn branch-hint" title="⌘-clicked links open under this page">
+              <IconGitBranch size={12} stroke={2} aria-hidden />
+            </span>
+          ) : (
+            // ⇧ held: a link clicked now opens in Peek.
+            <span className="close-btn branch-hint" title="Shift-clicked links open in Peek">
+              <IconEyeFilled size={12} aria-hidden />
+            </span>
+          )
         ) : (
           <CloseButton
             label={

@@ -755,6 +755,7 @@ export class TrailEngine {
       spaceId,
       sectionId: validSec,
       name: name.trim() || 'New folder',
+      icon: '',
       collapsed: false,
       order: validSec ? this.topOrderInSection(validSec) : this.topOrder(spaceId),
       createdAt: this.now()
@@ -792,6 +793,13 @@ export class TrailEngine {
     const clean = name.trim()
     if (!clean || clean === folder.name) return
     folder.name = clean
+    this.markFolder(folder)
+  }
+
+  setFolderIcon(folderId: string, icon: string): void {
+    const folder = this.folders.get(folderId)
+    if (!folder || folder.icon === icon) return
+    folder.icon = icon
     this.markFolder(folder)
   }
 

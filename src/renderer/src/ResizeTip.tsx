@@ -1,4 +1,4 @@
-import { IconGitBranch } from '@tabler/icons-react'
+import { IconEyeFilled, IconGitBranch } from '@tabler/icons-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 const api = window.cooper
@@ -47,12 +47,29 @@ export function ResizeTip() {
   )
 }
 
-/** By the cursor while ⌘ is held over a link: where clicking it puts it. */
+/** By the cursor while ⌘ or ⇧ is held over a link: what clicking it does. */
 export function LinkHint() {
+  const [kind, setKind] = useState<'branch' | 'peek'>('branch')
+  useEffect(
+    () =>
+      api.onCommand((c) => {
+        if (c.type === 'tip-show' && c.kind) setKind(c.kind)
+      }),
+    []
+  )
   return (
     <Tip origin="left top" className="link-hint-view">
-      <IconGitBranch size={12} stroke={2} aria-hidden />
-      Opens under this page
+      {kind === 'peek' ? (
+        <>
+          <IconEyeFilled size={12} aria-hidden />
+          Peek this link
+        </>
+      ) : (
+        <>
+          <IconGitBranch size={12} stroke={2} aria-hidden />
+          Opens under this page
+        </>
+      )}
     </Tip>
   )
 }

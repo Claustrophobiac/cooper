@@ -40,6 +40,8 @@ export interface Folder {
   /** Sidebar Space this folder lives in, or null if at the profile's top level. */
   sectionId: string | null
   name: string
+  /** Empty = the folder icon; 'icon:<id>' = built-in icon; otherwise an emoji string. */
+  icon: string
   collapsed: boolean
   /** Position in its container (top level or its Space), lowest first. */
   order: number
@@ -218,13 +220,28 @@ export interface Snapshot {
   downloads: DownloadInfo[]
 }
 
+export interface LinkPeekState {
+  open: boolean
+  phase: 'opening' | 'open' | 'closing' | 'expanding'
+  url: string
+  title: string
+  favicon: string | null
+  snapshot: string | null
+  loading: boolean
+  canGoBack: boolean
+  canGoForward: boolean
+  hue: number
+  pageRadius: number
+  rect: { x: number; y: number; width: number; height: number }
+}
+
 /** Commands main asks the sidebar UI to perform. */
 export type UiCommand =
   | { type: 'edit-trail'; trailId: string }
   | { type: 'rename-trail'; trailId: string }
   | { type: 'rename-folder'; folderId: string }
   | { type: 'rename-section'; sectionId: string }
-  | { type: 'pick-section-icon'; sectionId: string }
+  | { type: 'pick-folder-icon'; folderId: string }
   | { type: 'edit-node'; nodeId: string }
   | { type: 'toggle-fold'; nodeId: string }
   | { type: 'closed'; label: string }
@@ -235,10 +252,13 @@ export type UiCommand =
   | { type: 'downloads-open' }
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-open' }
-  | { type: 'tip-show' }
+  | { type: 'tip-show'; kind?: 'branch' | 'peek' }
   | { type: 'load-line'; progress: number | null; hue: number }
+  | { type: 'link-peek'; state: LinkPeekState }
   /** ⌘ went down or up: a link clicked now branches off the current page. */
   | { type: 'cmd-held'; held: boolean }
+  /** ⇧ went down or up: a link clicked now opens in Peek. */
+  | { type: 'shift-held'; held: boolean }
   /** Swipe back/forward, for the bubble: the swipe's travel (progress 1 =
    *  letting go will go) and its end (go: it went). */
   | { type: 'swipe'; phase: 'move'; dir: 'back' | 'forward'; progress: number }
@@ -284,6 +304,7 @@ export interface CooperApi {
   newTrailInSection(sectionId: string): Promise<void>
   renameSection(sectionId: string, name: string): Promise<void>
   setSectionIcon(sectionId: string, icon: string): Promise<void>
+  setFolderIcon(folderId: string, icon: string): Promise<void>
   toggleSection(sectionId: string): Promise<void>
   placeSection(sectionId: string, ref: ItemRef | null, pos?: PlacePos): Promise<void>
   moveSection(sectionId: string, spaceId: string): Promise<void>
@@ -375,6 +396,13 @@ export interface CooperApi {
   setWindowColor(hex: string): Promise<void>
   peekBackdrop(): Promise<PeekBackdrop | null>
   raisePeek(): Promise<void>
+  // link peek (Shift+Click preview)
+  closeLinkPeek(): Promise<void>
+  expandLinkPeek(asNewTrail?: boolean): Promise<void>
+  linkPeekBack(): Promise<void>
+  linkPeekForward(): Promise<void>
+  linkPeekReload(): Promise<void>
+  linkPeekCopy(): Promise<void>
   ready(): Promise<Snapshot>
   onState(cb: (s: Snapshot) => void): () => void
   onCommand(cb: (c: UiCommand) => void): () => void

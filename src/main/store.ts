@@ -64,6 +64,7 @@ export class Store {
     if (!trailCols.has('folder_id')) this.db.exec('ALTER TABLE trails ADD COLUMN folder_id TEXT')
     if (!trailCols.has('section_id')) this.db.exec('ALTER TABLE trails ADD COLUMN section_id TEXT')
     if (!folderCols.has('section_id')) this.db.exec('ALTER TABLE folders ADD COLUMN section_id TEXT')
+    if (!folderCols.has('icon')) this.db.exec("ALTER TABLE folders ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
     if (!nodeCols.has('scroll_y')) this.db.exec('ALTER TABLE nodes ADD COLUMN scroll_y REAL NOT NULL DEFAULT 0')
   }
 
@@ -135,6 +136,7 @@ export class Store {
         spaceId: r.space_id as string,
         sectionId: (r.section_id as string) ?? null,
         name: r.name as string,
+        icon: (r.icon as string) ?? '',
         collapsed: !!r.collapsed,
         order: r.sort_order as number,
         createdAt: r.created_at as number
@@ -185,8 +187,8 @@ export class Store {
     )
     const delSection = this.db.prepare('DELETE FROM sections WHERE id = ?')
     const upFolder = this.db.prepare(
-      `INSERT OR REPLACE INTO folders (id, space_id, section_id, name, collapsed, sort_order, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO folders (id, space_id, section_id, name, icon, collapsed, sort_order, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
     const delFolder = this.db.prepare('DELETE FROM folders WHERE id = ?')
     const upTrail = this.db.prepare(
@@ -208,7 +210,7 @@ export class Store {
       for (const id of c.deletedSpaceIds) delSpace.run(id)
       for (const sec of c.sections) upSection.run(sec.id, sec.spaceId, sec.name, sec.icon, +sec.collapsed, sec.order, sec.createdAt)
       for (const id of c.deletedSectionIds) delSection.run(id)
-      for (const f of c.folders) upFolder.run(f.id, f.spaceId, f.sectionId, f.name, +f.collapsed, f.order, f.createdAt)
+      for (const f of c.folders) upFolder.run(f.id, f.spaceId, f.sectionId, f.name, f.icon, +f.collapsed, f.order, f.createdAt)
       for (const id of c.deletedFolderIds) delFolder.run(id)
       for (const t of c.trails)
         upTrail.run(

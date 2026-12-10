@@ -20,6 +20,7 @@ const api: CooperApi = {
   createFolder: call('createFolder'),
   newTrailInFolder: call('newTrailInFolder'),
   renameFolder: call('renameFolder'),
+  setFolderIcon: call('setFolderIcon'),
   toggleFolder: call('toggleFolder'),
   moveTrailToFolder: call('moveTrailToFolder'),
   reorderFolder: call('reorderFolder'),
@@ -95,6 +96,12 @@ const api: CooperApi = {
   setWindowColor: call('setWindowColor'),
   peekBackdrop: call('peekBackdrop'),
   raisePeek: call('raisePeek'),
+  closeLinkPeek: call('closeLinkPeek'),
+  expandLinkPeek: call('expandLinkPeek'),
+  linkPeekBack: call('linkPeekBack'),
+  linkPeekForward: call('linkPeekForward'),
+  linkPeekReload: call('linkPeekReload'),
+  linkPeekCopy: call('linkPeekCopy'),
   ready: call('ready') as () => Promise<Snapshot>,
   onState(cb) {
     const fn = (_: unknown, s: Snapshot) => cb(s)

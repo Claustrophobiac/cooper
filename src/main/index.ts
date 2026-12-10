@@ -22,6 +22,7 @@ import type {
   AppInfo,
   CloseMode,
   ItemRef,
+  LinkPeekState,
   PeekBackdrop,
   PlacePos,
   SectionSummary,
@@ -68,6 +69,21 @@ let loadBarHideTimer: ReturnType<typeof setTimeout> | null = null
 let settingsOpen = false
 let downloadsView: WebContentsView
 let downloadsOpen = false
+/** Arc-style Shift+Click Peek: dimmed shell + floating rounded live page above it (scoped to pageRect). */
+let linkPeekShell: WebContentsView
+let linkPeekPage: WebContentsView | null = null
+let linkPeekOpen = false
+let linkPeekShellAttached = false
+let linkPeekPhase: LinkPeekState['phase'] = 'open'
+let linkPeekSnapshot: string | null = null
+let linkPeekSeq = 0
+let linkPeekTimer: ReturnType<typeof setTimeout> | null = null
+let linkPeekUrl = ''
+let linkPeekTitle = ''
+let linkPeekFavicon: string | null = null
+let linkPeekLoading = false
+let linkPeekParentNodeId: string | null = null
+let shiftHeld = false
 let engine: TrailEngine
 let store: Store
 let settings: Settings
@@ -268,6 +284,11 @@ function layout(): void {
   palette?.setBounds({ x: 0, y: 0, width, height })
   settingsView?.setBounds({ x: 0, y: 0, width, height })
   const r = pageRect()
+  if (linkPeekShellAttached) {
+    linkPeekShell?.setBounds(r)
+    if (linkPeekPage && linkPeekPhase === 'open') linkPeekPage.setBounds(linkPeekPageBounds())
+    syncLinkPeek()
+  }
   findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
   if (loadBarView) {
     const pad = settings.pageCard ? 10 : 0
@@ -422,6 +443,7 @@ function createPage(nodeId: string): WebContentsView {
   wc.on('input-event', (_e, ev) => swipeInput(wc, ev.type))
   wc.on('before-input-event', (e, i) => {
     if (i.key === 'Meta') setCmdHeld(i.type !== 'keyUp')
+    if (i.key === 'Shift') setShiftHeld(i.type !== 'keyUp')
     if (handleFullscreenEsc(i)) e.preventDefault()
   })
   wc.on('update-target-url', (_e, url) => {
@@ -495,8 +517,14 @@ function createPage(nodeId: string): WebContentsView {
   })
   wc.setWindowOpenHandler(({ url, disposition }) => {
     if (handleMailto(url)) return { action: 'deny' }
-    // Real popups (OAuth, payment) need their opener, so let them open.
-    if (disposition === 'new-window') return { action: 'allow' }
+    if (disposition === 'new-window') {
+      if (settings.shiftClickPeek && shiftHeld) {
+        openLinkPeek(url, meta.nodeId)
+        return { action: 'deny' }
+      }
+      // Real popups (OAuth, payment) need their opener, so let them open.
+      return { action: 'allow' }
+    }
     const parent = engine.node(meta.nodeId)
     if (!parent) return { action: 'deny' }
     // ⌘-click / middle-click arrive as background-tab.
@@ -680,6 +708,7 @@ function evictWarm(): void {
 }
 
 function showNode(nodeId: string): void {
+  closeLinkPeek(false, true)
   const node = engine.select(nodeId)
   if (!node) return
   if (settings.singleOpenSpace) {
@@ -797,6 +826,7 @@ function loadUi(view: WebContentsView, hash?: string): void {
 }
 
 function openPalette(): void {
+  closeLinkPeek(false, true)
   if (paletteOpen) return
   paletteOpen = true
   win.contentView.addChildView(palette) // re-adding puts it on top
@@ -883,6 +913,7 @@ function saveSettings(patch: Partial<Settings>): Settings {
     const r = pageRadius()
     for (const view of pages.values()) view.setBorderRadius(r)
     downloadsView?.setBorderRadius(r)
+    linkPeekShell?.setBorderRadius(r)
     layout()
   } else if (settings.sidebarWidth !== prevWidth) {
     layout()
@@ -901,6 +932,7 @@ function saveSettings(patch: Partial<Settings>): Settings {
     }
   }
   if (!settings.showCmdHint) setCmdHeld(false)
+  if (!settings.shiftClickPeek) setShiftHeld(false)
   if (patch.shortcuts !== undefined) buildMenu()
   evictWarm()
   adblock.setEnabled(settings.adBlock)
@@ -915,6 +947,7 @@ function setRecordingShortcut(on: boolean): void {
 }
 
 function openSettings(section?: SettingsSection): void {
+  closeLinkPeek(false, true)
   if (!settingsOpen) {
     settingsOpen = true
     win.contentView.addChildView(settingsView)
@@ -936,6 +969,7 @@ function closeSettings(): void {
 // another page is picked.
 function openDownloads(): void {
   closeSettings()
+  closeLinkPeek(false, true)
   if (!downloadsOpen) {
     downloadsOpen = true
     win.contentView.addChildView(downloadsView)
@@ -954,6 +988,315 @@ function closeDownloads(refocus = true): void {
   if (refocus) focusPage()
 }
 
+// ── Arc-style Shift+Click Link Peek ──
+// Lives strictly inside `pageRect()` (never covers the sidebar) with generous
+// breathing room around the card and Arc-style open, close & expand transitions.
+
+function linkPeekLocalRect(): { x: number; y: number; width: number; height: number } {
+  const r = pageRect()
+  const marginX = Math.max(28, Math.min(56, Math.round(r.width * 0.055)))
+  const marginTop = 52
+  const marginBottom = Math.max(24, Math.min(44, Math.round(r.height * 0.045)))
+  const width = Math.max(320, r.width - marginX * 2)
+  const height = Math.max(240, r.height - marginTop - marginBottom)
+  const x = Math.round((r.width - width) / 2)
+  return { x, y: marginTop, width, height }
+}
+
+function linkPeekPageBounds(): { x: number; y: number; width: number; height: number } {
+  const r = pageRect()
+  const local = linkPeekLocalRect()
+  return { x: r.x + local.x, y: r.y + local.y, width: local.width, height: local.height }
+}
+
+function clearLinkPeekTimer(): void {
+  if (linkPeekTimer) {
+    clearTimeout(linkPeekTimer)
+    linkPeekTimer = null
+  }
+}
+
+function linkPeekState(): LinkPeekState {
+  const wc = linkPeekPage?.webContents
+  const hist = wc && !wc.isDestroyed() ? wc.navigationHistory : null
+  return {
+    open: linkPeekShellAttached,
+    phase: linkPeekPhase,
+    url: linkPeekUrl,
+    title: linkPeekTitle,
+    favicon: linkPeekFavicon,
+    snapshot: linkPeekSnapshot,
+    loading: linkPeekLoading,
+    canGoBack: !!hist?.canGoBack(),
+    canGoForward: !!hist?.canGoForward(),
+    hue: engine.activeSpace.hue,
+    pageRadius: pageRadius(),
+    rect: linkPeekLocalRect()
+  }
+}
+
+function syncLinkPeek(): void {
+  if (!linkPeekShell || linkPeekShell.webContents.isDestroyed()) return
+  linkPeekShell.webContents.send('command', { type: 'link-peek', state: linkPeekState() } satisfies UiCommand)
+}
+
+function destroyPeekPage(view: WebContentsView | null): void {
+  if (!view) return
+  win.contentView.removeChildView(view)
+  if (!view.webContents.isDestroyed()) view.webContents.close()
+}
+
+function detachPeekShell(): void {
+  if (!linkPeekShellAttached) return
+  linkPeekShellAttached = false
+  linkPeekSnapshot = null
+  syncLinkPeek()
+  win.contentView.removeChildView(linkPeekShell)
+}
+
+function openLinkPeek(url: string, fromNodeId?: string): void {
+  if (!url) return
+  if (handleMailto(url)) return
+  setShiftHeld(false)
+  closePalette()
+  closeFind()
+  closeSettings()
+
+  if (linkPeekOpen && linkPeekPage && !linkPeekPage.webContents.isDestroyed()) {
+    linkPeekUrl = url
+    linkPeekLoading = true
+    syncLinkPeek()
+    void linkPeekPage.webContents.loadURL(url)
+    if (linkPeekPhase === 'open') linkPeekPage.webContents.focus()
+    return
+  }
+
+  clearLinkPeekTimer()
+  const seq = ++linkPeekSeq
+  if (linkPeekPage) {
+    destroyPeekPage(linkPeekPage)
+    linkPeekPage = null
+  }
+
+  linkPeekOpen = true
+  linkPeekPhase = 'opening'
+  linkPeekSnapshot = null
+  linkPeekUrl = url
+  linkPeekTitle = ''
+  linkPeekFavicon = null
+  linkPeekLoading = true
+  linkPeekParentNodeId = fromNodeId ?? engine.currentNode?.id ?? null
+
+  const space = engine.activeSpace
+  let partition: string | undefined
+  if (space.isolated) {
+    partition = `persist:space-${space.id}`
+    const s = session.fromPartition(partition)
+    downloads.hook(s)
+    adblock.add(s)
+    void extensions.ensure(s)
+  }
+
+  const view = new WebContentsView({
+    webPreferences: {
+      preload: join(__dirname, '../preload/page.js'),
+      sandbox: true,
+      contextIsolation: true,
+      partition
+    }
+  })
+  view.setBorderRadius(14)
+  view.setBackgroundColor('#ffffff')
+  const wc = view.webContents
+
+  wc.on('before-input-event', (e, i) => {
+    if (i.type !== 'keyDown') return
+    if (i.key === 'Escape' && !i.meta && !i.control && !i.alt && !i.shift) {
+      e.preventDefault()
+      closeLinkPeek()
+      return
+    }
+    if ((i.meta || i.control) && !i.alt && !i.shift && i.key.toLowerCase() === 'o') {
+      e.preventDefault()
+      void expandLinkPeek(false)
+    }
+  })
+  wc.on('context-menu', (_e, params) => pageMenu(wc, params))
+  wc.on('did-start-loading', () => {
+    linkPeekLoading = true
+    darkCssKey.delete(wc)
+    syncLinkPeek()
+  })
+  wc.on('did-stop-loading', () => {
+    linkPeekLoading = false
+    syncLinkPeek()
+  })
+  wc.on('did-navigate', (_e, u) => {
+    linkPeekUrl = u
+    applyZoom(wc, u)
+    syncLinkPeek()
+  })
+  wc.on('did-navigate-in-page', (_e, u, isMainFrame) => {
+    if (!isMainFrame) return
+    linkPeekUrl = u
+    syncLinkPeek()
+  })
+  wc.on('page-title-updated', (_e, title) => {
+    linkPeekTitle = title
+    syncLinkPeek()
+  })
+  wc.on('page-favicon-updated', (_e, icons) => {
+    if (icons[0]) {
+      linkPeekFavicon = icons[0]
+      syncLinkPeek()
+    }
+  })
+  wc.on('dom-ready', () => syncPageDark(wc))
+  wc.on('did-finish-load', () => syncPageDark(wc))
+  wc.setWindowOpenHandler(({ url: nextUrl, disposition }) => {
+    if (handleMailto(nextUrl)) return { action: 'deny' }
+    if (disposition === 'new-window') return { action: 'allow' }
+    void wc.loadURL(nextUrl)
+    return { action: 'deny' }
+  })
+
+  linkPeekPage = view
+  const r = pageRect()
+  linkPeekShell.setBorderRadius(pageRadius())
+  linkPeekShell.setBounds(r)
+  linkPeekShellAttached = true
+  win.contentView.addChildView(linkPeekShell)
+  syncLinkPeek()
+  void wc.loadURL(url)
+
+  const settle = () => {
+    if (seq !== linkPeekSeq || !linkPeekOpen || linkPeekPage !== view || wc.isDestroyed()) return
+    linkPeekPhase = 'open'
+    view.setBounds(linkPeekPageBounds())
+    win.contentView.addChildView(view)
+    syncLinkPeek()
+    wc.focus()
+  }
+
+  // Let the shell's Arc-style rise/scale open animation settle before placing the native page view.
+  const openMs = reducedMotion() ? 0 : 190
+  if (openMs === 0) settle()
+  else linkPeekTimer = setTimeout(settle, openMs)
+}
+
+async function capturePeekSnapshot(view: WebContentsView | null): Promise<string | null> {
+  if (!view || view.webContents.isDestroyed()) return null
+  try {
+    const img = await view.webContents.capturePage()
+    if (!img || img.isEmpty()) return null
+    return `data:image/jpeg;base64,${img.toJPEG(85).toString('base64')}`
+  } catch {
+    return null
+  }
+}
+
+function closeLinkPeek(refocus = true, immediate = false): void {
+  if (!linkPeekOpen && !linkPeekShellAttached) return
+  clearLinkPeekTimer()
+  const seq = ++linkPeekSeq
+  const wasOpen = linkPeekPhase === 'open'
+  linkPeekOpen = false
+  const view = linkPeekPage
+  linkPeekPage = null
+
+  if (immediate || reducedMotion()) {
+    destroyPeekPage(view)
+    detachPeekShell()
+    if (refocus) focusPage()
+    return
+  }
+
+  void (async () => {
+    const shot = wasOpen ? await capturePeekSnapshot(view) : null
+    if (seq !== linkPeekSeq) {
+      destroyPeekPage(view)
+      return
+    }
+    linkPeekSnapshot = shot
+    linkPeekPhase = 'closing'
+    syncLinkPeek()
+    // Wait one paint so the shell's snapshot stands in seamlessly as the native view detaches.
+    setTimeout(() => {
+      destroyPeekPage(view)
+    }, shot ? 16 : 0)
+    linkPeekTimer = setTimeout(() => {
+      if (seq !== linkPeekSeq) return
+      detachPeekShell()
+      if (refocus) focusPage()
+    }, 185)
+  })()
+}
+
+async function expandLinkPeek(asNewTrail = false): Promise<void> {
+  if (!linkPeekOpen) return
+  clearLinkPeekTimer()
+  const seq = ++linkPeekSeq
+  const url = linkPeekUrl
+  const title = linkPeekTitle
+  const favicon = linkPeekFavicon
+  const parentId = linkPeekParentNodeId ?? engine.currentNode?.id ?? null
+  const wasOpen = linkPeekPhase === 'open'
+  const view = linkPeekPage
+  linkPeekOpen = false
+  linkPeekPage = null
+
+  const animate = !reducedMotion() && wasOpen
+  const shot = animate ? await capturePeekSnapshot(view) : null
+  if (seq !== linkPeekSeq) {
+    destroyPeekPage(view)
+    return
+  }
+  destroyPeekPage(view)
+
+  if (!url) {
+    detachPeekShell()
+    return
+  }
+
+  // Create and attach the new trail/branch page right underneath while keeping the shell ready to expand.
+  const keepShell = animate && !!shot
+  if (!keepShell) detachPeekShell()
+
+  const parent = !asNewTrail && parentId ? engine.node(parentId) : undefined
+  let newNodeId: string
+  if (parent) {
+    const child = engine.addNode(parent.trailId, parent.id, url, { focus: true })
+    if (title || favicon) engine.updateNode(child.id, { ...(title ? { title } : {}), ...(favicon ? { favicon } : {}) })
+    newNodeId = child.id
+  } else {
+    const trail = engine.createTrail(engine.activeSpace.id, null, { position: settings.newTrailPosition })
+    const node = engine.addNode(trail.id, null, url, { focus: true })
+    if (title || favicon) engine.updateNode(node.id, { ...(title ? { title } : {}), ...(favicon ? { favicon } : {}) })
+    newNodeId = node.id
+  }
+
+  // Temporarily clear flag so showNode doesn't detach our expanding shell.
+  const wasAttached = linkPeekShellAttached
+  if (keepShell) linkPeekShellAttached = false
+  showNode(newNodeId)
+
+  if (!keepShell) return
+
+  // Re-stack the shell directly above the newly opened page and expand the Peek snapshot to fill pageRect().
+  linkPeekShellAttached = wasAttached || true
+  linkPeekSnapshot = shot
+  linkPeekPhase = 'expanding'
+  linkPeekShell.setBorderRadius(pageRadius())
+  linkPeekShell.setBounds(pageRect())
+  win.contentView.addChildView(linkPeekShell)
+  syncLinkPeek()
+  linkPeekTimer = setTimeout(() => {
+    if (seq !== linkPeekSeq) return
+    detachPeekShell()
+    focusPage()
+  }, 225)
+}
+
 // ── page context menu ──
 
 function nodeIdOf(wc: WebContents): string | undefined {
@@ -966,6 +1309,7 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
   if (p.linkURL) {
     const parentId = nodeIdOf(wc)
     items.push(
+      { label: 'Peek Link', click: () => openLinkPeek(p.linkURL, parentId) },
       {
         label: 'Open Link in Background Branch',
         click: () => {
@@ -1271,6 +1615,25 @@ const actions = {
     layout()
     syncWindowButtons()
   },
+  closeLinkPeek: () => closeLinkPeek(),
+  expandLinkPeek: (asNewTrail?: boolean) => expandLinkPeek(!!asNewTrail),
+  linkPeekBack() {
+    const wc = linkPeekPage?.webContents
+    if (wc && !wc.isDestroyed() && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack()
+  },
+  linkPeekForward() {
+    const wc = linkPeekPage?.webContents
+    if (wc && !wc.isDestroyed() && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward()
+  },
+  linkPeekReload() {
+    const wc = linkPeekPage?.webContents
+    if (wc && !wc.isDestroyed()) wc.reload()
+  },
+  linkPeekCopy() {
+    if (!linkPeekUrl) return
+    clipboard.writeText(linkPeekUrl)
+    command({ type: 'toast', label: 'Copied link' }, false)
+  },
   submitTrail(trailId: string, input: string, engineId?: SearchEngineId) {
     const url = resolveInput(input, engineId)
     if (!url || !engine.trails.has(trailId)) return
@@ -1339,6 +1702,10 @@ const actions = {
     engine.renameFolder(folderId, name)
     changed()
   },
+  setFolderIcon(folderId: string, icon: string) {
+    engine.setFolderIcon(folderId, icon)
+    changed()
+  },
   toggleFolder(folderId: string) {
     engine.toggleFolder(folderId)
     changed()
@@ -1367,12 +1734,11 @@ const actions = {
     } else changed()
   },
   createSection(initial?: { trailId?: string; folderId?: string; spaceId?: string; stay?: boolean }) {
-    const icon = settings.defaultSpaceIcon
     const spaceId = initial?.spaceId && engine.spaces.has(initial.spaceId) ? initial.spaceId : engine.activeSpace.id
     const sec =
       initial?.trailId || initial?.folderId
-        ? engine.createSectionWith(initial, 'New space', icon)
-        : engine.createSection(spaceId, 'New space', icon)
+        ? engine.createSectionWith(initial, 'New space')
+        : engine.createSection(spaceId, 'New space')
     if (!sec) return
     if (settings.singleOpenSpace) engine.collapseOtherSections(sec.spaceId, sec.id)
     changed()
@@ -1583,6 +1949,7 @@ const actions = {
   // ── spaces ──
   switchSpace(spaceId: string) {
     if (spaceId === engine.activeSpaceId || !engine.spaces.has(spaceId)) return
+    closeLinkPeek(false, true)
     detach()
     engine.switchSpace(spaceId)
     if (engine.currentTrail) showCurrent()
@@ -1870,7 +2237,8 @@ const actions = {
         click: () => actions.toggleFolder(folderId)
       },
       { type: 'separator' },
-      { label: 'Rename Folder…', click: () => command({ type: 'rename-folder', folderId }) }
+      { label: 'Rename Folder…', click: () => command({ type: 'rename-folder', folderId }) },
+      { label: 'Choose Icon…', click: () => command({ type: 'pick-folder-icon', folderId }) }
     ]
     if (sectionsInSpace.length === 0) {
       items.push({
@@ -1962,8 +2330,7 @@ const actions = {
         click: () => actions.toggleSection(sectionId)
       },
       { type: 'separator' },
-      { label: 'Rename Space…', click: () => command({ type: 'rename-section', sectionId }) },
-      { label: 'Choose Icon…', click: () => command({ type: 'pick-section-icon', sectionId }) }
+      { label: 'Rename Space…', click: () => command({ type: 'rename-section', sectionId }) }
     ]
     if (otherSpaces.length) {
       items.push({
@@ -2108,7 +2475,7 @@ ipcMain.on('cooper:scroll', (e, y: number) => {
   scheduleSave()
 })
 
-// ⌘ held anywhere in the window: the sidebar marks where a ⌘-clicked link will land.
+// ⌘ / ⇧ held anywhere in the window: the sidebar marks where a modified link click will land.
 let cmdHeld = false
 function setCmdHeld(held: boolean): void {
   const next = held && settings.showCmdHint
@@ -2118,19 +2485,32 @@ function setCmdHeld(held: boolean): void {
   syncLinkHint()
 }
 
-// ⌘ held over a link: a label by the cursor says where clicking it puts it.
+function setShiftHeld(held: boolean): void {
+  const next = held && settings.shiftClickPeek && !linkPeekOpen
+  if (next === shiftHeld) return
+  shiftHeld = next
+  sidebar.webContents.send('command', { type: 'shift-held', held: next } satisfies UiCommand)
+  syncLinkHint()
+}
+
+// ⌘ or ⇧ held over a link: a label by the cursor says what clicking it does.
 // Its own small view, so it can sit over the page; it follows the cursor
 // while it's up, off to the lower right so the pointer stays on the page.
 const LINK_HINT = { width: 180, height: 44, dx: 12, dy: 16 } // room for the shadow
 let hoveredLink = ''
 let linkHintFollow: ReturnType<typeof setInterval> | null = null
+let linkHintKind: 'branch' | 'peek' | null = null
 function syncLinkHint(): void {
-  const show = cmdHeld && !!hoveredLink && win.isFocused()
-  if (show === !!linkHintFollow) return
-  if (!show) {
-    clearInterval(linkHintFollow!)
-    linkHintFollow = null
-    win.contentView.removeChildView(linkHintView)
+  const kind: 'branch' | 'peek' | null =
+    !hoveredLink || !win.isFocused() || linkPeekOpen ? null : cmdHeld ? 'branch' : shiftHeld ? 'peek' : null
+  if (kind === linkHintKind) return
+  linkHintKind = kind
+  if (!kind) {
+    if (linkHintFollow) {
+      clearInterval(linkHintFollow)
+      linkHintFollow = null
+      win.contentView.removeChildView(linkHintView)
+    }
     return
   }
   const place = () => {
@@ -2140,10 +2520,12 @@ function syncLinkHint(): void {
     const y = Math.min(p.y - c.y + LINK_HINT.dy, c.height - LINK_HINT.height - 4)
     linkHintView.setBounds({ x: Math.round(x), y: Math.round(y), width: LINK_HINT.width, height: LINK_HINT.height })
   }
-  place()
-  linkHintFollow = setInterval(place, 16)
-  win.contentView.addChildView(linkHintView)
-  linkHintView.webContents.send('command', { type: 'tip-show' } satisfies UiCommand)
+  if (!linkHintFollow) {
+    place()
+    linkHintFollow = setInterval(place, 16)
+    win.contentView.addChildView(linkHintView)
+  }
+  linkHintView.webContents.send('command', { type: 'tip-show', kind } satisfies UiCommand)
 }
 
 // ── swipe back/forward ──
@@ -2261,6 +2643,24 @@ ipcMain.on('cooper:swipe', (e, d: unknown) => {
 ipcMain.on('cooper:gesture', (e) => {
   const meta = metaOf.get(e.sender)
   if (meta) meta.lastGesture = Date.now()
+})
+
+ipcMain.on('cooper:peek-link', (e, url: unknown) => {
+  if (typeof url !== 'string' || !url) return
+  if (!settings.shiftClickPeek) {
+    // If Shift+Click Peek is disabled in Settings, fall back to opening as a child branch.
+    const parentId = nodeIdOf(e.sender)
+    const parent = parentId ? engine.node(parentId) : undefined
+    if (parent) {
+      const child = engine.addNode(parent.trailId, parent.id, url, { focus: true })
+      showNode(child.id)
+    } else {
+      openInNewTrail(url)
+    }
+    return
+  }
+  const fromNode = nodeIdOf(e.sender) ?? (e.sender === linkPeekPage?.webContents ? (linkPeekParentNodeId ?? undefined) : undefined)
+  openLinkPeek(url, fromNode)
 })
 
 ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
@@ -2504,12 +2904,14 @@ app.whenReady().then(() => {
   sidebar.setBackgroundColor('#00000000')
   sidebar.webContents.on('before-input-event', (e, i) => {
     if (i.key === 'Meta') setCmdHeld(i.type !== 'keyUp')
+    if (i.key === 'Shift') setShiftHeld(i.type !== 'keyUp')
     if (handleFullscreenEsc(i)) e.preventDefault()
   })
   win.on('leave-full-screen', () => (lastFullscreenEsc = 0))
-  // A ⌘ let go of elsewhere never comes back up here.
+  // A ⌘/⇧ let go of elsewhere never comes back up here.
   win.on('blur', () => {
     setCmdHeld(false)
+    setShiftHeld(false)
     setRecordingShortcut(false)
   })
   win.contentView.addChildView(sidebar)
@@ -2535,6 +2937,11 @@ app.whenReady().then(() => {
   })
   downloadsView = overlayView('downloads')
   downloadsView.setBorderRadius(pageRadius())
+  linkPeekShell = overlayView('peek')
+  linkPeekShell.setBorderRadius(pageRadius())
+  linkPeekShell.webContents.on('did-finish-load', () => {
+    if (linkPeekShellAttached) syncLinkPeek()
+  })
   tipView = overlayView('tip')
   swipeView = overlayView('swipe')
   linkHintView = overlayView('link-hint')

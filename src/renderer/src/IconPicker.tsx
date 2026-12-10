@@ -5,10 +5,11 @@ import {
   IconBriefcaseFilled,
   IconCompassFilled,
   IconFlameFilled,
+  IconFolderFilled,
+  IconFolderOpenFilled,
   IconHomeFilled,
   IconPaletteFilled,
   IconSparklesFilled,
-  IconStackFilled,
   IconStarFilled,
   IconTerminal2Filled
 } from '@tabler/icons-react'
@@ -16,11 +17,10 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-const api = window.cooper
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
 const ICONS = [
-  { id: '', label: 'Stack', Icon: IconStackFilled },
+  { id: '', label: 'Folder', Icon: IconFolderFilled },
   { id: 'icon:home', label: 'Home', Icon: IconHomeFilled },
   { id: 'icon:briefcase', label: 'Work', Icon: IconBriefcaseFilled },
   { id: 'icon:code', label: 'Code', Icon: IconTerminal2Filled },
@@ -41,39 +41,40 @@ const EMOJIS = [
   '⭐️', '🔥', '📷', '🎮', '💡', '📌'
 ]
 
-export function SectionGlyph({ icon }: { icon: string }) {
-  // 'icon:archive' is the old default; it shows as the stack now too.
-  if (!icon || icon === 'icon:archive') return <IconStackFilled size={15} aria-hidden />
-  const builtIn = ICONS.find((x) => x.id === icon)
+/** A folder's icon: its own pick, or the folder itself (open while expanded). */
+export function FolderGlyph({ icon, open = false }: { icon: string; open?: boolean }) {
+  const builtIn = icon ? ICONS.find((x) => x.id === icon) : undefined
   if (builtIn) {
     const Glyph = builtIn.Icon
     return <Glyph size={15} aria-hidden />
   }
-  return (
-    <span className="section-emoji" aria-hidden>
-      {icon}
-    </span>
-  )
+  if (icon && !icon.startsWith('icon:')) {
+    return (
+      <span className="icon-emoji" aria-hidden>
+        {icon}
+      </span>
+    )
+  }
+  return open ? <IconFolderOpenFilled size={15} aria-hidden /> : <IconFolderFilled size={15} aria-hidden />
 }
 
 /**
- * Clickable Space icon (a stack by default): opens a raised borderless popover
- * to pick a built-in icon or any emoji, rendered in a portal so it never clips.
+ * A folder's clickable icon: opens a raised borderless popover to pick a
+ * built-in icon or any emoji, rendered in a portal so it never clips.
  */
-export function SectionIconButton({
-  sectionId,
+export function FolderIconButton({
   icon,
+  folderOpen,
   open,
   onOpenChange,
-  onPick,
-  className = 'favicon-btn section-icon-btn'
+  onPick
 }: {
-  sectionId?: string
   icon: string
+  /** Whether the folder itself is expanded, for the default open/closed glyph. */
+  folderOpen?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
-  onPick?: (icon: string) => void
-  className?: string
+  onPick: (icon: string) => void
 }) {
   const btnRef = useRef<HTMLButtonElement>(null)
   const popRef = useRef<HTMLDivElement>(null)
@@ -117,16 +118,15 @@ export function SectionIconButton({
 
   const pick = (val: string) => {
     onOpenChange(false)
-    if (onPick) onPick(val)
-    else if (sectionId) void api.setSectionIcon(sectionId, val)
+    onPick(val)
   }
 
   return (
     <>
       <button
         ref={btnRef}
-        className={className}
-        aria-label="Choose space icon"
+        className="favicon-btn folder-icon-btn"
+        aria-label="Choose folder icon"
         aria-expanded={open}
         title="Click to choose icon or emoji"
         onClick={(e) => {
@@ -134,7 +134,7 @@ export function SectionIconButton({
           onOpenChange(!open)
         }}
       >
-        <SectionGlyph icon={icon} />
+        <FolderGlyph icon={icon} open={folderOpen} />
       </button>
       {createPortal(
         <AnimatePresence>
@@ -143,7 +143,7 @@ export function SectionIconButton({
               ref={popRef}
               className="icon-picker-pop"
               role="dialog"
-              aria-label="Choose space icon"
+              aria-label="Choose folder icon"
               style={{
                 top: pos.top,
                 left: pos.left,
@@ -161,7 +161,7 @@ export function SectionIconButton({
                   const selected = icon === id || (!icon && id === '')
                   return (
                     <button
-                      key={id || 'archive'}
+                      key={id || 'folder'}
                       className="icon-picker-cell"
                       aria-label={label}
                       title={label}

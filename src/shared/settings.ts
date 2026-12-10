@@ -64,6 +64,8 @@ export interface Settings {
   reuseExistingTrail: boolean
   /** Require pressing Escape twice to exit full screen. */
   doubleEscFullscreen: boolean
+  /** Shift-clicking a link opens a floating Peek preview over the current page. */
+  shiftClickPeek: boolean
   /** Where mailto: links open: the system mail app or a webmail compose page. */
   mailtoHandler: MailtoHandlerId
   /** Ask for confirmation before ⌘Q / Quit closes Cooper. */
@@ -122,8 +124,6 @@ export interface Settings {
   newTrailInActiveSpace: boolean
   /** Accordion mode: expanding a sidebar Space collapses the other Spaces in that profile. */
   singleOpenSpace: boolean
-  /** Default icon or emoji applied to newly created sidebar Spaces (empty = default Stack). */
-  defaultSpaceIcon: string
   /** Extra vertical separation above each sidebar Space. */
   spaceSpacing: SpaceSpacingMode
   /** Show trail counts on collapsed sidebar Spaces. */
@@ -159,6 +159,7 @@ export const DEFAULT_SETTINGS: Settings = {
   externalLinksSpaceId: null,
   reuseExistingTrail: false,
   doubleEscFullscreen: false,
+  shiftClickPeek: true,
   mailtoHandler: 'system',
   confirmQuit: false,
   startupMode: 'restore',
@@ -189,7 +190,6 @@ export const DEFAULT_SETTINGS: Settings = {
   newTrailInActiveFolder: false,
   newTrailInActiveSpace: true,
   singleOpenSpace: false,
-  defaultSpaceIcon: '',
   spaceSpacing: 'comfortable',
   showSpaceCounts: true,
   showNewSpaceButton: true,
@@ -227,8 +227,6 @@ export function normalizeSettings(raw: unknown): Settings {
   if (s.spaceSpacing !== 'compact' && s.spaceSpacing !== 'comfortable' && s.spaceSpacing !== 'spacious') {
     s.spaceSpacing = DEFAULT_SETTINGS.spaceSpacing
   }
-  if (typeof s.defaultSpaceIcon !== 'string') s.defaultSpaceIcon = ''
-  s.defaultSpaceIcon = s.defaultSpaceIcon.trim()
   if (!(s.searchEngine in SEARCH_ENGINES)) s.searchEngine = DEFAULT_SETTINGS.searchEngine
   if (s.shiftReturnEngine !== null && !(s.shiftReturnEngine in SEARCH_ENGINES)) s.shiftReturnEngine = null
   if (!Array.isArray(r.siteShortcuts)) {

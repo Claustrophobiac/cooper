@@ -50,7 +50,6 @@ import {
   type ShortcutOverrides
 } from '../../shared/shortcuts'
 import { SPACE_HUES, type AppInfo, type ExtensionInfo, type SectionSummary, type SettingsSection, type Space } from '../../shared/types'
-import { SectionIconButton } from './SectionIconPicker'
 import { SpaceOrb } from './SpaceOrb'
 
 const api = window.cooper
@@ -106,7 +105,6 @@ export function SettingsView() {
   const [s, setS] = useState<Settings | null>(null)
   const [spaces, setSpaces] = useState<Space[]>([])
   const [sections, setSections] = useState<SectionSummary[]>([])
-  const [openIconKey, setOpenIconKey] = useState<string | null>(null)
   const [hosts, setHosts] = useState('')
   const [exts, setExts] = useState<ExtensionInfo[]>([])
   const [info, setInfo] = useState<AppInfo | null>(null)
@@ -153,7 +151,6 @@ export function SettingsView() {
   const saveHosts = () => update({ signInHosts: hosts.split(/[\s,]+/).filter(Boolean) })
   const close = () => {
     setRecordingId(null)
-    setOpenIconKey(null)
     void saveHosts()
     setOpen(false)
     void api.closeSettings()
@@ -703,7 +700,13 @@ export function SettingsView() {
                   />
                 </Group>
 
-                <Group title="Links" keywords="external mail slack profile branch command hint">
+                <Group title="Links" keywords="external mail slack profile branch command hint shift peek preview">
+                  <Row
+                    label="Shift-click links to peek"
+                    hint="Opens a floating preview over the current page without leaving your trail. Press Esc to dismiss or ⌘O to expand."
+                  >
+                    <Toggle checked={s.shiftClickPeek} onChange={(v) => update({ shiftClickPeek: v })} />
+                  </Row>
                   <Row
                     label="Open links from other apps in"
                     hint="Links you click in Mail, Slack and other apps start a new trail in this profile."
@@ -828,8 +831,6 @@ export function SettingsView() {
                       allSpaces={spaces}
                       sections={sections.filter((sec) => sec.spaceId === sp.id)}
                       canDelete={spaces.length > 1}
-                      openIconKey={openIconKey}
-                      setOpenIconKey={setOpenIconKey}
                     />
                   ))}
                 <NewProfile />
@@ -853,30 +854,6 @@ export function SettingsView() {
                     hint="Expanding a space automatically collapses the other spaces in that profile."
                   >
                     <Toggle checked={s.singleOpenSpace} onChange={(v) => update({ singleOpenSpace: v })} />
-                  </Row>
-                  <Row
-                    label="Default icon for new spaces"
-                    hint="Click to pick a built-in icon or any emoji for newly created spaces."
-                  >
-                    <div className="settings-inline">
-                      {s.defaultSpaceIcon && (
-                        <button
-                          className="icon-btn shortcut-reset-btn"
-                          aria-label="Reset default space icon"
-                          title="Reset to default Stack icon"
-                          onClick={() => update({ defaultSpaceIcon: '' })}
-                        >
-                          <IconRotateClockwise size={13} stroke={1.75} aria-hidden />
-                        </button>
-                      )}
-                      <SectionIconButton
-                        icon={s.defaultSpaceIcon}
-                        open={openIconKey === 'default-space-icon'}
-                        onOpenChange={(next) => setOpenIconKey(next ? 'default-space-icon' : null)}
-                        onPick={(val) => void update({ defaultSpaceIcon: val })}
-                        className="settings-icon-pick-btn"
-                      />
-                    </div>
                   </Row>
                   <Row
                     label="Space separation"
@@ -1111,16 +1088,12 @@ function Profile({
   space,
   allSpaces,
   sections,
-  canDelete,
-  openIconKey,
-  setOpenIconKey
+  canDelete
 }: {
   space: Space
   allSpaces: Space[]
   sections: SectionSummary[]
   canDelete: boolean
-  openIconKey: string | null
-  setOpenIconKey: (k: string | null) => void
 }) {
   // Its name (or "profile" / one of its space names) keeps the whole profile card visible.
   const spaceNames = sections.map((sec) => sec.name).join(' ')
@@ -1207,8 +1180,6 @@ function Profile({
                   key={sec.id}
                   section={sec}
                   allSpaces={allSpaces}
-                  pickerOpen={openIconKey === `sec:${sec.id}`}
-                  onPickerChange={(next) => setOpenIconKey(next ? `sec:${sec.id}` : null)}
                 />
               ))}
             </div>
@@ -1221,14 +1192,10 @@ function Profile({
 
 function ProfileSpaceItem({
   section,
-  allSpaces,
-  pickerOpen,
-  onPickerChange
+  allSpaces
 }: {
   section: SectionSummary
   allSpaces: Space[]
-  pickerOpen: boolean
-  onPickerChange: (open: boolean) => void
 }) {
   const [name, setName] = useState(section.name)
   useEffect(() => setName(section.name), [section.name])
@@ -1244,13 +1211,6 @@ function ProfileSpaceItem({
 
   return (
     <div className="profile-space-item">
-      <SectionIconButton
-        sectionId={section.id}
-        icon={section.icon}
-        open={pickerOpen}
-        onOpenChange={onPickerChange}
-        className="profile-space-icon"
-      />
       <input
         className="profile-space-name"
         value={name}
