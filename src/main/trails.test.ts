@@ -260,6 +260,15 @@ describe('TrailEngine', () => {
   })
 })
 
+describe('closing an empty trail', () => {
+  it('leaves nothing to undo', () => {
+    const { e, trail } = setup()
+    e.closeTrail(trail.id)
+    expect(e.trails.has(trail.id)).toBe(false)
+    expect(e.canUndoClose).toBe(false)
+  })
+})
+
 describe('trail order', () => {
   it('using a trail does not move it', () => {
     const { e, trail: first } = setup()

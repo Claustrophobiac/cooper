@@ -948,10 +948,12 @@ const actions = {
     command({ type: 'closed', label: engine.peekUndoLabel() ?? 'Page' })
   },
   closeTrail(trailId: string) {
-    engine.trailNodes(trailId).forEach((n) => destroyView(n.id))
+    const nodes = engine.trailNodes(trailId)
+    nodes.forEach((n) => destroyView(n.id))
     engine.closeTrail(trailId)
     showCurrent()
-    command({ type: 'closed', label: engine.peekUndoLabel() ?? 'Trail' })
+    // An empty trail closes quietly: there's nothing to undo.
+    if (nodes.length) command({ type: 'closed', label: engine.peekUndoLabel() ?? 'Trail' })
   },
   renameTrail(trailId: string, title: string) {
     engine.renameTrail(trailId, title)

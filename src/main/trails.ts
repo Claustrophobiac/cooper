@@ -535,7 +535,8 @@ export class TrailEngine {
     if (this.currentTrailId === trailId) {
       this.setCurrentTrail(this.recentTrail(trail.spaceId)?.id ?? null, trail.spaceId)
     }
-    this.pushRecord(record)
+    // A trail that never opened a page has nothing worth bringing back.
+    if (record.nodes.length) this.pushRecord(record)
   }
 
   get canUndoClose(): boolean {
