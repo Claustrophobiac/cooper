@@ -240,7 +240,7 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <SwipeChevron />
+      <SwipePeek />
       {parkedNode && (
         <div className="parked-page" style={{ left: s.sidebarVisible ? s.sidebarWidth : 0 }}>
           <Favicon src={parkedNode.favicon} url={parkedNode.url} loading={false} />
@@ -1009,33 +1009,82 @@ function SidebarIcon() {
 }
 
 /**
- * Swiping back/forward slides the page aside; this chevron sits in the gap it
- * leaves (this view is under the page). It firms up once letting go will go.
+ * Swiping back/forward: a snapshot of the page (main sends it; the real page
+ * hides once it's up) slides aside and shrinks, pulling against resistance,
+ * over a darker well with a chevron. The chevron firms up once letting go will
+ * go. This view sits under the page, so it can draw there.
  */
-function SwipeChevron() {
-  const [sw, setSw] = useState<{ dir: 'back' | 'forward'; progress: number; x: number; y: number } | null>(null)
+const SWIPE_MAX = 220 // the most the page ever slides (px)
+function SwipePeek() {
+  const [snap, setSnap] = useState<{ img: string; rect: { x: number; y: number; width: number; height: number } } | null>(null)
+  const [dir, setDir] = useState<'back' | 'forward' | null>(null)
+  const [armed, setArmed] = useState(false)
+  const page = useRef<HTMLImageElement>(null)
+  const chevron = useRef<HTMLDivElement>(null)
+  const clear = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(
     () =>
       api.onCommand((c) => {
-        if (c.type === 'swipe') setSw(c.dir ? { dir: c.dir, progress: c.progress, x: c.x, y: c.y } : null)
+        if (c.type !== 'swipe') return
+        if (c.phase === 'start') {
+          if (clear.current) clearTimeout(clear.current)
+          setDir(null)
+          setArmed(false)
+          setSnap({ img: c.img, rect: c.rect })
+        } else if (c.phase === 'move') {
+          setDir(c.dir)
+          setArmed(c.progress >= 1)
+          // Resistance all the way: each bit of pull moves it less than the last.
+          const t = 1 - Math.exp(-1.1 * c.progress)
+          const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+          const el = page.current
+          if (el) {
+            el.style.transition = 'none'
+            el.style.transform = `translateX(${(c.dir === 'back' ? 1 : -1) * t * SWIPE_MAX}px) scale(${reduce ? 1 : 1 - 0.07 * t})`
+          }
+          if (chevron.current) chevron.current.style.opacity = String(Math.min(1, c.progress * 1.4))
+        } else if (c.settle) {
+          // Not far enough: home it goes, then the real page takes over.
+          const el = page.current
+          if (el) {
+            el.style.transition = 'transform 220ms cubic-bezier(0.23, 1, 0.32, 1)'
+            el.style.transform = 'none'
+          }
+          if (chevron.current) chevron.current.style.opacity = '0'
+          clear.current = setTimeout(() => setSnap(null), 240)
+        } else setSnap(null)
       }),
     []
   )
-  if (!sw) return null
-  const Icon = sw.dir === 'back' ? IconChevronLeft : IconChevronRight
+  // With the page stepped aside, the rest of the swipe lands here: pass it on.
+  useEffect(() => {
+    if (!snap) return
+    let peak = 0
+    let decay = 0
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      api.swipeMove({ d: e.deltaX })
+      const d = Math.abs(e.deltaX)
+      peak = Math.max(peak, d)
+      decay = peak > 8 && d < peak * 0.5 ? decay + 1 : 0
+      if (decay === 3) api.swipeMove({ release: true })
+    }
+    window.addEventListener('wheel', onWheel, { passive: false, capture: true })
+    return () => window.removeEventListener('wheel', onWheel, { capture: true })
+  }, [snap])
+
+  if (!snap) return null
+  const Icon = dir === 'forward' ? IconChevronRight : IconChevronLeft
   return (
     <div
-      className="swipe-chevron"
-      data-armed={sw.progress >= 1 || undefined}
-      style={{
-        left: sw.dir === 'back' ? sw.x + 14 : undefined,
-        right: sw.dir === 'forward' ? window.innerWidth - sw.x + 14 : undefined,
-        top: sw.y,
-        opacity: Math.min(1, sw.progress * 1.4)
-      }}
+      className="swipe-well"
+      style={{ left: snap.rect.x, top: snap.rect.y, width: snap.rect.width, height: snap.rect.height }}
       aria-hidden
     >
-      <Icon size={18} stroke={2} />
+      <div ref={chevron} className="swipe-chevron" data-side={dir ?? 'back'} data-armed={armed || undefined} style={{ opacity: 0 }}>
+        <Icon size={18} stroke={2} />
+      </div>
+      <img ref={page} className="swipe-page" src={snap.img} alt="" draggable={false} onLoad={() => api.swipeShown()} />
     </div>
   )
 }

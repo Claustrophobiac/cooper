@@ -63,6 +63,8 @@ const api: CooperApi = {
   setWindowColor: call('setWindowColor'),
   peekBackdrop: call('peekBackdrop'),
   raisePeek: call('raisePeek'),
+  swipeShown: () => ipcRenderer.send('cooper:swipe-shown'),
+  swipeMove: (msg: { d?: number; release?: boolean }) => ipcRenderer.send('cooper:swipe', msg),
   ready: call('ready') as () => Promise<Snapshot>,
   onState(cb) {
     const fn = (_: unknown, s: Snapshot) => cb(s)

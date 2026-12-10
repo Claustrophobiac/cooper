@@ -214,7 +214,7 @@ function layout(): void {
   const r = pageRect()
   findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
   const view = attached ? pages.get(attached) : undefined
-  view?.setBounds({ ...r, x: r.x + Math.round(swipeOffset) })
+  view?.setBounds(r)
 }
 
 /** Overlay views (palette, find, settings) share one transparent setup. */
@@ -1217,75 +1217,88 @@ ipcMain.on('cooper:scroll', (e, y: number) => {
 })
 
 // ── swipe back/forward ──
-// The page on screen reports a two-finger swipe's travel (preload/page.ts).
-// The page slides aside with it, uncovering a chevron; past the threshold
-// when the swipe ends, it goes. Momentum can carry into the page it lands
-// on, so for a moment after a step further swipes are ignored.
+// A two-finger swipe's movement arrives from the page (preload/page.ts) and,
+// once the page has stepped aside, from the sidebar view under it (the
+// gesture follows the pointer there). A snapshot of the page stands in for
+// it, since a native view can't scale: the sidebar view slides and shrinks
+// it over a darker well with a chevron. When the movement stops (or the
+// fingers lift), past the threshold it goes; short of it, it springs home.
 const SWIPE_GO = 160 // travel (px of wheel delta) that commits
-const SWIPE_SLIDE = 170 // how far the page slides at the threshold
-let swipeOffset = 0
-let swipeTween: Tween | null = null
-let lastSwipe = 0
+let swipe: {
+  nodeId: string
+  dx: number
+  shown: boolean
+  quiet: ReturnType<typeof setTimeout> | null
+} | null = null
+let swipeIdleUntil = 0
 
 function canSwipe(dir: 'back' | 'forward'): boolean {
   const h = attachedHistory()
   return dir === 'back' ? !!(h?.canGoBack() || engine.backTarget()) : !!(h?.canGoForward() || engine.forwardTarget())
 }
 
-function setSwipeOffset(x: number): void {
-  swipeOffset = x
-  const view = attached ? pages.get(attached) : undefined
-  const r = pageRect()
-  view?.setBounds({ ...r, x: r.x + Math.round(x) })
+function swipeSend(c: Extract<UiCommand, { type: 'swipe' }>): void {
+  sidebar.webContents.send('command', c satisfies UiCommand)
 }
 
-/** The chevron uncovered beside the page (drawn by the sidebar view, under it). */
-function swipeChevron(dir: 'back' | 'forward' | null, p = 0): void {
-  const r = pageRect()
-  sidebar.webContents.send('command', {
-    type: 'swipe',
-    dir,
-    progress: p,
-    x: dir === 'forward' ? r.x + r.width : r.x,
-    y: r.y + r.height / 2
-  } satisfies UiCommand)
-}
-
-function settleSwipe(ms: number): void {
-  swipeTween?.cancel()
-  const from = swipeOffset
-  swipeTween = tween(from, 0, ms, setSwipeOffset, () => (swipeTween = null))
-  swipeChevron(null)
-}
-
-ipcMain.on('cooper:swipe', (e, msg: { phase: 'move' | 'end'; dx: number }) => {
-  const meta = metaOf.get(e.sender)
-  if (!meta || meta.nodeId !== attached || typeof msg?.dx !== 'number') return
-  if (Date.now() - lastSwipe < 800) return
-  // Fingers moving right scroll content right (dx < 0): back.
-  const dir = msg.dx < 0 ? 'back' : 'forward'
-  const p = Math.abs(msg.dx) / SWIPE_GO
-  if (msg.phase === 'move') {
-    if (!canSwipe(dir)) return
-    swipeTween?.cancel()
-    swipeTween = null
-    const travel = p <= 1 ? p : 1 + (p - 1) * 0.25 // rubber band past the threshold
-    setSwipeOffset((dir === 'back' ? 1 : -1) * Math.min(travel, 1.2) * SWIPE_SLIDE)
-    swipeChevron(dir, p)
-    return
+function swipeMoved(d: number): void {
+  if (Date.now() < swipeIdleUntil || !attached) return
+  if (!swipe) {
+    // Fingers moving right scroll content right (d < 0): back.
+    if (!canSwipe(d < 0 ? 'back' : 'forward')) return
+    const view = pages.get(attached)
+    if (!view) return
+    const s = (swipe = { nodeId: attached, dx: 0, shown: false, quiet: null })
+    void view.webContents.capturePage().then((img) => {
+      if (swipe !== s) return
+      swipeSend({ type: 'swipe', phase: 'start', rect: pageRect(), img: `data:image/jpeg;base64,${img.toJPEG(88).toString('base64')}` })
+    })
   }
-  if (p >= 1 && canSwipe(dir)) {
-    lastSwipe = Date.now()
-    const before = attached
+  swipe.dx += d
+  if (swipe.quiet) clearTimeout(swipe.quiet)
+  swipe.quiet = setTimeout(finishSwipe, 140)
+  const dir = swipe.dx < 0 ? 'back' : 'forward'
+  if (swipe.shown) swipeSend({ type: 'swipe', phase: 'move', dir, progress: canSwipe(dir) ? Math.abs(swipe.dx) / SWIPE_GO : 0 })
+}
+
+function finishSwipe(): void {
+  const s = swipe
+  swipe = null
+  if (!s) return
+  if (s.quiet) clearTimeout(s.quiet)
+  const dir = s.dx < 0 ? 'back' : 'forward'
+  const go = Math.abs(s.dx) >= SWIPE_GO && canSwipe(dir)
+  // Momentum keeps coming for a while; it mustn't start another swipe.
+  swipeIdleUntil = Date.now() + (go ? 800 : 300)
+  const view = pages.get(s.nodeId)
+  if (go) {
     if (dir === 'back') actions.back()
     else actions.forward()
-    // A new page arrives at rest; the same page (its own history) slides home.
-    if (attached !== before) {
-      swipeOffset = 0
-      swipeChevron(null)
-      layout()
-    } else settleSwipe(160)
-  } else settleSwipe(220)
+    // The page we land on (or this one, a step through its own history) is back at rest, on top.
+    view?.setVisible(true)
+    swipeSend({ type: 'swipe', phase: 'end', settle: false })
+    return
+  }
+  // Spring home, then the real page takes over again.
+  swipeSend({ type: 'swipe', phase: 'end', settle: true })
+  setTimeout(() => view?.setVisible(true), s.shown ? 230 : 0)
+}
+
+ipcMain.on('cooper:swipe', (e, msg: { d?: number; release?: boolean }) => {
+  const fromSidebar = e.sender === sidebar.webContents
+  if (!fromSidebar && metaOf.get(e.sender)?.nodeId !== attached) return
+  if (fromSidebar && !swipe) return
+  if (msg?.release) finishSwipe()
+  else if (typeof msg?.d === 'number') swipeMoved(msg.d)
+})
+
+/** The sidebar view has the snapshot up: the real page can step aside. */
+ipcMain.on('cooper:swipe-shown', () => {
+  if (!swipe || swipe.shown) return
+  swipe.shown = true
+  pages.get(swipe.nodeId)?.setVisible(false)
+  const dir = swipe.dx < 0 ? 'back' : 'forward'
+  swipeSend({ type: 'swipe', phase: 'move', dir, progress: Math.abs(swipe.dx) / SWIPE_GO })
 })
 
 ipcMain.on('cooper:gesture', (e) => {

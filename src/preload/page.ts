@@ -39,18 +39,16 @@ window.addEventListener(
 
 /**
  * Two-finger swipe left/right goes back/forward, like Chrome and Safari.
- * The page reports how far the swipe has travelled; Cooper slides the page
- * aside to match and decides, when the swipe ends, whether it goes.
+ * The page passes a sideways swipe's movement on to Cooper, which slides
+ * the page aside and decides when the swipe ends whether it goes.
  * Not when something under the pointer can scroll that way (a carousel, a
  * wide table) or the page took the wheel itself (maps, editors).
  */
-let swipeAcc = 0
+let swipeOn = false
 let swipeBlocked = false
-let swipeEnded = false
 let swipePeak = 0
 let swipeDecay = 0
 let swipeQuiet: ReturnType<typeof setTimeout> | null = null
-let swipeFrame = 0
 
 function canScrollX(from: EventTarget | null, dx: number): boolean {
   for (let el = from instanceof Element ? from : null; el; el = el.parentElement) {
@@ -62,27 +60,19 @@ function canScrollX(from: EventTarget | null, dx: number): boolean {
   return false
 }
 
-function endSwipe(): void {
-  if (swipeAcc !== 0 && !swipeEnded) ipcRenderer.send('cooper:swipe', { phase: 'end', dx: swipeAcc })
-  swipeEnded = true
-}
-
 window.addEventListener(
   'wheel',
   (e) => {
     if (!e.isTrusted || e.ctrlKey) return
-    // The gesture (and its momentum) is over once the wheel goes quiet.
     if (swipeQuiet) clearTimeout(swipeQuiet)
     swipeQuiet = setTimeout(() => {
-      endSwipe()
-      swipeAcc = 0
+      swipeOn = false
+      swipeBlocked = false
       swipePeak = 0
       swipeDecay = 0
-      swipeBlocked = false
-      swipeEnded = false
-    }, 120)
-    if (swipeBlocked || swipeEnded) return
-    if (swipeAcc === 0) {
+    }, 160)
+    if (swipeBlocked) return
+    if (!swipeOn) {
       const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.5
       if (!sideways) {
         // A mostly vertical gesture never turns into a swipe.
@@ -93,19 +83,15 @@ window.addEventListener(
         swipeBlocked = true
         return
       }
+      swipeOn = true
     }
-    swipeAcc += e.deltaX
-    // Fingers lifted: what follows is momentum, dying away. End there, so
-    // the step happens on release rather than when the momentum runs out.
+    ipcRenderer.send('cooper:swipe', { d: e.deltaX })
+    // Fingers lifted: what follows is momentum, dying away. Say so, so the
+    // step happens on release rather than when the momentum runs out.
     const d = Math.abs(e.deltaX)
     swipePeak = Math.max(swipePeak, d)
     swipeDecay = swipePeak > 8 && d < swipePeak * 0.5 ? swipeDecay + 1 : 0
-    if (swipeDecay >= 3) return endSwipe()
-    if (!swipeFrame)
-      swipeFrame = requestAnimationFrame(() => {
-        swipeFrame = 0
-        if (!swipeEnded) ipcRenderer.send('cooper:swipe', { phase: 'move', dx: swipeAcc })
-      })
+    if (swipeDecay === 3) ipcRenderer.send('cooper:swipe', { release: true })
   },
   { passive: true }
 )

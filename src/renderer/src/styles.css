@@ -1638,16 +1638,37 @@ kbd {
   }
 }
 
-/* Swipe back/forward: the chevron in the gap beside the sliding page. */
-.swipe-chevron {
+/* Swipe back/forward: the page's snapshot slides off a darker well, uncovering a chevron. */
+.swipe-well {
   position: fixed;
   z-index: 5;
+  border-radius: 10px;
+  background: oklch(from var(--bg) calc(l - 0.06) c h);
+  pointer-events: none;
+}
+.swipe-page {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.35);
+  will-change: transform;
+}
+.swipe-chevron {
+  position: absolute;
+  top: 50%;
   translate: 0 -50%;
   display: grid;
   place-items: center;
   color: var(--muted);
-  pointer-events: none;
   transition: color 140ms ease;
+}
+.swipe-chevron[data-side='back'] {
+  left: 22px;
+}
+.swipe-chevron[data-side='forward'] {
+  right: 22px;
 }
 .swipe-chevron svg {
   transition: scale 160ms cubic-bezier(0.23, 1, 0.32, 1);
