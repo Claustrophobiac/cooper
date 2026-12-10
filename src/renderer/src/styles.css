@@ -1644,22 +1644,65 @@ kbd {
   width: 82px;
   height: 52px;
   border-radius: 8px;
-  display: flex;
-  overflow: hidden;
-  padding: 4px;
-  gap: 4px;
-  background: oklch(from var(--bg) calc(l - 0.05) c h);
+  display: block;
   box-shadow: inset 0 0 0 1px oklch(from var(--text) l c h / 0.14);
   transition: box-shadow 120ms ease, transform 120ms ease;
 }
 .visual-choice:hover .visual-thumb {
-  box-shadow: inset 0 0 0 1.5px oklch(from var(--text) l c h / 0.32);
+  box-shadow: 0 0 0 1.5px oklch(from var(--text) l c h / 0.32);
 }
 .visual-choice[aria-checked='true'] .visual-thumb {
   box-shadow: 0 0 0 2px var(--text);
 }
 .visual-choice:active .visual-thumb {
   transform: scale(0.97);
+}
+/* Each drawing carries its own colors, from the same formulas as :root,
+   so the sidebar takes the current space's tint. */
+.thumb-scheme-light,
+.thumb-scheme-current {
+  --t-bg: oklch(0.915 0.055 var(--h));
+  --t-deep: oklch(0.885 0.06 var(--h));
+  --t-ink: oklch(0.27 0.025 var(--h));
+  --t-page: #fff;
+  --t-page-ink: oklch(0.32 0.01 var(--h));
+  --t-edge: oklch(0.3 0.03 var(--h) / 0.14);
+  --t-shadow: 0 1px 2px oklch(0.3 0.05 var(--h) / 0.16);
+}
+.thumb-scheme-dark {
+  --t-bg: oklch(0.255 0.018 var(--h));
+  --t-deep: oklch(0.225 0.016 var(--h));
+  --t-ink: oklch(0.93 0.03 var(--h));
+  --t-page: oklch(0.175 0.006 var(--h));
+  --t-page-ink: oklch(0.88 0.01 var(--h));
+  --t-edge: oklch(1 0 0 / 0.09);
+  --t-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .thumb-scheme-current {
+    --t-bg: oklch(0.255 0.018 var(--h));
+    --t-deep: oklch(0.225 0.016 var(--h));
+    --t-ink: oklch(0.93 0.03 var(--h));
+    --t-page: oklch(0.175 0.006 var(--h));
+    --t-page-ink: oklch(0.88 0.01 var(--h));
+    --t-edge: oklch(1 0 0 / 0.09);
+    --t-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  }
+}
+.thumb-drawing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: inherit;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--t-bg), var(--t-deep));
+  color: var(--t-ink);
+}
+/* Auto: the dark drawing over the light one, cut on a slant. */
+.thumb-drawing[data-half] {
+  clip-path: polygon(64% 0, 100% 0, 100% 100%, 36% 100%);
 }
 .thumb-side {
   width: 22px;
@@ -1673,11 +1716,10 @@ kbd {
   height: 3px;
   border-radius: 2px;
   background: currentColor;
-  opacity: 0.45;
+  opacity: 0.4;
 }
 .thumb-side span:first-child {
-  width: 100%;
-  opacity: 0.7;
+  opacity: 0.75;
 }
 .thumb-side span:nth-child(2) {
   width: 75%;
@@ -1692,65 +1734,34 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  background: var(--t-page);
+  color: var(--t-page-ink);
+  box-shadow: 0 0 0 0.5px var(--t-edge), var(--t-shadow);
 }
 .thumb-page span {
   height: 3px;
   border-radius: 2px;
   background: currentColor;
-  opacity: 0.28;
+  opacity: 0.25;
 }
 .thumb-page span:first-child {
   width: 70%;
-  opacity: 0.45;
+  opacity: 0.5;
 }
 .thumb-page span:nth-child(2) {
   width: 45%;
 }
-/* Light / Dark / Auto previews */
-.thumb-theme-light {
-  background: #e9e9e7;
-  color: #3a3a38;
-}
-.thumb-theme-light .thumb-page {
-  background: #ffffff;
-}
-.thumb-theme-dark {
-  background: #232325;
-  color: #d4d4d8;
-}
-.thumb-theme-dark .thumb-page {
-  background: #171719;
-}
-.thumb-theme-system {
-  background: linear-gradient(90deg, #e9e9e7 50%, #232325 50%);
-  color: #3a3a38;
-}
-.thumb-theme-system .thumb-page {
-  background: linear-gradient(90deg, #ffffff 28%, #171719 28%);
-}
-/* Page card vs Edge to edge previews */
-.thumb-card {
-  background: var(--bg-deep);
-  color: var(--muted);
-}
-.thumb-card .thumb-page {
-  background: oklch(from var(--bg) calc(l - 0.08) calc(c * 0.4) h);
-  border-radius: 5px;
-  box-shadow: inset 0 0 0 1px oklch(from var(--text) l c h / 0.12);
-}
-.thumb-flush {
+/* Edge to edge: no room around the page, no rounding. */
+.thumb-drawing[data-flush] {
   padding: 0;
   gap: 0;
-  background: var(--bg-deep);
-  color: var(--muted);
 }
-.thumb-flush .thumb-side {
+.thumb-drawing[data-flush] .thumb-side {
   padding: 8px 5px;
-  border-right: 1px solid oklch(from var(--text) l c h / 0.14);
 }
-.thumb-flush .thumb-page {
+.thumb-drawing[data-flush] .thumb-page {
   border-radius: 0;
-  background: oklch(from var(--bg) calc(l - 0.08) calc(c * 0.4) h);
+  box-shadow: -0.5px 0 0 var(--t-edge);
 }
 /* Segmented control (Letters | Site icons) */
 .settings-segmented {

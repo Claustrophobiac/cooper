@@ -387,15 +387,15 @@ export function SettingsView() {
                           className="visual-choice"
                           onClick={() => update({ theme: opt.id })}
                         >
-                          <span className={`visual-thumb thumb-theme-${opt.id}`} aria-hidden>
-                            <span className="thumb-side">
-                              <span />
-                              <span />
-                            </span>
-                            <span className="thumb-page">
-                              <span />
-                              <span />
-                            </span>
+                          <span className="visual-thumb" aria-hidden>
+                            {opt.id === 'system' ? (
+                              <>
+                                <ThumbDrawing scheme="light" />
+                                <ThumbDrawing scheme="dark" half />
+                              </>
+                            ) : (
+                              <ThumbDrawing scheme={opt.id} />
+                            )}
                           </span>
                           <span className="visual-label">{opt.label}</span>
                         </button>
@@ -418,8 +418,8 @@ export function SettingsView() {
                     <div className="visual-choices" role="radiogroup" aria-label="The page as a card">
                       {(
                         [
-                          { card: true, label: 'As a card', cls: 'thumb-card' },
-                          { card: false, label: 'Edge to edge', cls: 'thumb-flush' }
+                          { card: true, label: 'As a card' },
+                          { card: false, label: 'Edge to edge' }
                         ] as const
                       ).map((opt) => (
                         <button
@@ -429,13 +429,8 @@ export function SettingsView() {
                           className="visual-choice"
                           onClick={() => update({ pageCard: opt.card })}
                         >
-                          <span className={`visual-thumb ${opt.cls}`} aria-hidden>
-                            <span className="thumb-side">
-                              <span />
-                              <span />
-                              <span />
-                            </span>
-                            <span className="thumb-page" />
+                          <span className="visual-thumb" aria-hidden>
+                            <ThumbDrawing scheme="current" flush={!opt.card} />
                           </span>
                           <span className="visual-label">{opt.label}</span>
                         </button>
@@ -862,6 +857,39 @@ function NewProfile() {
         New profile
       </button>
     </div>
+  )
+}
+
+/**
+ * A tiny drawing of the browser: the sidebar in the space's tint, the page
+ * beside it. `scheme` picks light or dark colors, or "current" to follow the
+ * app's own. `half` cuts it on a slant, so Auto can lay dark over light.
+ */
+function ThumbDrawing({
+  scheme,
+  half,
+  flush
+}: {
+  scheme: 'light' | 'dark' | 'current'
+  half?: boolean
+  flush?: boolean
+}) {
+  return (
+    <span
+      className={`thumb-drawing thumb-scheme-${scheme}`}
+      data-half={half || undefined}
+      data-flush={flush || undefined}
+    >
+      <span className="thumb-side">
+        <span />
+        <span />
+        <span />
+      </span>
+      <span className="thumb-page">
+        <span />
+        <span />
+      </span>
+    </span>
   )
 }
 
