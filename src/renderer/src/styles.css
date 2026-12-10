@@ -1035,6 +1035,13 @@ kbd {
 .settings-backdrop {
   align-items: center;
   padding: 16px;
+  /* Dims the whole app behind Settings. */
+  background: rgb(0 0 0 / 0.3);
+}
+@media (prefers-color-scheme: dark) {
+  .settings-backdrop {
+    background: rgb(0 0 0 / 0.45);
+  }
 }
 .settings {
   width: min(720px, 100%);
