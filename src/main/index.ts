@@ -80,6 +80,8 @@ const loading = new Set<string>()
  * load events (start → response → DOM ready → main frame loaded).
  */
 const progress = new Map<string, number>()
+/** Pages making sound right now. */
+const audible = new Set<string>()
 function bumpProgress(nodeId: string, to: number): void {
   if (!loading.has(nodeId) || (progress.get(nodeId) ?? 0) >= to) return
   progress.set(nodeId, to)
@@ -144,6 +146,7 @@ function snapshot(): Snapshot {
     liveNodeIds: [...pages.keys()],
     loadingNodeIds: [...loading],
     loadProgress: Object.fromEntries(progress),
+    audibleNodeIds: [...audible],
     detourNodeIds: engine.detourNodeIds,
     canGoBack: !!back,
     canGoForward: !!fwd,
@@ -284,6 +287,11 @@ function createPage(nodeId: string): WebContentsView {
     engine.updateNode(meta.nodeId, { favicon: icons[0] ?? null })
     changed()
   })
+  wc.on('audio-state-changed', (e) => {
+    if (e.audible) audible.add(meta.nodeId)
+    else audible.delete(meta.nodeId)
+    changed()
+  })
   wc.on('did-start-loading', () => {
     loading.add(meta.nodeId)
     progress.set(meta.nodeId, 0.12)
@@ -405,6 +413,7 @@ function rekey(from: string, to: string): void {
   lru = lru.map((id) => (id === from ? to : id))
   if (attached === from) attached = to
   if (loading.delete(from)) loading.add(to)
+  if (audible.delete(from)) audible.add(to)
   const p = progress.get(from)
   if (p !== undefined) {
     progress.delete(from)
@@ -423,6 +432,7 @@ function destroyView(nodeId: string): void {
   lru = lru.filter((id) => id !== nodeId)
   loading.delete(nodeId)
   progress.delete(nodeId)
+  audible.delete(nodeId)
   if (attached === nodeId) {
     win.contentView.removeChildView(view)
     attached = null

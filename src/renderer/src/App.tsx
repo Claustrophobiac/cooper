@@ -1,4 +1,4 @@
-import { IconChevronDown, IconLayoutSidebar, IconPlus, IconReload, IconSearch, IconWorld, IconX } from '@tabler/icons-react'
+import { IconChevronDown, IconLayoutSidebar, IconPlus, IconReload, IconSearch, IconVolume, IconWorld, IconX } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PeekBackdrop, SearchHit, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
@@ -797,7 +797,7 @@ function NodeRow({
             void api.reloadNode(node.id)
           }}
         >
-          <Favicon src={node.favicon} url={node.url} loading={detour} />
+          <Favicon src={node.favicon} url={node.url} loading={detour} audible={s.audibleNodeIds.includes(node.id)} />
           <IconReload className="favicon-reload" size={14} stroke={2} aria-hidden />
         </button>
         {renaming ? (
@@ -930,13 +930,16 @@ function LoadLayer({ loading, progress }: { loading: boolean; progress: number |
   return <span className="load-layer" data-done={done || undefined} style={{ transform: `scaleX(${p})` }} aria-hidden />
 }
 
-function Favicon({ src, url, loading }: { src: string | null; url: string; loading: boolean }) {
+function Favicon({ src, url, loading, audible }: { src: string | null; url: string; loading: boolean; audible?: boolean }) {
   const [broken, setBroken] = useState(false)
   useEffect(() => setBroken(false), [src])
   const letter = (siteLabel(url) || '?').slice(0, 1).toUpperCase()
   return (
     <span className="favicon" data-loading={loading || undefined} aria-hidden>
-      {src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} /> : <span>{letter}</span>}
+      {audible ? (
+        // Playing sound: the speaker stands in for the site's icon.
+        <IconVolume size={15} stroke={1.75} />
+      ) : src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} /> : <span>{letter}</span>}
     </span>
   )
 }

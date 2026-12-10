@@ -111,6 +111,8 @@ export interface Snapshot {
   loadingNodeIds: string[]
   /** Estimated load progress (0–1) for pages that are loading. */
   loadProgress: Record<string, number>
+  /** Pages playing sound. */
+  audibleNodeIds: string[]
   /** Nodes in the middle of a sign-in or payment flow. */
   detourNodeIds: string[]
   canGoBack: boolean
