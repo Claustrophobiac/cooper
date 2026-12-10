@@ -4,6 +4,7 @@ import {
   type CloseMode,
   type Folder,
   type ItemRef,
+  type Pin,
   type PlacePos,
   type Section,
   type Space,
@@ -29,6 +30,8 @@ interface ClosedRecord {
 export interface Changes {
   spaces: Space[]
   deletedSpaceIds: string[]
+  pins: Pin[]
+  deletedPinIds: string[]
   sections: Section[]
   deletedSectionIds: string[]
   folders: Folder[]
@@ -41,6 +44,7 @@ export interface Changes {
 
 export interface EngineData {
   spaces: Space[]
+  pins?: Pin[]
   sections?: Section[]
   folders?: Folder[]
   trails: Trail[]
@@ -59,6 +63,7 @@ export { SPACE_HUES }
  */
 export class TrailEngine {
   spaces = new Map<string, Space>()
+  pins = new Map<string, Pin>()
   sections = new Map<string, Section>()
   folders = new Map<string, Folder>()
   trails = new Map<string, Trail>()
@@ -70,10 +75,12 @@ export class TrailEngine {
   /** Nodes inside a sign-in/payment flow → the page they started on. */
   private detours = new Map<string, Pick<TrailNode, 'url' | 'title' | 'favicon'>>()
   private dirtySpaces = new Set<string>()
+  private dirtyPins = new Set<string>()
   private dirtySections = new Set<string>()
   private dirtyFolders = new Set<string>()
   private dirtyTrails = new Set<string>()
   private dirtyNodes = new Set<string>()
+  private deletedPins = new Set<string>()
   private deletedSections = new Set<string>()
   private deletedFolders = new Set<string>()
   private deletedTrails = new Set<string>()
@@ -86,6 +93,9 @@ export class TrailEngine {
     private newId: () => string = randomUUID
   ) {
     for (const s of data?.spaces ?? []) this.spaces.set(s.id, s)
+    for (const p of data?.pins ?? []) {
+      if (this.spaces.has(p.spaceId)) this.pins.set(p.id, p)
+    }
     for (const sec of data?.sections ?? []) this.sections.set(sec.id, sec)
     for (const f of data?.folders ?? []) {
       const sec = f.sectionId ? this.sections.get(f.sectionId) : undefined
@@ -508,6 +518,11 @@ export class TrailEngine {
       this.dirtySections.delete(sec.id)
       this.deletedSections.add(sec.id)
     }
+    for (const pin of this.pinsInSpace(spaceId)) {
+      this.pins.delete(pin.id)
+      this.dirtyPins.delete(pin.id)
+      this.deletedPins.add(pin.id)
+    }
     // Undo records pointing into this space can no longer be restored.
     this.undoStack = this.undoStack.filter(
       (r) =>
@@ -552,6 +567,114 @@ export class TrailEngine {
     if (this.currentTrailId === trailId) {
       this.setCurrentTrail(this.recentTrail(from)?.id ?? null, from)
     }
+  }
+
+  // ── pinned tabs ────────────────────────────────────────────
+
+  pinsInSpace(spaceId: string): Pin[] {
+    return [...this.pins.values()]
+      .filter((p) => p.spaceId === spaceId)
+      .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt)
+  }
+
+  createPin(
+    spaceId: string,
+    pinnedUrl: string,
+    opts?: { title?: string; favicon?: string | null; beforePinId?: string | null }
+  ): Pin {
+    const list = this.pinsInSpace(spaceId)
+    const pin: Pin = {
+      id: this.newId(),
+      spaceId,
+      pinnedUrl,
+      url: pinnedUrl,
+      title: opts?.title ?? '',
+      customTitle: false,
+      favicon: opts?.favicon ?? null,
+      order: list.length ? list.at(-1)!.order + 1 : 0,
+      createdAt: this.now()
+    }
+    this.pins.set(pin.id, pin)
+    this.markPin(pin)
+    if (opts?.beforePinId) this.reorderPin(pin.id, opts.beforePinId)
+    return pin
+  }
+
+  updatePin(pinId: string, patch: Partial<Pick<Pin, 'url' | 'pinnedUrl' | 'title' | 'customTitle' | 'favicon'>>): void {
+    const pin = this.pins.get(pinId)
+    if (!pin) return
+    if (patch.url !== undefined) pin.url = patch.url
+    if (patch.pinnedUrl !== undefined) pin.pinnedUrl = patch.pinnedUrl
+    if (patch.title !== undefined) {
+      if (patch.customTitle === true) {
+        pin.title = patch.title
+        pin.customTitle = true
+      } else if (!pin.customTitle) {
+        pin.title = patch.title
+      }
+    }
+    if (patch.customTitle !== undefined) pin.customTitle = patch.customTitle
+    if (patch.favicon !== undefined) pin.favicon = patch.favicon
+    this.markPin(pin)
+  }
+
+  renamePin(pinId: string, title: string): void {
+    const pin = this.pins.get(pinId)
+    if (!pin) return
+    const clean = title.trim()
+    pin.title = clean
+    pin.customTitle = !!clean
+    this.markPin(pin)
+  }
+
+  setPinUrl(pinId: string, pinnedUrl: string): void {
+    const pin = this.pins.get(pinId)
+    if (!pin || !pinnedUrl) return
+    pin.pinnedUrl = pinnedUrl
+    pin.url = pinnedUrl
+    this.markPin(pin)
+  }
+
+  resetPin(pinId: string): Pin | null {
+    const pin = this.pins.get(pinId)
+    if (!pin) return null
+    if (pin.url !== pin.pinnedUrl) {
+      pin.url = pin.pinnedUrl
+      this.markPin(pin)
+    }
+    return pin
+  }
+
+  removePin(pinId: string): Pin | null {
+    const pin = this.pins.get(pinId)
+    if (!pin) return null
+    this.pins.delete(pinId)
+    this.dirtyPins.delete(pinId)
+    this.deletedPins.add(pinId)
+    return pin
+  }
+
+  reorderPin(pinId: string, beforePinId: string | null): void {
+    const pin = this.pins.get(pinId)
+    if (!pin || pinId === beforePinId) return
+    const list = this.pinsInSpace(pin.spaceId).filter((p) => p.id !== pinId)
+    const idx = beforePinId ? list.findIndex((p) => p.id === beforePinId) : -1
+    list.splice(idx >= 0 ? idx : list.length, 0, pin)
+    list.forEach((p, i) => {
+      if (p.order !== i) {
+        p.order = i
+        this.markPin(p)
+      }
+    })
+  }
+
+  movePin(pinId: string, spaceId: string): void {
+    const pin = this.pins.get(pinId)
+    if (!pin || !this.spaces.has(spaceId) || pin.spaceId === spaceId) return
+    const list = this.pinsInSpace(spaceId)
+    pin.spaceId = spaceId
+    pin.order = list.length ? list.at(-1)!.order + 1 : 0
+    this.markPin(pin)
   }
 
   // ── sections (sidebar Spaces) ──────────────────────────────
@@ -1352,6 +1475,8 @@ export class TrailEngine {
     const c: Changes = {
       spaces: [...this.dirtySpaces].map((id) => this.spaces.get(id)!).filter(Boolean),
       deletedSpaceIds: [...this.deletedSpaces],
+      pins: [...this.dirtyPins].map((id) => this.pins.get(id)!).filter(Boolean),
+      deletedPinIds: [...this.deletedPins],
       sections: [...this.dirtySections].map((id) => this.sections.get(id)!).filter(Boolean),
       deletedSectionIds: [...this.deletedSections],
       folders: [...this.dirtyFolders].map((id) => this.folders.get(id)!).filter(Boolean),
@@ -1363,6 +1488,8 @@ export class TrailEngine {
     }
     this.dirtySpaces.clear()
     this.deletedSpaces.clear()
+    this.dirtyPins.clear()
+    this.deletedPins.clear()
     this.dirtySections.clear()
     this.deletedSections.clear()
     this.dirtyFolders.clear()
@@ -1415,6 +1542,10 @@ export class TrailEngine {
       space.currentTrailId = id
       this.dirtySpaces.add(sid)
     }
+  }
+
+  private markPin(p: Pin): void {
+    this.dirtyPins.add(p.id)
   }
 
   private markSection(s: Section): void {

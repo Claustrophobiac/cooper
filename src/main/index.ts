@@ -33,7 +33,7 @@ import type {
 } from '../shared/types'
 import { searchSuggestions } from './suggest'
 import { resolveInput as resolveRaw, resolveMailto } from '../shared/url'
-import { decideNavigation } from './detour'
+import { decideNavigation, isAuthUrl, siteOf } from './detour'
 import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
 import { Extensions } from './extensions'
@@ -142,6 +142,19 @@ interface PageMeta {
 }
 const metaOf = new WeakMap<WebContents, PageMeta>()
 
+/** Pinned favorite tabs (top of sidebar): own persistent views, never auto-evicted, external links → Peek. */
+const pinViews = new Map<string, WebContentsView>()
+const pinMeta = new WeakMap<WebContents, { pinId: string; lastGesture: number }>()
+let activePinId: string | null = null
+const pinLoading = new Set<string>()
+const pinAudible = new Set<string>()
+const pinMuted = new Set<string>()
+
+function activeWebContents(): WebContents | undefined {
+  const wc = activePinId ? pinViews.get(activePinId)?.webContents : attached ? pages.get(attached)?.webContents : undefined
+  return wc && !wc.isDestroyed() ? wc : undefined
+}
+
 // ── state broadcast & persistence ────────────────────────────
 
 let pendingSend = false
@@ -179,18 +192,24 @@ function command(c: UiCommand, focus = true): void {
 
 /** Navigation history of the page on screen, if it's live. */
 function attachedHistory(): Electron.NavigationHistory | null {
-  const wc = attached ? pages.get(attached)?.webContents : undefined
-  return wc && !wc.isDestroyed() ? wc.navigationHistory : null
+  const wc = activeWebContents()
+  return wc ? wc.navigationHistory : null
 }
 
 function snapshot(): Snapshot {
   const space = engine.activeSpace
   const h = attachedHistory()
-  const back = engine.backTarget() || h?.canGoBack()
-  const fwd = engine.forwardTarget() || h?.canGoForward()
+  const back = activePinId ? !!h?.canGoBack() : !!(engine.backTarget() || h?.canGoBack())
+  const fwd = activePinId ? !!h?.canGoForward() : !!(engine.forwardTarget() || h?.canGoForward())
   return {
     spaces: engine.orderedSpaces(),
     activeSpaceId: space.id,
+    pins: engine.pinsInSpace(space.id),
+    activePinId,
+    livePinIds: [...pinViews.keys()],
+    loadingPinIds: [...pinLoading],
+    audiblePinIds: [...pinAudible],
+    mutedPinIds: [...pinMuted],
     sections: engine.sectionsInSpace(space.id),
     folders: engine.foldersInSpace(space.id),
     trails: engine.trailsInSpace(space.id).map((t) => ({ ...t, nodes: engine.trailNodes(t.id) })),
@@ -294,14 +313,15 @@ function layout(): void {
     const pad = settings.pageCard ? 10 : 0
     loadBarView.setBounds({ x: r.x + pad, y: r.y, width: Math.max(0, r.width - pad * 2), height: 3 })
   }
-  const view = attached ? pages.get(attached) : undefined
+  const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
   view?.setBounds(r)
   downloadsView?.setBounds(r)
 }
 
 function syncLoadBar(): void {
   if (!loadBarView || loadBarView.webContents.isDestroyed()) return
-  const activeLoading = !!settings?.loadingLine && !!attached && loading.has(attached)
+  const activeLoading =
+    !!settings?.loadingLine && (activePinId ? pinLoading.has(activePinId) : !!attached && loading.has(attached))
   if (loadBarHideTimer) {
     clearTimeout(loadBarHideTimer)
     loadBarHideTimer = null
@@ -379,6 +399,7 @@ function syncPageDark(wc: WebContents): void {
 
 function syncAllDark(): void {
   for (const view of pages.values()) syncPageDark(view.webContents)
+  for (const view of pinViews.values()) syncPageDark(view.webContents)
 }
 
 /** Overlay views (palette, find, settings) share one transparent setup. */
@@ -678,6 +699,175 @@ function detach(): void {
   const view = attached ? pages.get(attached) : undefined
   if (view) win.contentView.removeChildView(view)
   attached = null
+  const pview = activePinId ? pinViews.get(activePinId) : undefined
+  if (pview) win.contentView.removeChildView(pview)
+  activePinId = null
+}
+
+function destroyPinView(pinId: string): void {
+  const view = pinViews.get(pinId)
+  if (!view) return
+  pinViews.delete(pinId)
+  pinLoading.delete(pinId)
+  pinAudible.delete(pinId)
+  pinMuted.delete(pinId)
+  if (activePinId === pinId) {
+    win.contentView.removeChildView(view)
+    activePinId = null
+  }
+  if (!view.webContents.isDestroyed()) view.webContents.close()
+}
+
+function partitionForSpace(spaceId: string): string | undefined {
+  const space = engine.spaces.get(spaceId)
+  if (!space?.isolated) return undefined
+  const partition = `persist:space-${space.id}`
+  const s = session.fromPartition(partition)
+  downloads.hook(s)
+  adblock.add(s)
+  void extensions.ensure(s)
+  return partition
+}
+
+/** Creates and loads a Pinned Tab's live view. External/new-tab links open in Peek instead of spawning trails. */
+function ensurePinView(pinId: string): WebContentsView | null {
+  const existing = pinViews.get(pinId)
+  if (existing && !existing.webContents.isDestroyed()) return existing
+  const pin = engine.pins.get(pinId)
+  if (!pin) return null
+
+  const view = new WebContentsView({
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      preload: join(__dirname, '../preload/page.js'),
+      partition: partitionForSpace(pin.spaceId)
+    }
+  })
+  view.setBorderRadius(pageRadius())
+  view.setBackgroundColor('#ffffff')
+  const wc = view.webContents
+  const pmeta = { pinId, lastGesture: 0 }
+  pinMeta.set(wc, pmeta)
+  pinViews.set(pinId, view)
+
+  wc.on('before-input-event', (e, i) => {
+    if (i.key === 'Meta') setCmdHeld(i.type !== 'keyUp')
+    if (i.key === 'Shift') setShiftHeld(i.type !== 'keyUp')
+    if (handleFullscreenEsc(i)) e.preventDefault()
+  })
+  wc.on('update-target-url', (_e, url) => {
+    if (activePinId !== pinId) return
+    hoveredLink = url
+    syncLinkHint()
+  })
+  wc.on('context-menu', (_e, params) => pageMenu(wc, params))
+  wc.on('will-navigate', (e, url) => {
+    if (handleMailto(url)) {
+      e.preventDefault()
+      return
+    }
+    const curPin = engine.pins.get(pinId)
+    if (!curPin) return
+    const isGesture = Date.now() - pmeta.lastGesture < GESTURE_MS
+    if (!isGesture) return
+    const targetSite = siteOf(url)
+    const homeSite = siteOf(curPin.pinnedUrl)
+    const curSite = siteOf(curPin.url)
+    if (targetSite && targetSite !== homeSite && targetSite !== curSite && !isAuthUrl(url, settings.signInHosts)) {
+      e.preventDefault()
+      openLinkPeek(url)
+    }
+  })
+  wc.on('did-start-loading', () => {
+    pinLoading.add(pinId)
+    darkCssKey.delete(wc)
+    if (activePinId === pinId) syncLoadBar()
+    changed()
+  })
+  wc.on('did-stop-loading', () => {
+    pinLoading.delete(pinId)
+    if (activePinId === pinId) syncLoadBar()
+    changed()
+  })
+  wc.on('did-navigate', (_e, url) => {
+    applyZoom(wc, url)
+    engine.updatePin(pinId, { url })
+    changed()
+  })
+  wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+    if (!isMainFrame) return
+    engine.updatePin(pinId, { url })
+    changed()
+  })
+  wc.on('page-title-updated', (_e, title) => {
+    engine.updatePin(pinId, { title })
+    changed()
+  })
+  wc.on('page-favicon-updated', (_e, icons) => {
+    if (icons[0]) {
+      engine.updatePin(pinId, { favicon: icons[0] })
+      changed()
+    }
+  })
+  wc.on('media-started-playing', () => {
+    pinAudible.add(pinId)
+    changed()
+  })
+  wc.on('media-paused', () => {
+    pinAudible.delete(pinId)
+    changed()
+  })
+  wc.on('dom-ready', () => syncPageDark(wc))
+  wc.on('did-finish-load', () => syncPageDark(wc))
+  wc.on('found-in-page', (_e, r) => {
+    if (findOpen && activePinId === pinId) {
+      findBar.webContents.send('command', {
+        type: 'find-result',
+        result: { active: r.activeMatchOrdinal, total: r.matches }
+      } satisfies UiCommand)
+    }
+  })
+  wc.setWindowOpenHandler(({ url, disposition }) => {
+    if (handleMailto(url)) return { action: 'deny' }
+    if (disposition === 'new-window') {
+      if (settings.shiftClickPeek && shiftHeld) {
+        openLinkPeek(url)
+        return { action: 'deny' }
+      }
+      return { action: 'allow' }
+    }
+    if (disposition === 'background-tab') {
+      openInNewTrail(url)
+      return { action: 'deny' }
+    }
+    // New-tab links from a pinned tab always open in Peek (no trail clutter).
+    openLinkPeek(url)
+    return { action: 'deny' }
+  })
+
+  void wc.loadURL(pin.url || pin.pinnedUrl)
+  return view
+}
+
+function showPin(pinId: string): void {
+  const pin = engine.pins.get(pinId)
+  if (!pin) return
+  closeLinkPeek(false, true)
+  closeDownloads(false)
+  if (engine.activeSpaceId !== pin.spaceId) engine.switchSpace(pin.spaceId)
+  const view = ensurePinView(pinId)
+  if (!view) return
+  if (activePinId !== pinId) {
+    closeFind()
+    detach()
+    win.contentView.addChildView(view)
+    activePinId = pinId
+  }
+  layout()
+  syncLoadBar()
+  changed()
+  view.webContents.focus()
 }
 
 /** The node's live page, creating and loading it if it was unloaded. */
@@ -836,8 +1026,8 @@ function openPalette(): void {
 }
 
 function focusPage(): void {
-  const page = attached ? pages.get(attached) : undefined
-  if (page) page.webContents.focus()
+  const wc = activeWebContents()
+  if (wc) wc.focus()
   else sidebar.webContents.focus()
 }
 
@@ -853,7 +1043,7 @@ function closePalette(): void {
 let lastFind = ''
 
 function openFind(): void {
-  if (!attached) return
+  if (!activeWebContents()) return
   if (!findOpen) {
     findOpen = true
     win.contentView.addChildView(findBar)
@@ -873,7 +1063,7 @@ function closeFind(): void {
 }
 
 function findStep(forward: boolean): void {
-  const wc = attached ? pages.get(attached)?.webContents : undefined
+  const wc = activeWebContents()
   if (!wc || !lastFind) return openFind()
   wc.findInPage(lastFind, { forward, findNext: false })
 }
@@ -881,7 +1071,7 @@ function findStep(forward: boolean): void {
 // ── zoom ──
 
 function zoom(dir: 1 | -1 | 0): void {
-  const wc = attached ? pages.get(attached)?.webContents : undefined
+  const wc = activeWebContents()
   if (!wc) return
   const host = hostOf(wc.getURL())
   const current = Math.round(Math.pow(1.2, wc.getZoomLevel()) * 100)
@@ -912,6 +1102,7 @@ function saveSettings(patch: Partial<Settings>): Settings {
   if (settings.pageCard !== prevPageCard) {
     const r = pageRadius()
     for (const view of pages.values()) view.setBorderRadius(r)
+    for (const view of pinViews.values()) view.setBorderRadius(r)
     downloadsView?.setBorderRadius(r)
     linkPeekShell?.setBorderRadius(r)
     layout()
@@ -929,6 +1120,10 @@ function saveSettings(patch: Partial<Settings>): Settings {
     for (const [id, view] of pages) {
       const n = engine.node(id)
       if (n && !view.webContents.isDestroyed()) applyZoom(view.webContents, n.url)
+    }
+    for (const [id, view] of pinViews) {
+      const p = engine.pins.get(id)
+      if (p && !view.webContents.isDestroyed()) applyZoom(view.webContents, p.url)
     }
   }
   if (!settings.showCmdHint) setCmdHeld(false)
@@ -1462,7 +1657,7 @@ const actions = {
     openInNewTrail(input, engineId)
   },
   find(text: string, opts: { forward: boolean; newSearch: boolean }) {
-    const wc = attached ? pages.get(attached)?.webContents : undefined
+    const wc = activeWebContents()
     if (!wc) return
     lastFind = text
     if (!text) {
@@ -1814,6 +2009,188 @@ const actions = {
     gone.forEach(destroyView)
     showCurrent()
   },
+
+  // ── pinned tabs ──
+
+  pinNode(nodeId: string, opts?: { removeTrail?: boolean; beforePinId?: string | null }) {
+    const node = engine.node(nodeId)
+    const trail = node && engine.trails.get(node.trailId)
+    if (!node || !trail) return
+    const pin = engine.createPin(trail.spaceId, node.url, {
+      title: node.parentId === null && trail.customTitle ? trail.title : node.title,
+      favicon: node.favicon,
+      beforePinId: opts?.beforePinId
+    })
+    destroyView(nodeId)
+    if (engine.trailNodes(trail.id).length <= 1) {
+      engine.closeTrail(trail.id)
+    } else {
+      // Promote the next child in line to take this page's place (same as closing a single page).
+      engine.closeNode(nodeId, 'page')
+    }
+    showPin(pin.id)
+  },
+  pinUrl(url: string, opts?: { title?: string; favicon?: string | null; beforePinId?: string | null }) {
+    const clean = resolveInput(url)
+    if (!clean) return
+    const pin = engine.createPin(engine.activeSpace.id, clean, opts)
+    showPin(pin.id)
+  },
+  selectPin(pinId: string) {
+    showPin(pinId)
+  },
+  resetPin(pinId: string) {
+    const pin = engine.resetPin(pinId)
+    if (!pin) return
+    const view = pinViews.get(pinId)
+    if (view && !view.webContents.isDestroyed()) {
+      void view.webContents.loadURL(pin.pinnedUrl)
+    }
+    changed()
+  },
+  setPinUrl(pinId: string, input: string) {
+    const url = resolveInput(input)
+    if (!url || !engine.pins.has(pinId)) return
+    engine.setPinUrl(pinId, url)
+    const view = pinViews.get(pinId)
+    if (view && !view.webContents.isDestroyed()) {
+      void view.webContents.loadURL(url)
+    }
+    changed()
+  },
+  renamePin(pinId: string, title: string) {
+    engine.renamePin(pinId, title)
+    changed()
+  },
+  reloadPin(pinId: string) {
+    const view = pinViews.get(pinId)
+    if (view && !view.webContents.isDestroyed()) view.webContents.reload()
+    else showPin(pinId)
+  },
+  unloadPin(pinId: string) {
+    const wasActive = activePinId === pinId
+    destroyPinView(pinId)
+    if (wasActive) showCurrent()
+    else changed()
+  },
+  toggleMutePin(pinId: string) {
+    const wc = pinViews.get(pinId)?.webContents
+    if (!wc || wc.isDestroyed()) return
+    const next = !wc.isAudioMuted()
+    wc.setAudioMuted(next)
+    if (next) pinMuted.add(pinId)
+    else pinMuted.delete(pinId)
+    changed()
+  },
+  unpin(pinId: string, asTrail = true) {
+    const wasActive = activePinId === pinId
+    const pin = engine.removePin(pinId)
+    destroyPinView(pinId)
+    if (!pin) return changed()
+    if (asTrail) {
+      const trail = engine.createTrail(pin.spaceId, null, { position: settings.newTrailPosition })
+      const node = engine.addNode(trail.id, null, pin.url || pin.pinnedUrl, { focus: true })
+      if (pin.title || pin.favicon) {
+        engine.updateNode(node.id, { ...(pin.title ? { title: pin.title } : {}), ...(pin.favicon ? { favicon: pin.favicon } : {}) })
+      }
+      if (wasActive || pin.spaceId === engine.activeSpaceId) showNode(node.id)
+      else changed()
+    } else if (wasActive) {
+      showCurrent()
+    } else {
+      changed()
+    }
+  },
+  reorderPin(pinId: string, beforePinId: string | null) {
+    engine.reorderPin(pinId, beforePinId)
+    changed()
+  },
+  movePin(pinId: string, spaceId: string) {
+    const pin = engine.pins.get(pinId)
+    if (!pin || pin.spaceId === spaceId) return
+    const wasActive = activePinId === pinId
+    const fromIsolated = engine.spaces.get(pin.spaceId)?.isolated
+    const toIsolated = engine.spaces.get(spaceId)?.isolated
+    if (fromIsolated || toIsolated) destroyPinView(pinId)
+    else if (wasActive) detach()
+    engine.movePin(pinId, spaceId)
+    if (wasActive) showCurrent()
+    else changed()
+  },
+  pinMenu(pinId: string) {
+    const pin = engine.pins.get(pinId)
+    if (!pin) return Promise.resolve()
+    const live = pinViews.has(pinId)
+    const isMuted = pinMuted.has(pinId)
+    const awayFromHome = pin.url !== pin.pinnedUrl
+    const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== pin.spaceId)
+
+    const items: Electron.MenuItemConstructorOptions[] = [
+      {
+        label: 'Go Back to Pinned URL',
+        enabled: awayFromHome || live,
+        click: () => actions.resetPin(pinId)
+      },
+      { label: 'Reload', click: () => actions.reloadPin(pinId) }
+    ]
+    if (live) {
+      items.push(
+        { label: isMuted ? 'Unmute Tab' : 'Mute Tab', click: () => actions.toggleMutePin(pinId) },
+        { label: 'Unload Tab', click: () => actions.unloadPin(pinId) }
+      )
+    }
+    items.push(
+      { type: 'separator' },
+      {
+        label: 'Copy Link',
+        click: () => {
+          clipboard.writeText(pin.url || pin.pinnedUrl)
+          command({ type: 'toast', label: 'Copied link' }, false)
+        }
+      },
+      ...(awayFromHome
+        ? [
+            {
+              label: 'Copy Pinned URL',
+              click: () => {
+                clipboard.writeText(pin.pinnedUrl)
+                command({ type: 'toast', label: 'Copied pinned URL' }, false)
+              }
+            }
+          ]
+        : []),
+      { label: 'Edit Pinned URL…', click: () => command({ type: 'edit-pin-url', pinId }) },
+      { label: 'Rename…', click: () => command({ type: 'rename-pin', pinId }) },
+      ...(awayFromHome
+        ? [
+            {
+              label: 'Set Current Page as Pinned URL',
+              click: () => {
+                engine.updatePin(pinId, { pinnedUrl: pin.url })
+                changed()
+                command({ type: 'toast', label: 'Updated pinned URL' }, false)
+              }
+            }
+          ]
+        : []),
+      { type: 'separator' },
+      { label: 'Open in New Trail', click: () => openInNewTrail(pin.url || pin.pinnedUrl) },
+      ...(otherSpaces.length
+        ? [
+            {
+              label: 'Move to Profile',
+              submenu: otherSpaces.map((sp) => ({
+                label: sp.name,
+                click: () => actions.movePin(pinId, sp.id)
+              }))
+            }
+          ]
+        : []),
+      { label: 'Unpin to Trails', click: () => actions.unpin(pinId, true) },
+      { label: 'Remove Pin', click: () => actions.unpin(pinId, false) }
+    )
+    return popupMenu(items)
+  },
   /** Middle-click: frees the page's memory; it reloads when next opened. */
   unloadNode(nodeId: string) {
     if (!engine.node(nodeId)) return
@@ -1873,6 +2250,10 @@ const actions = {
    */
   back() {
     const h = attachedHistory()
+    if (activePinId) {
+      if (h?.canGoBack()) h.goBack()
+      return
+    }
     const parent = engine.backTarget()
     if (h?.canGoBack()) {
       const prev = h.getEntryAtIndex(h.getActiveIndex() - 1)
@@ -1884,6 +2265,10 @@ const actions = {
   /** Forward: the page's own forward history first, then down the trail. */
   forward() {
     const h = attachedHistory()
+    if (activePinId) {
+      if (h?.canGoForward()) h.goForward()
+      return
+    }
     const child = engine.forwardTarget()
     if (h?.canGoForward()) {
       const next = h.getEntryAtIndex(h.getActiveIndex() + 1)
@@ -1893,7 +2278,8 @@ const actions = {
     if (child) showNode(child.id)
   },
   reload() {
-    if (parked) showNode(parked)
+    if (activePinId) actions.reloadPin(activePinId)
+    else if (parked) showNode(parked)
     else if (attached) pages.get(attached)?.webContents.reload()
   },
   /** The speaker on a row's favicon: mutes or unmutes that page. */
@@ -2039,6 +2425,7 @@ const actions = {
     const sep = () => items.length && items.at(-1)?.type !== 'separator' && items.push({ type: 'separator' })
 
     items.push(
+      { label: 'Pin to Top', click: () => actions.pinNode(nodeId) },
       { label: 'Reload', click: () => actions.reloadNode(nodeId) },
       {
         label: 'Duplicate',
@@ -2412,6 +2799,7 @@ function spaceNodeIds(spaceId: string): string[] {
 function setIsolated(spaceId: string, isolated: boolean): void {
   engine.updateSpace(spaceId, { isolated })
   spaceNodeIds(spaceId).forEach(destroyView)
+  engine.pinsInSpace(spaceId).forEach((p) => destroyPinView(p.id))
   if (spaceId === engine.activeSpaceId) showCurrent()
   else changed()
 }
@@ -2433,6 +2821,7 @@ async function deleteSpace(spaceId: string): Promise<void> {
   })
   if (response !== 0) return
   spaceNodeIds(spaceId).forEach(destroyView)
+  engine.pinsInSpace(spaceId).forEach((p) => destroyPinView(p.id))
   const wasActive = engine.activeSpaceId === spaceId
   engine.deleteSpace(spaceId)
   if (wasActive) {
@@ -2643,6 +3032,8 @@ ipcMain.on('cooper:swipe', (e, d: unknown) => {
 ipcMain.on('cooper:gesture', (e) => {
   const meta = metaOf.get(e.sender)
   if (meta) meta.lastGesture = Date.now()
+  const pmeta = pinMeta.get(e.sender)
+  if (pmeta) pmeta.lastGesture = Date.now()
 })
 
 ipcMain.on('cooper:peek-link', (e, url: unknown) => {
@@ -2674,7 +3065,7 @@ ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
 let recordingShortcut = false
 
 function buildMenu(): void {
-  const page = () => (attached ? pages.get(attached)?.webContents : undefined)
+  const page = () => activeWebContents()
   const acc = (id: ShortcutId): string | undefined => {
     if (recordingShortcut) return undefined
     return resolveShortcut(id, settings.shortcuts) || undefined
@@ -2713,6 +3104,10 @@ function buildMenu(): void {
             label: 'Open Location…',
             accelerator: acc('openLocation'),
             click: () => {
+              if (activePinId) {
+                command({ type: 'edit-pin-url', pinId: activePinId })
+                return
+              }
               const n = engine.currentNode
               if (n) command({ type: 'edit-node', nodeId: n.id })
               else newTrail()
@@ -2723,6 +3118,12 @@ function buildMenu(): void {
             label: 'Close Page',
             accelerator: acc('closePage'),
             click: () => {
+              if (activePinId) {
+                const pin = engine.pins.get(activePinId)
+                if (pin && pin.url !== pin.pinnedUrl) actions.resetPin(activePinId)
+                else actions.unloadPin(activePinId)
+                return
+              }
               const n = engine.currentNode
               if (n) actions.closeNode(n.id, settings.defaultCloseMode)
               else if (engine.currentTrail) actions.closeTrail(engine.currentTrail.id)

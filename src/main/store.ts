@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { DownloadInfo, Folder, Section, Space, Trail, TrailNode } from '../shared/types'
+import type { DownloadInfo, Folder, Pin, Section, Space, Trail, TrailNode } from '../shared/types'
 import { normalizeSettings, type Settings } from '../shared/settings'
 import type { Changes, EngineData } from './trails'
 
@@ -7,6 +7,10 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS spaces (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, isolated INTEGER NOT NULL,
   ord INTEGER NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pins (
+  id TEXT PRIMARY KEY, space_id TEXT NOT NULL, pinned_url TEXT NOT NULL, url TEXT NOT NULL,
+  title TEXT NOT NULL, custom_title INTEGER NOT NULL, favicon TEXT, ord INTEGER NOT NULL, created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sections (
   id TEXT PRIMARY KEY, space_id TEXT NOT NULL, name TEXT NOT NULL,
@@ -119,6 +123,19 @@ export class Store {
         createdAt: r.created_at as number
       })
     )
+    const pins = (this.db.prepare('SELECT * FROM pins').all() as Row[]).map(
+      (r): Pin => ({
+        id: r.id as string,
+        spaceId: r.space_id as string,
+        pinnedUrl: r.pinned_url as string,
+        url: r.url as string,
+        title: r.title as string,
+        customTitle: !!r.custom_title,
+        favicon: (r.favicon as string) ?? null,
+        order: r.ord as number,
+        createdAt: r.created_at as number
+      })
+    )
     const sections = (this.db.prepare('SELECT * FROM sections').all() as Row[]).map(
       (r): Section => ({
         id: r.id as string,
@@ -172,7 +189,7 @@ export class Store {
     )
     const meta = (key: string) =>
       ((this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as Row | undefined)?.value as string) ?? null
-    return { spaces, sections, folders, trails, nodes, currentTrailId: meta('currentTrailId'), activeSpaceId: meta('activeSpaceId') }
+    return { spaces, pins, sections, folders, trails, nodes, currentTrailId: meta('currentTrailId'), activeSpaceId: meta('activeSpaceId') }
   }
 
   save(c: Changes, currentTrailId: string | null, activeSpaceId: string | null): void {
@@ -181,6 +198,11 @@ export class Store {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
     const delSpace = this.db.prepare('DELETE FROM spaces WHERE id = ?')
+    const upPin = this.db.prepare(
+      `INSERT OR REPLACE INTO pins (id, space_id, pinned_url, url, title, custom_title, favicon, ord, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    const delPin = this.db.prepare('DELETE FROM pins WHERE id = ?')
     const upSection = this.db.prepare(
       `INSERT OR REPLACE INTO sections (id, space_id, name, icon, collapsed, sort_order, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
@@ -208,6 +230,9 @@ export class Store {
       for (const s of c.spaces)
         upSpace.run(s.id, s.name, s.icon, s.hue, +s.isolated, s.order, s.currentTrailId, s.createdAt)
       for (const id of c.deletedSpaceIds) delSpace.run(id)
+      for (const p of c.pins)
+        upPin.run(p.id, p.spaceId, p.pinnedUrl, p.url, p.title, +p.customTitle, p.favicon, p.order, p.createdAt)
+      for (const id of c.deletedPinIds) delPin.run(id)
       for (const sec of c.sections) upSection.run(sec.id, sec.spaceId, sec.name, sec.icon, +sec.collapsed, sec.order, sec.createdAt)
       for (const id of c.deletedSectionIds) delSection.run(id)
       for (const f of c.folders) upFolder.run(f.id, f.spaceId, f.sectionId, f.name, f.icon, +f.collapsed, f.order, f.createdAt)

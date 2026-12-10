@@ -813,3 +813,55 @@ describe('sections (sidebar spaces) & before/after placement', () => {
     expect(e.sections.get(sOther.id)?.collapsed).toBe(false)
   })
 })
+
+describe('pinned favorite tabs', () => {
+  it('creates, updates, renames, resets, reorders, moves, and deletes pins with persistence tracking', () => {
+    const e = new TrailEngine()
+    const personal = e.createSpace('Personal')
+    const work = e.createSpace('Work')
+
+    const mail = e.createPin(personal.id, 'https://mail.google.com', { title: 'Gmail' })
+    const gh = e.createPin(personal.id, 'https://github.com', { title: 'GitHub' })
+    const chat = e.createPin(personal.id, 'https://web.whatsapp.com', { title: 'WhatsApp', beforePinId: gh.id })
+    expect(e.pinsInSpace(personal.id).map((p) => p.id)).toEqual([mail.id, chat.id, gh.id])
+
+    // Navigating away updates url without overwriting pinnedUrl; resetPin restores pinnedUrl
+    e.updatePin(gh.id, { url: 'https://github.com/notifications', title: 'Notifications' })
+    expect(e.pins.get(gh.id)?.pinnedUrl).toBe('https://github.com')
+    expect(e.pins.get(gh.id)?.url).toBe('https://github.com/notifications')
+    expect(e.pins.get(gh.id)?.title).toBe('Notifications')
+    e.resetPin(gh.id)
+    expect(e.pins.get(gh.id)?.url).toBe('https://github.com')
+
+    // Custom rename sticks across page title updates
+    e.renamePin(gh.id, 'GH')
+    e.updatePin(gh.id, { title: 'Some Repo' })
+    expect(e.pins.get(gh.id)?.title).toBe('GH')
+
+    // Change pinned home URL
+    e.setPinUrl(mail.id, 'https://app.fastmail.com')
+    expect(e.pins.get(mail.id)?.pinnedUrl).toBe('https://app.fastmail.com')
+    expect(e.pins.get(mail.id)?.url).toBe('https://app.fastmail.com')
+
+    // Reorder & move across profiles
+    e.reorderPin(gh.id, mail.id)
+    expect(e.pinsInSpace(personal.id).map((p) => p.id)).toEqual([gh.id, mail.id, chat.id])
+
+    e.movePin(chat.id, work.id)
+    expect(e.pinsInSpace(personal.id).map((p) => p.id)).toEqual([gh.id, mail.id])
+    expect(e.pinsInSpace(work.id).map((p) => p.id)).toEqual([chat.id])
+
+    const created = e.drainChanges()
+    expect(created.pins.map((p) => p.id).sort()).toEqual([mail.id, gh.id, chat.id].sort())
+
+    // Deleting a profile removes its pins cleanly
+    e.deleteSpace(work.id)
+    const deleted = e.drainChanges()
+    expect(deleted.deletedPinIds).toEqual([chat.id])
+    expect(e.pins.has(chat.id)).toBe(false)
+
+    // Removing a pin directly reports deletion
+    e.removePin(mail.id)
+    expect(e.drainChanges().deletedPinIds).toEqual([mail.id])
+  })
+})

@@ -48,6 +48,22 @@ export interface Folder {
   createdAt: number
 }
 
+/** An Arc-style pinned favorite tab at the top of a profile's sidebar. */
+export interface Pin {
+  id: string
+  spaceId: string
+  /** The home URL this pin resets back to. */
+  pinnedUrl: string
+  /** The current URL loaded in this pinned tab. */
+  url: string
+  title: string
+  customTitle: boolean
+  favicon: string | null
+  /** Position inside the profile's pin grid, lowest first. */
+  order: number
+  createdAt: number
+}
+
 export interface Trail {
   id: string
   spaceId: string
@@ -167,6 +183,14 @@ export type SettingsSection =
 export interface Snapshot {
   spaces: Space[]
   activeSpaceId: string
+  /** Pinned favorite tabs at the top of the active profile's sidebar, in display order. */
+  pins: Pin[]
+  /** Currently active pinned tab, or null when viewing a trail page. */
+  activePinId: string | null
+  livePinIds: string[]
+  loadingPinIds: string[]
+  audiblePinIds: string[]
+  mutedPinIds: string[]
   /** Sidebar Spaces (sections) of the active profile, in display order. */
   sections: Section[]
   /** Folders of the active space, in display order. */
@@ -242,6 +266,8 @@ export type UiCommand =
   | { type: 'rename-folder'; folderId: string }
   | { type: 'rename-section'; sectionId: string }
   | { type: 'pick-folder-icon'; folderId: string }
+  | { type: 'rename-pin'; pinId: string }
+  | { type: 'edit-pin-url'; pinId: string }
   | { type: 'edit-node'; nodeId: string }
   | { type: 'toggle-fold'; nodeId: string }
   | { type: 'closed'; label: string }
@@ -312,6 +338,20 @@ export interface CooperApi {
   deleteSection(sectionId: string): Promise<void>
   /** Opens the native right-click menu for a sidebar Space. */
   sectionMenu(sectionId: string): Promise<void>
+  /** Pinned favorite tabs at the top of the sidebar. */
+  pinNode(nodeId: string, opts?: { removeTrail?: boolean; beforePinId?: string | null }): Promise<void>
+  pinUrl(url: string, opts?: { title?: string; favicon?: string | null; beforePinId?: string | null }): Promise<void>
+  selectPin(pinId: string): Promise<void>
+  resetPin(pinId: string): Promise<void>
+  setPinUrl(pinId: string, input: string): Promise<void>
+  renamePin(pinId: string, title: string): Promise<void>
+  reloadPin(pinId: string): Promise<void>
+  unloadPin(pinId: string): Promise<void>
+  toggleMutePin(pinId: string): Promise<void>
+  unpin(pinId: string, asTrail?: boolean): Promise<void>
+  reorderPin(pinId: string, beforePinId: string | null): Promise<void>
+  movePin(pinId: string, spaceId: string): Promise<void>
+  pinMenu(pinId: string): Promise<void>
   /** Middle-click: unload the page (goes to the trail's top page if it is on screen). */
   unloadNode(nodeId: string): Promise<void>
   closeTrail(trailId: string): Promise<void>

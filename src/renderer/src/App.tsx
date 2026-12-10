@@ -15,14 +15,14 @@ import {
 } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Folder, PeekBackdrop, SearchHit, Section, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
+import type { Folder, PeekBackdrop, Pin, SearchHit, Section, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
 import { dateBucket } from '../../shared/dates'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
 import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
 import { FolderIconButton } from './IconPicker'
-import { FOLDER_DRAG_TYPE, SECTION_DRAG_TYPE, SpaceSlide, SpaceSwitcher, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
+import { FOLDER_DRAG_TYPE, PIN_DRAG_TYPE, SECTION_DRAG_TYPE, SpaceSlide, SpaceSwitcher, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 /** Must match main's PEEK_W / PEEK_MARGIN. */
 const PEEK_W = 260
@@ -41,6 +41,8 @@ type Editing =
   | { kind: 'rename'; trailId: string }
   | { kind: 'rename-folder'; folderId: string }
   | { kind: 'rename-section'; sectionId: string }
+  | { kind: 'rename-pin'; pinId: string }
+  | { kind: 'edit-pin-url'; pinId: string }
   | { kind: 'node'; nodeId: string }
 
 export function App() {
@@ -48,19 +50,27 @@ export function App() {
   const [editing, setEditing] = useState<Editing | null>(null)
   const [renamingSpace, setRenamingSpace] = useState<string | null>(null)
   const [dropOnList, setDropOnList] = useState(false)
+  const [draggingNodeActive, setDraggingNodeActive] = useState(false)
   // The sidebar edge mid-drag: its (rubber-banded) width, and whether letting go hides it.
   const [edgeDrag, setEdgeDrag] = useState<EdgeDrag | null>(null)
   // However a drag ends (dropped on a page, cancelled), the list hint goes.
   useEffect(() => {
+    const onStart = () => {
+      if (draggingNode) setDraggingNodeActive(true)
+    }
     const off = () => {
       setDropOnList(false)
+      setDraggingNodeActive(false)
       draggingNode = null
       draggingFolder = null
       draggingSection = null
+      draggingPin = null
     }
+    window.addEventListener('dragstart', onStart, false)
     window.addEventListener('dragend', off, true)
     window.addEventListener('drop', off, true)
     return () => {
+      window.removeEventListener('dragstart', onStart, false)
       window.removeEventListener('dragend', off, true)
       window.removeEventListener('drop', off, true)
     }
@@ -76,6 +86,7 @@ export function App() {
   const [menuNodeId, setMenuNodeId] = useState<string | null>(null)
   const [menuFolderId, setMenuFolderId] = useState<string | null>(null)
   const [menuSectionId, setMenuSectionId] = useState<string | null>(null)
+  const [menuPinId, setMenuPinId] = useState<string | null>(null)
   const [iconPickerFolderId, setIconPickerFolderId] = useState<string | null>(null)
   const contextMenuOpen = useRef(false)
 
@@ -134,6 +145,8 @@ export function App() {
       if (c.type === 'rename-trail') setEditing({ kind: 'rename', trailId: c.trailId })
       if (c.type === 'rename-folder') setEditing({ kind: 'rename-folder', folderId: c.folderId })
       if (c.type === 'rename-section') setEditing({ kind: 'rename-section', sectionId: c.sectionId })
+      if (c.type === 'rename-pin') setEditing({ kind: 'rename-pin', pinId: c.pinId })
+      if (c.type === 'edit-pin-url') setEditing({ kind: 'edit-pin-url', pinId: c.pinId })
       if (c.type === 'pick-folder-icon') setIconPickerFolderId(c.folderId)
       if (c.type === 'toggle-fold') toggleFold(c.nodeId)
       if (c.type === 'closed') setToast({ label: `Closed “${c.label || 'page'}”`, key: Date.now(), undo: true })
@@ -345,6 +358,14 @@ export function App() {
       contextMenuOpen.current = false
     })
   }
+  const openPinMenu = (pinId: string) => {
+    setMenuPinId(pinId)
+    contextMenuOpen.current = true
+    void api.pinMenu(pinId).finally(() => {
+      setMenuPinId((cur) => (cur === pinId ? null : cur))
+      contextMenuOpen.current = false
+    })
+  }
   const openTrailMenu = (target: Parameters<typeof api.trailMenu>[0]) => {
     contextMenuOpen.current = true
     void api.trailMenu(target).finally(() => {
@@ -477,19 +498,29 @@ export function App() {
         <div className="space-viewport" onWheel={onWheel}>
           <AnimatePresence initial={false} mode="popLayout" custom={dir}>
             <SpaceSlide key={activeSpace.id} spaceKey={activeSpace.id} dir={dir} snappy={s.prefs.snappySpaces}>
+              <PinnedBar
+                s={s}
+                editing={editing}
+                setEditing={setEditing}
+                menuPinId={menuPinId}
+                openPinMenu={openPinMenu}
+                showDropZone={draggingNodeActive}
+              />
               <nav
                 className="trails"
                 aria-label={`Trails in ${activeSpace.name}`}
                 data-drop={
                   dropOnList
-                    ? draggingSection || draggingFolder || draggingNode?.wholeTrail
-                      ? 'end'
-                      : 'new'
+                    ? draggingPin
+                      ? 'unpin'
+                      : draggingSection || draggingFolder || draggingNode?.wholeTrail
+                        ? 'end'
+                        : 'new'
                     : undefined
                 }
-                // Dropped below the trails: a space, folder or trail moves to the end, a page becomes the last trail.
+                // Dropped below the trails: a pin unpins into a trail, a space/folder/trail moves to the end, a page becomes the last trail.
                 onDragOver={(e) => {
-                  if (!draggingNode && !draggingFolder && !draggingSection) return
+                  if (!draggingNode && !draggingFolder && !draggingSection && !draggingPin) return
                   e.preventDefault()
                   e.dataTransfer.dropEffect = 'move'
                   setDropOnList(true)
@@ -499,9 +530,12 @@ export function App() {
                 }}
                 onDrop={(e) => {
                   setDropOnList(false)
-                  if (!draggingNode && !draggingFolder && !draggingSection) return
+                  if (!draggingNode && !draggingFolder && !draggingSection && !draggingPin) return
                   e.preventDefault()
-                  if (draggingSection) {
+                  if (draggingPin) {
+                    void api.unpin(draggingPin, true)
+                    draggingPin = null
+                  } else if (draggingSection) {
                     void api.placeSection(draggingSection, null)
                     draggingSection = null
                   } else if (draggingFolder) {
@@ -1511,6 +1545,215 @@ const NODE_DRAG_TYPE = 'application/x-cooper-node'
 let draggingNode: { id: string; trailId: string; branch: Set<string>; wholeTrail: boolean } | null = null
 let draggingFolder: string | null = null
 let draggingSection: string | null = null
+let draggingPin: string | null = null
+
+/** Arc-style Pinned Favorite tiles at the top of the sidebar (per profile). */
+function PinnedBar({
+  s,
+  editing,
+  setEditing,
+  menuPinId,
+  openPinMenu,
+  showDropZone
+}: {
+  s: Snapshot
+  editing: Editing | null
+  setEditing: (e: Editing | null) => void
+  menuPinId: string | null
+  openPinMenu: (pinId: string) => void
+  showDropZone: boolean
+}) {
+  const [dropOnBar, setDropOnBar] = useState(false)
+  const [dropPinId, setDropPinId] = useState<string | null>(null)
+  const editingPin =
+    editing && (editing.kind === 'edit-pin-url' || editing.kind === 'rename-pin')
+      ? s.pins.find((p) => p.id === editing.pinId) ?? null
+      : null
+
+  if (s.pins.length === 0 && !showDropZone) return null
+
+  return (
+    <div
+      className="pin-bar"
+      data-empty={s.pins.length === 0 || undefined}
+      data-drop={dropOnBar || undefined}
+      onDragOver={(e) => {
+        if (!draggingNode && !draggingPin) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+        setDropOnBar(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+          setDropOnBar(false)
+          setDropPinId(null)
+        }
+      }}
+      onDrop={(e) => {
+        setDropOnBar(false)
+        setDropPinId(null)
+        if (!draggingNode && !draggingPin) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (draggingPin) {
+          void api.reorderPin(draggingPin, null)
+          draggingPin = null
+        } else if (draggingNode) {
+          void api.pinNode(draggingNode.id, { removeTrail: draggingNode.wholeTrail, beforePinId: null })
+          draggingNode = null
+        }
+      }}
+    >
+      {s.pins.length > 0 ? (
+        <div
+          className="pin-grid"
+          data-many={s.pins.length >= 4 || undefined}
+          role="list"
+          aria-label="Pinned tabs"
+        >
+          {s.pins.map((pin) => {
+            const active = s.activePinId === pin.id && !s.downloadsOpen
+            const live = s.livePinIds.includes(pin.id)
+            const loading = s.loadingPinIds.includes(pin.id)
+            const sound = s.mutedPinIds.includes(pin.id)
+              ? 'muted'
+              : s.audiblePinIds.includes(pin.id)
+                ? 'playing'
+                : null
+            const away = pin.url !== pin.pinnedUrl
+            const label = pin.customTitle && pin.title ? pin.title : pageLabel(pin.title, pin.url || pin.pinnedUrl)
+            const host = siteLabel(pin.pinnedUrl)
+            return (
+              <div
+                key={pin.id}
+                role="listitem"
+                className="pin-tile"
+                draggable
+                data-active={active || undefined}
+                data-unloaded={!live && !active ? '' : undefined}
+                data-menu-open={menuPinId === pin.id || undefined}
+                data-drop={dropPinId === pin.id ? 'before' : undefined}
+                title={
+                  away
+                    ? `${label}${host ? ` · ${host}` : ''}\nDouble-click to return to pinned URL`
+                    : `${label}${host ? ` · ${host}` : ''}`
+                }
+                onClick={() => void api.selectPin(pin.id)}
+                onDoubleClick={() => {
+                  if (away) void api.resetPin(pin.id)
+                }}
+                onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+                onAuxClick={(e) => {
+                  if (e.button !== 1) return
+                  e.preventDefault()
+                  void api.unloadPin(pin.id)
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  openPinMenu(pin.id)
+                }}
+                onDragStart={(e) => {
+                  e.stopPropagation()
+                  draggingPin = pin.id
+                  e.dataTransfer.setData(PIN_DRAG_TYPE, pin.id)
+                  e.dataTransfer.effectAllowed = 'move'
+                }}
+                onDragEnd={() => {
+                  draggingPin = null
+                  setDropPinId(null)
+                }}
+                onDragOver={(e) => {
+                  if (!draggingPin && !draggingNode) return
+                  if (draggingPin === pin.id) return setDropPinId(null)
+                  e.preventDefault()
+                  e.stopPropagation()
+                  e.dataTransfer.dropEffect = 'move'
+                  setDropPinId(pin.id)
+                  setDropOnBar(false)
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropPinId(null)
+                }}
+                onDrop={(e) => {
+                  setDropPinId(null)
+                  setDropOnBar(false)
+                  e.preventDefault()
+                  e.stopPropagation()
+                  if (draggingPin) {
+                    void api.reorderPin(draggingPin, pin.id)
+                    draggingPin = null
+                  } else if (draggingNode) {
+                    void api.pinNode(draggingNode.id, { removeTrail: draggingNode.wholeTrail, beforePinId: pin.id })
+                    draggingNode = null
+                  }
+                }}
+              >
+                {loading && <span className="pin-loading" aria-hidden />}
+                <PinGlyph pin={pin} lettersOnly={s.prefs.trailIcons === 'letters'} />
+                {sound ? (
+                  <button
+                    className="pin-sound"
+                    aria-label={sound === 'muted' ? 'Unmute pinned tab' : 'Mute pinned tab'}
+                    title={sound === 'muted' ? 'Unmute' : 'Mute'}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      void api.toggleMutePin(pin.id)
+                    }}
+                  >
+                    {sound === 'muted' ? (
+                      <IconVolumeOff size={11} stroke={2} aria-hidden />
+                    ) : (
+                      <IconVolume size={11} stroke={2} aria-hidden />
+                    )}
+                  </button>
+                ) : (
+                  away && <span className="pin-away-dot" aria-hidden />
+                )}
+              </div>
+            )
+          })}
+        </div>
+      ) : (
+        <div className="pin-drop-empty">Drop here to pin</div>
+      )}
+
+      {editingPin && (editing?.kind === 'edit-pin-url' || editing?.kind === 'rename-pin') && (
+        <div className="pin-editor">
+          <span className="pin-editor-label">
+            {editing.kind === 'edit-pin-url' ? 'Pinned URL' : 'Pin name'}
+          </span>
+          <InlineInput
+            initial={editing.kind === 'edit-pin-url' ? editingPin.pinnedUrl : editingPin.title}
+            placeholder={editing.kind === 'edit-pin-url' ? 'https://…' : siteLabel(editingPin.pinnedUrl)}
+            onSubmit={(v) => {
+              const kind = editing.kind
+              setEditing(null)
+              if (kind === 'edit-pin-url') void api.setPinUrl(editingPin.id, v)
+              else void api.renamePin(editingPin.id, v)
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PinGlyph({ pin, lettersOnly }: { pin: Pin; lettersOnly: boolean }) {
+  const [broken, setBroken] = useState(false)
+  useEffect(() => setBroken(false), [pin.favicon])
+  const letter = (siteLabel(pin.pinnedUrl || pin.url) || '?').slice(0, 1).toUpperCase()
+  return (
+    <span className="pin-favicon" aria-hidden>
+      {!lettersOnly && pin.favicon && !broken ? (
+        <img src={pin.favicon} alt="" onError={() => setBroken(true)} />
+      ) : (
+        <span>{letter}</span>
+      )}
+    </span>
+  )
+}
 
 function branchOf(id: string, byParent: Map<string | null, TrailNode[]>): Set<string> {
   const out = new Set([id])
@@ -1537,7 +1780,7 @@ function NodeRow({
   const { s, editing, setEditing, openOverrides, toggleFold } = ctx
   const kids = byParent.get(node.id) ?? []
   const open = openOverrides.get(node.id) ?? !autoFold
-  const active = s.currentNodeId === node.id && !s.downloadsOpen
+  const active = s.currentNodeId === node.id && !s.downloadsOpen && !s.activePinId
   const live = s.liveNodeIds.includes(node.id)
   const loading = s.loadingNodeIds.includes(node.id)
   const sound = s.mutedNodeIds.includes(node.id) ? 'muted' : s.audibleNodeIds.includes(node.id) ? 'playing' : null
