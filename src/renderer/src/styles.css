@@ -343,6 +343,10 @@ button {
 .new-trail-btn .favicon-btn {
   color: inherit;
 }
+/* The downloads page's own trail: its icon reads like a favicon. */
+.downloads-trail-icon {
+  color: var(--text);
+}
 /* Its dot keeps the trails' spacing but isn't drawn. */
 .new-trail-btn .dot {
   visibility: hidden;

@@ -129,6 +129,8 @@ export interface Snapshot {
   sidebarWidth: number
   /** Sidebar is hidden but shown floating because the pointer is at the edge. */
   peeking: boolean
+  /** The downloads page is up, standing in for the page. */
+  downloadsOpen: boolean
   downloads: DownloadInfo[]
 }
 

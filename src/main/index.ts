@@ -174,6 +174,7 @@ function snapshot(): Snapshot {
     sidebarVisible,
     sidebarWidth: settings.sidebarWidth,
     peeking,
+    downloadsOpen,
     downloads: downloads.list()
   }
 }
@@ -687,6 +688,7 @@ function openDownloads(): void {
     downloadsOpen = true
     win.contentView.addChildView(downloadsView)
     layout()
+    changed()
   }
   downloadsView.webContents.focus()
   downloadsView.webContents.send('command', { type: 'downloads-open' } satisfies UiCommand)
@@ -696,6 +698,7 @@ function closeDownloads(refocus = true): void {
   if (!downloadsOpen) return
   downloadsOpen = false
   win.contentView.removeChildView(downloadsView)
+  changed()
   if (refocus) focusPage()
 }
 

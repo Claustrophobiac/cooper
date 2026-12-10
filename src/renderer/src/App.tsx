@@ -1,4 +1,4 @@
-import { IconArrowDown, IconChevronDown, IconLayoutSidebar, IconPlus, IconReload, IconSearch, IconVolume, IconVolumeOff, IconWorld, IconX } from '@tabler/icons-react'
+import { IconArrowDown, IconChevronDown, IconDownload, IconLayoutSidebar, IconPlus, IconReload, IconSearch, IconVolume, IconVolumeOff, IconWorld, IconX } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PeekBackdrop, SearchHit, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
@@ -325,6 +325,25 @@ export function App() {
                 }}
               >
                 <AnimatePresence initial={false}>
+                  {s.downloadsOpen && (
+                    // The downloads page, while it's up: a trail of its own, on top.
+                    <motion.div key="downloads" {...rowMotion} className="trail-wrap">
+                      <div className="trail">
+                        <div className="row node-row" data-active style={{ paddingLeft: 4 }} onClick={() => api.openDownloads()}>
+                          <span className="chevron" aria-hidden>
+                            <span className="dot" />
+                          </span>
+                          <span className="favicon-btn downloads-trail-icon" aria-hidden>
+                            <IconDownload size={15} stroke={1.75} />
+                          </span>
+                          <span className="node-text">
+                            <span className="node-title">Downloads</span>
+                          </span>
+                          <CloseButton label="Close downloads" onClose={() => api.closeDownloads()} />
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
                   {s.trails.map((trail) => (
                     <motion.div key={trail.id} {...rowMotion} className="trail-wrap">
                       <TrailRow
@@ -712,7 +731,7 @@ function NodeRow({
   const kids = byParent.get(node.id) ?? []
   // `folded` holds rows the person toggled away from their default.
   const open = folded.has(node.id) ? autoFold : !autoFold
-  const active = s.currentNodeId === node.id
+  const active = s.currentNodeId === node.id && !s.downloadsOpen
   const live = s.liveNodeIds.includes(node.id)
   const loading = s.loadingNodeIds.includes(node.id)
   const sound = s.mutedNodeIds.includes(node.id) ? 'muted' : s.audibleNodeIds.includes(node.id) ? 'playing' : null
