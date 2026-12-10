@@ -115,6 +115,7 @@ const api: CooperApi = {
   linkPeekForward: call('linkPeekForward'),
   linkPeekReload: call('linkPeekReload'),
   linkPeekCopy: call('linkPeekCopy'),
+  mediaControl: call('mediaControl'),
   ready: call('ready') as () => Promise<Snapshot>,
   onState(cb) {
     const fn = (_: unknown, s: Snapshot) => cb(s)

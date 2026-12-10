@@ -180,6 +180,35 @@ export type SettingsSection =
   | 'shortcuts'
   | 'about'
 
+export type MediaSourceKind = 'node' | 'pin'
+
+export type MediaControlAction = 'toggle' | 'prev' | 'next' | 'mute' | 'seek' | 'focus' | 'dismiss'
+
+export interface MediaSessionInfo {
+  /** Unique key: `node:<id>` or `pin:<id>`. */
+  id: string
+  kind: MediaSourceKind
+  targetId: string
+  spaceId: string
+  /** True when this media tab is the one currently shown in the window. */
+  isActiveTab: boolean
+  title: string
+  subtitle: string
+  artwork: string | null
+  favicon: string | null
+  url: string
+  playing: boolean
+  muted: boolean
+  hasVideo: boolean
+  currentTime: number
+  duration: number
+  playbackRate: number
+  updatedAt: number
+  canPrevious: boolean
+  canNext: boolean
+  lastPlayedAt: number
+}
+
 export interface Snapshot {
   spaces: Space[]
   activeSpaceId: string
@@ -242,6 +271,8 @@ export interface Snapshot {
   /** The downloads page is up, standing in for the page. */
   downloadsOpen: boolean
   downloads: DownloadInfo[]
+  /** Active or recently paused media playing in live tabs (nodes or pins), playing first. */
+  mediaSessions: MediaSessionInfo[]
 }
 
 export interface LinkPeekState {
@@ -443,6 +474,12 @@ export interface CooperApi {
   linkPeekForward(): Promise<void>
   linkPeekReload(): Promise<void>
   linkPeekCopy(): Promise<void>
+  // media player
+  mediaControl(
+    target: { kind: MediaSourceKind; targetId: string },
+    action: MediaControlAction,
+    value?: number
+  ): Promise<void>
   ready(): Promise<Snapshot>
   onState(cb: (s: Snapshot) => void): () => void
   onCommand(cb: (c: UiCommand) => void): () => void

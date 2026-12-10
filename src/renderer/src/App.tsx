@@ -22,6 +22,7 @@ import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
 import { FolderIconButton } from './IconPicker'
+import { MediaPlayer } from './MediaPlayer'
 import { FOLDER_DRAG_TYPE, PIN_DRAG_TYPE, SECTION_DRAG_TYPE, SpaceSlide, SpaceSwitcher, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 /** Must match main's PEEK_W / PEEK_MARGIN. */
@@ -449,10 +450,17 @@ export function App() {
       )}
       <div
         className="sidebar"
-        style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSProperties}
+        style={
+          {
+            width: sidebarW,
+            '--sidebar-w': `${sidebarW}px`,
+            '--media-rows': s.mediaSessions.length
+          } as React.CSSProperties
+        }
         data-collapsing={edgeDrag?.collapsing || undefined}
         data-hidden={!s.sidebarVisible || undefined}
         data-contents-hidden={contentsHidden || undefined}
+        data-media={s.mediaSessions.length > 0 || undefined}
       >
         {s.peeking && backdrop && (
           // The page behind the card, blurred: positioned in window space
@@ -647,6 +655,8 @@ export function App() {
             </SpaceSlide>
           </AnimatePresence>
         </div>
+
+        <MediaPlayer sessions={s.mediaSessions} />
 
         <footer className="spacebar">
           <DownloadsButton

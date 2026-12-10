@@ -1,4 +1,24 @@
-import { ipcRenderer } from 'electron'
+import { ipcRenderer, webFrame } from 'electron'
+
+// Non-intrusive main-world hook: captures MediaSession action handlers registered by sites
+// (YouTube, Spotify, SoundCloud, Apple Music…) so Cooper's sidebar media player can control them.
+void webFrame
+  .executeJavaScript(`(() => {
+    const KEY = '__cooperMediaHandlers';
+    if (window[KEY] || typeof MediaSession === 'undefined') return;
+    const map = Object.create(null);
+    Object.defineProperty(window, KEY, { value: map, configurable: false, enumerable: false });
+    const orig = MediaSession.prototype.setActionHandler;
+    if (typeof orig !== 'function') return;
+    MediaSession.prototype.setActionHandler = function(action, handler) {
+      if (typeof action === 'string') {
+        if (typeof handler === 'function') map[action] = handler;
+        else delete map[action];
+      }
+      return orig.call(this, action, handler);
+    };
+  })()`)
+  .catch(() => {})
 
 /**
  * Runs in every web page (isolated world). Tells Cooper when the person
@@ -69,6 +89,25 @@ window.addEventListener(
 window.addEventListener('blur', (e) => {
   if (document.activeElement?.tagName === 'IFRAME') ping(e)
 })
+
+// Report HTML <video> / <audio> lifecycle events (coalesced) so Cooper's sidebar media player stays live.
+let mediaPingTimer: ReturnType<typeof setTimeout> | null = null
+let pendingMediaEvent = ''
+const pingMedia = (e: Event) => {
+  const t = e.target
+  if (!(t instanceof HTMLMediaElement)) return
+  pendingMediaEvent = e.type === 'play' ? 'play' : pendingMediaEvent || e.type
+  if (mediaPingTimer) return
+  mediaPingTimer = setTimeout(() => {
+    const kind = pendingMediaEvent
+    pendingMediaEvent = ''
+    mediaPingTimer = null
+    ipcRenderer.send('cooper:media-event', kind)
+  }, 80)
+}
+for (const ev of ['play', 'pause', 'ended', 'loadedmetadata', 'durationchange', 'emptied'] as const) {
+  document.addEventListener(ev, pingMedia, true)
+}
 
 // Report scroll position (throttled) so an unloaded page can come back to it.
 let scrollTimer: ReturnType<typeof setTimeout> | null = null

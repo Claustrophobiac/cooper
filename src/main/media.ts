@@ -1,0 +1,852 @@
+import type { WebContents, WebFrameMain } from 'electron'
+import type { MediaControlAction, MediaSessionInfo, MediaSourceKind } from '../shared/types'
+import { siteLabel } from '../shared/url'
+
+export interface MediaTabContext {
+  spaceId: string
+  title: string
+  favicon: string | null
+  url: string
+  muted: boolean
+  isActiveTab: boolean
+}
+
+export interface RawProbeResult {
+  hasMedia: boolean
+  playing: boolean
+  /** True when playing media is unmuted (or MediaSession reports playing). */
+  unmutedPlaying: boolean
+  hasVideo: boolean
+  title: string | null
+  artist: string | null
+  album: string | null
+  artwork: string | null
+  currentTime: number
+  duration: number
+  playbackRate: number
+  canPrevious: boolean
+  canNext: boolean
+  /** True when the page has a real MediaSession title or playing state. */
+  hasMediaSession: boolean
+  /** True when the detected media element is just a tiny short SFX (< 3s). */
+  isShortClip: boolean
+}
+
+export interface TrackedMedia {
+  key: string
+  kind: MediaSourceKind
+  targetId: string
+  wc: WebContents
+  /** Optional subframe ID when media lives in an embedded iframe (e.g. YouTube embed). */
+  frameTreeNodeId: number | null
+  title: string | null
+  artist: string | null
+  album: string | null
+  artwork: string | null
+  playing: boolean
+  hasVideo: boolean
+  currentTime: number
+  duration: number
+  playbackRate: number
+  updatedAt: number
+  canPrevious: boolean
+  canNext: boolean
+  lastPlayedAt: number
+  dismissed: boolean
+  dismissedTrackKey: string | null
+}
+
+export function mediaKey(kind: MediaSourceKind, targetId: string): string {
+  return `${kind}:${targetId}`
+}
+
+/** Extract a YouTube video thumbnail URL from a watch/shorts/live/embed/youtu.be URL. */
+export function youtubeThumbnail(url: string): string | null {
+  try {
+    const u = new URL(url)
+    const host = u.hostname.replace(/^www\./, '').toLowerCase()
+    let id: string | null = null
+    if (host === 'youtu.be') {
+      id = u.pathname.split('/').filter(Boolean)[0] ?? null
+    } else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+      if (u.pathname === '/watch') id = u.searchParams.get('v')
+      else {
+        const m = /^\/(?:shorts|live|embed)\/([^/?#]+)/.exec(u.pathname)
+        if (m) id = m[1]
+      }
+    }
+    if (id && /^[a-zA-Z0-9_-]{11}$/.test(id)) {
+      return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+    }
+  } catch {
+    /* invalid URL */
+  }
+  return null
+}
+
+/** Clean noisy suffixes/badges when falling back to a page's tab title. */
+export function cleanFallbackTitle(title: string, url: string): string {
+  let t = title.trim()
+  if (!t) return siteLabel(url) || url
+  // Strip leading unread count or play glyph, e.g. "(2) Song - YouTube" or "▶ Song".
+  t = t.replace(/^\(\d+\)\s+/, '').replace(/^[▶►▷⏸●•]\s*/, '')
+  // Strip common site suffixes when there is a real title before them.
+  t = t.replace(/\s+[-–—|·•]\s+(?:YouTube Music|YouTube|Spotify|SoundCloud|Twitch|Vimeo|Apple Music|Bandcamp)$/i, '')
+  return t.trim() || title.trim()
+}
+
+/** Choose the sharpest mid-sized artwork URL from MediaMetadata.artwork. */
+export function pickBestArtwork(
+  list: ReadonlyArray<{ src?: string; sizes?: string }> | null | undefined,
+  baseUrl?: string
+): string | null {
+  if (!Array.isArray(list) || list.length === 0) return null
+  let best: string | null = null
+  let bestScore = -1
+  for (const item of list) {
+    if (!item || typeof item.src !== 'string' || !item.src.trim()) continue
+    let w = 0
+    if (typeof item.sizes === 'string') {
+      const m = /(\d+)x(\d+)/i.exec(item.sizes)
+      if (m) w = Math.max(Number(m[1]), Number(m[2]))
+    }
+    const score =
+      w === 0
+        ? 100
+        : w >= 160 && w <= 512
+          ? 1000 + w
+          : w > 512
+            ? 900 - Math.min(400, (w - 512) / 10)
+            : w
+    if (score > bestScore) {
+      bestScore = score
+      best = item.src.trim()
+    }
+  }
+  if (!best) return null
+  if (baseUrl) {
+    try {
+      return new URL(best, baseUrl).href
+    } catch {
+      return best
+    }
+  }
+  return best
+}
+
+/**
+ * Main-world probe: inspects MediaSession metadata, captured action handlers,
+ * HTML <video>/<audio> elements (including open Shadow DOMs), and fallback
+ * video frames / posters / og:image.
+ */
+const PROBE_MEDIA_JS = `(() => {
+  const PREV_SELS = [
+    '.ytp-prev-button',
+    'ytmusic-player-bar .previous-button',
+    'button[data-testid="control-button-skip-back"]',
+    '.skipControl__previous',
+    '.prevbutton'
+  ];
+  const NEXT_SELS = [
+    '.ytp-next-button',
+    'ytmusic-player-bar .next-button',
+    'button[data-testid="control-button-skip-forward"]',
+    '.skipControl__next',
+    '.nextbutton'
+  ];
+  const isActionable = (el) => {
+    if (!el) return false;
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  const hasVisibleControl = (sels) => sels.some((s) => isActionable(document.querySelector(s)));
+
+  const collectMedia = (root, depth, out) => {
+    if (!root || depth > 4) return;
+    try {
+      const els = root.querySelectorAll('video, audio');
+      for (const el of els) out.push(el);
+      const all = root.querySelectorAll('*');
+      for (const node of all) {
+        if (node.shadowRoot) collectMedia(node.shadowRoot, depth + 1, out);
+      }
+    } catch {}
+  };
+
+  const mediaEls = [];
+  collectMedia(document, 0, mediaEls);
+
+  const scoreEl = (el) => {
+    const playing = !el.paused && !el.ended && el.readyState >= 2;
+    const unmuted = !el.muted && el.volume > 0;
+    const isVideo = el.tagName === 'VIDEO' && el.videoWidth > 0 && el.videoHeight > 0;
+    const dur = Number.isFinite(el.duration) ? el.duration : 0;
+    const live = el.duration === Infinity;
+    const loaded = el.readyState >= 1 && (el.currentTime > 0 || dur > 0 || live);
+    let score = 0;
+    if (playing) score += 1000;
+    if (playing && unmuted) score += 500;
+    if (loaded) score += 100;
+    if (isVideo) score += 80;
+    if (live || dur >= 3) score += 50;
+    if (el.currentTime > 0) score += 20;
+    return score;
+  };
+
+  let primary = null;
+  let primaryScore = -1;
+  let anyPlaying = false;
+  let anyUnmutedPlaying = false;
+  for (const el of mediaEls) {
+    const playing = !el.paused && !el.ended && el.readyState >= 2;
+    if (playing) {
+      anyPlaying = true;
+      if (!el.muted && el.volume > 0) anyUnmutedPlaying = true;
+    }
+    const sc = scoreEl(el);
+    if (sc > primaryScore) {
+      primaryScore = sc;
+      primary = el;
+    }
+  }
+
+  const ms = navigator.mediaSession;
+  const md = ms && ms.metadata ? ms.metadata : null;
+  const handlers = window.__cooperMediaHandlers || Object.create(null);
+
+  const pickArt = (list) => {
+    if (!Array.isArray(list) || !list.length) return null;
+    let best = null;
+    let bestScore = -1;
+    for (const item of list) {
+      if (!item || typeof item.src !== 'string' || !item.src.trim()) continue;
+      let w = 0;
+      if (typeof item.sizes === 'string') {
+        const m = /(\\d+)x(\\d+)/i.exec(item.sizes);
+        if (m) w = Math.max(+m[1], +m[2]);
+      }
+      const s = w === 0 ? 100 : w >= 160 && w <= 512 ? 1000 + w : w > 512 ? 900 - Math.min(400, (w - 512) / 10) : w;
+      if (s > bestScore) {
+        bestScore = s;
+        best = item.src.trim();
+      }
+    }
+    if (!best) return null;
+    try { return new URL(best, location.href).href; } catch { return best; }
+  };
+
+  let artwork = md ? pickArt(md.artwork) : null;
+  const hasVideo = !!(primary && primary.tagName === 'VIDEO' && primary.videoWidth > 0 && primary.videoHeight > 0);
+
+  if (!artwork && primary && primary.tagName === 'VIDEO' && primary.videoWidth > 0 && primary.videoHeight > 0 && primary.readyState >= 2) {
+    try {
+      const w = 160;
+      const h = Math.max(60, Math.min(160, Math.round((primary.videoHeight / primary.videoWidth) * w)));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(primary, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        if (dataUrl && dataUrl.length > 200) artwork = dataUrl;
+      }
+    } catch {}
+  }
+
+  if (!artwork && primary && primary.tagName === 'VIDEO' && primary.poster) {
+    try { artwork = new URL(primary.poster, location.href).href; } catch { artwork = primary.poster; }
+  }
+
+  if (!artwork && (anyPlaying || (md && md.title))) {
+    const metaImg = document.querySelector('meta[property="og:image"], meta[name="twitter:image"]');
+    const content = metaImg && metaImg.getAttribute('content');
+    if (content) {
+      try { artwork = new URL(content, location.href).href; } catch { artwork = content; }
+    }
+  }
+
+  const msPlaying = ms && ms.playbackState === 'playing';
+  const playing = anyPlaying || msPlaying;
+  const unmutedPlaying = anyUnmutedPlaying || (msPlaying && !anyPlaying);
+  const rawDur = primary ? primary.duration : 0;
+  const duration = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 0;
+  const currentTime = primary && Number.isFinite(primary.currentTime) ? primary.currentTime : 0;
+  const playbackRate = primary && Number.isFinite(primary.playbackRate) && primary.playbackRate > 0 ? primary.playbackRate : 1;
+  const isShortClip = !!(primary && Number.isFinite(rawDur) && rawDur > 0 && rawDur < 3 && !(md && md.title));
+  const hasMedia = !!primary && (playing || primary.readyState >= 1) || !!(md && md.title);
+
+  return {
+    hasMedia,
+    playing,
+    unmutedPlaying,
+    hasVideo,
+    title: md && typeof md.title === 'string' && md.title.trim() ? md.title.trim() : null,
+    artist: md && typeof md.artist === 'string' && md.artist.trim() ? md.artist.trim() : null,
+    album: md && typeof md.album === 'string' && md.album.trim() ? md.album.trim() : null,
+    artwork,
+    currentTime,
+    duration,
+    playbackRate,
+    canPrevious: typeof handlers.previoustrack === 'function' || hasVisibleControl(PREV_SELS),
+    canNext: typeof handlers.nexttrack === 'function' || hasVisibleControl(NEXT_SELS),
+    hasMediaSession: !!(md && md.title),
+    isShortClip
+  };
+})()`
+
+function buildControlJs(action: 'toggle' | 'prev' | 'next' | 'seek', value?: number): string {
+  const arg = JSON.stringify({ action, value: typeof value === 'number' && Number.isFinite(value) ? value : null })
+  return `((cmd) => {
+    const PREV_SELS = [
+      '.ytp-prev-button',
+      'ytmusic-player-bar .previous-button',
+      'button[data-testid="control-button-skip-back"]',
+      '.skipControl__previous',
+      '.prevbutton'
+    ];
+    const NEXT_SELS = [
+      '.ytp-next-button',
+      'ytmusic-player-bar .next-button',
+      'button[data-testid="control-button-skip-forward"]',
+      '.skipControl__next',
+      '.nextbutton'
+    ];
+    const PLAY_SELS = [
+      '.ytp-play-button',
+      'ytmusic-player-bar #play-pause-button',
+      'button[data-testid="control-button-playpause"]',
+      '.playControl'
+    ];
+    const findVisible = (sels) => {
+      for (const s of sels) {
+        const el = document.querySelector(s);
+        if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return el;
+      }
+      return null;
+    };
+    const collectMedia = (root, depth, out) => {
+      if (!root || depth > 4) return;
+      try {
+        for (const el of root.querySelectorAll('video, audio')) out.push(el);
+        for (const node of root.querySelectorAll('*')) {
+          if (node.shadowRoot) collectMedia(node.shadowRoot, depth + 1, out);
+        }
+      } catch {}
+    };
+    const mediaEls = [];
+    collectMedia(document, 0, mediaEls);
+    const playingEls = mediaEls.filter((el) => !el.paused && !el.ended && el.readyState >= 2);
+    const primary = playingEls[0] || mediaEls.find((el) => el.readyState >= 1 && (el.currentTime > 0 || el.duration > 0)) || mediaEls[0] || null;
+    const handlers = window.__cooperMediaHandlers || Object.create(null);
+    const ms = navigator.mediaSession;
+
+    if (cmd.action === 'toggle') {
+      const isPlaying = playingEls.length > 0 || (ms && ms.playbackState === 'playing');
+      if (isPlaying) {
+        if (typeof handlers.pause === 'function') {
+          try { handlers.pause({ action: 'pause' }); } catch {}
+        }
+        // Ensure every playing HTML media element actually pauses (in case handler was a no-op or absent).
+        for (const el of playingEls) {
+          if (!el.paused) {
+            try { el.pause(); } catch {}
+          }
+        }
+        if (playingEls.length === 0 && typeof handlers.pause !== 'function') {
+          const btn = findVisible(PLAY_SELS);
+          if (btn) btn.click();
+        }
+        return true;
+      } else {
+        if (typeof handlers.play === 'function') {
+          try { handlers.play({ action: 'play' }); } catch {}
+        }
+        if (primary && primary.paused) {
+          try { void primary.play(); } catch {}
+        } else if (!primary && typeof handlers.play !== 'function') {
+          const btn = findVisible(PLAY_SELS);
+          if (btn) btn.click();
+        }
+        return true;
+      }
+    }
+
+    if (cmd.action === 'prev') {
+      if (typeof handlers.previoustrack === 'function') {
+        try { handlers.previoustrack({ action: 'previoustrack' }); return true; } catch {}
+      }
+      const btn = findVisible(PREV_SELS);
+      if (btn) { btn.click(); return true; }
+      if (primary && Number.isFinite(primary.duration) && primary.duration > 0) {
+        primary.currentTime = Math.max(0, primary.currentTime - 10);
+        return true;
+      }
+      return false;
+    }
+
+    if (cmd.action === 'next') {
+      if (typeof handlers.nexttrack === 'function') {
+        try { handlers.nexttrack({ action: 'nexttrack' }); return true; } catch {}
+      }
+      const btn = findVisible(NEXT_SELS);
+      if (btn) { btn.click(); return true; }
+      if (primary && Number.isFinite(primary.duration) && primary.duration > 0) {
+        primary.currentTime = Math.min(primary.duration, primary.currentTime + 10);
+        return true;
+      }
+      return false;
+    }
+
+    if (cmd.action === 'seek' && typeof cmd.value === 'number') {
+      const target = Math.max(0, cmd.value);
+      if (typeof handlers.seekto === 'function') {
+        try { handlers.seekto({ action: 'seekto', seekTime: target, fastSeek: false }); } catch {}
+      }
+      if (primary && Number.isFinite(primary.duration) && primary.duration > 0) {
+        primary.currentTime = Math.max(0, Math.min(primary.duration, target));
+        return true;
+      }
+      return typeof handlers.seekto === 'function';
+    }
+
+    return false;
+  })(${arg})`
+}
+
+/** Decide whether a freshly probed tab should appear in the sidebar media player. */
+export function shouldTrackMedia(
+  probe: RawProbeResult,
+  opts: { audible: boolean; alreadyTracked: boolean }
+): boolean {
+  if (opts.alreadyTracked) {
+    // Keep tracked sessions alive while media exists on the page or audio is active.
+    return probe.hasMedia || opts.audible
+  }
+  if (probe.isShortClip && !opts.audible && !probe.hasMediaSession) return false
+  if (opts.audible) return true
+  if (probe.hasMediaSession && probe.playing) return true
+  if (probe.unmutedPlaying && !probe.isShortClip) return true
+  return false
+}
+
+/** Sort sessions so actively playing tabs always come first, newest first. */
+export function sortMediaSessions(sessions: MediaSessionInfo[]): MediaSessionInfo[] {
+  return [...sessions].sort((a, b) => {
+    if (a.playing !== b.playing) return a.playing ? -1 : 1
+    return b.lastPlayedAt - a.lastPlayedAt
+  })
+}
+
+export class MediaTracker {
+  private sessions = new Map<string, TrackedMedia>()
+  private probing = new Set<string>()
+  private pollTimer: ReturnType<typeof setInterval> | null = null
+  private onChanged: () => void
+
+  constructor(onChanged: () => void) {
+    this.onChanged = onChanged
+  }
+
+  /** True if this tab currently has an active (non-dismissed) or playing media session. */
+  isActive(kind: MediaSourceKind, targetId: string): boolean {
+    const s = this.sessions.get(mediaKey(kind, targetId))
+    return !!s && (!s.dismissed || s.playing)
+  }
+
+  onAudioState(kind: MediaSourceKind, targetId: string, wc: WebContents, audible: boolean): void {
+    const key = mediaKey(kind, targetId)
+    const existing = this.sessions.get(key)
+    if (audible) {
+      // Create an immediate lightweight entry so UI reacts before JS probe finishes.
+      if (!existing) {
+        const now = Date.now()
+        this.sessions.set(key, {
+          key,
+          kind,
+          targetId,
+          wc,
+          frameTreeNodeId: null,
+          title: null,
+          artist: null,
+          album: null,
+          artwork: null,
+          playing: true,
+          hasVideo: false,
+          currentTime: 0,
+          duration: 0,
+          playbackRate: 1,
+          updatedAt: now,
+          canPrevious: false,
+          canNext: false,
+          lastPlayedAt: now,
+          dismissed: false,
+          dismissedTrackKey: null
+        })
+        this.syncPollTimer()
+        this.onChanged()
+      } else {
+        existing.wc = wc
+        if (!existing.playing) {
+          existing.playing = true
+          existing.lastPlayedAt = Date.now()
+          existing.dismissed = false
+          existing.dismissedTrackKey = null
+          this.syncPollTimer()
+          this.onChanged()
+        }
+      }
+      void this.probe(kind, targetId, wc, 'playing')
+      // Sites like YouTube/Spotify often update MediaSession metadata a beat after audio starts.
+      setTimeout(() => !wc.isDestroyed() && void this.probe(kind, targetId, wc), 450)
+    } else if (existing) {
+      void this.probe(kind, targetId, wc, 'paused')
+    }
+  }
+
+  onMediaStarted(kind: MediaSourceKind, targetId: string, wc: WebContents): void {
+    void this.probe(kind, targetId, wc, 'playing')
+    setTimeout(() => !wc.isDestroyed() && void this.probe(kind, targetId, wc), 450)
+  }
+
+  onMediaPaused(kind: MediaSourceKind, targetId: string, wc: WebContents): void {
+    const key = mediaKey(kind, targetId)
+    if (!this.sessions.has(key)) return
+    void this.probe(kind, targetId, wc, 'paused')
+  }
+
+  onMediaEvent(kind: MediaSourceKind, targetId: string, wc: WebContents, eventType?: string): void {
+    const key = mediaKey(kind, targetId)
+    if (eventType === 'play') {
+      void this.probe(kind, targetId, wc, 'playing')
+      setTimeout(() => !wc.isDestroyed() && void this.probe(kind, targetId, wc), 450)
+      return
+    }
+    if (this.sessions.has(key) || eventType === 'loadedmetadata') {
+      void this.probe(kind, targetId, wc)
+    }
+  }
+
+  /** Clear media state when a tab navigates to a new document. */
+  onNavigated(kind: MediaSourceKind, targetId: string): void {
+    this.remove(kind, targetId)
+  }
+
+  /** Transfer media state when a trail node's WebContents is rekeyed to another node. */
+  rekeyNode(fromId: string, toId: string): void {
+    const fromKey = mediaKey('node', fromId)
+    const entry = this.sessions.get(fromKey)
+    if (!entry) return
+    const toKey = mediaKey('node', toId)
+    this.sessions.delete(fromKey)
+    entry.key = toKey
+    entry.targetId = toId
+    this.sessions.set(toKey, entry)
+    this.onChanged()
+  }
+
+  remove(kind: MediaSourceKind, targetId: string): void {
+    const key = mediaKey(kind, targetId)
+    if (!this.sessions.delete(key)) return
+    this.syncPollTimer()
+    this.onChanged()
+  }
+
+  dismiss(kind: MediaSourceKind, targetId: string): void {
+    const key = mediaKey(kind, targetId)
+    const entry = this.sessions.get(key)
+    if (!entry) return
+    if (!entry.playing) {
+      this.sessions.delete(key)
+    } else {
+      entry.dismissed = true
+      entry.dismissedTrackKey = this.trackSignature(entry)
+    }
+    this.syncPollTimer()
+    this.onChanged()
+  }
+
+  async control(
+    kind: MediaSourceKind,
+    targetId: string,
+    wc: WebContents,
+    action: Exclude<MediaControlAction, 'mute' | 'focus' | 'dismiss'>,
+    value?: number
+  ): Promise<void> {
+    if (wc.isDestroyed()) return
+    const key = mediaKey(kind, targetId)
+    const entry = this.sessions.get(key)
+    const frame = this.resolveTargetFrame(wc, entry?.frameTreeNodeId ?? null)
+    const js = buildControlJs(action, value)
+    try {
+      const ok = await frame.executeJavaScript(js, true)
+      if (!ok && frame === wc.mainFrame) {
+        // Fallback: try subframes (e.g. embedded YouTube/Vimeo player).
+        for (const sub of this.subframes(wc)) {
+          try {
+            if (await sub.executeJavaScript(js, true)) {
+              if (entry) entry.frameTreeNodeId = sub.frameTreeNodeId
+              break
+            }
+          } catch {
+            /* frame gone */
+          }
+        }
+      }
+    } catch {
+      /* page navigating or destroyed */
+    }
+    // Optimistically update seek / toggle so controls feel instantaneous, then re-probe.
+    if (entry) {
+      if (action === 'toggle') {
+        entry.playing = !entry.playing
+        entry.updatedAt = Date.now()
+        if (entry.playing) entry.lastPlayedAt = entry.updatedAt
+        this.syncPollTimer()
+        this.onChanged()
+      } else if (action === 'seek' && typeof value === 'number' && Number.isFinite(value)) {
+        entry.currentTime = Math.max(0, entry.duration ? Math.min(entry.duration, value) : value)
+        entry.updatedAt = Date.now()
+        this.onChanged()
+      }
+    }
+    setTimeout(() => !wc.isDestroyed() && void this.probe(kind, targetId, wc), 120)
+    setTimeout(() => !wc.isDestroyed() && void this.probe(kind, targetId, wc), 500)
+  }
+
+  list(resolve: (kind: MediaSourceKind, targetId: string) => MediaTabContext | null): MediaSessionInfo[] {
+    const out: MediaSessionInfo[] = []
+    for (const entry of this.sessions.values()) {
+      if (entry.dismissed) continue
+      if (entry.wc.isDestroyed()) {
+        this.sessions.delete(entry.key)
+        continue
+      }
+      const tab = resolve(entry.kind, entry.targetId)
+      if (!tab) {
+        this.sessions.delete(entry.key)
+        continue
+      }
+      const title = entry.title || cleanFallbackTitle(tab.title, tab.url)
+      const subtitle = entry.artist || entry.album || siteLabel(tab.url) || ''
+      const artwork = entry.artwork || youtubeThumbnail(tab.url)
+      out.push({
+        id: entry.key,
+        kind: entry.kind,
+        targetId: entry.targetId,
+        spaceId: tab.spaceId,
+        isActiveTab: tab.isActiveTab,
+        title,
+        subtitle,
+        artwork,
+        favicon: tab.favicon,
+        url: tab.url,
+        playing: entry.playing,
+        muted: tab.muted,
+        hasVideo: entry.hasVideo,
+        currentTime: entry.currentTime,
+        duration: entry.duration,
+        playbackRate: entry.playbackRate,
+        updatedAt: entry.updatedAt,
+        canPrevious: entry.canPrevious,
+        canNext: entry.canNext,
+        lastPlayedAt: entry.lastPlayedAt
+      })
+    }
+    return sortMediaSessions(out)
+  }
+
+  dispose(): void {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer)
+      this.pollTimer = null
+    }
+    this.sessions.clear()
+  }
+
+  private trackSignature(entry: Pick<TrackedMedia, 'title' | 'artist' | 'artwork'>): string {
+    return `${entry.title ?? ''}|${entry.artist ?? ''}|${entry.artwork ?? ''}`
+  }
+
+  private subframes(wc: WebContents): WebFrameMain[] {
+    try {
+      const main = wc.mainFrame
+      return main.framesInSubtree.filter((f) => f !== main && !f.isDestroyed()).slice(0, 12)
+    } catch {
+      return []
+    }
+  }
+
+  private resolveTargetFrame(wc: WebContents, frameTreeNodeId: number | null): WebFrameMain {
+    if (frameTreeNodeId !== null) {
+      try {
+        const hit = wc.mainFrame.framesInSubtree.find((f) => f.frameTreeNodeId === frameTreeNodeId && !f.isDestroyed())
+        if (hit) return hit
+      } catch {
+        /* ignore */
+      }
+    }
+    return wc.mainFrame
+  }
+
+  private async probeFrame(frame: WebFrameMain): Promise<RawProbeResult | null> {
+    if (frame.isDestroyed()) return null
+    try {
+      const res = (await frame.executeJavaScript(PROBE_MEDIA_JS, false)) as RawProbeResult | null
+      return res && typeof res === 'object' ? res : null
+    } catch {
+      return null
+    }
+  }
+
+  async probe(
+    kind: MediaSourceKind,
+    targetId: string,
+    wc: WebContents,
+    hint?: 'playing' | 'paused'
+  ): Promise<void> {
+    if (wc.isDestroyed()) return
+    const key = mediaKey(kind, targetId)
+    if (this.probing.has(key)) return
+    this.probing.add(key)
+    try {
+      const existing = this.sessions.get(key)
+      const audible = wc.isCurrentlyAudible()
+      let chosenFrameId: number | null = existing?.frameTreeNodeId ?? null
+      let result: RawProbeResult | null = null
+
+      // If we previously found media in a subframe, check it first.
+      if (chosenFrameId !== null) {
+        const sub = this.resolveTargetFrame(wc, chosenFrameId)
+        if (sub !== wc.mainFrame) {
+          result = await this.probeFrame(sub)
+          if (!result || (!result.hasMedia && !result.playing)) {
+            chosenFrameId = null
+            result = null
+          }
+        } else {
+          chosenFrameId = null
+        }
+      }
+
+      if (!result) {
+        result = await this.probeFrame(wc.mainFrame)
+      }
+
+      // If main frame has no playing media, check subframes when audio/playback is active.
+      if ((!result || (!result.hasMedia && !result.playing)) && (audible || hint === 'playing' || existing)) {
+        for (const sub of this.subframes(wc)) {
+          const subRes = await this.probeFrame(sub)
+          if (subRes && (subRes.playing || subRes.hasMedia)) {
+            result = subRes
+            chosenFrameId = sub.frameTreeNodeId
+            break
+          }
+        }
+      }
+
+      if (wc.isDestroyed()) return
+      if (!result) {
+        if (existing && !audible) {
+          this.sessions.delete(key)
+          this.syncPollTimer()
+          this.onChanged()
+        }
+        return
+      }
+
+      const keep = shouldTrackMedia(result, { audible, alreadyTracked: !!existing })
+      if (!keep) {
+        if (existing) {
+          this.sessions.delete(key)
+          this.syncPollTimer()
+          this.onChanged()
+        }
+        return
+      }
+
+      const now = Date.now()
+      // When HTML media or MediaSession is present, trust its real playback state:
+      // Chromium keeps `isCurrentlyAudible()` true for ~1.5s after pausing to prevent flicker.
+      const playing = result.hasMedia ? result.playing : audible
+      const prevPlaying = existing?.playing ?? false
+      const next: TrackedMedia = {
+        key,
+        kind,
+        targetId,
+        wc,
+        frameTreeNodeId: chosenFrameId,
+        title: result.title,
+        artist: result.artist,
+        album: result.album,
+        artwork: result.artwork,
+        playing,
+        hasVideo: result.hasVideo,
+        currentTime: result.currentTime,
+        duration: result.duration,
+        playbackRate: result.playbackRate,
+        updatedAt: now,
+        canPrevious: result.canPrevious,
+        canNext: result.canNext,
+        lastPlayedAt: playing ? now : (existing?.lastPlayedAt ?? now),
+        dismissed: existing?.dismissed ?? false,
+        dismissedTrackKey: existing?.dismissedTrackKey ?? null
+      }
+
+      // Un-dismiss if playback resumed from paused or switched to a new track while playing.
+      if (next.dismissed && playing) {
+        const sig = this.trackSignature(next)
+        if (!prevPlaying || (next.dismissedTrackKey && sig !== next.dismissedTrackKey)) {
+          next.dismissed = false
+          next.dismissedTrackKey = null
+        }
+      }
+
+      const meaningfulChange =
+        !existing ||
+        existing.playing !== next.playing ||
+        existing.title !== next.title ||
+        existing.artist !== next.artist ||
+        existing.album !== next.album ||
+        existing.artwork !== next.artwork ||
+        existing.hasVideo !== next.hasVideo ||
+        existing.canPrevious !== next.canPrevious ||
+        existing.canNext !== next.canNext ||
+        existing.dismissed !== next.dismissed ||
+        Math.abs(existing.duration - next.duration) >= 1 ||
+        Math.abs(existing.currentTime - next.currentTime) >= 1.5
+
+      this.sessions.set(key, next)
+      this.syncPollTimer()
+      if (meaningfulChange) this.onChanged()
+    } finally {
+      this.probing.delete(key)
+    }
+  }
+
+  private syncPollTimer(): void {
+    const anyPlaying = [...this.sessions.values()].some((s) => s.playing && !s.dismissed)
+    if (anyPlaying && !this.pollTimer) {
+      this.pollTimer = setInterval(() => {
+        for (const s of [...this.sessions.values()]) {
+          if (s.wc.isDestroyed()) {
+            this.sessions.delete(s.key)
+            continue
+          }
+          if (s.playing) void this.probe(s.kind, s.targetId, s.wc)
+        }
+        this.syncPollTimer()
+      }, 1500)
+    } else if (!anyPlaying && this.pollTimer) {
+      clearInterval(this.pollTimer)
+      this.pollTimer = null
+    }
+  }
+}

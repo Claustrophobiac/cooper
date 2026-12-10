@@ -23,6 +23,8 @@ import type {
   CloseMode,
   ItemRef,
   LinkPeekState,
+  MediaControlAction,
+  MediaSourceKind,
   PeekBackdrop,
   PlacePos,
   SectionSummary,
@@ -37,15 +39,16 @@ import { decideNavigation, isAuthUrl, siteOf } from './detour'
 import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
 import { Extensions } from './extensions'
+import { MediaTracker, type MediaTabContext } from './media'
 import { peekPage } from './peek'
 import { tween, type Tween } from './tween'
 import { searchNodes } from './search'
 import { Store } from './store'
 import { SPACE_HUES, TrailEngine, type TopRef } from './trails'
+import { chromeUserAgent } from './ua'
 
 const INSET = 4
 const TRAFFIC_LIGHTS = { x: 16, y: 16 }
-import { chromeUserAgent } from './ua'
 /** Chromium zoom levels are log base 1.2 of the factor; we step through these. */
 const ZOOM_STEPS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
 /** A navigation this soon after a real click/keypress counts as the person's. */
@@ -151,6 +154,36 @@ const pinLoading = new Set<string>()
 const pinAudible = new Set<string>()
 const pinMuted = new Set<string>()
 
+const media = new MediaTracker(changed)
+
+function resolveMediaTab(kind: MediaSourceKind, targetId: string): MediaTabContext | null {
+  if (kind === 'pin') {
+    const pin = engine.pins.get(targetId)
+    const view = pinViews.get(targetId)
+    if (!pin || !view || view.webContents.isDestroyed()) return null
+    return {
+      spaceId: pin.spaceId,
+      title: pin.customTitle && pin.title ? pin.title : pin.title,
+      favicon: pin.favicon,
+      url: pin.url || pin.pinnedUrl,
+      muted: pinMuted.has(targetId),
+      isActiveTab: !downloadsOpen && activePinId === targetId
+    }
+  }
+  const node = engine.node(targetId)
+  const trail = node && engine.trails.get(node.trailId)
+  const view = pages.get(targetId)
+  if (!node || !trail || !view || view.webContents.isDestroyed()) return null
+  return {
+    spaceId: trail.spaceId,
+    title: node.title,
+    favicon: node.favicon,
+    url: node.url,
+    muted: muted.has(targetId),
+    isActiveTab: !downloadsOpen && !activePinId && attached === targetId
+  }
+}
+
 function activeWebContents(): WebContents | undefined {
   const wc = activePinId ? pinViews.get(activePinId)?.webContents : attached ? pages.get(attached)?.webContents : undefined
   return wc && !wc.isDestroyed() ? wc : undefined
@@ -250,7 +283,8 @@ function snapshot(): Snapshot {
     },
     peeking,
     downloadsOpen,
-    downloads: downloads.list()
+    downloads: downloads.list(),
+    mediaSessions: media.list(resolveMediaTab)
   }
 }
 
@@ -485,6 +519,7 @@ function createPage(nodeId: string): WebContentsView {
     if (isMainFrame && !isSameDocument) meta.pendingGesture = Date.now() - meta.lastGesture < GESTURE_MS
   })
   wc.on('did-navigate', (_e, url) => {
+    media.onNavigated('node', meta.nodeId)
     applyZoom(wc, url)
     onNavigate(meta, url)
     bumpProgress(meta.nodeId, 0.45)
@@ -506,6 +541,9 @@ function createPage(nodeId: string): WebContentsView {
     // #hash and SPA route changes stay in the same node.
     if (!isMainFrame) return
     engine.updateNode(meta.nodeId, { url })
+    if (media.isActive('node', meta.nodeId)) {
+      setTimeout(() => !wc.isDestroyed() && void media.probe('node', meta.nodeId, wc), 350)
+    }
     changed()
   })
   wc.on('page-title-updated', (_e, title) => {
@@ -522,7 +560,14 @@ function createPage(nodeId: string): WebContentsView {
       audible.delete(meta.nodeId)
       evictWarm()
     }
+    media.onAudioState('node', meta.nodeId, wc, e.audible)
     changed()
+  })
+  wc.on('media-started-playing', () => {
+    media.onMediaStarted('node', meta.nodeId, wc)
+  })
+  wc.on('media-paused', () => {
+    media.onMediaPaused('node', meta.nodeId, wc)
   })
   wc.on('did-start-loading', () => {
     loading.add(meta.nodeId)
@@ -668,6 +713,7 @@ function rekey(from: string, to: string): void {
   if (loading.delete(from)) loading.add(to)
   if (audible.delete(from)) audible.add(to)
   if (muted.delete(from)) muted.add(to)
+  media.rekeyNode(from, to)
   const p = progress.get(from)
   if (p !== undefined) {
     progress.delete(from)
@@ -688,6 +734,7 @@ function destroyView(nodeId: string): void {
   progress.delete(nodeId)
   audible.delete(nodeId)
   muted.delete(nodeId)
+  media.remove('node', nodeId)
   if (attached === nodeId) {
     win.contentView.removeChildView(view)
     attached = null
@@ -712,6 +759,7 @@ function destroyPinView(pinId: string): void {
   pinLoading.delete(pinId)
   pinAudible.delete(pinId)
   pinMuted.delete(pinId)
+  media.remove('pin', pinId)
   if (activePinId === pinId) {
     win.contentView.removeChildView(view)
     activePinId = null
@@ -792,6 +840,7 @@ function ensurePinView(pinId: string): WebContentsView | null {
     changed()
   })
   wc.on('did-navigate', (_e, url) => {
+    media.onNavigated('pin', pinId)
     applyZoom(wc, url)
     engine.updatePin(pinId, { url })
     changed()
@@ -799,6 +848,9 @@ function ensurePinView(pinId: string): WebContentsView | null {
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
     if (!isMainFrame) return
     engine.updatePin(pinId, { url })
+    if (media.isActive('pin', pinId)) {
+      setTimeout(() => !wc.isDestroyed() && void media.probe('pin', pinId, wc), 350)
+    }
     changed()
   })
   wc.on('page-title-updated', (_e, title) => {
@@ -811,12 +863,20 @@ function ensurePinView(pinId: string): WebContentsView | null {
       changed()
     }
   })
+  wc.on('audio-state-changed', (e) => {
+    if (e.audible) pinAudible.add(pinId)
+    else pinAudible.delete(pinId)
+    media.onAudioState('pin', pinId, wc, e.audible)
+    changed()
+  })
   wc.on('media-started-playing', () => {
     pinAudible.add(pinId)
+    media.onMediaStarted('pin', pinId, wc)
     changed()
   })
   wc.on('media-paused', () => {
     pinAudible.delete(pinId)
+    media.onMediaPaused('pin', pinId, wc)
     changed()
   })
   wc.on('dom-ready', () => syncPageDark(wc))
@@ -892,7 +952,7 @@ function evictWarm(): void {
   let kept = 0
   for (const id of [...lru]) {
     if (id === attached) continue
-    if (settings.keepAudibleLoaded && audible.has(id)) continue
+    if (settings.keepAudibleLoaded && (audible.has(id) || media.isActive('node', id))) continue
     kept++
     if (kept > settings.warmPages) destroyView(id)
   }
@@ -1829,6 +1889,34 @@ const actions = {
     if (!linkPeekUrl) return
     clipboard.writeText(linkPeekUrl)
     command({ type: 'toast', label: 'Copied link' }, false)
+  },
+  async mediaControl(
+    target: { kind: MediaSourceKind; targetId: string },
+    action: MediaControlAction,
+    value?: number
+  ) {
+    if (!target || (target.kind !== 'node' && target.kind !== 'pin')) return
+    if (action === 'focus') {
+      if (target.kind === 'pin') showPin(target.targetId)
+      else actions.openResult(target.targetId, false)
+      return
+    }
+    if (action === 'mute') {
+      if (target.kind === 'pin') actions.toggleMutePin(target.targetId)
+      else actions.toggleMute(target.targetId)
+      return
+    }
+    if (action === 'dismiss') {
+      media.dismiss(target.kind, target.targetId)
+      evictWarm()
+      return
+    }
+    const wc =
+      target.kind === 'pin'
+        ? pinViews.get(target.targetId)?.webContents
+        : pages.get(target.targetId)?.webContents
+    if (!wc || wc.isDestroyed()) return
+    await media.control(target.kind, target.targetId, wc, action, value)
   },
   submitTrail(trailId: string, input: string, engineId?: SearchEngineId) {
     const url = resolveInput(input, engineId)
@@ -3037,6 +3125,17 @@ ipcMain.on('cooper:gesture', (e) => {
   if (pmeta) pmeta.lastGesture = Date.now()
 })
 
+ipcMain.on('cooper:media-event', (e, eventType: unknown) => {
+  const ev = typeof eventType === 'string' ? eventType : undefined
+  const meta = metaOf.get(e.sender)
+  if (meta) {
+    media.onMediaEvent('node', meta.nodeId, e.sender, ev)
+    return
+  }
+  const pmeta = pinMeta.get(e.sender)
+  if (pmeta) media.onMediaEvent('pin', pmeta.pinId, e.sender, ev)
+})
+
 ipcMain.on('cooper:peek-link', (e, url: unknown) => {
   if (typeof url !== 'string' || !url) return
   if (!settings.shiftClickPeek) {
@@ -3209,6 +3308,8 @@ function buildMenu(): void {
 
 // ── app lifecycle ────────────────────────────────────────────
 
+app.userAgentFallback = chromeUserAgent(app.userAgentFallback)
+
 const pendingUrls: string[] = []
 app.on('open-url', (e, url) => {
   // Links from outside (Slack, Mail…) always start a new trail.
@@ -3308,8 +3409,6 @@ app.whenReady().then(() => {
     if (i.key === 'Meta') setCmdHeld(i.type !== 'keyUp')
     if (i.key === 'Shift') setShiftHeld(i.type !== 'keyUp')
     if (handleFullscreenEsc(i)) e.preventDefault()
-app.userAgentFallback = chromeUserAgent(app.userAgentFallback)
-
   })
   win.on('leave-full-screen', () => (lastFullscreenEsc = 0))
   // A ⌘/⇧ let go of elsewhere never comes back up here.
@@ -3400,6 +3499,7 @@ app.on('before-quit', (e) => {
     return
   }
   if (!engine || storeClosed) return
+  media.dispose()
   if (saveTimer) clearTimeout(saveTimer)
   engine.revertAllDetours()
   flush()

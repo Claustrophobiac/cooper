@@ -1,0 +1,236 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { WebContents } from 'electron'
+import type { MediaSessionInfo } from '../shared/types'
+import {
+  MediaTracker,
+  cleanFallbackTitle,
+  pickBestArtwork,
+  shouldTrackMedia,
+  sortMediaSessions,
+  youtubeThumbnail,
+  type RawProbeResult
+} from './media'
+
+function baseProbe(overrides: Partial<RawProbeResult> = {}): RawProbeResult {
+  return {
+    hasMedia: false,
+    playing: false,
+    unmutedPlaying: false,
+    hasVideo: false,
+    title: null,
+    artist: null,
+    album: null,
+    artwork: null,
+    currentTime: 0,
+    duration: 0,
+    playbackRate: 1,
+    canPrevious: false,
+    canNext: false,
+    hasMediaSession: false,
+    isShortClip: false,
+    ...overrides
+  }
+}
+
+function mockWebContents(probeResult: RawProbeResult | null, audible = false): WebContents {
+  const mainFrame = {
+    frameTreeNodeId: 1,
+    isDestroyed: () => false,
+    executeJavaScript: vi.fn(async () => probeResult),
+    framesInSubtree: [] as unknown[]
+  }
+  mainFrame.framesInSubtree = [mainFrame]
+  return {
+    isDestroyed: () => false,
+    isCurrentlyAudible: () => audible,
+    mainFrame
+  } as unknown as WebContents
+}
+
+describe('youtubeThumbnail', () => {
+  it('extracts thumbnails for watch, shorts, live, embed, music, and youtu.be URLs', () => {
+    expect(youtubeThumbnail('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    )
+    expect(youtubeThumbnail('https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123')).toBe(
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    )
+    expect(youtubeThumbnail('https://youtu.be/dQw4w9WgXcQ?t=12')).toBe(
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    )
+    expect(youtubeThumbnail('https://www.youtube.com/shorts/dQw4w9WgXcQ')).toBe(
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    )
+    expect(youtubeThumbnail('https://www.youtube.com/live/dQw4w9WgXcQ')).toBe(
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    )
+    expect(youtubeThumbnail('https://www.youtube.com/embed/dQw4w9WgXcQ')).toBe(
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+    )
+  })
+
+  it('returns null for non-YouTube or invalid video IDs', () => {
+    expect(youtubeThumbnail('https://open.spotify.com/track/12345678901')).toBeNull()
+    expect(youtubeThumbnail('https://www.youtube.com/watch?v=short')).toBeNull()
+    expect(youtubeThumbnail('not a url')).toBeNull()
+  })
+})
+
+describe('cleanFallbackTitle', () => {
+  it('strips unread counters, play glyphs, and trailing site names', () => {
+    expect(cleanFallbackTitle('(2) Lofi Hip Hop Radio - YouTube', 'https://www.youtube.com/watch?v=12345678901')).toBe(
+      'Lofi Hip Hop Radio'
+    )
+    expect(cleanFallbackTitle('▶ Midnight City · Spotify', 'https://open.spotify.com')).toBe('Midnight City')
+    expect(cleanFallbackTitle('', 'https://vimeo.com/123')).toBe('vimeo.com')
+  })
+})
+
+describe('pickBestArtwork', () => {
+  it('prefers sharp mid-sized artwork (160–512px) and resolves relative URLs', () => {
+    const art = pickBestArtwork(
+      [
+        { src: '/tiny.jpg', sizes: '64x64' },
+        { src: '/medium.jpg', sizes: '256x256' },
+        { src: '/huge.jpg', sizes: '2048x2048' }
+      ],
+      'https://music.example.com/app/'
+    )
+    expect(art).toBe('https://music.example.com/medium.jpg')
+  })
+
+  it('handles empty or malformed lists', () => {
+    expect(pickBestArtwork([])).toBeNull()
+    expect(pickBestArtwork(null)).toBeNull()
+  })
+})
+
+describe('shouldTrackMedia', () => {
+  it('ignores muted autoplay background videos and short notification clips', () => {
+    expect(
+      shouldTrackMedia(baseProbe({ hasMedia: true, playing: true, unmutedPlaying: false, hasVideo: true }), {
+        audible: false,
+        alreadyTracked: false
+      })
+    ).toBe(false)
+
+    expect(
+      shouldTrackMedia(baseProbe({ hasMedia: true, playing: true, unmutedPlaying: true, isShortClip: true }), {
+        audible: false,
+        alreadyTracked: false
+      })
+    ).toBe(false)
+  })
+
+  it('tracks audible tabs, unmuted playing media, and paused tabs once already tracked', () => {
+    expect(shouldTrackMedia(baseProbe({ hasMedia: true, playing: true, unmutedPlaying: true }), { audible: false, alreadyTracked: false })).toBe(true)
+    expect(shouldTrackMedia(baseProbe(), { audible: true, alreadyTracked: false })).toBe(true)
+    expect(shouldTrackMedia(baseProbe({ hasMedia: true, playing: false }), { audible: false, alreadyTracked: true })).toBe(true)
+    expect(shouldTrackMedia(baseProbe({ hasMedia: false, playing: false }), { audible: false, alreadyTracked: true })).toBe(false)
+  })
+})
+
+describe('sortMediaSessions', () => {
+  const make = (id: string, playing: boolean, lastPlayedAt: number): MediaSessionInfo => ({
+    id,
+    kind: 'node',
+    targetId: id,
+    spaceId: 'sp1',
+    isActiveTab: false,
+    title: id,
+    subtitle: '',
+    artwork: null,
+    favicon: null,
+    url: 'https://example.com',
+    playing,
+    muted: false,
+    hasVideo: false,
+    currentTime: 0,
+    duration: 120,
+    playbackRate: 1,
+    updatedAt: lastPlayedAt,
+    canPrevious: false,
+    canNext: false,
+    lastPlayedAt
+  })
+
+  it('places playing sessions first, newest first within each group', () => {
+    const sorted = sortMediaSessions([
+      make('paused-new', false, 500),
+      make('playing-old', true, 100),
+      make('playing-new', true, 400),
+      make('paused-old', false, 200)
+    ])
+    expect(sorted.map((s) => s.id)).toEqual(['playing-new', 'playing-old', 'paused-new', 'paused-old'])
+  })
+})
+
+describe('MediaTracker', () => {
+  it('tracks, rekeys, dismisses, and un-dismisses sessions on new track', async () => {
+    const onChanged = vi.fn()
+    const tracker = new MediaTracker(onChanged)
+    let currentProbe = baseProbe({
+      hasMedia: true,
+      playing: true,
+      unmutedPlaying: true,
+      hasVideo: true,
+      title: 'Track One',
+      artist: 'Artist A',
+      artwork: 'https://img.example.com/1.jpg',
+      duration: 200,
+      currentTime: 12,
+      canNext: true,
+      hasMediaSession: true
+    })
+    const wc = mockWebContents(currentProbe, true)
+    ;(wc.mainFrame.executeJavaScript as ReturnType<typeof vi.fn>).mockImplementation(async () => currentProbe)
+
+    await tracker.probe('node', 'n1', wc, 'playing')
+    const resolve = (_kind: 'node' | 'pin', id: string) => ({
+      spaceId: 's1',
+      title: 'Fallback',
+      favicon: 'https://example.com/fav.ico',
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      muted: false,
+      isActiveTab: id === 'n1'
+    })
+
+    let list = tracker.list(resolve)
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({
+      id: 'node:n1',
+      title: 'Track One',
+      subtitle: 'Artist A',
+      playing: true,
+      hasVideo: true,
+      canNext: true
+    })
+
+    // Rekey preserves session under new nodeId.
+    tracker.rekeyNode('n1', 'n2')
+    list = tracker.list(resolve)
+    expect(list[0].id).toBe('node:n2')
+    expect(list[0].targetId).toBe('n2')
+
+    // Dismiss hides the playing session for the same track.
+    tracker.dismiss('node', 'n2')
+    expect(tracker.list(resolve)).toHaveLength(0)
+
+    // Still hidden if probed on the same track.
+    await tracker.probe('node', 'n2', wc)
+    expect(tracker.list(resolve)).toHaveLength(0)
+
+    // Reappears automatically when a new track starts playing.
+    currentProbe = { ...currentProbe, title: 'Track Two', artwork: 'https://img.example.com/2.jpg' }
+    await tracker.probe('node', 'n2', wc)
+    list = tracker.list(resolve)
+    expect(list).toHaveLength(1)
+    expect(list[0].title).toBe('Track Two')
+
+    // Removing the tab clears the session cleanly.
+    tracker.remove('node', 'n2')
+    expect(tracker.list(resolve)).toHaveLength(0)
+
+    tracker.dispose()
+  })
+})
