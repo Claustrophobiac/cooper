@@ -9,7 +9,7 @@ import {
   IconX
 } from '@tabler/icons-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { MediaSessionInfo } from '../../shared/types'
 
 const api = window.cooper
@@ -34,11 +34,13 @@ function estimatePosition(session: MediaSessionInfo, now: number): number {
 }
 
 /**
- * The sidebar's media section: a "Playing" heading over one trail-style row
- * per playing tab, docked above the footer. Each row's progress is its own
- * background fill, like a page loading in a trail.
+ * The sidebar's media section: one trail-style row per tab playing out of
+ * sight, docked above the footer. The tab you're looking at already has its
+ * own controls, so it isn't listed. Each row's progress is its own background
+ * fill, like a page loading in a trail.
  */
-export function MediaPlayer({ sessions }: { sessions: MediaSessionInfo[] }) {
+export function MediaPlayer({ sessions: all }: { sessions: MediaSessionInfo[] }) {
+  const sessions = all.filter((s) => !s.isActiveTab)
   return (
     <AnimatePresence initial={false}>
       {sessions.length > 0 && (
@@ -51,7 +53,6 @@ export function MediaPlayer({ sessions }: { sessions: MediaSessionInfo[] }) {
           exit={{ opacity: 0, height: 0 }}
           transition={fold}
         >
-          <div className="media-heading">Playing</div>
           <AnimatePresence initial={false}>
             {sessions.map((session) => (
               <motion.div
@@ -76,8 +77,6 @@ function MediaRow({ session }: { session: MediaSessionInfo }) {
   const [now, setNow] = useState(() => Date.now())
   const [artBroken, setArtBroken] = useState(false)
   const [favBroken, setFavBroken] = useState(false)
-  const [scrubPct, setScrubPct] = useState<number | null>(null)
-  const rowRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => setArtBroken(false), [session.artwork])
   useEffect(() => setFavBroken(false), [session.favicon])
@@ -93,7 +92,7 @@ function MediaRow({ session }: { session: MediaSessionInfo }) {
   }, [session.playing, hasDuration, session.updatedAt])
 
   const target = { kind: session.kind, targetId: session.targetId }
-  const position = scrubPct !== null ? scrubPct * session.duration : estimatePosition(session, now)
+  const position = estimatePosition(session, now)
   const progress = hasDuration ? Math.min(1, Math.max(0, position / session.duration)) : 0
   const showPrev = session.canPrevious || hasDuration
   const showNext = session.canNext || hasDuration
@@ -105,15 +104,8 @@ function MediaRow({ session }: { session: MediaSessionInfo }) {
     void api.mediaControl(target, action)
   }
 
-  const pctFromClientX = (clientX: number): number => {
-    const r = rowRef.current?.getBoundingClientRect()
-    if (!r || r.width <= 0) return 0
-    return Math.min(1, Math.max(0, (clientX - r.left) / r.width))
-  }
-
   return (
     <div
-      ref={rowRef}
       className="row media-row"
       data-playing={session.playing || undefined}
       data-muted={session.muted || undefined}
@@ -209,43 +201,6 @@ function MediaRow({ session }: { session: MediaSessionInfo }) {
         </button>
       </span>
 
-      {hasDuration && (
-        // The row's bottom edge is a scrub line: drag anywhere along it to seek.
-        <span
-          className="media-row-scrub"
-          role="slider"
-          aria-label="Seek media"
-          aria-valuemin={0}
-          aria-valuemax={Math.round(session.duration)}
-          aria-valuenow={Math.round(position)}
-          aria-valuetext={`${formatTime(position)} of ${formatTime(session.duration)}`}
-          data-drag={scrubPct !== null || undefined}
-          onClick={(e) => e.stopPropagation()}
-          onPointerDown={(e) => {
-            if (e.button !== 0) return
-            e.preventDefault()
-            e.stopPropagation()
-            const el = e.currentTarget
-            el.setPointerCapture(e.pointerId)
-            let latest = pctFromClientX(e.clientX)
-            setScrubPct(latest)
-            const move = (ev: PointerEvent) => {
-              latest = pctFromClientX(ev.clientX)
-              setScrubPct(latest)
-            }
-            const up = () => {
-              el.removeEventListener('pointermove', move)
-              el.removeEventListener('pointerup', up)
-              el.removeEventListener('pointercancel', up)
-              setScrubPct(null)
-              void api.mediaControl(target, 'seek', latest * session.duration)
-            }
-            el.addEventListener('pointermove', move)
-            el.addEventListener('pointerup', up)
-            el.addEventListener('pointercancel', up)
-          }}
-        />
-      )}
     </div>
   )
 }

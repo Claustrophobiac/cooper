@@ -2996,21 +2996,9 @@ kbd {
   opacity: 0.85;
   pointer-events: none;
 }
-.pin-loading {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 3px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--focus);
-  opacity: 0.65;
-  animation: pin-pulse 1s ease-in-out infinite;
-  pointer-events: none;
-}
-@keyframes pin-pulse {
-  0%, 100% { opacity: 0.25; }
-  50% { opacity: 0.85; }
+/* Loading: the favicon breathes, same as a loading trail row. */
+.pin-tile[data-loading] .pin-favicon {
+  animation: pulse 1s ease-in-out infinite alternate;
 }
 /* Hover label for the icon-only tiles: names the pin and where it is now. */
 .pin-tip {
@@ -3108,19 +3096,7 @@ kbd {
 .media-dock {
   flex-shrink: 0;
   overflow: hidden;
-  padding: 0 10px 2px;
-}
-/* Quiet heading, the same small caps as a Space's title. */
-.media-heading {
-  display: flex;
-  align-items: center;
-  height: 26px;
-  padding: 2px 4px 0;
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--muted);
+  padding: 4px 10px 2px;
 }
 .media-row-wrap {
   overflow: hidden;
@@ -3133,6 +3109,8 @@ kbd {
   padding-right: 0;
   overflow: hidden;
   isolation: isolate;
+  /* At rest a faint tint sets it apart from the trails; hover deepens it. */
+  background: oklch(from var(--text) l c h / 0.03);
   transition: background-color 120ms ease, --clear 150ms ease;
 }
 .media-row[data-timed],
@@ -3291,35 +3269,4 @@ kbd {
 }
 .media-play {
   color: var(--text);
-}
-/* The row's bottom edge is a scrub line: it shows when pointed at. */
-.media-row-scrub {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 8px;
-  cursor: pointer;
-  touch-action: none;
-}
-.media-row-scrub::after {
-  content: '';
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  bottom: 2px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--focus);
-  opacity: 0;
-  transform: scaleY(0.5);
-  transition: opacity 120ms ease, transform 120ms ease;
-}
-.media-row-scrub:hover::after,
-.media-row-scrub[data-drag]::after {
-  opacity: 0.5;
-  transform: none;
-}
-.media-row:has(.media-row-scrub[data-drag]) .media-row-fill {
-  transition: none;
 }

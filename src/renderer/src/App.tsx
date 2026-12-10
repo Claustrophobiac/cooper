@@ -1685,6 +1685,7 @@ function PinnedBar({
                 data-active={active || undefined}
                 data-fresh={freshPins.includes(pin.id) || undefined}
                 data-unloaded={!live && !active ? '' : undefined}
+                data-loading={loading || undefined}
                 data-menu-open={menuPinId === pin.id || undefined}
                 data-drop={dropPinId === pin.id ? 'before' : undefined}
                 aria-label={label}
@@ -1753,7 +1754,6 @@ function PinnedBar({
                   }
                 }}
               >
-                {loading && <span className="pin-loading" aria-hidden />}
                 <PinGlyph pin={pin} lettersOnly={s.prefs.trailIcons === 'letters'} />
                 {away && <span className="pin-away-dot" aria-hidden />}
               </div>
