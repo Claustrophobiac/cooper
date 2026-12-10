@@ -1191,6 +1191,19 @@ ipcMain.on('cooper:scroll', (e, y: number) => {
   scheduleSave()
 })
 
+// A two-finger swipe on the page on screen (see preload/page.ts). The
+// swipe's momentum carries on into the page it lands on, so for a moment
+// after a step, further swipes are ignored: one swipe, one step.
+let lastSwipe = 0
+ipcMain.on('cooper:swipe', (e, dir: 'back' | 'forward') => {
+  const meta = metaOf.get(e.sender)
+  if (!meta || meta.nodeId !== attached) return
+  if (Date.now() - lastSwipe < 800) return
+  lastSwipe = Date.now()
+  if (dir === 'back') actions.back()
+  else if (dir === 'forward') actions.forward()
+})
+
 ipcMain.on('cooper:gesture', (e) => {
   const meta = metaOf.get(e.sender)
   if (meta) meta.lastGesture = Date.now()
@@ -1400,6 +1413,11 @@ app.whenReady().then(() => {
   tipView = overlayView('tip')
 
   win.on('resize', layout)
+  // Three-finger swipe between pages, when macOS is set up for it.
+  win.on('swipe', (_e, dir) => {
+    if (dir === 'right') actions.back()
+    else if (dir === 'left') actions.forward()
+  })
   win.on('closed', () => app.quit())
   layout()
   buildMenu()
