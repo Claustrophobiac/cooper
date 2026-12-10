@@ -1,4 +1,4 @@
-import { IconChevronDown, IconLayoutSidebar, IconPlus, IconReload, IconSearch, IconVolume, IconWorld, IconX } from '@tabler/icons-react'
+import { IconChevronDown, IconLayoutSidebar, IconPlus, IconReload, IconSearch, IconVolume, IconVolumeOff, IconWorld, IconX } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PeekBackdrop, SearchHit, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
@@ -695,6 +695,7 @@ function NodeRow({
   const active = s.currentNodeId === node.id
   const live = s.liveNodeIds.includes(node.id)
   const loading = s.loadingNodeIds.includes(node.id)
+  const sound = s.mutedNodeIds.includes(node.id) ? 'muted' : s.audibleNodeIds.includes(node.id) ? 'playing' : null
   const detour = s.detourNodeIds.includes(node.id)
   const editingThis = editing?.kind === 'node' && editing.nodeId === node.id
   const isTop = node.parentId === null
@@ -788,18 +789,33 @@ function NodeRow({
           {kids.length ? <ChevronIcon open={open} /> : <span className="dot" />}
         </button>
         <LoadLayer loading={loading} progress={s.loadProgress[node.id]} />
-        <button
-          className="favicon-btn"
-          aria-label="Reload page"
-          title="Reload"
-          onClick={(e) => {
-            e.stopPropagation()
-            void api.reloadNode(node.id)
-          }}
-        >
-          <Favicon src={node.favicon} url={node.url} loading={detour} audible={s.audibleNodeIds.includes(node.id)} />
-          <IconReload className="favicon-reload" size={14} stroke={2} aria-hidden />
-        </button>
+        {sound ? (
+          // Sound takes the favicon's place, and its button mutes rather than reloads.
+          <button
+            className="favicon-btn favicon-sound"
+            aria-label={sound === 'muted' ? 'Unmute page' : 'Mute page'}
+            title={sound === 'muted' ? 'Unmute' : 'Mute'}
+            onClick={(e) => {
+              e.stopPropagation()
+              void api.toggleMute(node.id)
+            }}
+          >
+            {sound === 'muted' ? <IconVolumeOff size={15} stroke={1.75} aria-hidden /> : <IconVolume size={15} stroke={1.75} aria-hidden />}
+          </button>
+        ) : (
+          <button
+            className="favicon-btn"
+            aria-label="Reload page"
+            title="Reload"
+            onClick={(e) => {
+              e.stopPropagation()
+              void api.reloadNode(node.id)
+            }}
+          >
+            <Favicon src={node.favicon} url={node.url} loading={detour} />
+            <IconReload className="favicon-reload" size={14} stroke={2} aria-hidden />
+          </button>
+        )}
         {renaming ? (
           <InlineInput
             initial={trail.customTitle ? trail.title : pageName}
@@ -930,16 +946,13 @@ function LoadLayer({ loading, progress }: { loading: boolean; progress: number |
   return <span className="load-layer" data-done={done || undefined} style={{ transform: `scaleX(${p})` }} aria-hidden />
 }
 
-function Favicon({ src, url, loading, audible }: { src: string | null; url: string; loading: boolean; audible?: boolean }) {
+function Favicon({ src, url, loading }: { src: string | null; url: string; loading: boolean }) {
   const [broken, setBroken] = useState(false)
   useEffect(() => setBroken(false), [src])
   const letter = (siteLabel(url) || '?').slice(0, 1).toUpperCase()
   return (
     <span className="favicon" data-loading={loading || undefined} aria-hidden>
-      {audible ? (
-        // Playing sound: the speaker stands in for the site's icon.
-        <IconVolume size={15} stroke={1.75} />
-      ) : src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} /> : <span>{letter}</span>}
+      {src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} /> : <span>{letter}</span>}
     </span>
   )
 }

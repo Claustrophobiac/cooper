@@ -82,6 +82,8 @@ const loading = new Set<string>()
 const progress = new Map<string, number>()
 /** Pages making sound right now. */
 const audible = new Set<string>()
+/** Pages muted from their row's speaker. */
+const muted = new Set<string>()
 function bumpProgress(nodeId: string, to: number): void {
   if (!loading.has(nodeId) || (progress.get(nodeId) ?? 0) >= to) return
   progress.set(nodeId, to)
@@ -147,6 +149,7 @@ function snapshot(): Snapshot {
     loadingNodeIds: [...loading],
     loadProgress: Object.fromEntries(progress),
     audibleNodeIds: [...audible],
+    mutedNodeIds: [...muted],
     detourNodeIds: engine.detourNodeIds,
     canGoBack: !!back,
     canGoForward: !!fwd,
@@ -414,6 +417,7 @@ function rekey(from: string, to: string): void {
   if (attached === from) attached = to
   if (loading.delete(from)) loading.add(to)
   if (audible.delete(from)) audible.add(to)
+  if (muted.delete(from)) muted.add(to)
   const p = progress.get(from)
   if (p !== undefined) {
     progress.delete(from)
@@ -433,6 +437,7 @@ function destroyView(nodeId: string): void {
   loading.delete(nodeId)
   progress.delete(nodeId)
   audible.delete(nodeId)
+  muted.delete(nodeId)
   if (attached === nodeId) {
     win.contentView.removeChildView(view)
     attached = null
@@ -984,6 +989,16 @@ const actions = {
   reload() {
     if (parked) showNode(parked)
     else if (attached) pages.get(attached)?.webContents.reload()
+  },
+  /** The speaker on a row's favicon: mutes or unmutes that page. */
+  toggleMute(nodeId: string) {
+    const wc = pages.get(nodeId)?.webContents
+    if (!wc || wc.isDestroyed()) return
+    const next = !wc.isAudioMuted()
+    wc.setAudioMuted(next)
+    if (next) muted.add(nodeId)
+    else muted.delete(nodeId)
+    changed()
   },
   /** The refresh button on a row's favicon: reloads that page, on screen or not. */
   reloadNode(nodeId: string) {

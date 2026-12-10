@@ -113,6 +113,8 @@ export interface Snapshot {
   loadProgress: Record<string, number>
   /** Pages playing sound. */
   audibleNodeIds: string[]
+  /** Pages muted from their row. */
+  mutedNodeIds: string[]
   /** Nodes in the middle of a sign-in or payment flow. */
   detourNodeIds: string[]
   canGoBack: boolean
@@ -157,6 +159,7 @@ export interface CooperApi {
   forward(): Promise<void>
   reload(): Promise<void>
   reloadNode(nodeId: string): Promise<void>
+  toggleMute(nodeId: string): Promise<void>
   undoClose(): Promise<void>
   toggleSidebar(): Promise<void>
   switchSpace(spaceId: string): Promise<void>

@@ -23,6 +23,7 @@ const api: CooperApi = {
   forward: call('forward'),
   reload: call('reload'),
   reloadNode: call('reloadNode'),
+  toggleMute: call('toggleMute'),
   undoClose: call('undoClose'),
   toggleSidebar: call('toggleSidebar'),
   switchSpace: call('switchSpace'),

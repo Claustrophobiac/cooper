@@ -1336,3 +1336,12 @@ kbd {
 .favicon-btn:focus-visible .favicon-reload {
   opacity: 1;
 }
+/* Sound: the speaker is the icon itself; hovering brightens it. */
+.favicon-sound {
+  color: var(--muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .favicon-sound:hover {
+    color: var(--text);
+  }
+}
