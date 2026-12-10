@@ -2488,10 +2488,11 @@ kbd {
   z-index: -1;
   border-radius: inherit;
   background: var(--active);
-  transform-origin: left center;
+  /* Full-size with the row's own radius; progress reveals it left→right via
+     clip-path, so the rounded corners never get squashed or poke out. */
   pointer-events: none;
   transition:
-    transform 300ms cubic-bezier(0.23, 1, 0.32, 1),
+    clip-path 300ms cubic-bezier(0.23, 1, 0.32, 1),
     opacity 250ms ease-out;
 }
 .load-layer[data-done] {

@@ -2214,7 +2214,14 @@ function LoadLayer({ loading, progress }: { loading: boolean; progress: number |
     }
   }, [loading, progress])
   if (!shown) return null
-  return <span className="load-layer" data-done={done || undefined} style={{ transform: `scaleX(${p})` }} aria-hidden />
+  return (
+    <span
+      className="load-layer"
+      data-done={done || undefined}
+      style={{ clipPath: `inset(0 ${((1 - p) * 100).toFixed(2)}% 0 0)` }}
+      aria-hidden
+    />
+  )
 }
 
 function Favicon({
