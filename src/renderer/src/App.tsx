@@ -341,9 +341,8 @@ export function App() {
                   <div className="new-trail-dock">
                     <div className="new-trail-band">
                       <button className="row new-trail-btn" title="New trail (⌘T)" onClick={() => api.newTrail()}>
-                        <span className="chevron" aria-hidden />
-                        <span className="favicon-btn" aria-hidden>
-                          <PlusIcon />
+                        <span className="chevron" aria-hidden>
+                          <IconPlus size={14} stroke={2} />
                         </span>
                         <span className="node-text">
                           <span className="node-title">New trail</span>
@@ -1022,10 +1021,6 @@ function ChevronIcon({ open }: { open: boolean }) {
 
 function SearchIcon() {
   return <IconSearch size={14} stroke={1.75} aria-hidden />
-}
-
-function PlusIcon() {
-  return <IconPlus size={16} stroke={1.75} aria-hidden />
 }
 
 function SidebarIcon() {

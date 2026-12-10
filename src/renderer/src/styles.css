@@ -343,7 +343,8 @@ button {
   color: var(--muted);
   text-align: left;
 }
-.new-trail-btn:hover {
+.new-trail-btn:hover,
+.new-trail-btn:hover .chevron {
   color: var(--text);
 }
 .new-trail-btn .node-title {
