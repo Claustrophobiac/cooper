@@ -646,9 +646,7 @@ function NewTrailRow({ trail, isCurrent, onDone }: { trail: TrailWithNodes; isCu
               <span className="suggest-label">
                 {it.kind === 'page' ? pageLabel(it.hit.title, it.hit.url) : it.input}
               </span>
-              <span className="suggest-hint">
-                {it.kind === 'page' ? siteLabel(it.hit.url) : it.kind === 'go' ? (it.isUrl ? 'Go to' : 'Search') : ''}
-              </span>
+              {it.kind === 'go' && <span className="suggest-hint">{it.isUrl ? 'Go to' : 'Search'}</span>}
             </div>
           ))}
           </motion.div>

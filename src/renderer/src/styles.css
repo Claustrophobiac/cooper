@@ -1244,6 +1244,7 @@ kbd {
 .suggest-label {
   flex: 1;
   min-width: 0;
+  padding-right: 8px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
