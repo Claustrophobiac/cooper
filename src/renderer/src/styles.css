@@ -1210,6 +1210,8 @@ kbd {
 .trails:has(.new-trail:focus-within) > .trail-wrap:not(:has(.new-trail:focus-within)) > .trail {
   opacity: 0;
   pointer-events: none;
+  /* Going away waits a beat; coming back doesn't. */
+  transition-delay: 150ms;
 }
 /* The list floats over the faded trails rather than pushing them down, so
    nothing below it moves as it comes and goes. */

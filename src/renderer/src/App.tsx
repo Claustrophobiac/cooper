@@ -616,10 +616,10 @@ function NewTrailRow({ trail, isCurrent, onDone }: { trail: TrailWithNodes; isCu
             className="suggest-list"
             role="listbox"
             id={`suggest-${trail.id}`}
-            // Fade only. Comes in once the other trails have faded away;
-            // leaves at once.
+            // Fade only. Comes in once the other trails have faded away
+            // (they start at 150ms, done by 300ms); leaves at once.
             initial={{ opacity: 0 }}
-            animate={{ opacity: 1, transition: { duration: 0.15, delay: 0.15, ease: [0.23, 1, 0.32, 1] } }}
+            animate={{ opacity: 1, transition: { duration: 0.5, delay: 0.3, ease: 'easeIn' } }}
             exit={{ opacity: 0, transition: { duration: 0.15, ease: [0.23, 1, 0.32, 1] } }}
           >
           {items.map((it, i) => (
