@@ -342,7 +342,10 @@ export function App() {
                     <div className="new-trail-band">
                       <button className="row new-trail-btn" title="New trail (⌘T)" onClick={() => api.newTrail()}>
                         <span className="chevron" aria-hidden>
-                          <IconPlus size={13} stroke={1.75} />
+                          <span className="dot" />
+                        </span>
+                        <span className="favicon-btn" aria-hidden>
+                          <IconPlus size={14} stroke={1.75} />
                         </span>
                         <span className="node-text">
                           <span className="node-title">New trail</span>
