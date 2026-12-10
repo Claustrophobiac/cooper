@@ -1062,7 +1062,8 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 16px 8px;
+  /* Same 8px on every side, so the first item lines up with the page title. */
+  padding: 8px;
   background: var(--bg-deep);
 }
 .settings-nav-item {
@@ -1094,7 +1095,7 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 12px 6px 24px;
+  padding: 9px 12px 6px 24px;
 }
 .settings-head h1 {
   margin: 0;
