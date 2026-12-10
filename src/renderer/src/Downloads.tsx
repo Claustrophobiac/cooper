@@ -1,166 +1,193 @@
-import { IconDownload, IconX } from "@tabler/icons-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
-import type { DownloadInfo } from "../../shared/types";
+import { IconDownload, IconFileCheck, IconFileDownload, IconFileX, IconX } from '@tabler/icons-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useRef, useState } from 'react'
+import type { DownloadInfo } from '../../shared/types'
 
-const api = window.cooper;
+const api = window.cooper
+const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
 function size(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(0)} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
-  return `${(n / 1024 ** 3).toFixed(2)} GB`;
+  if (n < 1024) return `${n} B`
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(0)} KB`
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0)} MB`
+  return `${(n / 1024 ** 3).toFixed(2)} GB`
+}
+
+function timeLeft(d: DownloadInfo): string {
+  const elapsed = (Date.now() - d.startedAt) / 1000
+  if (!d.total || elapsed < 1 || !d.received) return ''
+  const s = Math.ceil((d.total - d.received) / (d.received / elapsed))
+  return s < 60 ? ` · ${s} s left` : ` · ${Math.ceil(s / 60)} min left`
 }
 
 function status(d: DownloadInfo): string {
-  if (d.state === "progressing")
-    return d.total
-      ? `${size(d.received)} of ${size(d.total)}`
-      : size(d.received);
-  if (d.state === "completed") return size(d.received || d.total);
-  if (d.state === "cancelled") return "Cancelled";
-  return "Failed";
+  if (d.state === 'progressing')
+    return d.total ? `${size(d.received)} of ${size(d.total)}${timeLeft(d)}` : size(d.received)
+  if (d.state === 'completed') return size(d.received || d.total)
+  if (d.state === 'cancelled') return 'Cancelled'
+  return d.total ? `Failed at ${Math.round((d.received / d.total) * 100)}%` : 'Failed'
 }
 
+type FillState = DownloadInfo['state'] | 'idle'
 
 /**
- * The download button at the bottom-left of the sidebar. Its list pops up
- * above it, opens by itself when a download starts, and closes on Esc or a
- * click anywhere else (including the page, which blurs this window).
+ * The same fill a loading page's row gets: a second highlight layer that
+ * grows with progress, runs to the end and fades. A failed download's fill
+ * stays where it stopped, tinted.
+ */
+function Fill({ p, state }: { p: number; state: FillState }) {
+  const [shown, setShown] = useState(state === 'progressing' || state === 'interrupted')
+  const [done, setDone] = useState(false)
+  const [w, setW] = useState(p)
+  useEffect(() => {
+    if (state === 'progressing') {
+      setShown(true)
+      setDone(false)
+      setW(p)
+      return
+    }
+    if (state === 'interrupted') {
+      setW(p)
+      return
+    }
+    if (!shown) return
+    const cancelled = state === 'cancelled'
+    if (!cancelled) setW(1)
+    const fade = setTimeout(() => setDone(true), cancelled ? 0 : 250)
+    const gone = setTimeout(() => setShown(false), cancelled ? 300 : 550)
+    return () => {
+      clearTimeout(fade)
+      clearTimeout(gone)
+    }
+  }, [p, state])
+  if (!shown) return null
+  return (
+    <span
+      className="load-layer"
+      data-done={done || undefined}
+      data-failed={state === 'interrupted' || undefined}
+      style={{ transform: `scaleX(${w})` }}
+      aria-hidden
+    />
+  )
+}
+
+function progressOf(d: DownloadInfo): number {
+  if (d.state === 'completed') return 1
+  return d.total ? Math.min(1, d.received / d.total) : 0
+}
+
+/**
+ * The downloads button at the bottom-right of the sidebar: just the icon at
+ * rest; while something downloads it names it and fills as it goes. Its list
+ * pops up above it, opens by itself when a download starts, and closes on Esc
+ * or a click anywhere else (including the page, which blurs this window).
  */
 export function DownloadsButton({ items }: { items: DownloadInfo[] }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const seen = useRef(new Set(items.map((d) => d.id)));
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const seen = useRef(new Set(items.map((d) => d.id)))
 
   useEffect(() => {
-    const fresh = items.some((d) => !seen.current.has(d.id));
-    items.forEach((d) => seen.current.add(d.id));
-    if (fresh) setOpen(true);
-  }, [items]);
+    const fresh = items.some((d) => !seen.current.has(d.id))
+    items.forEach((d) => seen.current.add(d.id))
+    if (fresh) setOpen(true)
+  }, [items])
 
   useEffect(() => {
-    if (!open) return;
-    const close = () => setOpen(false);
-    const onDown = (e: PointerEvent) =>
-      !ref.current?.contains(e.target as Node) && close();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    window.addEventListener("pointerdown", onDown);
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("blur", close);
+    if (!open) return
+    const close = () => setOpen(false)
+    const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && close()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('blur', close)
     return () => {
-      window.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("blur", close);
-    };
-  }, [open]);
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('blur', close)
+    }
+  }, [open])
 
-  // Overall progress of what's still downloading, for the ring.
-  const active = items.filter((d) => d.state === "progressing");
-  const total = active.reduce((n, d) => n + d.total, 0);
-  const pct = total ? active.reduce((n, d) => n + d.received, 0) / total : 0;
+  // Overall progress of what's still downloading.
+  const active = items.filter((d) => d.state === 'progressing')
+  const total = active.reduce((n, d) => n + d.total, 0)
+  const pct = total ? active.reduce((n, d) => n + d.received, 0) / total : 0
+  const label = active.length === 1 ? active[0].filename : active.length > 1 ? `${active.length} downloads` : null
 
   return (
     <div className="downloads-anchor" ref={ref}>
-      <button
-        className="icon-btn downloads-btn"
+      <motion.button
+        layout
+        transition={{ duration: 0.2, ease: EASE_OUT }}
+        className="downloads-pill"
         aria-label="Downloads"
         aria-expanded={open}
         title="Downloads"
         data-active={active.length > 0 || undefined}
+        data-label={label ? '' : undefined}
         onClick={() => setOpen((o) => !o)}
       >
+        <Fill p={pct} state={active.length ? 'progressing' : 'idle'} />
         <IconDownload size={16} stroke={1.75} aria-hidden />
-        {active.length > 0 && (
-          <svg className="downloads-ring" viewBox="0 0 28 28" aria-hidden>
-            <circle cx="14" cy="14" r="12" pathLength="100" />
-            <circle
-              cx="14"
-              cy="14"
-              r="12"
-              pathLength="100"
-              strokeDasharray={`${pct * 100} 100`}
-            />
-          </svg>
+        {label && (
+          <>
+            <span className="downloads-pill-label">{label}</span>
+            <span className="downloads-pill-pct">{Math.round(pct * 100)}%</span>
+          </>
         )}
-      </button>
+      </motion.button>
       <AnimatePresence>
         {open && (
           <motion.section
             className="downloads-pop"
             aria-label="Downloads"
-            initial={{ opacity: 0, y: 6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+            initial={{ opacity: 0, transform: 'scale(0.97)' }}
+            animate={{ opacity: 1, transform: 'scale(1)' }}
+            exit={{ opacity: 0, transition: { duration: 0.12 } }}
+            transition={{ duration: 0.16, ease: EASE_OUT }}
           >
             <header className="downloads-head">Downloads</header>
-            {items.length === 0 && (
-              <p className="downloads-empty">Nothing downloaded yet</p>
-            )}
+            {items.length === 0 && <p className="downloads-empty">Nothing downloaded yet</p>}
             <div className="downloads-list">
               {items.map((d) => {
-                const pct = d.total
-                  ? Math.min(100, (d.received / d.total) * 100)
-                  : 0;
+                const Glyph = d.state === 'completed' ? IconFileCheck : d.state === 'progressing' ? IconFileDownload : IconFileX
                 return (
                   <div
                     key={d.id}
                     className="row download-row"
                     data-state={d.state}
-                    title={
-                      d.state === "completed"
-                        ? "Click to open · ⌥-click to show in Finder"
-                        : d.url
-                    }
+                    title={d.state === 'completed' ? 'Click to open · ⌥-click to show in Finder' : d.url}
                     onClick={(e) =>
-                      e.altKey || d.state !== "completed"
-                        ? api.revealDownload(d.id)
-                        : api.openDownload(d.id)
+                      e.altKey || d.state !== 'completed' ? api.revealDownload(d.id) : api.openDownload(d.id)
                     }
                   >
-                    <span className="download-icon" aria-hidden>
-                      <IconDownload size={14} stroke={1.75} />
+                    <Fill p={progressOf(d)} state={d.state} />
+                    <span className="download-glyph" aria-hidden>
+                      <Glyph size={16} stroke={1.75} />
                     </span>
                     <span className="download-text">
                       <span className="download-name">{d.filename}</span>
                       <span className="download-status">{status(d)}</span>
-                      {d.state === "progressing" && (
-                        <span
-                          className="download-bar"
-                          role="progressbar"
-                          aria-valuenow={Math.round(pct)}
-                        >
-                          <span style={{ transform: `scaleX(${pct / 100})` }} />
-                        </span>
-                      )}
                     </span>
                     <button
                       className="close-btn"
-                      aria-label={
-                        d.state === "progressing"
-                          ? "Cancel download"
-                          : "Remove from list"
-                      }
-                      title={
-                        d.state === "progressing"
-                          ? "Cancel"
-                          : "Remove from list"
-                      }
+                      aria-label={d.state === 'progressing' ? 'Cancel download' : 'Remove from list'}
+                      title={d.state === 'progressing' ? 'Cancel' : 'Remove from list'}
                       onClick={(e) => {
-                        e.stopPropagation();
-                        void api.clearDownload(d.id);
+                        e.stopPropagation()
+                        void api.clearDownload(d.id)
                       }}
                     >
                       <IconX size={12} stroke={2} aria-hidden />
                     </button>
                   </div>
-                );
+                )
               })}
             </div>
           </motion.section>
         )}
       </AnimatePresence>
     </div>
-  );
+  )
 }
