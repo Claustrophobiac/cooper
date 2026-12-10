@@ -106,7 +106,7 @@ button {
   height: 28px;
   display: grid;
   place-items: center;
-  border-radius: 7px;
+  border-radius: 999px;
   color: var(--muted);
   transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
 }
