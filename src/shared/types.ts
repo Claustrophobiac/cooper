@@ -61,6 +61,8 @@ export interface DownloadInfo {
   total: number
   savePath: string
   startedAt: number
+  /** Finished, but the file isn't where it was saved any more. */
+  missing?: boolean
 }
 
 export interface ExtensionInfo {
@@ -139,6 +141,7 @@ export type UiCommand =
   | { type: 'find-open'; text: string }
   | { type: 'find-result'; result: FindResult }
   | { type: 'settings-open'; section?: 'profiles' }
+  | { type: 'downloads-open' }
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-open' }
   | { type: 'tip-show' }
@@ -201,6 +204,11 @@ export interface CooperApi {
   openDownload(id: string): Promise<void>
   revealDownload(id: string): Promise<void>
   clearDownload(id: string): Promise<void>
+  clearAllDownloads(): Promise<void>
+  openDownloadsFolder(): Promise<void>
+  /** The full downloads page, over the page. */
+  openDownloads(): Promise<void>
+  closeDownloads(): Promise<void>
 
   // settings
   getSettings(): Promise<Settings>

@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { Space, Trail, TrailNode } from '../shared/types'
+import type { DownloadInfo, Space, Trail, TrailNode } from '../shared/types'
 import { normalizeSettings, type Settings } from '../shared/settings'
 import type { Changes, EngineData } from './trails'
 
@@ -20,6 +20,10 @@ CREATE TABLE IF NOT EXISTS nodes (
 );
 CREATE INDEX IF NOT EXISTS nodes_trail ON nodes(trail_id);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS downloads (
+  id TEXT PRIMARY KEY, filename TEXT NOT NULL, url TEXT NOT NULL, state TEXT NOT NULL,
+  received REAL NOT NULL, total REAL NOT NULL, save_path TEXT NOT NULL, started_at INTEGER NOT NULL
+);
 `
 
 type Row = Record<string, unknown>
@@ -58,6 +62,31 @@ export class Store {
     } catch {
       return normalizeSettings({})
     }
+  }
+
+  /** Past downloads, newest first. */
+  loadDownloads(limit: number): DownloadInfo[] {
+    return (this.db.prepare('SELECT * FROM downloads ORDER BY started_at DESC LIMIT ?').all(limit) as Row[]).map((r) => ({
+      id: r.id as string,
+      filename: r.filename as string,
+      url: r.url as string,
+      state: r.state as DownloadInfo['state'],
+      received: r.received as number,
+      total: r.total as number,
+      savePath: r.save_path as string,
+      startedAt: r.started_at as number
+    }))
+  }
+
+  saveDownload(d: DownloadInfo): void {
+    this.db
+      .prepare('INSERT OR REPLACE INTO downloads (id, filename, url, state, received, total, save_path, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(d.id, d.filename, d.url, d.state, d.received, d.total, d.savePath, d.startedAt)
+  }
+
+  deleteDownloads(ids: string[] | 'all'): void {
+    if (ids === 'all') this.db.exec('DELETE FROM downloads')
+    else for (const id of ids) this.db.prepare('DELETE FROM downloads WHERE id = ?').run(id)
   }
 
   saveSettings(s: Settings): void {

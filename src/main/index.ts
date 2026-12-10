@@ -7,6 +7,7 @@ import {
   Menu,
   MenuItem,
   net,
+  shell,
   screen,
   session,
   systemPreferences,
@@ -51,6 +52,8 @@ let tipView: WebContentsView
 let swipeView: WebContentsView
 let linkHintView: WebContentsView
 let settingsOpen = false
+let downloadsView: WebContentsView
+let downloadsOpen = false
 let engine: TrailEngine
 let store: Store
 let settings: Settings
@@ -126,6 +129,7 @@ function changed(): void {
       if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send('state', snap)
       // Settings lists the profiles; keep it in step while it's open.
       if (settingsOpen && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('state', snap)
+      if (downloadsOpen && !downloadsView.webContents.isDestroyed()) downloadsView.webContents.send('state', snap)
     })
   }
   scheduleSave()
@@ -218,6 +222,7 @@ function layout(): void {
   findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
   const view = attached ? pages.get(attached) : undefined
   view?.setBounds(r)
+  downloadsView?.setBounds(r)
 }
 
 /** Overlay views (palette, find, settings) share one transparent setup. */
@@ -493,6 +498,7 @@ function showNode(nodeId: string): void {
   const node = engine.select(nodeId)
   if (!node) return
   parked = null
+  closeDownloads(false)
   const view = ensureView(nodeId)!
   if (attached !== nodeId) {
     closeFind()
@@ -673,6 +679,26 @@ function closeSettings(): void {
   focusPage()
 }
 
+// The downloads page stands where the page does, over it, until closed or
+// another page is picked.
+function openDownloads(): void {
+  closeSettings()
+  if (!downloadsOpen) {
+    downloadsOpen = true
+    win.contentView.addChildView(downloadsView)
+    layout()
+  }
+  downloadsView.webContents.focus()
+  downloadsView.webContents.send('command', { type: 'downloads-open' } satisfies UiCommand)
+}
+
+function closeDownloads(refocus = true): void {
+  if (!downloadsOpen) return
+  downloadsOpen = false
+  win.contentView.removeChildView(downloadsView)
+  if (refocus) focusPage()
+}
+
 // ── page context menu ──
 
 function nodeIdOf(wc: WebContents): string | undefined {
@@ -844,6 +870,10 @@ const actions = {
   openDownload: (id: string) => downloads.open(id),
   revealDownload: (id: string) => downloads.reveal(id),
   clearDownload: (id: string) => downloads.clear(id),
+  clearAllDownloads: () => downloads.clearAll(),
+  openDownloadsFolder: () => void shell.openPath(settings.downloadsDir || app.getPath('downloads')),
+  openDownloads,
+  closeDownloads: () => closeDownloads(),
   getSettings: () => settings,
   updateSettings: (patch: Partial<Settings>) => saveSettings(patch),
   async chooseDownloadsDir() {
@@ -1469,6 +1499,7 @@ function buildMenu(): void {
         submenu: [
           { label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+S', click: () => actions.toggleSidebar() },
           { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: actions.reload },
+          { label: 'Downloads', accelerator: 'Alt+CmdOrCtrl+L', click: () => openDownloads() },
           { type: 'separator' },
           { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(1) },
           { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => zoom(1), visible: false },
@@ -1540,7 +1571,11 @@ app.whenReady().then(() => {
     const m = /^Space (\d+)$/.exec(sp.name)
     if (m) engine.updateSpace(sp.id, { name: `Profile ${m[1]}` })
   }
-  downloads = new Downloads(() => settings, changed, dropDownloadOnlyNode)
+  downloads = new Downloads(() => settings, changed, dropDownloadOnlyNode, {
+    load: () => store.loadDownloads(500),
+    save: (d) => store.saveDownload(d),
+    remove: (ids) => store.deleteDownloads(ids)
+  })
   downloads.hook(session.defaultSession)
   adblock = new AdBlock(join(app.getPath('userData'), 'adblock.bin'))
   adblock.add(session.defaultSession)
@@ -1584,6 +1619,8 @@ app.whenReady().then(() => {
   palette.webContents.on('blur', closePalette)
   findBar = overlayView('find')
   settingsView = overlayView('settings')
+  downloadsView = overlayView('downloads')
+  downloadsView.setBorderRadius(10)
   tipView = overlayView('tip')
   swipeView = overlayView('swipe')
   linkHintView = overlayView('link-hint')

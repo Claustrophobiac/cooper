@@ -5,8 +5,10 @@ import type { DownloadInfo } from '../../shared/types'
 
 const api = window.cooper
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
+/** The popover lists the latest few; the downloads page has them all. */
+const RECENT = 8
 
-function size(n: number): string {
+export function size(n: number): string {
   if (n < 1024) return `${n} B`
   if (n < 1024 ** 2) return `${(n / 1024).toFixed(0)} KB`
   if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0)} MB`
@@ -20,7 +22,8 @@ function timeLeft(d: DownloadInfo): string {
   return s < 60 ? ` · ${s} s left` : ` · ${Math.ceil(s / 60)} min left`
 }
 
-function status(d: DownloadInfo): string {
+export function status(d: DownloadInfo): string {
+  if (d.missing) return 'Deleted'
   if (d.state === 'progressing')
     return d.total ? `${size(d.received)} of ${size(d.total)}${timeLeft(d)}` : size(d.received)
   if (d.state === 'completed') return size(d.received || d.total)
@@ -35,7 +38,7 @@ type FillState = DownloadInfo['state'] | 'idle'
  * grows with progress, runs to the end and fades. A failed download's fill
  * stays where it stopped, tinted.
  */
-function Fill({ p, state }: { p: number; state: FillState }) {
+export function Fill({ p, state }: { p: number; state: FillState }) {
   const [shown, setShown] = useState(state === 'progressing' || state === 'interrupted')
   const [done, setDone] = useState(false)
   const [w, setW] = useState(p)
@@ -72,7 +75,7 @@ function Fill({ p, state }: { p: number; state: FillState }) {
   )
 }
 
-function progressOf(d: DownloadInfo): number {
+export function progressOf(d: DownloadInfo): number {
   if (d.state === 'completed') return 1
   return d.total ? Math.min(1, d.received / d.total) : 0
 }
@@ -150,7 +153,7 @@ export function DownloadsButton({ items }: { items: DownloadInfo[] }) {
             <header className="downloads-head">Downloads</header>
             {items.length === 0 && <p className="downloads-empty">Nothing downloaded yet</p>}
             <div className="downloads-list">
-              {items.map((d) => {
+              {items.slice(0, RECENT).map((d) => {
                 const Glyph = d.state === 'completed' ? IconFileCheck : d.state === 'progressing' ? IconFileDownload : IconFileX
                 return (
                   <div
@@ -185,6 +188,15 @@ export function DownloadsButton({ items }: { items: DownloadInfo[] }) {
                 )
               })}
             </div>
+            <button
+              className="row downloads-all"
+              onClick={() => {
+                setOpen(false)
+                void api.openDownloads()
+              }}
+            >
+              See all downloads
+            </button>
           </motion.section>
         )}
       </AnimatePresence>

@@ -1044,6 +1044,97 @@ kbd {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+/* The popover's way to the full list. */
+.downloads-all {
+  width: 100%;
+  margin-top: 4px;
+  padding: 0 6px;
+  color: var(--muted);
+  text-align: left;
+}
+.downloads-all:hover {
+  color: var(--text);
+}
+
+/* ── downloads page (its own view, standing where the page does) ── */
+.dlpage {
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  background: var(--bg);
+  color: var(--text);
+}
+.dlpage::-webkit-scrollbar {
+  width: 12px;
+}
+.dlpage::-webkit-scrollbar-thumb {
+  border: 4px solid transparent;
+  border-radius: 999px;
+  background: oklch(from var(--text) l c h / 0.16) padding-box;
+}
+.dlpage-inner {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 28px 24px 48px;
+}
+.dlpage-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.dlpage-head h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.dlpage-spacer {
+  flex: 1;
+}
+.dlpage-head .settings-btn:disabled {
+  opacity: 0.4;
+}
+.dlpage-search {
+  margin-bottom: 20px;
+}
+.dlpage-empty {
+  margin: 48px 0;
+  text-align: center;
+  color: var(--muted);
+}
+.dlpage-group + .dlpage-group {
+  margin-top: 20px;
+}
+.dlpage-group h2 {
+  margin: 0 0 6px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.dlpage-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dlpage-row {
+  min-height: 48px;
+  padding: 6px 6px 6px 10px;
+  gap: 12px;
+  background: oklch(from var(--bg) calc(l + 0.03) c h);
+}
+.dlpage-row[data-missing] .download-name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.dlpage-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+}
+.dlpage-row:hover .dlpage-actions,
+.dlpage-actions:focus-within {
+  opacity: 1;
+}
 
 /* ── find bar ── */
 .findbar {

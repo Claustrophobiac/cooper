@@ -1,11 +1,20 @@
 import { app, shell, type DownloadItem, type Session, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
 import type { DownloadInfo } from '../shared/types'
 
 interface Entry {
   info: DownloadInfo
-  item: DownloadItem
+  /** Only for downloads from this run; earlier ones are history. */
+  item?: DownloadItem
+}
+
+/** What the store keeps of downloads between runs. */
+export interface DownloadHistory {
+  load(): DownloadInfo[]
+  save(d: DownloadInfo): void
+  remove(ids: string[] | 'all'): void
 }
 
 /** Picks "file (2).zip" if "file.zip" is taken. */
@@ -18,20 +27,25 @@ function uniquePath(dir: string, filename: string): string {
 }
 
 /**
- * Tracks downloads from every session (default + isolated spaces).
- * Session-only for now: the list resets when Cooper restarts.
+ * Tracks downloads from every session (default + isolated spaces), and keeps
+ * them between runs: one cut off by quitting comes back as failed.
  */
 export class Downloads {
   private entries = new Map<string, Entry>()
   private hooked = new WeakSet<Session>()
-  private seq = 0
 
   constructor(
     private settings: () => { downloadsDir: string; askWhereToSave: boolean },
     private onChange: () => void,
     /** Called with the page a download came from, before it's tracked. */
-    private onStart: (wc: WebContents) => void = () => {}
-  ) {}
+    private onStart: (wc: WebContents) => void = () => {},
+    private history?: DownloadHistory
+  ) {
+    for (const info of history?.load() ?? []) {
+      if (info.state === 'progressing') info.state = 'interrupted'
+      this.entries.set(info.id, { info })
+    }
+  }
 
   hook(session: Session): void {
     if (this.hooked.has(session)) return
@@ -43,7 +57,9 @@ export class Downloads {
   }
 
   list(): DownloadInfo[] {
-    return [...this.entries.values()].map((e) => e.info).sort((a, b) => b.startedAt - a.startedAt)
+    return [...this.entries.values()]
+      .map((e) => (e.info.state === 'completed' && !existsSync(e.info.savePath) ? { ...e.info, missing: true } : e.info))
+      .sort((a, b) => b.startedAt - a.startedAt)
   }
 
   open(id: string): void {
@@ -60,8 +76,17 @@ export class Downloads {
   clear(id: string): void {
     const e = this.entries.get(id)
     if (!e) return
-    if (e.info.state === 'progressing') e.item.cancel()
+    if (e.info.state === 'progressing') e.item?.cancel()
     this.entries.delete(id)
+    this.history?.remove([id])
+    this.onChange()
+  }
+
+  /** Empties the list; anything still downloading carries on. */
+  clearAll(): void {
+    const done = [...this.entries.values()].filter((e) => e.info.state !== 'progressing').map((e) => e.info.id)
+    for (const id of done) this.entries.delete(id)
+    this.history?.remove(done)
     this.onChange()
   }
 
@@ -71,7 +96,7 @@ export class Downloads {
       item.setSavePath(uniquePath(downloadsDir || app.getPath('downloads'), item.getFilename()))
     }
     const info: DownloadInfo = {
-      id: `dl${++this.seq}`,
+      id: randomUUID(),
       filename: item.getFilename(),
       url: item.getURL(),
       state: 'progressing',
@@ -81,6 +106,7 @@ export class Downloads {
       startedAt: Date.now()
     }
     this.entries.set(info.id, { info, item })
+    this.history?.save(info)
     this.onChange()
 
     let last = 0
@@ -103,7 +129,10 @@ export class Downloads {
       info.savePath = item.getSavePath()
       info.filename = basename(info.savePath) || info.filename
       // Cancelled from a save dialog before it started: don't list it.
-      if (state === 'cancelled' && !info.received) this.entries.delete(info.id)
+      if (state === 'cancelled' && !info.received) {
+        this.entries.delete(info.id)
+        this.history?.remove([info.id])
+      } else if (this.entries.has(info.id)) this.history?.save(info)
       this.onChange()
     })
   }
