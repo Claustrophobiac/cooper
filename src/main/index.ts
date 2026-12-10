@@ -6,6 +6,7 @@ import {
   ipcMain,
   Menu,
   MenuItem,
+  nativeTheme,
   net,
   shell,
   screen,
@@ -16,9 +17,9 @@ import {
 } from 'electron'
 import { join } from 'node:path'
 import { normalizeSettings, SEARCH_ENGINES, SIDEBAR_MAX, SIDEBAR_MIN, type Settings } from '../shared/settings'
-import type { CloseMode, PeekBackdrop, Snapshot, Suggestions, UiCommand } from '../shared/types'
+import type { AppInfo, CloseMode, PeekBackdrop, SettingsSection, Snapshot, Suggestions, UiCommand } from '../shared/types'
 import { searchSuggestions } from './suggest'
-import { resolveInput as resolveRaw } from '../shared/url'
+import { resolveInput as resolveRaw, resolveMailto } from '../shared/url'
 import { decideNavigation } from './detour'
 import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
@@ -33,8 +34,6 @@ const INSET = 4
 const TRAFFIC_LIGHTS = { x: 16, y: 16 }
 /** Chromium zoom levels are log base 1.2 of the factor; we step through these. */
 const ZOOM_STEPS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
-/** Pages kept alive besides the visible one. Everything else unloads. */
-const WARM = 3
 /** A navigation this soon after a real click/keypress counts as the person's. */
 const GESTURE_MS = 1000
 
@@ -51,6 +50,9 @@ let settingsView: WebContentsView
 let tipView: WebContentsView
 let swipeView: WebContentsView
 let linkHintView: WebContentsView
+let loadBarView: WebContentsView
+let loadBarOpen = false
+let loadBarHideTimer: ReturnType<typeof setTimeout> | null = null
 let settingsOpen = false
 let downloadsView: WebContentsView
 let downloadsOpen = false
@@ -93,6 +95,7 @@ const muted = new Set<string>()
 function bumpProgress(nodeId: string, to: number): void {
   if (!loading.has(nodeId) || (progress.get(nodeId) ?? 0) >= to) return
   progress.set(nodeId, to)
+  if (nodeId === attached) syncLoadBar()
   changed()
 }
 
@@ -174,6 +177,18 @@ function snapshot(): Snapshot {
     canUndoClose: engine.canUndoClose,
     sidebarVisible,
     sidebarWidth: settings.sidebarWidth,
+    prefs: {
+      autoFoldTrails: settings.autoFoldTrails,
+      autoOpenDownloads: settings.autoOpenDownloads,
+      alwaysShowDownloadsButton: settings.alwaysShowDownloadsButton,
+      downloadsClickMode: settings.downloadsClickMode,
+      swipeSpaces: settings.swipeSpaces,
+      roomierTrails: settings.roomierTrails,
+      highContrastText: settings.highContrastText,
+      trailIcons: settings.trailIcons,
+      snappySpaces: settings.snappySpaces,
+      reduceMotion: settings.reduceMotion
+    },
     peeking,
     downloadsOpen,
     downloads: downloads.list()
@@ -189,7 +204,15 @@ let edgeTween: Tween | null = null
 const COLLAPSE_PAST = 72
 
 function reducedMotion(): boolean {
-  return systemPreferences.getAnimationSettings().prefersReducedMotion
+  return settings.reduceMotion || systemPreferences.getAnimationSettings().prefersReducedMotion
+}
+
+function pageInset(): number {
+  return settings.pageCard ? INSET : 0
+}
+
+function pageRadius(): number {
+  return settings.pageCard ? 10 : 0
 }
 
 /** Slides the page's left edge to `to`, then settles (edgeX back to the setting). */
@@ -209,8 +232,9 @@ function moveEdge(to: number, ms: number, done?: () => void): void {
 
 function pageRect() {
   const { width, height } = win.getContentBounds()
-  const x = edgeX ?? (sidebarVisible ? settings.sidebarWidth : INSET)
-  return { x, y: INSET, width: Math.max(0, width - x - INSET), height: Math.max(0, height - INSET * 2) }
+  const inset = pageInset()
+  const x = edgeX ?? (sidebarVisible ? settings.sidebarWidth : inset)
+  return { x, y: inset, width: Math.max(0, width - x - inset), height: Math.max(0, height - inset * 2) }
 }
 
 function layout(): void {
@@ -222,9 +246,95 @@ function layout(): void {
   settingsView?.setBounds({ x: 0, y: 0, width, height })
   const r = pageRect()
   findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
+  if (loadBarView) {
+    const pad = settings.pageCard ? 10 : 0
+    loadBarView.setBounds({ x: r.x + pad, y: r.y, width: Math.max(0, r.width - pad * 2), height: 3 })
+  }
   const view = attached ? pages.get(attached) : undefined
   view?.setBounds(r)
   downloadsView?.setBounds(r)
+}
+
+function syncLoadBar(): void {
+  if (!loadBarView || loadBarView.webContents.isDestroyed()) return
+  const activeLoading = !!settings?.loadingLine && !!attached && loading.has(attached)
+  if (loadBarHideTimer) {
+    clearTimeout(loadBarHideTimer)
+    loadBarHideTimer = null
+  }
+  const hue = engine?.activeSpace.hue ?? 110
+  if (activeLoading) {
+    if (!loadBarOpen) {
+      loadBarOpen = true
+      win.contentView.addChildView(loadBarView)
+      layout()
+    }
+    loadBarView.webContents.send('command', {
+      type: 'load-line',
+      progress: progress.get(attached!) ?? 0.12,
+      hue
+    } satisfies UiCommand)
+  } else if (loadBarOpen) {
+    loadBarView.webContents.send('command', { type: 'load-line', progress: null, hue } satisfies UiCommand)
+    loadBarHideTimer = setTimeout(() => {
+      loadBarHideTimer = null
+      if (!loadBarOpen) return
+      loadBarOpen = false
+      win.contentView.removeChildView(loadBarView)
+    }, 320)
+  }
+}
+
+const FORCE_DARK_CSS = `
+html {
+  color-scheme: dark !important;
+  filter: invert(0.92) hue-rotate(180deg) !important;
+  background-color: #fff !important;
+}
+img, video, picture, canvas, iframe, [style*="background-image"] {
+  filter: invert(1) hue-rotate(180deg) !important;
+}
+`
+const darkCssKey = new WeakMap<WebContents, string>()
+
+/** Darkens pages that have no dark theme of their own when Cooper is dark. */
+function syncPageDark(wc: WebContents): void {
+  if (wc.isDestroyed()) return
+  const want = !!settings?.forceDarkPages && nativeTheme.shouldUseDarkColors
+  const existing = darkCssKey.get(wc)
+  if (!want) {
+    if (existing) {
+      darkCssKey.delete(wc)
+      void wc.removeInsertedCSS(existing).catch(() => {})
+    }
+    return
+  }
+  if (existing) return
+  void wc
+    .executeJavaScript(
+      `(() => {
+        const lum = (c) => {
+          const m = c && c.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
+          if (!m) return null;
+          if (m[4] !== undefined && parseFloat(m[4]) === 0) return null;
+          return (0.2126 * +m[1] + 0.7152 * +m[2] + 0.0722 * +m[3]) / 255;
+        };
+        const b = lum(getComputedStyle(document.body || document.documentElement).backgroundColor);
+        const h = lum(getComputedStyle(document.documentElement).backgroundColor);
+        const bg = b ?? h;
+        return bg === null || bg > 0.45;
+      })()`
+    )
+    .then(async (isLight) => {
+      if (!isLight || wc.isDestroyed() || darkCssKey.has(wc) || !settings.forceDarkPages || !nativeTheme.shouldUseDarkColors) return
+      const key = await wc.insertCSS(FORCE_DARK_CSS)
+      if (!wc.isDestroyed()) darkCssKey.set(wc, key)
+    })
+    .catch(() => {})
+}
+
+function syncAllDark(): void {
+  for (const view of pages.values()) syncPageDark(view.webContents)
 }
 
 /** Overlay views (palette, find, settings) share one transparent setup. */
@@ -258,8 +368,20 @@ function hostOf(url: string): string {
   }
 }
 
+function zoomLevelForPct(pct: number): number {
+  return Math.log(pct / 100) / Math.log(1.2)
+}
+
 function applyZoom(wc: WebContents, url: string): void {
-  wc.setZoomLevel(settings.zoom[hostOf(url)] ?? 0)
+  wc.setZoomLevel(settings.zoom[hostOf(url)] ?? zoomLevelForPct(settings.defaultZoom))
+}
+
+function handleMailto(url: string): boolean {
+  if (!/^mailto:/i.test(url)) return false
+  const webmail = resolveMailto(url, settings.mailtoHandler)
+  if (webmail) openInNewTrail(webmail)
+  else void shell.openExternal(url)
+  return true
 }
 
 function createPage(nodeId: string): WebContentsView {
@@ -271,7 +393,7 @@ function createPage(nodeId: string): WebContentsView {
       partition: partitionFor(nodeId)
     }
   })
-  view.setBorderRadius(10)
+  view.setBorderRadius(pageRadius())
   view.setBackgroundColor('#ffffff')
   const wc = view.webContents
   wc.on('input-event', (_e, ev) => swipeInput(wc, ev.type))
@@ -286,6 +408,9 @@ function createPage(nodeId: string): WebContentsView {
   const meta: PageMeta = { nodeId, programmatic: false, lastGesture: 0, pendingGesture: false, histLen: 0, histIndex: -1 }
   metaOf.set(wc, meta)
 
+  wc.on('will-navigate', (e, url) => {
+    if (handleMailto(url)) e.preventDefault()
+  })
   wc.on('did-start-navigation', (_e, _url, isSameDocument, isMainFrame) => {
     if (isMainFrame && !isSameDocument) meta.pendingGesture = Date.now() - meta.lastGesture < GESTURE_MS
   })
@@ -294,7 +419,11 @@ function createPage(nodeId: string): WebContentsView {
     onNavigate(meta, url)
     bumpProgress(meta.nodeId, 0.45)
   })
-  wc.on('dom-ready', () => bumpProgress(meta.nodeId, 0.75))
+  wc.on('dom-ready', () => {
+    bumpProgress(meta.nodeId, 0.75)
+    syncPageDark(wc)
+  })
+  wc.on('did-finish-load', () => syncPageDark(wc))
   wc.on('did-frame-finish-load', (_e, isMainFrame) => isMainFrame && bumpProgress(meta.nodeId, 0.9))
   wc.on('found-in-page', (_e, r) => {
     if (findOpen && attached === meta.nodeId)
@@ -325,14 +454,18 @@ function createPage(nodeId: string): WebContentsView {
   wc.on('did-start-loading', () => {
     loading.add(meta.nodeId)
     progress.set(meta.nodeId, 0.12)
+    darkCssKey.delete(wc)
+    if (meta.nodeId === attached) syncLoadBar()
     changed()
   })
   wc.on('did-stop-loading', () => {
     loading.delete(meta.nodeId)
     progress.delete(meta.nodeId)
+    if (meta.nodeId === attached) syncLoadBar()
     changed()
   })
   wc.setWindowOpenHandler(({ url, disposition }) => {
+    if (handleMailto(url)) return { action: 'deny' }
     // Real popups (OAuth, payment) need their opener, so let them open.
     if (disposition === 'new-window') return { action: 'allow' }
     const parent = engine.node(meta.nodeId)
@@ -512,7 +645,8 @@ function showNode(nodeId: string): void {
   layout()
 
   lru = [nodeId, ...lru.filter((id) => id !== nodeId)]
-  for (const id of lru.slice(WARM + 1)) destroyView(id)
+  for (const id of lru.slice(settings.warmPages + 1)) destroyView(id)
+  syncLoadBar()
   changed()
 }
 
@@ -536,7 +670,7 @@ function dropDownloadOnlyNode(wc: WebContents): void {
 
 /** An unloaded page comes back where you left it. */
 function restoreScroll(wc: WebContents, y: number): void {
-  if (y <= 0) return
+  if (!settings.restoreScroll || y <= 0) return
   const js = `window.scrollTo(0, ${Math.round(y)})`
   wc.once('did-finish-load', () => {
     void wc.executeJavaScript(js).catch(() => {})
@@ -645,13 +779,13 @@ function zoom(dir: 1 | -1 | 0): void {
   if (!wc) return
   const host = hostOf(wc.getURL())
   const current = Math.round(Math.pow(1.2, wc.getZoomLevel()) * 100)
-  let pct = 100
+  let pct = settings.defaultZoom
   if (dir > 0) pct = ZOOM_STEPS.find((p) => p > current + 1) ?? ZOOM_STEPS.at(-1)!
   if (dir < 0) pct = [...ZOOM_STEPS].reverse().find((p) => p < current - 1) ?? ZOOM_STEPS[0]
-  const level = Math.log(pct / 100) / Math.log(1.2)
+  const level = zoomLevelForPct(pct)
   wc.setZoomLevel(level)
   const z = { ...settings.zoom }
-  if (pct === 100) delete z[host]
+  if (pct === settings.defaultZoom) delete z[host]
   else z[host] = level
   saveSettings({ zoom: z })
   command({ type: 'toast', label: `Zoom ${pct}%${host ? ` on ${host.replace(/^www\./, '')}` : ''}` }, false)
@@ -661,15 +795,43 @@ function zoom(dir: 1 | -1 | 0): void {
 
 function saveSettings(patch: Partial<Settings>): Settings {
   const prevWidth = settings.sidebarWidth
+  const prevTheme = settings.theme
+  const prevPageCard = settings.pageCard
+  const prevForceDark = settings.forceDarkPages
+  const prevLoadingLine = settings.loadingLine
+  const prevDefaultZoom = settings.defaultZoom
+  const prevZoom = settings.zoom
   settings = normalizeSettings({ ...settings, ...patch })
   store.saveSettings(settings)
-  if (settings.sidebarWidth !== prevWidth) layout()
+  if (settings.pageCard !== prevPageCard) {
+    const r = pageRadius()
+    for (const view of pages.values()) view.setBorderRadius(r)
+    downloadsView?.setBorderRadius(r)
+    layout()
+  } else if (settings.sidebarWidth !== prevWidth) {
+    layout()
+  }
+  if (settings.theme !== prevTheme) {
+    nativeTheme.themeSource = settings.theme
+    syncAllDark()
+  } else if (settings.forceDarkPages !== prevForceDark) {
+    syncAllDark()
+  }
+  if (settings.loadingLine !== prevLoadingLine) syncLoadBar()
+  if (settings.defaultZoom !== prevDefaultZoom || settings.zoom !== prevZoom) {
+    for (const [id, view] of pages) {
+      const n = engine.node(id)
+      if (n && !view.webContents.isDestroyed()) applyZoom(view.webContents, n.url)
+    }
+  }
+  if (!settings.showCmdHint) setCmdHeld(false)
+  for (const id of lru.slice(settings.warmPages + 1)) destroyView(id)
   adblock.setEnabled(settings.adBlock)
   changed()
   return settings
 }
 
-function openSettings(section?: 'profiles'): void {
+function openSettings(section?: SettingsSection): void {
   if (!settingsOpen) {
     settingsOpen = true
     win.contentView.addChildView(settingsView)
@@ -843,7 +1005,9 @@ const actions = {
     const pages = searchNodes(engine, query, { limit: 20 })
       .filter((h) => !seen.has(h.url) && seen.add(h.url))
       .slice(0, query.trim() ? 4 : 6)
-    const searches = await searchSuggestions(settings.searchEngine, query, (u, init) => net.fetch(u, init))
+    const searches = settings.searchSuggestions
+      ? await searchSuggestions(settings.searchEngine, query, (u, init) => net.fetch(u, init))
+      : []
     return { searches, pages }
   },
   openResult(nodeId: string, newTrail: boolean) {
@@ -894,6 +1058,51 @@ const actions = {
   },
   openSettings,
   closeSettings,
+  getAppInfo(): AppInfo {
+    return {
+      version: app.getVersion(),
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      node: process.versions.node,
+      isDefaultBrowser: app.isDefaultProtocolClient('http'),
+      counts: {
+        spaces: engine.spaces.size,
+        folders: engine.folders.size,
+        trails: engine.trails.size,
+        nodes: engine.nodes.size
+      }
+    }
+  },
+  setDefaultBrowser(): boolean {
+    app.setAsDefaultProtocolClient('http')
+    app.setAsDefaultProtocolClient('https')
+    return app.isDefaultProtocolClient('http')
+  },
+  async clearBrowsingData(kind: 'cache' | 'site-data'): Promise<void> {
+    const space = engine.activeSpace
+    const ses = space.isolated ? session.fromPartition(`persist:space-${space.id}`) : session.defaultSession
+    if (kind === 'cache') {
+      await ses.clearCache()
+      command({ type: 'toast', label: 'Cleared cache' }, false)
+      return
+    }
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      message: `Clear cookies and site data for “${space.name}”?`,
+      detail: space.isolated
+        ? 'You will be signed out of websites in this profile.'
+        : 'You will be signed out of websites in all shared profiles.',
+      buttons: ['Clear Data', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (response !== 0) return
+    await ses.clearStorageData()
+    command({ type: 'toast', label: 'Cleared cookies and site data' }, false)
+  },
+  openDataFolder() {
+    void shell.openPath(app.getPath('userData'))
+  },
   listExtensions: () => extensions.list(),
   async removeExtension(id: string) {
     await extensions.remove(id)
@@ -920,7 +1129,7 @@ const actions = {
   endSidebarResize(raw: number) {
     if (raw < SIDEBAR_MIN - COLLAPSE_PAST) {
       if (process.platform === 'darwin') win.setWindowButtonVisibility(false)
-      moveEdge(INSET, 200, () => {
+      moveEdge(pageInset(), 200, () => {
         sidebarVisible = false
         syncWindowButtons()
         changed()
@@ -1149,7 +1358,7 @@ const actions = {
       sidebarVisible = false
       edgeX = from
       syncWindowButtons()
-      moveEdge(INSET, ms)
+      moveEdge(pageInset(), ms)
     } else {
       // Show: the sidebar is behind the page; slide the page off it.
       sidebarVisible = true
@@ -1528,7 +1737,7 @@ ipcMain.on('cooper:resize', (e, x: number) => {
   if (e.sender !== sidebar.webContents || typeof x !== 'number' || !sidebarVisible) return
   edgeTween?.cancel()
   edgeTween = null
-  edgeX = Math.max(INSET, Math.round(x))
+  edgeX = Math.max(pageInset(), Math.round(x))
   layout()
 })
 
@@ -1558,9 +1767,10 @@ ipcMain.on('cooper:scroll', (e, y: number) => {
 // ⌘ held anywhere in the window: the sidebar marks where a ⌘-clicked link will land.
 let cmdHeld = false
 function setCmdHeld(held: boolean): void {
-  if (held === cmdHeld) return
-  cmdHeld = held
-  sidebar.webContents.send('command', { type: 'cmd-held', held } satisfies UiCommand)
+  const next = held && settings.showCmdHint
+  if (next === cmdHeld) return
+  cmdHeld = next
+  sidebar.webContents.send('command', { type: 'cmd-held', held: next } satisfies UiCommand)
   syncLinkHint()
 }
 
@@ -1646,7 +1856,7 @@ function placeSwipeView(dir: 'back' | 'forward'): void {
 }
 
 function swipeMoved(d: number): void {
-  if (swipeSpent || !attached || !d) return
+  if (!settings.swipeNavigation || swipeSpent || !attached || !d) return
   if (!swipe) {
     // Fingers moving right scroll content right (d < 0): back.
     if (!canSwipe(d < 0 ? 'back' : 'forward')) return
@@ -1864,6 +2074,7 @@ function openExternal(url: string): void {
 app.whenReady().then(() => {
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
   settings = store.loadSettings()
+  nativeTheme.themeSource = settings.theme
   engine = new TrailEngine(store.load())
   engine.ensureSpace()
   // Spaces are called profiles now: carry over the old default names.
@@ -1920,10 +2131,12 @@ app.whenReady().then(() => {
   findBar = overlayView('find')
   settingsView = overlayView('settings')
   downloadsView = overlayView('downloads')
-  downloadsView.setBorderRadius(10)
+  downloadsView.setBorderRadius(pageRadius())
   tipView = overlayView('tip')
   swipeView = overlayView('swipe')
   linkHintView = overlayView('link-hint')
+  loadBarView = overlayView('load-bar')
+  nativeTheme.on('updated', syncAllDark)
 
   win.on('resize', layout)
   // Three-finger swipe between pages, when macOS is set up for it (no peek: macOS gives no travel).
@@ -1937,7 +2150,8 @@ app.whenReady().then(() => {
 
   sidebar.webContents.once('did-finish-load', async () => {
     await extensionsReady
-    showCurrent()
+    if (settings.startupMode === 'new-trail') newTrail()
+    else showCurrent()
     // Rows opened in the background before titles were peeked: name them now.
     for (const n of engine.nodes.values()) if (!n.title) peekTitle(n.id)
     for (const url of pendingUrls.splice(0)) openExternal(url)
@@ -1946,7 +2160,31 @@ app.whenReady().then(() => {
 })
 
 let storeClosed = false
-app.on('before-quit', () => {
+let quitConfirmed = false
+let confirmingQuit = false
+app.on('before-quit', (e) => {
+  if (settings?.confirmQuit && !quitConfirmed && win && !win.isDestroyed()) {
+    e.preventDefault()
+    if (confirmingQuit) return
+    confirmingQuit = true
+    void dialog
+      .showMessageBox(win, {
+        type: 'question',
+        message: 'Quit Cooper?',
+        detail: 'Your trails and folders are saved and will be restored next time.',
+        buttons: ['Quit', 'Cancel'],
+        defaultId: 0,
+        cancelId: 1
+      })
+      .then(({ response }) => {
+        confirmingQuit = false
+        if (response === 0) {
+          quitConfirmed = true
+          app.quit()
+        }
+      })
+    return
+  }
   if (!engine || storeClosed) return
   if (saveTimer) clearTimeout(saveTimer)
   engine.revertAllDetours()

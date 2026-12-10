@@ -1,6 +1,7 @@
 import { IconDownload, IconFileCheck, IconFileDownload, IconFileX, IconX } from '@tabler/icons-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
+import type { DownloadsClickMode } from '../../shared/settings'
 import type { DownloadInfo } from '../../shared/types'
 
 const api = window.cooper
@@ -86,7 +87,17 @@ export function progressOf(d: DownloadInfo): number {
  * pops up above it, opens by itself when a download starts, and closes on Esc
  * or a click anywhere else (including the page, which blurs this window).
  */
-export function DownloadsButton({ items }: { items: DownloadInfo[] }) {
+export function DownloadsButton({
+  items,
+  autoOpen = true,
+  alwaysShow = true,
+  clickMode = 'popover'
+}: {
+  items: DownloadInfo[]
+  autoOpen?: boolean
+  alwaysShow?: boolean
+  clickMode?: DownloadsClickMode
+}) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const seen = useRef(new Set(items.map((d) => d.id)))
@@ -94,8 +105,8 @@ export function DownloadsButton({ items }: { items: DownloadInfo[] }) {
   useEffect(() => {
     const fresh = items.some((d) => !seen.current.has(d.id))
     items.forEach((d) => seen.current.add(d.id))
-    if (fresh) setOpen(true)
-  }, [items])
+    if (fresh && autoOpen && clickMode === 'popover') setOpen(true)
+  }, [items, autoOpen, clickMode])
 
   useEffect(() => {
     if (!open) return
@@ -118,6 +129,8 @@ export function DownloadsButton({ items }: { items: DownloadInfo[] }) {
   const pct = total ? active.reduce((n, d) => n + d.received, 0) / total : 0
   const label = active.length === 1 ? active[0].filename : active.length > 1 ? `${active.length} downloads` : null
 
+  if (!alwaysShow && items.length === 0) return null
+
   return (
     <div className="downloads-anchor" ref={ref}>
       <motion.button
@@ -125,11 +138,18 @@ export function DownloadsButton({ items }: { items: DownloadInfo[] }) {
         transition={{ duration: 0.2, ease: EASE_OUT }}
         className="downloads-pill"
         aria-label="Downloads"
-        aria-expanded={open}
+        aria-expanded={clickMode === 'popover' ? open : undefined}
         title="Downloads"
         data-active={active.length > 0 || undefined}
         data-label={label ? '' : undefined}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (clickMode === 'page') {
+            setOpen(false)
+            void api.openDownloads()
+          } else {
+            setOpen((o) => !o)
+          }
+        }}
       >
         <Fill p={pct} state={active.length ? 'progressing' : 'idle'} />
         <IconDownload size={16} stroke={1.75} aria-hidden />

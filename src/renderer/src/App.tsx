@@ -142,8 +142,20 @@ export function App() {
     if (activeSpace) document.documentElement.style.setProperty('--h', String(activeSpace.hue))
   }, [activeSpace?.hue])
 
+  // Sync sidebar appearance toggles onto <html>.
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    const p = s?.prefs
+    if (p?.roomierTrails) root.setAttribute('data-roomy', '')
+    else root.removeAttribute('data-roomy')
+    if (p?.highContrastText) root.setAttribute('data-high-contrast', '')
+    else root.removeAttribute('data-high-contrast')
+    if (p?.reduceMotion) root.setAttribute('data-reduce-motion', '')
+    else root.removeAttribute('data-reduce-motion')
+  }, [s?.prefs.roomierTrails, s?.prefs.highContrastText, s?.prefs.reduceMotion])
+
   const onWheel = useSpaceSwipe((d) => {
-    if (!s) return
+    if (!s || !s.prefs.swipeSpaces) return
     const next = s.spaces[spaceIndex + d]
     if (next) void api.switchSpace(next.id)
   })
@@ -311,10 +323,10 @@ export function App() {
       : undefined
 
   return (
-    <MotionConfig reducedMotion="user">
+    <MotionConfig reducedMotion={s.prefs.reduceMotion ? 'always' : 'user'}>
       {parkedNode && (
         <div className="parked-page" style={{ left: s.sidebarVisible ? s.sidebarWidth : 0 }}>
-          <Favicon src={parkedNode.favicon} url={parkedNode.url} loading={false} />
+          <Favicon src={parkedNode.favicon} url={parkedNode.url} loading={false} lettersOnly={s.prefs.trailIcons === 'letters'} />
           <p className="parked-title">{pageLabel(parkedNode.title, parkedNode.url)}</p>
           <p className="parked-note">Unloaded to save memory</p>
           <button className="parked-reload" onClick={() => api.selectNode(parkedNode.id)}>
@@ -369,7 +381,7 @@ export function App() {
 
         <div className="space-viewport" onWheel={onWheel}>
           <AnimatePresence initial={false} mode="popLayout" custom={dir}>
-            <SpaceSlide key={activeSpace.id} spaceKey={activeSpace.id} dir={dir}>
+            <SpaceSlide key={activeSpace.id} spaceKey={activeSpace.id} dir={dir} snappy={s.prefs.snappySpaces}>
               <nav
                 className="trails"
                 aria-label={`Trails in ${activeSpace.name}`}
@@ -445,7 +457,7 @@ export function App() {
                           depth={0}
                           ctx={ctx}
                           // Trails not used today fold down to their top page.
-                          autoFold={!usedToday(entry.item) && entry.item.id !== s.currentTrailId}
+                          autoFold={s.prefs.autoFoldTrails && !usedToday(entry.item) && entry.item.id !== s.currentTrailId}
                         />
                       </motion.div>
                     )
@@ -475,7 +487,12 @@ export function App() {
         </div>
 
         <footer className="spacebar">
-          <DownloadsButton items={s.downloads} />
+          <DownloadsButton
+            items={s.downloads}
+            autoOpen={s.prefs.autoOpenDownloads}
+            alwaysShow={s.prefs.alwaysShowDownloadsButton}
+            clickMode={s.prefs.downloadsClickMode}
+          />
         </footer>
 
         <AnimatePresence>
@@ -771,7 +788,7 @@ function FolderRow({ folder, trails, ctx }: { folder: Folder; trails: TrailWithN
                       trail={trail}
                       depth={1}
                       ctx={ctx}
-                      autoFold={!usedToday(trail) && trail.id !== s.currentTrailId}
+                      autoFold={s.prefs.autoFoldTrails && !usedToday(trail) && trail.id !== s.currentTrailId}
                     />
                   </motion.div>
                 ))
@@ -1196,7 +1213,12 @@ function NodeRow({
               void api.reloadNode(node.id)
             }}
           >
-            <Favicon src={node.favicon} url={node.url} loading={detour} />
+            <Favicon
+              src={node.favicon}
+              url={node.url}
+              loading={detour}
+              lettersOnly={s.prefs.trailIcons === 'letters'}
+            />
             <IconReload className="favicon-reload" size={14} stroke={2} aria-hidden />
           </button>
         )}
@@ -1350,13 +1372,23 @@ function LoadLayer({ loading, progress }: { loading: boolean; progress: number |
   return <span className="load-layer" data-done={done || undefined} style={{ transform: `scaleX(${p})` }} aria-hidden />
 }
 
-function Favicon({ src, url, loading }: { src: string | null; url: string; loading: boolean }) {
+function Favicon({
+  src,
+  url,
+  loading,
+  lettersOnly = false
+}: {
+  src: string | null
+  url: string
+  loading: boolean
+  lettersOnly?: boolean
+}) {
   const [broken, setBroken] = useState(false)
   useEffect(() => setBroken(false), [src])
   const letter = (siteLabel(url) || '?').slice(0, 1).toUpperCase()
   return (
     <span className="favicon" data-loading={loading || undefined} aria-hidden>
-      {src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} /> : <span>{letter}</span>}
+      {!lettersOnly && src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} /> : <span>{letter}</span>}
     </span>
   )
 }

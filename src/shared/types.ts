@@ -117,6 +117,26 @@ export interface PeekBackdrop {
   height: number
 }
 
+export interface AppInfo {
+  version: string
+  electron: string
+  chrome: string
+  node: string
+  isDefaultBrowser: boolean
+  counts: { spaces: number; folders: number; trails: number; nodes: number }
+}
+
+export type SettingsSection =
+  | 'general'
+  | 'appearance'
+  | 'trails'
+  | 'browsing'
+  | 'profiles'
+  | 'privacy'
+  | 'extensions'
+  | 'shortcuts'
+  | 'about'
+
 export interface Snapshot {
   spaces: Space[]
   activeSpaceId: string
@@ -141,6 +161,20 @@ export interface Snapshot {
   canUndoClose: boolean
   sidebarVisible: boolean
   sidebarWidth: number
+  /** Sidebar UI preferences synced live with Settings. */
+  prefs: Pick<
+    Settings,
+    | 'autoFoldTrails'
+    | 'autoOpenDownloads'
+    | 'alwaysShowDownloadsButton'
+    | 'downloadsClickMode'
+    | 'swipeSpaces'
+    | 'roomierTrails'
+    | 'highContrastText'
+    | 'trailIcons'
+    | 'snappySpaces'
+    | 'reduceMotion'
+  >
   /** Sidebar is hidden but shown floating because the pointer is at the edge. */
   peeking: boolean
   /** The downloads page is up, standing in for the page. */
@@ -159,11 +193,12 @@ export type UiCommand =
   | { type: 'toast'; label: string }
   | { type: 'find-open'; text: string }
   | { type: 'find-result'; result: FindResult }
-  | { type: 'settings-open'; section?: 'profiles' }
+  | { type: 'settings-open'; section?: SettingsSection }
   | { type: 'downloads-open' }
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-open' }
   | { type: 'tip-show' }
+  | { type: 'load-line'; progress: number | null; hue: number }
   /** ⌘ went down or up: a link clicked now branches off the current page. */
   | { type: 'cmd-held'; held: boolean }
   /** Swipe back/forward, for the bubble: the swipe's travel (progress 1 =
@@ -256,8 +291,12 @@ export interface CooperApi {
   getSettings(): Promise<Settings>
   updateSettings(patch: Partial<Settings>): Promise<Settings>
   chooseDownloadsDir(): Promise<Settings>
-  openSettings(section?: 'profiles'): Promise<void>
+  openSettings(section?: SettingsSection): Promise<void>
   closeSettings(): Promise<void>
+  getAppInfo(): Promise<AppInfo>
+  setDefaultBrowser(): Promise<boolean>
+  clearBrowsingData(kind: 'cache' | 'site-data'): Promise<void>
+  openDataFolder(): Promise<void>
 
   // sidebar
   // extensions

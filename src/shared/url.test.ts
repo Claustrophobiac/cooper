@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest'
+import { normalizeSettings } from './settings'
+import { resolveMailto } from './url'
+
+describe('resolveMailto', () => {
+  it('returns null for system mail app or non-mailto URLs', () => {
+    expect(resolveMailto('mailto:hi@example.com', 'system')).toBeNull()
+    expect(resolveMailto('https://example.com', 'gmail')).toBeNull()
+  })
+
+  it('builds a Gmail compose URL with to, subject, body, cc and bcc', () => {
+    const url = resolveMailto(
+      'mailto:alice@example.com?subject=Hello%20World&body=Line%201&cc=bob@example.com&bcc=carol@example.com',
+      'gmail'
+    )!
+    const u = new URL(url)
+    expect(u.origin + u.pathname).toBe('https://mail.google.com/mail/')
+    expect(u.searchParams.get('view')).toBe('cm')
+    expect(u.searchParams.get('to')).toBe('alice@example.com')
+    expect(u.searchParams.get('su')).toBe('Hello World')
+    expect(u.searchParams.get('body')).toBe('Line 1')
+    expect(u.searchParams.get('cc')).toBe('bob@example.com')
+    expect(u.searchParams.get('bcc')).toBe('carol@example.com')
+  })
+
+  it('supports Fastmail, Outlook, Proton Mail and HEY', () => {
+    expect(resolveMailto('mailto:a@b.com?subject=Hi', 'fastmail')).toContain('https://app.fastmail.com/mail/compose?')
+    expect(resolveMailto('mailto:a@b.com?subject=Hi', 'outlook')).toContain('https://outlook.live.com/mail/0/deeplink/compose?')
+    expect(resolveMailto('mailto:a@b.com?subject=Hi', 'proton')).toContain('https://mail.proton.me/u/0/compose?')
+    expect(resolveMailto('mailto:a@b.com?subject=Hi', 'hey')).toContain('https://app.hey.com/messages/new?')
+  })
+})
+
+describe('normalizeSettings', () => {
+  it('fills defaults and clamps invalid values', () => {
+    const s = normalizeSettings({
+      theme: 'neon' as never,
+      mailtoHandler: 'yahoo' as never,
+      startupMode: 'oops' as never,
+      downloadsClickMode: 'modal' as never,
+      warmPages: 99,
+      defaultZoom: 10
+    })
+    expect(s.theme).toBe('system')
+    expect(s.mailtoHandler).toBe('system')
+    expect(s.startupMode).toBe('restore')
+    expect(s.downloadsClickMode).toBe('popover')
+    expect(s.warmPages).toBe(12)
+    expect(s.defaultZoom).toBe(50)
+  })
+})

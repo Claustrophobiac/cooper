@@ -10,6 +10,8 @@ export function resolveInput(raw: string, searchUrl = SEARCH): string {
   return searchUrl + encodeURIComponent(input)
 }
 
+import type { MailtoHandlerId } from './settings'
+
 /** A short site label for the sidebar: "en.wikipedia.org" → "wikipedia.org". */
 export function siteLabel(url: string): string {
   try {
@@ -17,5 +19,81 @@ export function siteLabel(url: string): string {
     return hostname.replace(/^(www|en|m)\./, '')
   } catch {
     return ''
+  }
+}
+
+/**
+ * Turns a `mailto:` URL into a webmail compose URL for the chosen handler,
+ * or returns `null` when it should be handed off to the system mail app.
+ */
+export function resolveMailto(raw: string, handler: MailtoHandlerId): string | null {
+  if (handler === 'system' || !/^mailto:/i.test(raw)) return null
+  const withoutScheme = raw.replace(/^mailto:/i, '')
+  const qIdx = withoutScheme.indexOf('?')
+  const rawTo = qIdx >= 0 ? withoutScheme.slice(0, qIdx) : withoutScheme
+  const query = qIdx >= 0 ? withoutScheme.slice(qIdx + 1) : ''
+  const decode = (v: string) => {
+    try {
+      return decodeURIComponent(v)
+    } catch {
+      return v
+    }
+  }
+  const params = new URLSearchParams(query)
+  const get = (k: string) => {
+    for (const [key, val] of params.entries()) if (key.toLowerCase() === k) return val
+    return ''
+  }
+  const to = [decode(rawTo), get('to')].filter(Boolean).join(',')
+  const subject = get('subject')
+  const body = get('body')
+  const cc = get('cc')
+  const bcc = get('bcc')
+
+  const build = (base: string, entries: [string, string][]) => {
+    const u = new URL(base)
+    for (const [k, v] of entries) if (v) u.searchParams.set(k, v)
+    return u.toString()
+  }
+
+  switch (handler) {
+    case 'gmail':
+      return build('https://mail.google.com/mail/?view=cm&fs=1', [
+        ['to', to],
+        ['su', subject],
+        ['body', body],
+        ['cc', cc],
+        ['bcc', bcc]
+      ])
+    case 'fastmail':
+      return build('https://app.fastmail.com/mail/compose', [
+        ['to', to],
+        ['subject', subject],
+        ['body', body],
+        ['cc', cc],
+        ['bcc', bcc]
+      ])
+    case 'outlook':
+      return build('https://outlook.live.com/mail/0/deeplink/compose', [
+        ['to', to],
+        ['subject', subject],
+        ['body', body],
+        ['cc', cc],
+        ['bcc', bcc]
+      ])
+    case 'proton':
+      return build('https://mail.proton.me/u/0/compose', [
+        ['to', to],
+        ['subject', subject],
+        ['body', body],
+        ['cc', cc],
+        ['bcc', bcc]
+      ])
+    case 'hey':
+      return build('https://app.hey.com/messages/new', [
+        ['to', to],
+        ['subject', subject],
+        ['body', body]
+      ])
   }
 }

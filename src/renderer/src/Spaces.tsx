@@ -290,21 +290,32 @@ export function useSpaceSwipe(onSwipe: (dir: 1 | -1) => void) {
 }
 
 /** Slides the trail list left/right when the space changes. */
-export function SpaceSlide({ spaceKey, dir, children }: { spaceKey: string; dir: number; children: ReactNode }) {
+export function SpaceSlide({
+  spaceKey,
+  dir,
+  snappy = false,
+  children
+}: {
+  spaceKey: string
+  dir: number
+  snappy?: boolean
+  children: ReactNode
+}) {
+  const dist = snappy ? 20 : 48
   return (
     <motion.div
       key={spaceKey}
       className="space-slide"
       custom={dir}
       variants={{
-        enter: (d: number) => ({ x: d * 48, opacity: 0 }),
+        enter: (d: number) => ({ x: d * dist, opacity: 0 }),
         center: { x: 0, opacity: 1 },
-        exit: (d: number) => ({ x: d * -48, opacity: 0 })
+        exit: (d: number) => ({ x: d * -dist, opacity: 0 })
       }}
       initial="enter"
       animate="center"
       exit="exit"
-      transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
+      transition={{ duration: snappy ? 0.11 : 0.24, ease: [0.23, 1, 0.32, 1] }}
     >
       {children}
     </motion.div>

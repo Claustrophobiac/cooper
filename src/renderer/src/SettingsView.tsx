@@ -1,23 +1,96 @@
 import {
-  IconDownload,
+  IconBrush,
+  IconChevronDown,
+  IconGitBranch,
+  IconHandStop,
+  IconInfoCircle,
+  IconKeyboard,
   IconPlus,
   IconPuzzle,
   IconSearch,
   IconSettings,
-  IconShield,
   IconTrash,
   IconUsers,
+  IconWorld,
   IconX
 } from '@tabler/icons-react'
 import { motion } from 'motion/react'
 import { createContext, useContext, useEffect, useState } from 'react'
-import { SEARCH_ENGINES, type SearchEngineId, type Settings } from '../../shared/settings'
-import { SPACE_HUES, type ExtensionInfo, type Space } from '../../shared/types'
+import {
+  DEFAULT_ZOOM_OPTIONS,
+  MAILTO_HANDLERS,
+  SEARCH_ENGINES,
+  WARM_OPTIONS,
+  type DownloadsClickMode,
+  type MailtoHandlerId,
+  type SearchEngineId,
+  type Settings,
+  type StartupMode,
+  type ThemeMode,
+  type TrailIconMode
+} from '../../shared/settings'
+import { SPACE_HUES, type AppInfo, type ExtensionInfo, type SettingsSection, type Space } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
 
 const api = window.cooper
 
-type Page = 'general' | 'profiles' | 'privacy' | 'extensions' | 'downloads'
+type Page = SettingsSection
+
+interface NavItem {
+  id: Page
+  label: string
+  icon: typeof IconSettings
+  /** Draws a subtle divider above this section in the sidebar. */
+  divide?: boolean
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'general', label: 'General', icon: IconSettings },
+  { id: 'appearance', label: 'Appearance', icon: IconBrush },
+  { id: 'trails', label: 'Trails', icon: IconGitBranch },
+  { id: 'browsing', label: 'Browsing', icon: IconWorld },
+  { id: 'profiles', label: 'Profiles', icon: IconUsers },
+  { id: 'privacy', label: 'Privacy', icon: IconHandStop, divide: true },
+  { id: 'extensions', label: 'Extensions', icon: IconPuzzle },
+  { id: 'shortcuts', label: 'Keyboard & Mouse', icon: IconKeyboard },
+  { id: 'about', label: 'About', icon: IconInfoCircle, divide: true }
+]
+
+const SHORTCUT_GROUPS: { title: string; items: { label: string; keys: string }[] }[] = [
+  {
+    title: 'Trails & folders',
+    items: [
+      { label: 'New trail', keys: '⌘T' },
+      { label: 'New folder', keys: '⇧⌘N' },
+      { label: 'Search trails', keys: '⌘K' },
+      { label: 'Edit address in place', keys: '⌘L' },
+      { label: 'Close page', keys: '⌘W' },
+      { label: 'Close branch', keys: '⌥⌘W' },
+      { label: 'Reopen closed page or trail', keys: '⇧⌘T' }
+    ]
+  },
+  {
+    title: 'Navigation',
+    items: [
+      { label: 'Back', keys: '⌘[' },
+      { label: 'Forward', keys: '⌘]' },
+      { label: 'Reload page', keys: '⌘R' },
+      { label: 'Find in page', keys: '⌘F' },
+      { label: 'Find next / previous', keys: '⌘G / ⇧⌘G' }
+    ]
+  },
+  {
+    title: 'View & profiles',
+    items: [
+      { label: 'Toggle sidebar', keys: '⌘S' },
+      { label: 'Zoom in / out / reset', keys: '⌘+ / ⌘- / ⌘0' },
+      { label: 'Downloads', keys: '⌥⌘L' },
+      { label: 'Settings', keys: '⌘,' },
+      { label: 'Switch profile', keys: '⌃1–9' },
+      { label: 'New profile', keys: '⌃⌘N' }
+    ]
+  }
+]
 
 /**
  * Search: every page renders at once and each row shows only if it matches.
@@ -49,6 +122,7 @@ export function SettingsView() {
   const [spaces, setSpaces] = useState<Space[]>([])
   const [hosts, setHosts] = useState('')
   const [exts, setExts] = useState<ExtensionInfo[]>([])
+  const [info, setInfo] = useState<AppInfo | null>(null)
   const [page, setPage] = useState<Page>('general')
   const [q, setQ] = useState('')
 
@@ -64,6 +138,7 @@ export function SettingsView() {
           setHosts(v.signInHosts.join('\n'))
         })
         void api.listExtensions().then(setExts)
+        void api.getAppInfo().then(setInfo)
         void api.ready().then((snap) => {
           setSpaces(snap.spaces)
           const sp = snap.spaces.find((x) => x.id === snap.activeSpaceId)
@@ -79,7 +154,7 @@ export function SettingsView() {
   const update = async (patch: Partial<Settings>) => setS(await api.updateSettings(patch))
   const saveHosts = () => update({ signInHosts: hosts.split(/[\s,]+/).filter(Boolean) })
   const close = () => {
-    saveHosts()
+    void saveHosts()
     setOpen(false)
     void api.closeSettings()
   }
@@ -98,17 +173,11 @@ export function SettingsView() {
 
   if (!open || !s) return null
 
-  const pages: { id: Page; label: string; icon: typeof IconSettings }[] = [
-    { id: 'general', label: 'General', icon: IconSettings },
-    { id: 'profiles', label: 'Profiles', icon: IconUsers },
-    { id: 'privacy', label: 'Privacy', icon: IconShield },
-    { id: 'extensions', label: 'Extensions', icon: IconPuzzle },
-    { id: 'downloads', label: 'Downloads', icon: IconDownload }
-  ]
   const searching = q.trim() !== ''
-  const title = searching ? 'Results' : pages.find((p) => p.id === page)!.label
-  const label = (id: Page) => pages.find((p) => p.id === id)!.label
+  const title = searching ? 'Results' : NAV_ITEMS.find((p) => p.id === page)!.label
+  const label = (id: Page) => NAV_ITEMS.find((p) => p.id === id)!.label
   const show = (id: Page) => searching || page === id
+  const customZoomHosts = Object.keys(s.zoom)
 
   return (
     <motion.div
@@ -137,19 +206,21 @@ export function SettingsView() {
               onChange={(e) => setQ(e.target.value)}
             />
           </label>
-          {pages.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              className="settings-nav-item"
-              aria-current={!searching && page === id ? 'page' : undefined}
-              onClick={() => {
-                setQ('')
-                setPage(id)
-              }}
-            >
-              <Icon size={16} stroke={1.75} aria-hidden />
-              {label}
-            </button>
+          {NAV_ITEMS.map(({ id, label: navLabel, icon: Icon, divide }) => (
+            <div key={id} className="settings-nav-slot">
+              {divide && <div className="settings-nav-sep" role="separator" />}
+              <button
+                className="settings-nav-item"
+                aria-current={!searching && page === id ? 'page' : undefined}
+                onClick={() => {
+                  setQ('')
+                  setPage(id)
+                }}
+              >
+                <Icon size={16} stroke={1.75} aria-hidden />
+                {navLabel}
+              </button>
+            </div>
           ))}
         </nav>
 
@@ -164,6 +235,55 @@ export function SettingsView() {
           <div className="settings-body" key={searching ? 'search' : page} data-searching={searching || undefined}>
             {show('general') && (
               <SettingsPage title={label('general')} q={q.trim()}>
+                <Group title="Your browser" keywords="default external links mail slack email mailto gmail fastmail outlook proton hey">
+                  <Row
+                    label="Open links from other apps"
+                    hint={
+                      info?.isDefaultBrowser
+                        ? 'Cooper is set as your default browser.'
+                        : 'Make Cooper the browser Mail, Slack and other apps send links to.'
+                    }
+                  >
+                    <button
+                      className="settings-btn"
+                      disabled={info?.isDefaultBrowser}
+                      onClick={async () => {
+                        const ok = await api.setDefaultBrowser()
+                        setInfo((cur) => (cur ? { ...cur, isDefaultBrowser: ok } : cur))
+                      }}
+                    >
+                      {info?.isDefaultBrowser ? 'Default' : 'Make default'}
+                    </button>
+                  </Row>
+                  <Row label="External links open in" hint="Links you click in other apps start a new trail in this profile.">
+                    <select
+                      value={s.externalLinksSpaceId ?? ''}
+                      onChange={(e) => update({ externalLinksSpaceId: e.target.value || null })}
+                    >
+                      <option value="">The profile you're in</option>
+                      {spaces.map((sp) => (
+                        <option key={sp.id} value={sp.id}>
+                          {sp.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Row>
+                  <Row
+                    label="Email links open in"
+                    hint="Write in Gmail or another webmail in a new trail, instead of your mail app."
+                  >
+                    <select
+                      value={s.mailtoHandler}
+                      onChange={(e) => update({ mailtoHandler: e.target.value as MailtoHandlerId })}
+                    >
+                      {Object.entries(MAILTO_HANDLERS).map(([id, m]) => (
+                        <option key={id} value={id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Row>
+                </Group>
                 <Group title="Search" keywords={`engine ${Object.values(SEARCH_ENGINES).map((e) => e.name).join(' ')}`}>
                   <Row label="Search engine" hint="Used when you type words instead of an address.">
                     <select
@@ -178,60 +298,278 @@ export function SettingsView() {
                     </select>
                   </Row>
                 </Group>
-                <Group title="Links" keywords="external default mail slack">
-                  <Row label="Links from other apps open in" hint="Links you click in Mail, Slack and so on start a new trail here.">
+                <Group title="Downloads" keywords="saving folder location file">
+                  <Row
+                    label="Save to"
+                    detail={s.downloadsDir ? s.downloadsDir.replace(/^\/Users\/[^/]+/, '~') : '~/Downloads'}
+                  >
+                    <div className="settings-inline">
+                      <button className="settings-btn" onClick={() => api.openDownloadsFolder()}>
+                        Show
+                      </button>
+                      <button className="settings-btn" onClick={async () => setS(await api.chooseDownloadsDir())}>
+                        Change…
+                      </button>
+                    </div>
+                  </Row>
+                  <Row label="Ask where to save each file" hint="Show a save dialog before starting every download.">
+                    <Toggle checked={s.askWhereToSave} onChange={(v) => update({ askWhereToSave: v })} />
+                  </Row>
+                </Group>
+                <Group
+                  title="Advanced"
+                  collapsible
+                  count={5}
+                  keywords="quit confirm startup downloads button popover trail"
+                >
+                  <Row
+                    label="Confirm before quitting"
+                    hint="Ask before ⌘Q or Quit Cooper closes the browser."
+                  >
+                    <Toggle checked={s.confirmQuit} onChange={(v) => update({ confirmQuit: v })} />
+                  </Row>
+                  <Row label="On startup" hint="What Cooper shows when you open it.">
                     <select
-                      value={s.externalLinksSpaceId ?? ''}
-                      onChange={(e) => update({ externalLinksSpaceId: e.target.value || null })}
+                      value={s.startupMode}
+                      onChange={(e) => update({ startupMode: e.target.value as StartupMode })}
                     >
-                      <option value="">The profile you're in</option>
-                      {spaces.map((sp) => (
-                        <option key={sp.id} value={sp.id}>
-                          {sp.name}
+                      <option value="restore">Restore last trail</option>
+                      <option value="new-trail">Start a new trail</option>
+                    </select>
+                  </Row>
+                  <Row
+                    label="Always show the downloads button"
+                    hint="When off, the downloads button only appears once you have downloads."
+                  >
+                    <Toggle
+                      checked={s.alwaysShowDownloadsButton}
+                      onChange={(v) => update({ alwaysShowDownloadsButton: v })}
+                    />
+                  </Row>
+                  <Row
+                    label="Open downloads list automatically"
+                    hint="Pops up the downloads popover when a new download starts."
+                  >
+                    <Toggle checked={s.autoOpenDownloads} onChange={(v) => update({ autoOpenDownloads: v })} />
+                  </Row>
+                  <Row label="Open Downloads" hint="Choose what clicking the downloads button in the sidebar opens.">
+                    <select
+                      value={s.downloadsClickMode}
+                      onChange={(e) => update({ downloadsClickMode: e.target.value as DownloadsClickMode })}
+                    >
+                      <option value="popover">In a popover</option>
+                      <option value="page">As a trail</option>
+                    </select>
+                  </Row>
+                </Group>
+              </SettingsPage>
+            )}
+
+            {show('appearance') && (
+              <SettingsPage title={label('appearance')} q={q.trim()}>
+                <Group title="Light and dark" keywords="theme dark light auto system color mode">
+                  <VisualRow
+                    label="Appearance"
+                    hint="Light, dark, or whatever the Mac is doing. Pages follow it too."
+                  >
+                    <div className="visual-choices" role="radiogroup" aria-label="Appearance">
+                      {(
+                        [
+                          { id: 'light', label: 'Light' },
+                          { id: 'dark', label: 'Dark' },
+                          { id: 'system', label: 'Auto' }
+                        ] as { id: ThemeMode; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          role="radio"
+                          aria-checked={s.theme === opt.id}
+                          className="visual-choice"
+                          onClick={() => update({ theme: opt.id })}
+                        >
+                          <span className={`visual-thumb thumb-theme-${opt.id}`} aria-hidden>
+                            <span className="thumb-side">
+                              <span />
+                              <span />
+                            </span>
+                            <span className="thumb-page">
+                              <span />
+                              <span />
+                            </span>
+                          </span>
+                          <span className="visual-label">{opt.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </VisualRow>
+                  <Row
+                    label="Darken pages that stay light"
+                    hint="Pages with no dark look of their own are darkened too."
+                  >
+                    <Toggle checked={s.forceDarkPages} onChange={(v) => update({ forceDarkPages: v })} />
+                  </Row>
+                </Group>
+
+                <Group title="Window" keywords="card rounded corners edge to edge loading line progress bar">
+                  <VisualRow
+                    label="The page as a card"
+                    hint="A little room around the page, with rounded corners."
+                  >
+                    <div className="visual-choices" role="radiogroup" aria-label="The page as a card">
+                      {(
+                        [
+                          { card: true, label: 'As a card', cls: 'thumb-card' },
+                          { card: false, label: 'Edge to edge', cls: 'thumb-flush' }
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.label}
+                          role="radio"
+                          aria-checked={s.pageCard === opt.card}
+                          className="visual-choice"
+                          onClick={() => update({ pageCard: opt.card })}
+                        >
+                          <span className={`visual-thumb ${opt.cls}`} aria-hidden>
+                            <span className="thumb-side">
+                              <span />
+                              <span />
+                              <span />
+                            </span>
+                            <span className="thumb-page" />
+                          </span>
+                          <span className="visual-label">{opt.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </VisualRow>
+                  <Row
+                    label="Loading line along the page's top"
+                    hint="A thin line shows how far a page has loaded."
+                  >
+                    <Toggle checked={s.loadingLine} onChange={(v) => update({ loadingLine: v })} />
+                  </Row>
+                </Group>
+
+                <Group title="Trails" keywords="roomier taller rows high contrast text black white letters site icons favicons">
+                  <Row
+                    label="Roomier trails"
+                    hint="Taller rows and slightly larger titles in the sidebar."
+                  >
+                    <Toggle checked={s.roomierTrails} onChange={(v) => update({ roomierTrails: v })} />
+                  </Row>
+                  <Row
+                    label="High contrast text"
+                    hint="Trail titles in black or white, instead of soft tint."
+                  >
+                    <Toggle checked={s.highContrastText} onChange={(v) => update({ highContrastText: v })} />
+                  </Row>
+                  <Row label="Trails show" hint="A letter or the site's icon.">
+                    <div className="settings-segmented" role="radiogroup" aria-label="Trails show">
+                      {(
+                        [
+                          { id: 'letters', label: 'Letters' },
+                          { id: 'favicons', label: 'Site icons' }
+                        ] as { id: TrailIconMode; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          role="radio"
+                          aria-checked={s.trailIcons === opt.id}
+                          className="settings-seg-btn"
+                          onClick={() => update({ trailIcons: opt.id })}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </Row>
+                </Group>
+
+                <Group title="Page zoom" keywords="scale text size font">
+                  <Row label="Default zoom" hint="Applied to sites without a custom zoom level.">
+                    <select
+                      value={s.defaultZoom}
+                      onChange={(e) => update({ defaultZoom: Number(e.target.value) })}
+                    >
+                      {DEFAULT_ZOOM_OPTIONS.map((pct) => (
+                        <option key={pct} value={pct}>
+                          {pct}%
+                        </option>
+                      ))}
+                    </select>
+                  </Row>
+                  {customZoomHosts.length > 0 && (
+                    <Row label="Sites with custom zoom" hint={customZoomHosts.join(', ')}>
+                      <button className="settings-btn" onClick={() => update({ zoom: {} })}>
+                        Reset all
+                      </button>
+                    </Row>
+                  )}
+                </Group>
+
+                <Group title="Advanced" collapsible count={2} keywords="motion animations snappier reduce space switches">
+                  <Row
+                    label="Snappier profile switches"
+                    hint="Shorter, quicker slide transitions when moving between profiles."
+                  >
+                    <Toggle checked={s.snappySpaces} onChange={(v) => update({ snappySpaces: v })} />
+                  </Row>
+                  <Row
+                    label="Reduce animations"
+                    hint="Minimizes motion across the sidebar, overlays, and edge slides."
+                  >
+                    <Toggle checked={s.reduceMotion} onChange={(v) => update({ reduceMotion: v })} />
+                  </Row>
+                </Group>
+              </SettingsPage>
+            )}
+
+            {show('trails') && (
+              <SettingsPage title={label('trails')} q={q.trim()}>
+                <Group title="Organization" keywords="collapse fold today history">
+                  <Row
+                    label="Auto-collapse older trails"
+                    hint="Trails you haven't visited today fold down to their top page."
+                  >
+                    <Toggle checked={s.autoFoldTrails} onChange={(v) => update({ autoFoldTrails: v })} />
+                  </Row>
+                </Group>
+                <Group title="Memory" keywords="unload ram warm background sleep">
+                  <Row
+                    label="Background pages kept loaded"
+                    hint="Pages beyond this limit unload to save memory and reload when you return."
+                  >
+                    <select value={s.warmPages} onChange={(e) => update({ warmPages: Number(e.target.value) })}>
+                      {WARM_OPTIONS.map((n) => (
+                        <option key={n} value={n}>
+                          {n === 3 ? '3 (Default)' : `${n} ${n === 1 ? 'page' : 'pages'}`}
                         </option>
                       ))}
                     </select>
                   </Row>
                 </Group>
-                {Object.keys(s.zoom).length > 0 && (
-                  <Group title="Zoom">
-                    <Row label="Sites with custom zoom" hint={Object.keys(s.zoom).join(', ')}>
-                      <button className="settings-btn" onClick={() => update({ zoom: {} })}>
-                        Reset all
-                      </button>
-                    </Row>
-                  </Group>
-                )}
               </SettingsPage>
             )}
 
-            {show('profiles') && (
-              <SettingsPage title={label('profiles')} q={q.trim()}>
-                {[...spaces]
-                  .sort((a, b) => a.order - b.order)
-                  .map((sp) => (
-                    <Profile key={sp.id} space={sp} canDelete={spaces.length > 1} />
-                  ))}
-                <NewProfile />
-                <div className="settings-foot" hidden={searching}>
-                  <p className="settings-hint">
-                    Each profile keeps its own trails. Separate logins gives it its own cookies, so you can be signed in to
-                    different accounts.
-                  </p>
-                </div>
-              </SettingsPage>
-            )}
-
-            {show('privacy') && (
-              <SettingsPage title={label('privacy')} q={q.trim()}>
-                <Group title="Blocking" keywords="ad block tracker">
-                  <Row label="Block ads and trackers">
-                    <Toggle checked={s.adBlock} onChange={(v) => update({ adBlock: v })} />
+            {show('browsing') && (
+              <SettingsPage title={label('browsing')} q={q.trim()}>
+                <Group title="Page behavior" keywords="scroll position branch command hint link">
+                  <Row
+                    label="Remember scroll position"
+                    hint="Returns to where you left off when an unloaded page reloads."
+                  >
+                    <Toggle checked={s.restoreScroll} onChange={(v) => update({ restoreScroll: v })} />
+                  </Row>
+                  <Row
+                    label="Show branch hint when holding ⌘"
+                    hint="Marks the current row and cursor when holding ⌘ over a link to open a background branch."
+                  >
+                    <Toggle checked={s.showCmdHint} onChange={(v) => update({ showCmdHint: v })} />
                   </Row>
                 </Group>
                 <Group
                   title="Sign-in sites"
-                  keywords="sso login auth hosts"
+                  keywords="sso login auth hosts detour oauth"
                   hint="One per line, e.g. sso.yourcompany.com. Steps on these sites won't add pages to your trail."
                 >
                   <Block label="Treat these sites as sign-in">
@@ -249,47 +587,137 @@ export function SettingsView() {
               </SettingsPage>
             )}
 
-            {show('extensions') && (
-              <SettingsPage title={label('extensions')} q={q.trim()}>
-              <Group
-                title="Installed"
-                keywords="chrome web store bitwarden 1password add-ons"
-                hint="Install from the Chrome Web Store with “Add to Chrome”. Bitwarden works; 1Password’s extension needs its desktop app connection, which isn’t supported."
-              >
-                {exts.length === 0 && <Row label="No extensions yet" muted />}
-                {exts.map((x) => (
-                  <Row key={x.id} label={x.name} detail={x.version}>
-                    <button className="settings-btn" onClick={async () => setExts(await api.removeExtension(x.id))}>
-                      Remove
-                    </button>
-                  </Row>
-                ))}
-                <Row label="Chrome Web Store">
-                  <button className="settings-btn" onClick={() => api.openWebStore()}>
-                    Get extensions…
-                  </button>
-                </Row>
-              </Group>
+            {show('profiles') && (
+              <SettingsPage title={label('profiles')} q={q.trim()}>
+                {[...spaces]
+                  .sort((a, b) => a.order - b.order)
+                  .map((sp) => (
+                    <Profile key={sp.id} space={sp} canDelete={spaces.length > 1} />
+                  ))}
+                <NewProfile />
+                <div className="settings-foot" hidden={searching}>
+                  <p className="settings-hint">
+                    Each profile keeps its own trails and folders. Separate logins gives it its own cookies, so you can
+                    be signed in to different accounts.
+                  </p>
+                </div>
               </SettingsPage>
             )}
 
-            {show('downloads') && (
-              <SettingsPage title={label('downloads')} q={q.trim()}>
-              <Group title="Saving" keywords="folder location file">
-                <Row
-                  label="Save files to"
-                  detail={s.downloadsDir ? s.downloadsDir.replace(/^\/Users\/[^/]+/, '~') : '~/Downloads'}
-                >
-                  <button className="settings-btn" onClick={async () => setS(await api.chooseDownloadsDir())}>
-                    Change…
-                  </button>
-                </Row>
-                <Row label="Ask where to save each file">
-                  <Toggle checked={s.askWhereToSave} onChange={(v) => update({ askWhereToSave: v })} />
-                </Row>
-              </Group>
+            {show('privacy') && (
+              <SettingsPage title={label('privacy')} q={q.trim()}>
+                <Group title="Blocking" keywords="ad block tracker ghostery">
+                  <Row label="Block ads and trackers" hint="Built-in content blocking powered by Ghostery.">
+                    <Toggle checked={s.adBlock} onChange={(v) => update({ adBlock: v })} />
+                  </Row>
+                </Group>
+                <Group title="Search privacy" keywords="autocomplete suggestions query">
+                  <Row
+                    label="Live search suggestions"
+                    hint="Sends what you type in a new trail to your search engine for query completions."
+                  >
+                    <Toggle checked={s.searchSuggestions} onChange={(v) => update({ searchSuggestions: v })} />
+                  </Row>
+                </Group>
+                <Group title="Browsing data" keywords="cookies cache storage sign out clear reset">
+                  <Row label="Cached files and images" hint="Clears temporary web cache for the active profile.">
+                    <button className="settings-btn" onClick={() => api.clearBrowsingData('cache')}>
+                      Clear cache
+                    </button>
+                  </Row>
+                  <Row
+                    label="Cookies and site data"
+                    hint="Signs you out of websites and clears stored site data for the active profile."
+                  >
+                    <button className="settings-btn" onClick={() => api.clearBrowsingData('site-data')}>
+                      Clear data…
+                    </button>
+                  </Row>
+                </Group>
               </SettingsPage>
             )}
+
+            {show('extensions') && (
+              <SettingsPage title={label('extensions')} q={q.trim()}>
+                <Group
+                  title="Installed"
+                  keywords="chrome web store bitwarden 1password passwords add-ons"
+                  hint="Install from the Chrome Web Store with “Add to Chrome”. Bitwarden works; 1Password’s extension needs its desktop app connection, which isn’t supported."
+                >
+                  {exts.length === 0 && <Row label="No extensions yet" muted />}
+                  {exts.map((x) => (
+                    <Row key={x.id} label={x.name} detail={x.version}>
+                      <button className="settings-btn" onClick={async () => setExts(await api.removeExtension(x.id))}>
+                        Remove
+                      </button>
+                    </Row>
+                  ))}
+                  <Row label="Chrome Web Store">
+                    <button className="settings-btn" onClick={() => api.openWebStore()}>
+                      Get extensions…
+                    </button>
+                  </Row>
+                </Group>
+              </SettingsPage>
+            )}
+
+            {show('shortcuts') && (
+              <SettingsPage title={label('shortcuts')} q={q.trim()}>
+                <Group title="Trackpad gestures" keywords="swipe back forward mouse wheel">
+                  <Row
+                    label="Two-finger swipe to navigate"
+                    hint="Swipe left or right on a page to go back and forward along its trail."
+                  >
+                    <Toggle checked={s.swipeNavigation} onChange={(v) => update({ swipeNavigation: v })} />
+                  </Row>
+                  <Row
+                    label="Swipe sidebar to switch profiles"
+                    hint="Horizontal two-finger swipe over the sidebar moves between profiles."
+                  >
+                    <Toggle checked={s.swipeSpaces} onChange={(v) => update({ swipeSpaces: v })} />
+                  </Row>
+                </Group>
+                {SHORTCUT_GROUPS.map((g) => (
+                  <Group key={g.title} title={g.title} keywords="shortcut hotkey keybinding">
+                    {g.items.map((it) => (
+                      <Row key={it.label} label={it.label}>
+                        <kbd className="settings-kbd">{it.keys}</kbd>
+                      </Row>
+                    ))}
+                  </Group>
+                ))}
+              </SettingsPage>
+            )}
+
+            {show('about') && (
+              <SettingsPage title={label('about')} q={q.trim()}>
+                <Group title="Cooper" keywords="version electron chromium node license">
+                  <Row label="Version" detail="A browser where every click continues a trail.">
+                    <span className="settings-value">{info ? `v${info.version}` : '—'}</span>
+                  </Row>
+                  {info && (
+                    <Row label="Engine" detail={`Chromium ${info.chrome} · Electron ${info.electron} · Node ${info.node}`} />
+                  )}
+                  <Row label="License">
+                    <span className="settings-value">MIT</span>
+                  </Row>
+                </Group>
+                <Group title="Data & storage" keywords="sqlite database folder stats">
+                  {info && (
+                    <Row
+                      label="Saved library"
+                      detail={`${info.counts.spaces} ${info.counts.spaces === 1 ? 'profile' : 'profiles'} · ${info.counts.folders} ${info.counts.folders === 1 ? 'folder' : 'folders'} · ${info.counts.trails} ${info.counts.trails === 1 ? 'trail' : 'trails'} · ${info.counts.nodes} ${info.counts.nodes === 1 ? 'page' : 'pages'}`}
+                    />
+                  )}
+                  <Row label="Local data folder" hint="Trails, folders, settings and extensions are stored locally on this Mac.">
+                    <button className="settings-btn" onClick={() => api.openDataFolder()}>
+                      Open folder
+                    </button>
+                  </Row>
+                </Group>
+              </SettingsPage>
+            )}
+
             {searching && <p className="settings-empty">No settings match “{q.trim()}”.</p>}
           </div>
         </section>
@@ -312,60 +740,59 @@ function Profile({ space, canDelete }: { space: Space; canDelete: boolean }) {
   if (!m.show && !rows) return null
   return (
     <Search.Provider value={{ q: m.q, hit: m.hit }}>
-    <div className="settings-group-rows profile-group">
-      <div className="settings-row profile-head">
-        <SpaceOrb hue={space.hue} />
-        <input
-          className="profile-name"
-          value={name}
-          spellCheck={false}
-          aria-label="Profile name"
-          onChange={(e) => setName(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
-            if (e.key === 'Escape') {
-              e.stopPropagation()
-              setName(space.name)
-              requestAnimationFrame(() => (e.target as HTMLInputElement).blur())
-            }
-          }}
-        />
-        <button
-          className="icon-btn"
-          aria-label={`Delete ${space.name}`}
-          title={canDelete ? 'Delete profile' : "The last profile can't be deleted"}
-          disabled={!canDelete}
-          onClick={() => api.deleteSpace(space.id)}
-        >
-          <IconTrash size={14} stroke={1.75} aria-hidden />
-        </button>
-      </div>
-      <Row label="Color">
-        <div className="profile-colors" role="radiogroup" aria-label="Color">
-          {SPACE_HUES.map((hue) => (
-            <button
-              key={hue}
-              role="radio"
-              aria-checked={Math.round(space.hue) === hue}
-              aria-label={`Hue ${hue}`}
-              className="profile-color"
-              onClick={() => api.setSpaceHue(space.id, hue)}
-            >
-              <SpaceOrb hue={hue} />
-            </button>
-          ))}
+      <div className="settings-group-rows profile-group">
+        <div className="settings-row profile-head">
+          <SpaceOrb hue={space.hue} />
+          <input
+            className="profile-name"
+            value={name}
+            spellCheck={false}
+            aria-label="Profile name"
+            onChange={(e) => setName(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') {
+                e.stopPropagation()
+                setName(space.name)
+                requestAnimationFrame(() => (e.target as HTMLInputElement).blur())
+              }
+            }}
+          />
+          <button
+            className="icon-btn"
+            aria-label={`Delete ${space.name}`}
+            title={canDelete ? 'Delete profile' : "The last profile can't be deleted"}
+            disabled={!canDelete}
+            onClick={() => api.deleteSpace(space.id)}
+          >
+            <IconTrash size={14} stroke={1.75} aria-hidden />
+          </button>
         </div>
-      </Row>
-      <Row label="Separate cookies and logins">
-        <Toggle checked={space.isolated} onChange={(v) => api.setSpaceIsolated(space.id, v)} />
-      </Row>
-    </div>
+        <Row label="Color">
+          <div className="profile-colors" role="radiogroup" aria-label="Color">
+            {SPACE_HUES.map((hue) => (
+              <button
+                key={hue}
+                role="radio"
+                aria-checked={Math.round(space.hue) === hue}
+                aria-label={`Hue ${hue}`}
+                className="profile-color"
+                onClick={() => api.setSpaceHue(space.id, hue)}
+              >
+                <SpaceOrb hue={hue} />
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row label="Separate cookies and logins">
+          <Toggle checked={space.isolated} onChange={(v) => api.setSpaceIsolated(space.id, v)} />
+        </Row>
+      </div>
     </Search.Provider>
   )
 }
 
-/** A titled group of rows; rows sit on their own surface, separated by tone. */
 /** One page's groups; under a search, titled by the page (and dropped by CSS when nothing in it matches). */
 function SettingsPage({ title, q, children }: { title: string; q: string; children: React.ReactNode }) {
   return (
@@ -382,21 +809,39 @@ function Group({
   title,
   hint,
   keywords,
+  collapsible,
+  count,
   children
 }: {
   title: string
   hint?: string
   /** Extra words a search should find this group by. */
   keywords?: string
+  collapsible?: boolean
+  count?: number
   children: React.ReactNode
 }) {
   const m = useMatch(title, hint, keywords)
+  const [expanded, setExpanded] = useState(!collapsible)
+  const open = !collapsible || !!m.q || expanded
   return (
     <Search.Provider value={{ q: m.q, hit: m.hit }}>
       <div className="settings-group">
-        <h2 className="settings-group-title">{title}</h2>
-        <div className="settings-group-rows">{children}</div>
-        {hint && <p className="settings-hint">{hint}</p>}
+        {collapsible && !m.q ? (
+          <button
+            className="settings-group-toggle"
+            aria-expanded={open}
+            onClick={() => setExpanded((o) => !o)}
+          >
+            <IconChevronDown className="chev" data-open={open || undefined} size={13} stroke={2} aria-hidden />
+            <span className="settings-group-title">{title}</span>
+            {count !== undefined && <span className="settings-group-count">{count}</span>}
+          </button>
+        ) : (
+          <h2 className="settings-group-title">{title}</h2>
+        )}
+        {open && <div className="settings-group-rows">{children}</div>}
+        {open && hint && <p className="settings-hint">{hint}</p>}
       </div>
     </Search.Provider>
   )
@@ -416,6 +861,20 @@ function NewProfile() {
         <IconPlus size={13} stroke={2} aria-hidden />
         New profile
       </button>
+    </div>
+  )
+}
+
+/** Stacked row: label + hint on top, visual thumbnails underneath. */
+function VisualRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  if (!useMatch(label, hint).show) return null
+  return (
+    <div className="settings-row settings-row-visual">
+      <div className="settings-row-text">
+        <span className="settings-row-label">{label}</span>
+        {hint && <span className="settings-row-hint">{hint}</span>}
+      </div>
+      {children}
     </div>
   )
 }

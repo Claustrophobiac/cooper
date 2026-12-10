@@ -1,5 +1,5 @@
 import { IconArrowDown } from '@tabler/icons-react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 const api = window.cooper
 
@@ -54,5 +54,33 @@ export function LinkHint() {
       <IconArrowDown size={12} stroke={2} aria-hidden />
       Opens under this page
     </Tip>
+  )
+}
+
+/** Thin loading progress line along the top edge of the active page. */
+export function LoadBar() {
+  const [p, setP] = useState(0)
+  const [done, setDone] = useState(true)
+
+  useEffect(
+    () =>
+      api.onCommand((c) => {
+        if (c.type !== 'load-line') return
+        document.documentElement.style.setProperty('--h', String(c.hue))
+        if (c.progress === null) {
+          setP(1)
+          setDone(true)
+        } else {
+          setDone(false)
+          setP(c.progress)
+        }
+      }),
+    []
+  )
+
+  return (
+    <div className="page-load-line" data-done={done || undefined} aria-hidden>
+      <span style={{ transform: `scaleX(${p})` }} />
+    </div>
   )
 }
