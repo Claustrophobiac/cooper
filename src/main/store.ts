@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { DownloadInfo, Space, Trail, TrailNode } from '../shared/types'
+import type { DownloadInfo, Folder, Space, Trail, TrailNode } from '../shared/types'
 import { normalizeSettings, type Settings } from '../shared/settings'
 import type { Changes, EngineData } from './trails'
 
@@ -7,6 +7,10 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS spaces (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, isolated INTEGER NOT NULL,
   ord INTEGER NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS folders (
+  id TEXT PRIMARY KEY, space_id TEXT NOT NULL, name TEXT NOT NULL,
+  collapsed INTEGER NOT NULL, sort_order REAL NOT NULL, created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS trails (
   id TEXT PRIMARY KEY, space_id TEXT NOT NULL, title TEXT NOT NULL,
@@ -52,6 +56,7 @@ export class Store {
       this.db.exec('ALTER TABLE trails ADD COLUMN sort_order REAL NOT NULL DEFAULT 0')
       this.db.exec('UPDATE trails SET sort_order = -created_at')
     }
+    if (!trailCols.has('folder_id')) this.db.exec('ALTER TABLE trails ADD COLUMN folder_id TEXT')
     if (!nodeCols.has('scroll_y')) this.db.exec('ALTER TABLE nodes ADD COLUMN scroll_y REAL NOT NULL DEFAULT 0')
   }
 
@@ -106,10 +111,21 @@ export class Store {
         createdAt: r.created_at as number
       })
     )
+    const folders = (this.db.prepare('SELECT * FROM folders').all() as Row[]).map(
+      (r): Folder => ({
+        id: r.id as string,
+        spaceId: r.space_id as string,
+        name: r.name as string,
+        collapsed: !!r.collapsed,
+        order: r.sort_order as number,
+        createdAt: r.created_at as number
+      })
+    )
     const trails = (this.db.prepare('SELECT * FROM trails').all() as Row[]).map(
       (r): Trail => ({
         id: r.id as string,
         spaceId: r.space_id as string,
+        folderId: (r.folder_id as string) ?? null,
         title: r.title as string,
         customTitle: !!r.custom_title,
         collapsed: !!r.collapsed,
@@ -134,7 +150,7 @@ export class Store {
     )
     const meta = (key: string) =>
       ((this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as Row | undefined)?.value as string) ?? null
-    return { spaces, trails, nodes, currentTrailId: meta('currentTrailId'), activeSpaceId: meta('activeSpaceId') }
+    return { spaces, folders, trails, nodes, currentTrailId: meta('currentTrailId'), activeSpaceId: meta('activeSpaceId') }
   }
 
   save(c: Changes, currentTrailId: string | null, activeSpaceId: string | null): void {
@@ -143,9 +159,14 @@ export class Store {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
     const delSpace = this.db.prepare('DELETE FROM spaces WHERE id = ?')
+    const upFolder = this.db.prepare(
+      `INSERT OR REPLACE INTO folders (id, space_id, name, collapsed, sort_order, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    const delFolder = this.db.prepare('DELETE FROM folders WHERE id = ?')
     const upTrail = this.db.prepare(
-      `INSERT OR REPLACE INTO trails (id, space_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO trails (id, space_id, folder_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     const upNode = this.db.prepare(
       `INSERT OR REPLACE INTO nodes (id, trail_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at)
@@ -160,8 +181,21 @@ export class Store {
       for (const s of c.spaces)
         upSpace.run(s.id, s.name, s.icon, s.hue, +s.isolated, s.order, s.currentTrailId, s.createdAt)
       for (const id of c.deletedSpaceIds) delSpace.run(id)
+      for (const f of c.folders) upFolder.run(f.id, f.spaceId, f.name, +f.collapsed, f.order, f.createdAt)
+      for (const id of c.deletedFolderIds) delFolder.run(id)
       for (const t of c.trails)
-        upTrail.run(t.id, t.spaceId, t.title, +t.customTitle, +t.collapsed, t.currentNodeId, t.createdAt, t.lastUsedAt, t.order)
+        upTrail.run(
+          t.id,
+          t.spaceId,
+          t.folderId,
+          t.title,
+          +t.customTitle,
+          +t.collapsed,
+          t.currentNodeId,
+          t.createdAt,
+          t.lastUsedAt,
+          t.order
+        )
       for (const n of c.nodes)
         upNode.run(n.id, n.trailId, n.parentId, n.url, n.title, n.favicon, n.scrollY, n.createdAt, n.lastVisitedAt)
       for (const id of c.deletedTrailIds) delTrail.run(id)

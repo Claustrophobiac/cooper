@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { SPACE_HUES, type CloseMode, type Space, type Trail, type TrailNode } from '../shared/types'
+import { SPACE_HUES, type CloseMode, type Folder, type Space, type Trail, type TrailNode } from '../shared/types'
+
+export type TopRef = { kind: 'folder' | 'trail'; id: string }
 
 /** Everything a close removed or moved, so it can be put back. */
 interface ClosedRecord {
   label: string
-  trail: Trail | null
+  folder: Folder | null
+  trails: Trail[]
   nodes: TrailNode[]
   reparented: { id: string; parentId: string | null }[]
   prevTrailId: string | null
@@ -15,6 +18,8 @@ interface ClosedRecord {
 export interface Changes {
   spaces: Space[]
   deletedSpaceIds: string[]
+  folders: Folder[]
+  deletedFolderIds: string[]
   trails: Trail[]
   nodes: TrailNode[]
   deletedTrailIds: string[]
@@ -23,6 +28,7 @@ export interface Changes {
 
 export interface EngineData {
   spaces: Space[]
+  folders?: Folder[]
   trails: Trail[]
   nodes: TrailNode[]
   currentTrailId?: string | null
@@ -39,6 +45,7 @@ export { SPACE_HUES }
  */
 export class TrailEngine {
   spaces = new Map<string, Space>()
+  folders = new Map<string, Folder>()
   trails = new Map<string, Trail>()
   nodes = new Map<string, TrailNode>()
   currentTrailId: string | null = null
@@ -48,8 +55,10 @@ export class TrailEngine {
   /** Nodes inside a sign-in/payment flow → the page they started on. */
   private detours = new Map<string, Pick<TrailNode, 'url' | 'title' | 'favicon'>>()
   private dirtySpaces = new Set<string>()
+  private dirtyFolders = new Set<string>()
   private dirtyTrails = new Set<string>()
   private dirtyNodes = new Set<string>()
+  private deletedFolders = new Set<string>()
   private deletedTrails = new Set<string>()
   private deletedNodes = new Set<string>()
   private deletedSpaces = new Set<string>()
@@ -60,7 +69,11 @@ export class TrailEngine {
     private newId: () => string = randomUUID
   ) {
     for (const s of data?.spaces ?? []) this.spaces.set(s.id, s)
-    for (const t of data?.trails ?? []) this.trails.set(t.id, t)
+    for (const f of data?.folders ?? []) this.folders.set(f.id, f)
+    for (const t of data?.trails ?? []) {
+      const folder = t.folderId ? this.folders.get(t.folderId) : undefined
+      this.trails.set(t.id, { ...t, folderId: folder && folder.spaceId === t.spaceId ? folder.id : null })
+    }
     for (const n of data?.nodes ?? []) this.nodes.set(n.id, n)
     this.currentTrailId = data?.currentTrailId ?? null
     if (this.currentTrailId && !this.trails.has(this.currentTrailId)) this.currentTrailId = null
@@ -108,32 +121,136 @@ export class TrailEngine {
       .sort((a, b) => a.createdAt - b.createdAt)
   }
 
+  foldersInSpace(spaceId: string): Folder[] {
+    return [...this.folders.values()]
+      .filter((f) => f.spaceId === spaceId)
+      .sort((a, b) => a.order - b.order || b.createdAt - a.createdAt)
+  }
+
+  trailsInFolder(folderId: string): Trail[] {
+    return [...this.trails.values()]
+      .filter((t) => t.folderId === folderId)
+      .sort((a, b) => a.order - b.order || b.createdAt - a.createdAt)
+  }
+
+  rootTrailsInSpace(spaceId: string): Trail[] {
+    return [...this.trails.values()]
+      .filter((t) => t.spaceId === spaceId && t.folderId === null)
+      .sort((a, b) => a.order - b.order || b.createdAt - a.createdAt)
+  }
+
   trailsInSpace(spaceId: string): Trail[] {
     return [...this.trails.values()]
       .filter((t) => t.spaceId === spaceId)
       .sort((a, b) => a.order - b.order || b.createdAt - a.createdAt)
   }
 
-  /** An order value that puts a trail above every other in the space. */
+  /** Folders and unfiled trails in their unified top-level display order. */
+  topItems(spaceId: string): ({ kind: 'folder'; item: Folder } | { kind: 'trail'; item: Trail })[] {
+    return [
+      ...this.foldersInSpace(spaceId).map((item) => ({ kind: 'folder' as const, item })),
+      ...this.rootTrailsInSpace(spaceId).map((item) => ({ kind: 'trail' as const, item }))
+    ].sort((a, b) => a.item.order - b.item.order || b.item.createdAt - a.item.createdAt)
+  }
+
+  /** An order value that puts an item above every other top-level item in the space. */
   private topOrder(spaceId: string, except?: string): number {
-    const others = this.trailsInSpace(spaceId).filter((t) => t.id !== except)
+    const others = this.topItems(spaceId).filter((x) => x.item.id !== except)
+    return others.length ? others[0].item.order - 1 : 0
+  }
+
+  private topOrderInFolder(folderId: string, except?: string): number {
+    const others = this.trailsInFolder(folderId).filter((t) => t.id !== except)
     return others.length ? others[0].order - 1 : 0
   }
 
+  /** The trail immediately below `trailId` in its container, or null if it's last. */
+  afterTrailId(trailId: string): string | null {
+    const trail = this.trails.get(trailId)
+    if (!trail) return null
+    const list = trail.folderId ? this.trailsInFolder(trail.folderId) : this.rootTrailsInSpace(trail.spaceId)
+    const i = list.findIndex((t) => t.id === trailId)
+    return i >= 0 ? (list[i + 1]?.id ?? null) : null
+  }
+
+  /** The slot immediately after `trail` in its container (folder or top level). */
+  afterTrailTarget(trailId: string): { folderId: string | null; before: TopRef | null } {
+    const trail = this.trails.get(trailId)
+    if (!trail) return { folderId: null, before: null }
+    if (trail.folderId) {
+      const list = this.trailsInFolder(trail.folderId)
+      const next = list[list.findIndex((t) => t.id === trailId) + 1]
+      return { folderId: trail.folderId, before: next ? { kind: 'trail', id: next.id } : null }
+    }
+    const list = this.topItems(trail.spaceId)
+    const next = list[list.findIndex((x) => x.kind === 'trail' && x.item.id === trailId) + 1]
+    return { folderId: null, before: next ? { kind: next.kind, id: next.item.id } : null }
+  }
+
   /**
-   * Drag and drop: puts a trail just before `beforeTrailId`, or last when
-   * null. Renumbers the space so orders stay simple integers.
+   * Moves a trail into `folderId` (or top level when null), placed right before
+   * `before` (or last when null). Renumbers the destination container.
+   */
+  moveTrailToFolder(trailId: string, folderId: string | null, before: TopRef | null = null): void {
+    const trail = this.trails.get(trailId)
+    if (!trail) return
+    if (folderId !== null) {
+      const folder = this.folders.get(folderId)
+      if (!folder || folder.spaceId !== trail.spaceId) return
+    }
+    if (before && before.kind === 'trail' && before.id === trailId) return
+
+    const changedFolder = trail.folderId !== folderId
+    trail.folderId = folderId
+    if (changedFolder) this.markTrail(trail)
+
+    if (folderId !== null) {
+      const list = this.trailsInFolder(folderId).filter((t) => t.id !== trailId)
+      const at = before?.kind === 'trail' ? list.findIndex((t) => t.id === before.id) : -1
+      list.splice(at < 0 ? list.length : at, 0, trail)
+      list.forEach((t, i) => {
+        if (t.order !== i) {
+          t.order = i
+          this.markTrail(t)
+        }
+      })
+    } else {
+      const list = this.topItems(trail.spaceId).filter((x) => !(x.kind === 'trail' && x.item.id === trailId))
+      const at = before ? list.findIndex((x) => x.kind === before.kind && x.item.id === before.id) : -1
+      list.splice(at < 0 ? list.length : at, 0, { kind: 'trail', item: trail })
+      this.renumberTop(list)
+    }
+  }
+
+  /**
+   * Drag and drop: puts a trail just before `beforeTrailId` (in that trail's
+   * folder, or top level), or last at top level when null.
    */
   reorderTrail(trailId: string, beforeTrailId: string | null): void {
-    const trail = this.trails.get(trailId)
-    if (!trail || trailId === beforeTrailId) return
-    const list = this.trailsInSpace(trail.spaceId).filter((t) => t.id !== trailId)
-    const at = beforeTrailId ? list.findIndex((t) => t.id === beforeTrailId) : -1
-    list.splice(at < 0 ? list.length : at, 0, trail)
-    list.forEach((t, i) => {
-      if (t.order !== i) {
-        t.order = i
-        this.markTrail(t)
+    const target = beforeTrailId ? this.trails.get(beforeTrailId) : undefined
+    this.moveTrailToFolder(
+      trailId,
+      target?.folderId ?? null,
+      beforeTrailId ? { kind: 'trail', id: beforeTrailId } : null
+    )
+  }
+
+  /** Reorders a folder among top-level items in its space, before `before` or last. */
+  reorderFolder(folderId: string, before: TopRef | null): void {
+    const folder = this.folders.get(folderId)
+    if (!folder || (before?.kind === 'folder' && before.id === folderId)) return
+    const list = this.topItems(folder.spaceId).filter((x) => !(x.kind === 'folder' && x.item.id === folderId))
+    const at = before ? list.findIndex((x) => x.kind === before.kind && x.item.id === before.id) : -1
+    list.splice(at < 0 ? list.length : at, 0, { kind: 'folder', item: folder })
+    this.renumberTop(list)
+  }
+
+  private renumberTop(list: ({ kind: 'folder'; item: Folder } | { kind: 'trail'; item: Trail })[]): void {
+    list.forEach((x, i) => {
+      if (x.item.order !== i) {
+        x.item.order = i
+        if (x.kind === 'folder') this.markFolder(x.item)
+        else this.markTrail(x.item)
       }
     })
   }
@@ -205,9 +322,17 @@ export class TrailEngine {
       this.dirtyTrails.delete(t.id)
       this.deletedTrails.add(t.id)
     }
+    for (const f of this.foldersInSpace(spaceId)) {
+      this.folders.delete(f.id)
+      this.dirtyFolders.delete(f.id)
+      this.deletedFolders.add(f.id)
+    }
     // Undo records pointing into this space can no longer be restored.
     this.undoStack = this.undoStack.filter(
-      (r) => r.trail?.spaceId !== spaceId && !goneTrails.has(r.prevTrailCurrent?.trailId ?? '')
+      (r) =>
+        r.folder?.spaceId !== spaceId &&
+        !r.trails.some((t) => t.spaceId === spaceId) &&
+        !goneTrails.has(r.prevTrailCurrent?.trailId ?? '')
     )
     for (const r of this.undoStack) if (r.prevTrailId && goneTrails.has(r.prevTrailId)) r.prevTrailId = null
     this.spaces.delete(spaceId)
@@ -235,6 +360,7 @@ export class TrailEngine {
     const target = this.spaces.get(spaceId)
     if (!trail || !target || trail.spaceId === spaceId) return
     const from = trail.spaceId
+    trail.folderId = null
     trail.order = this.topOrder(spaceId)
     trail.spaceId = spaceId
     this.markTrail(trail)
@@ -245,24 +371,173 @@ export class TrailEngine {
     }
   }
 
-  createTrail(spaceId: string): Trail {
-    const trail = this.makeTrail(spaceId)
+  // ── folders ────────────────────────────────────────────────
+
+  createFolder(spaceId: string, name = 'New folder'): Folder {
+    const folder: Folder = {
+      id: this.newId(),
+      spaceId,
+      name: name.trim() || 'New folder',
+      collapsed: false,
+      order: this.topOrder(spaceId),
+      createdAt: this.now()
+    }
+    this.folders.set(folder.id, folder)
+    this.markFolder(folder)
+    return folder
+  }
+
+  /** Creates a folder right where `trailId` sits and moves the trail into it. */
+  createFolderWithTrail(trailId: string, name = 'New folder'): Folder | null {
+    const trail = this.trails.get(trailId)
+    if (!trail) return null
+    const spaceId = trail.spaceId
+    const top = this.topItems(spaceId)
+    let before: TopRef | null = null
+    if (trail.folderId) {
+      const fi = top.findIndex((x) => x.kind === 'folder' && x.item.id === trail.folderId)
+      const next = fi >= 0 ? top[fi + 1] : undefined
+      before = next ? { kind: next.kind, id: next.item.id } : null
+    } else {
+      const ti = top.findIndex((x) => x.kind === 'trail' && x.item.id === trailId)
+      const next = ti >= 0 ? top[ti + 1] : undefined
+      before = next ? { kind: next.kind, id: next.item.id } : null
+    }
+    const folder = this.createFolder(spaceId, name)
+    this.reorderFolder(folder.id, before)
+    this.moveTrailToFolder(trailId, folder.id, null)
+    return folder
+  }
+
+  renameFolder(folderId: string, name: string): void {
+    const folder = this.folders.get(folderId)
+    if (!folder) return
+    const clean = name.trim()
+    if (!clean || clean === folder.name) return
+    folder.name = clean
+    this.markFolder(folder)
+  }
+
+  toggleFolder(folderId: string): void {
+    const folder = this.folders.get(folderId)
+    if (!folder) return
+    folder.collapsed = !folder.collapsed
+    this.markFolder(folder)
+  }
+
+  setFolderCollapsed(folderId: string, collapsed: boolean): void {
+    const folder = this.folders.get(folderId)
+    if (!folder || folder.collapsed === collapsed) return
+    folder.collapsed = collapsed
+    this.markFolder(folder)
+  }
+
+  /** Moves a folder and all its trails to another space. You stay where you are. */
+  moveFolder(folderId: string, spaceId: string): void {
+    const folder = this.folders.get(folderId)
+    const target = this.spaces.get(spaceId)
+    if (!folder || !target || folder.spaceId === spaceId) return
+    const from = folder.spaceId
+    const trails = this.trailsInFolder(folderId)
+    folder.order = this.topOrder(spaceId)
+    folder.spaceId = spaceId
+    this.markFolder(folder)
+    let movedCurrent = false
+    for (const t of trails) {
+      t.spaceId = spaceId
+      this.markTrail(t)
+      if (this.currentTrailId === t.id) movedCurrent = true
+    }
+    if (trails.length) {
+      target.currentTrailId = trails[0].id
+      this.dirtySpaces.add(spaceId)
+    }
+    if (movedCurrent) {
+      this.setCurrentTrail(this.recentTrail(from)?.id ?? null, from)
+    }
+  }
+
+  /** Deletes the folder and moves its trails out to the top level right where it stood. */
+  ungroupFolder(folderId: string): void {
+    const folder = this.folders.get(folderId)
+    if (!folder) return
+    const trails = this.trailsInFolder(folderId)
+    const top = this.topItems(folder.spaceId)
+    const idx = top.findIndex((x) => x.kind === 'folder' && x.item.id === folderId)
+    for (const t of trails) {
+      t.folderId = null
+      this.markTrail(t)
+    }
+    const nextTop = [...top]
+    if (idx >= 0) nextTop.splice(idx, 1, ...trails.map((item) => ({ kind: 'trail' as const, item })))
+    else nextTop.push(...trails.map((item) => ({ kind: 'trail' as const, item })))
+    this.folders.delete(folderId)
+    this.dirtyFolders.delete(folderId)
+    this.deletedFolders.add(folderId)
+    this.renumberTop(nextTop)
+  }
+
+  /** Closes a folder and all trails inside it (undoable if it contained any pages). Returns removed node ids. */
+  closeFolder(folderId: string): string[] {
+    const folder = this.folders.get(folderId)
+    if (!folder) return []
+    const trails = this.trailsInFolder(folderId)
+    const record: ClosedRecord = {
+      label: folder.name || 'Folder',
+      folder: { ...folder },
+      trails: [],
+      nodes: [],
+      reparented: [],
+      prevTrailId: this.currentTrailId,
+      prevNodeId: this.currentNode?.id ?? null,
+      prevTrailCurrent: null
+    }
+    const removedNodes: string[] = []
+    let closedCurrent = false
+    for (const t of trails) {
+      record.trails.push({ ...t })
+      for (const n of this.trailNodes(t.id)) {
+        this.revertDetour(n.id)
+        record.nodes.push(n)
+        this.deleteNode(n.id)
+        removedNodes.push(n.id)
+      }
+      this.trails.delete(t.id)
+      this.deletedTrails.add(t.id)
+      this.dirtyTrails.delete(t.id)
+      if (this.currentTrailId === t.id) closedCurrent = true
+    }
+    this.folders.delete(folderId)
+    this.dirtyFolders.delete(folderId)
+    this.deletedFolders.add(folderId)
+    if (closedCurrent) {
+      this.setCurrentTrail(this.recentTrail(folder.spaceId)?.id ?? null, folder.spaceId)
+    }
+    if (record.nodes.length) this.pushRecord(record)
+    return removedNodes
+  }
+
+  createTrail(spaceId: string, folderId: string | null = null): Trail {
+    const validFolder = folderId && this.folders.get(folderId)?.spaceId === spaceId ? folderId : null
+    if (validFolder) this.setFolderCollapsed(validFolder, false)
+    const trail = this.makeTrail(spaceId, validFolder)
     this.setCurrentTrail(trail.id)
     return trail
   }
 
-  private makeTrail(spaceId: string): Trail {
+  private makeTrail(spaceId: string, folderId: string | null = null): Trail {
     const t = this.now()
     const trail: Trail = {
       id: this.newId(),
       spaceId,
+      folderId,
       title: '',
       customTitle: false,
       collapsed: false,
       currentNodeId: null,
       createdAt: t,
       lastUsedAt: t,
-      order: this.topOrder(spaceId)
+      order: folderId ? this.topOrderInFolder(folderId) : this.topOrder(spaceId)
     }
     this.trails.set(trail.id, trail)
     this.markTrail(trail)
@@ -314,6 +589,28 @@ export class TrailEngine {
     return node
   }
 
+  /**
+   * Duplicates a page: a top page becomes a new trail right below this one;
+   * a nested page becomes a sibling under the same parent. Focuses the copy.
+   */
+  duplicateNode(nodeId: string): TrailNode | null {
+    const node = this.nodes.get(nodeId)
+    const trail = node && this.trails.get(node.trailId)
+    if (!node || !trail) return null
+    let targetTrailId = trail.id
+    if (node.parentId === null) {
+      const slot = this.afterTrailTarget(trail.id)
+      const copyTrail = this.createTrail(trail.spaceId, slot.folderId)
+      this.moveTrailToFolder(copyTrail.id, slot.folderId, slot.before)
+      targetTrailId = copyTrail.id
+    }
+    const copy = this.addNode(targetTrailId, node.parentId, node.url, { focus: true })
+    if (node.title || node.favicon) {
+      this.updateNode(copy.id, { title: node.title, favicon: node.favicon })
+    }
+    return copy
+  }
+
   select(nodeId: string): TrailNode | null {
     const node = this.nodes.get(nodeId)
     const trail = node && this.trails.get(node.trailId)
@@ -322,6 +619,7 @@ export class TrailEngine {
     node.lastVisitedAt = t
     trail.currentNodeId = node.id
     trail.lastUsedAt = t
+    if (trail.folderId) this.setFolderCollapsed(trail.folderId, false)
     this.setCurrentTrail(trail.id)
     this.dirtyNodes.add(node.id)
     this.markTrail(trail)
@@ -422,7 +720,12 @@ export class TrailEngine {
    * left with no pages goes. The page on screen stays on screen. Returns
    * false when the move is impossible or changes nothing.
    */
-  moveNode(nodeId: string, parentId: string | null, beforeTrailId: string | null = null): boolean {
+  moveNode(
+    nodeId: string,
+    parentId: string | null,
+    beforeTrailId: string | null = null,
+    opts?: { folderId?: string | null; beforeFolderId?: string | null }
+  ): boolean {
     const node = this.nodes.get(nodeId)
     const source = node && this.trails.get(node.trailId)
     if (!node || !source || parentId === node.parentId) return false
@@ -431,7 +734,19 @@ export class TrailEngine {
     if (!parentId && this.trailNodes(source.id).length === branch.length) return false
 
     const target = parentId ? this.trails.get(this.nodes.get(parentId)!.trailId)! : this.makeTrail(source.spaceId)
-    if (!parentId) this.reorderTrail(target.id, beforeTrailId)
+    if (!parentId) {
+      if (opts?.beforeFolderId) {
+        this.moveTrailToFolder(target.id, null, { kind: 'folder', id: opts.beforeFolderId })
+      } else if (opts?.folderId !== undefined) {
+        this.moveTrailToFolder(
+          target.id,
+          opts.folderId,
+          beforeTrailId ? { kind: 'trail', id: beforeTrailId } : null
+        )
+      } else {
+        this.reorderTrail(target.id, beforeTrailId)
+      }
+    }
     const onScreen = this.currentTrailId === source.id && branch.includes(source.currentNodeId ?? '')
     const movedCurrent = branch.includes(source.currentNodeId ?? '') ? source.currentNodeId : null
 
@@ -524,7 +839,7 @@ export class TrailEngine {
     if (!trail) return
     for (const n of this.trailNodes(trailId)) this.revertDetour(n.id)
     const record = this.beginRecord(trail.title || 'Trail', trail)
-    record.trail = { ...trail }
+    record.trails.push({ ...trail })
     for (const n of this.trailNodes(trailId)) {
       record.nodes.push(n)
       this.deleteNode(n.id)
@@ -547,10 +862,16 @@ export class TrailEngine {
   undoClose(): string | null {
     const r = this.undoStack.pop()
     if (!r) return null
-    if (r.trail) {
-      this.trails.set(r.trail.id, r.trail)
-      this.deletedTrails.delete(r.trail.id)
-      this.markTrail(r.trail)
+    if (r.folder) {
+      this.folders.set(r.folder.id, r.folder)
+      this.deletedFolders.delete(r.folder.id)
+      this.markFolder(r.folder)
+    }
+    for (const t of r.trails) {
+      if (t.folderId && !this.folders.has(t.folderId)) t.folderId = null
+      this.trails.set(t.id, t)
+      this.deletedTrails.delete(t.id)
+      this.markTrail(t)
     }
     for (const n of r.nodes) {
       this.nodes.set(n.id, n)
@@ -586,6 +907,8 @@ export class TrailEngine {
     const c: Changes = {
       spaces: [...this.dirtySpaces].map((id) => this.spaces.get(id)!).filter(Boolean),
       deletedSpaceIds: [...this.deletedSpaces],
+      folders: [...this.dirtyFolders].map((id) => this.folders.get(id)!).filter(Boolean),
+      deletedFolderIds: [...this.deletedFolders],
       trails: [...this.dirtyTrails].map((id) => this.trails.get(id)!).filter(Boolean),
       nodes: [...this.dirtyNodes].map((id) => this.nodes.get(id)!).filter(Boolean),
       deletedTrailIds: [...this.deletedTrails],
@@ -593,6 +916,8 @@ export class TrailEngine {
     }
     this.dirtySpaces.clear()
     this.deletedSpaces.clear()
+    this.dirtyFolders.clear()
+    this.deletedFolders.clear()
     this.dirtyTrails.clear()
     this.dirtyNodes.clear()
     this.deletedTrails.clear()
@@ -605,7 +930,8 @@ export class TrailEngine {
   private beginRecord(label: string, trail: Trail): ClosedRecord {
     return {
       label,
-      trail: null,
+      folder: null,
+      trails: [],
       nodes: [],
       reparented: [],
       prevTrailId: this.currentTrailId,
@@ -639,6 +965,10 @@ export class TrailEngine {
       space.currentTrailId = id
       this.dirtySpaces.add(sid)
     }
+  }
+
+  private markFolder(f: Folder): void {
+    this.dirtyFolders.add(f.id)
   }
 
   private markTrail(t: Trail): void {

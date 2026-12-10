@@ -1,12 +1,27 @@
-import { IconArrowDown, IconChevronDown, IconDownload, IconLayoutSidebar, IconPlus, IconReload, IconSearch, IconVolume, IconVolumeOff, IconWorld, IconX } from '@tabler/icons-react'
+import {
+  IconArrowDown,
+  IconChevronDown,
+  IconDownload,
+  IconFolder,
+  IconFolderOpen,
+  IconFolderPlus,
+  IconLayoutSidebar,
+  IconPlus,
+  IconReload,
+  IconSearch,
+  IconVolume,
+  IconVolumeOff,
+  IconWorld,
+  IconX
+} from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { PeekBackdrop, SearchHit, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
+import type { Folder, PeekBackdrop, SearchHit, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
 import { dateBucket } from '../../shared/dates'
 import { SIDEBAR_MAX, SIDEBAR_MIN } from '../../shared/settings'
 import { resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
-import { SpaceSlide, SpaceSwitcher, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
+import { FOLDER_DRAG_TYPE, SpaceSlide, SpaceSwitcher, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 /** Must match main's PEEK_W / PEEK_MARGIN. */
 const PEEK_W = 260
@@ -21,7 +36,10 @@ const rowMotion = {
   transition: { duration: 0.2, ease }
 }
 
-type Editing = { kind: 'rename'; trailId: string } | { kind: 'node'; nodeId: string }
+type Editing =
+  | { kind: 'rename'; trailId: string }
+  | { kind: 'rename-folder'; folderId: string }
+  | { kind: 'node'; nodeId: string }
 
 export function App() {
   const [s, setS] = useState<Snapshot | null>(null)
@@ -32,7 +50,11 @@ export function App() {
   const [edgeDrag, setEdgeDrag] = useState<EdgeDrag | null>(null)
   // However a drag ends (dropped on a page, cancelled), the list hint goes.
   useEffect(() => {
-    const off = () => setDropOnList(false)
+    const off = () => {
+      setDropOnList(false)
+      draggingNode = null
+      draggingFolder = null
+    }
     window.addEventListener('dragend', off, true)
     window.addEventListener('drop', off, true)
     return () => {
@@ -44,12 +66,26 @@ export function App() {
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [folded, setFolded] = useState<Set<string>>(new Set())
   const [cmdHeld, setCmdHeld] = useState(false)
+  const [menuNodeId, setMenuNodeId] = useState<string | null>(null)
+  const [menuFolderId, setMenuFolderId] = useState<string | null>(null)
+  const contextMenuOpen = useRef(false)
+
+  const toggleFold = (id: string) =>
+    setFolded((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
 
   useEffect(() => {
     void api.ready().then(setS)
     const offState = api.onState(setS)
     const offCmd = api.onCommand((c) => {
       if (c.type === 'edit-node') setEditing({ kind: 'node', nodeId: c.nodeId })
+      if (c.type === 'rename-trail') setEditing({ kind: 'rename', trailId: c.trailId })
+      if (c.type === 'rename-folder') setEditing({ kind: 'rename-folder', folderId: c.folderId })
+      if (c.type === 'toggle-fold') toggleFold(c.nodeId)
       if (c.type === 'closed') setToast({ label: `Closed “${c.label || 'page'}”`, key: Date.now(), undo: true })
       if (c.type === 'toast') setToast({ label: c.label, key: Date.now(), undo: false })
       if (c.type === 'rename-space') setRenamingSpace(c.spaceId)
@@ -205,7 +241,7 @@ export function App() {
     clearPeekTimer()
     peekTimer.current = setTimeout(() => {
       // An open menu or popover inside the card keeps it out.
-      if (document.querySelector('.space-menu, .downloads-pop')) return endPeekSoon()
+      if (contextMenuOpen.current || document.querySelector('.space-menu, .downloads-pop')) return endPeekSoon()
       setPeekPhase('closing')
       const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
       peekTimer.current = setTimeout(() => api.peekSidebar(false), reduce ? 0 : 160)
@@ -220,19 +256,53 @@ export function App() {
 
   const sidebarW = s.peeking ? PEEK_W : (edgeDrag?.width ?? s.sidebarWidth)
 
+  const openNodeMenu = (nodeId: string, open: boolean) => {
+    setMenuNodeId(nodeId)
+    contextMenuOpen.current = true
+    void api.nodeMenu(nodeId, { open }).finally(() => {
+      setMenuNodeId((cur) => (cur === nodeId ? null : cur))
+      contextMenuOpen.current = false
+    })
+  }
+  const openFolderMenu = (folderId: string) => {
+    setMenuFolderId(folderId)
+    contextMenuOpen.current = true
+    void api.folderMenu(folderId).finally(() => {
+      setMenuFolderId((cur) => (cur === folderId ? null : cur))
+      contextMenuOpen.current = false
+    })
+  }
+  const openTrailMenu = (target: Parameters<typeof api.trailMenu>[0]) => {
+    contextMenuOpen.current = true
+    void api.trailMenu(target).finally(() => {
+      contextMenuOpen.current = false
+    })
+  }
+
+  const trailsByFolder = new Map<string, TrailWithNodes[]>()
+  for (const t of s.trails) {
+    if (!t.folderId) continue
+    const arr = trailsByFolder.get(t.folderId)
+    if (arr) arr.push(t)
+    else trailsByFolder.set(t.folderId, [t])
+  }
+  const topItems: ({ kind: 'folder'; item: Folder } | { kind: 'trail'; item: TrailWithNodes })[] = [
+    ...s.folders.map((item) => ({ kind: 'folder' as const, item })),
+    ...s.trails.filter((t) => !t.folderId).map((item) => ({ kind: 'trail' as const, item }))
+  ].sort((a, b) => a.item.order - b.item.order || b.item.createdAt - a.item.createdAt)
+
   const ctx: TreeCtx = {
     s,
     cmdHeld,
     editing,
     setEditing,
     folded,
-    toggleFold: (id) =>
-      setFolded((prev) => {
-        const next = new Set(prev)
-        if (next.has(id)) next.delete(id)
-        else next.add(id)
-        return next
-      })
+    toggleFold,
+    menuNodeId,
+    menuFolderId,
+    openNodeMenu,
+    openFolderMenu,
+    openTrailMenu
   }
 
   // The page on screen was unloaded (middle-click): the page area is empty.
@@ -304,10 +374,10 @@ export function App() {
               <nav
                 className="trails"
                 aria-label={`Trails in ${activeSpace.name}`}
-                data-drop={dropOnList ? (draggingNode?.wholeTrail ? 'end' : 'new') : undefined}
-                // Dropped below the trails: a trail moves to the end, a page becomes the last trail.
+                data-drop={dropOnList ? (draggingFolder || draggingNode?.wholeTrail ? 'end' : 'new') : undefined}
+                // Dropped below the trails: a trail or folder moves to the end, a page becomes the last trail.
                 onDragOver={(e) => {
-                  if (!draggingNode) return
+                  if (!draggingNode && !draggingFolder) return
                   e.preventDefault()
                   e.dataTransfer.dropEffect = 'move'
                   setDropOnList(true)
@@ -317,11 +387,21 @@ export function App() {
                 }}
                 onDrop={(e) => {
                   setDropOnList(false)
-                  if (!draggingNode) return
+                  if (!draggingNode && !draggingFolder) return
                   e.preventDefault()
-                  if (draggingNode.wholeTrail) void api.reorderTrail(draggingNode.trailId, null)
-                  else void api.moveNode(draggingNode.id, null, null)
-                  draggingNode = null
+                  if (draggingFolder) {
+                    void api.reorderFolder(draggingFolder, null)
+                    draggingFolder = null
+                  } else if (draggingNode) {
+                    if (draggingNode.wholeTrail) void api.reorderTrail(draggingNode.trailId, null)
+                    else void api.moveNode(draggingNode.id, null, null)
+                    draggingNode = null
+                  }
+                }}
+                onContextMenu={(e) => {
+                  if ((e.target as HTMLElement).closest('input')) return
+                  e.preventDefault()
+                  openTrailMenu({ kind: 'list' })
                 }}
               >
                 <AnimatePresence initial={false}>
@@ -329,7 +409,17 @@ export function App() {
                     // The downloads page, while it's up: a trail of its own, on top.
                     <motion.div key="downloads" {...rowMotion} className="trail-wrap">
                       <div className="trail">
-                        <div className="row node-row" data-active style={{ paddingLeft: 4 }} onClick={() => api.openDownloads()}>
+                        <div
+                          className="row node-row"
+                          data-active
+                          style={{ paddingLeft: 4 }}
+                          onClick={() => api.openDownloads()}
+                          onContextMenu={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            openTrailMenu({ kind: 'downloads' })
+                          }}
+                        >
                           <span className="chevron" aria-hidden>
                             <span className="dot" />
                           </span>
@@ -344,32 +434,49 @@ export function App() {
                       </div>
                     </motion.div>
                   )}
-                  {s.trails.map((trail) => (
-                    <motion.div key={trail.id} {...rowMotion} className="trail-wrap">
-                      <TrailRow
-                        trail={trail}
-                        ctx={ctx}
-                        // Trails not used today fold down to their top page.
-                        autoFold={!usedToday(trail) && trail.id !== s.currentTrailId}
-                      />
-                    </motion.div>
-                  ))}
+                  {topItems.map((entry) =>
+                    entry.kind === 'folder' ? (
+                      <motion.div key={`folder:${entry.item.id}`} {...rowMotion} className="trail-wrap">
+                        <FolderRow folder={entry.item} trails={trailsByFolder.get(entry.item.id) ?? []} ctx={ctx} />
+                      </motion.div>
+                    ) : (
+                      <motion.div key={entry.item.id} {...rowMotion} className="trail-wrap">
+                        <TrailRow
+                          trail={entry.item}
+                          depth={0}
+                          ctx={ctx}
+                          // Trails not used today fold down to their top page.
+                          autoFold={!usedToday(entry.item) && entry.item.id !== s.currentTrailId}
+                        />
+                      </motion.div>
+                    )
+                  )}
                 </AnimatePresence>
                 {/* Last in the list, like a trail; pinned above the footer once the list runs past it. */}
                 {!s.trails.some((t) => t.nodes.length === 0) && (
                   <div className="new-trail-dock">
                     <div className="new-trail-band">
-                      <button className="row new-trail-btn" title="New trail (⌘T)" onClick={() => api.newTrail()}>
-                        <span className="chevron" aria-hidden>
-                          <span className="dot" />
-                        </span>
-                        <span className="favicon-btn" aria-hidden>
-                          <IconPlus size={14} stroke={1.75} />
-                        </span>
-                        <span className="node-text">
-                          <span className="node-title">New trail</span>
-                        </span>
-                      </button>
+                      <div className="new-trail-actions">
+                        <button className="row new-trail-btn" title="New trail (⌘T)" onClick={() => api.newTrail()}>
+                          <span className="chevron" aria-hidden>
+                            <span className="dot" />
+                          </span>
+                          <span className="favicon-btn" aria-hidden>
+                            <IconPlus size={14} stroke={1.75} />
+                          </span>
+                          <span className="node-text">
+                            <span className="node-title">New trail</span>
+                          </span>
+                        </button>
+                        <button
+                          className="new-folder-btn"
+                          title="New folder (⇧⌘N)"
+                          aria-label="New folder"
+                          onClick={() => api.createFolder()}
+                        >
+                          <IconFolderPlus size={15} stroke={1.75} aria-hidden />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -530,10 +637,207 @@ interface TreeCtx {
   toggleFold: (id: string) => void
   /** ⌘ is down: the current page's row shows where a ⌘-click lands. */
   cmdHeld: boolean
+  menuNodeId: string | null
+  menuFolderId: string | null
+  openNodeMenu: (nodeId: string, open: boolean) => void
+  openFolderMenu: (folderId: string) => void
+  openTrailMenu: (target: Parameters<typeof api.trailMenu>[0]) => void
 }
 
-function TrailRow({ trail, ctx, autoFold }: { trail: TrailWithNodes; ctx: TreeCtx; autoFold: boolean }) {
-  const { s, setEditing } = ctx
+function FolderRow({ folder, trails, ctx }: { folder: Folder; trails: TrailWithNodes[]; ctx: TreeCtx }) {
+  const { s, editing, setEditing } = ctx
+  const open = !folder.collapsed
+  const renaming = editing?.kind === 'rename-folder' && editing.folderId === folder.id
+  const [dropHere, setDropHere] = useState<'into' | 'before' | null>(null)
+  const [dropEmpty, setDropEmpty] = useState(false)
+
+  return (
+    <div className="folder">
+      <div
+        className="row folder-row"
+        draggable={!renaming}
+        data-menu-open={ctx.menuFolderId === folder.id || undefined}
+        data-drop={dropHere ?? undefined}
+        onClick={() => !renaming && api.toggleFolder(folder.id)}
+        onContextMenu={(e) => {
+          if ((e.target as HTMLElement).closest('input')) return
+          e.preventDefault()
+          e.stopPropagation()
+          ctx.openFolderMenu(folder.id)
+        }}
+        onDragStart={(e) => {
+          e.stopPropagation()
+          draggingFolder = folder.id
+          e.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.id)
+          e.dataTransfer.effectAllowed = 'move'
+        }}
+        onDragEnd={() => (draggingFolder = null)}
+        onDragOver={(e) => {
+          if (!draggingNode && !draggingFolder) return
+          e.stopPropagation()
+          if (draggingFolder) {
+            if (draggingFolder === folder.id) return setDropHere(null)
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            setDropHere('before')
+            return
+          }
+          if (!draggingNode) return
+          const r = e.currentTarget.getBoundingClientRect()
+          const zone = e.clientY < r.top + r.height * 0.3 ? 'before' : 'into'
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+          setDropHere(zone)
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropHere(null)
+        }}
+        onDrop={(e) => {
+          const zone = dropHere
+          setDropHere(null)
+          e.stopPropagation()
+          if (!zone) return
+          e.preventDefault()
+          if (draggingFolder) {
+            void api.reorderFolder(draggingFolder, { kind: 'folder', id: folder.id })
+            draggingFolder = null
+            return
+          }
+          if (!draggingNode) return
+          if (zone === 'before') {
+            if (draggingNode.wholeTrail) {
+              void api.moveTrailToFolder(draggingNode.trailId, null, { kind: 'folder', id: folder.id })
+            } else {
+              void api.moveNode(draggingNode.id, null, null, { folderId: null, beforeFolderId: folder.id })
+            }
+          } else {
+            if (draggingNode.wholeTrail) {
+              void api.moveTrailToFolder(draggingNode.trailId, folder.id, null)
+            } else {
+              void api.moveNode(draggingNode.id, null, null, { folderId: folder.id })
+            }
+          }
+          draggingNode = null
+        }}
+      >
+        <button
+          className="chevron"
+          aria-label={open ? 'Collapse folder' : 'Expand folder'}
+          aria-expanded={open}
+          onClick={(e) => {
+            e.stopPropagation()
+            void api.toggleFolder(folder.id)
+          }}
+        >
+          <ChevronIcon open={open} />
+        </button>
+        <span className="favicon-btn folder-icon" aria-hidden>
+          {open ? <IconFolderOpen size={15} stroke={1.75} /> : <IconFolder size={15} stroke={1.75} />}
+        </span>
+        {renaming ? (
+          <InlineInput
+            initial={folder.name}
+            commitOnBlur
+            onSubmit={(v) => {
+              setEditing(null)
+              void api.renameFolder(folder.id, v)
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        ) : (
+          <span
+            className="node-text"
+            title={`${folder.name}\nDouble-click to rename`}
+            onDoubleClick={(e) => {
+              e.stopPropagation()
+              setEditing({ kind: 'rename-folder', folderId: folder.id })
+            }}
+          >
+            <span className="node-title folder-title">{folder.name}</span>
+          </span>
+        )}
+        {!open && trails.length > 0 && !renaming && <span className="folder-count">{trails.length}</span>}
+        {!renaming && (
+          <button
+            className="close-btn folder-add-btn"
+            aria-label="New trail in folder"
+            title="New trail in folder"
+            onClick={(e) => {
+              e.stopPropagation()
+              void api.newTrailInFolder(folder.id)
+            }}
+          >
+            <IconPlus size={12} stroke={2} aria-hidden />
+          </button>
+        )}
+      </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div key="body" {...rowMotion} className="folder-body">
+            <AnimatePresence initial={false}>
+              {trails.length ? (
+                trails.map((trail) => (
+                  <motion.div key={trail.id} {...rowMotion} className="folder-trail-wrap">
+                    <TrailRow
+                      trail={trail}
+                      depth={1}
+                      ctx={ctx}
+                      autoFold={!usedToday(trail) && trail.id !== s.currentTrailId}
+                    />
+                  </motion.div>
+                ))
+              ) : (
+                <div
+                  className="folder-empty"
+                  data-drop={dropEmpty ? 'into' : undefined}
+                  onDragOver={(e) => {
+                    if (!draggingNode) return
+                    e.stopPropagation()
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'move'
+                    setDropEmpty(true)
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropEmpty(false)
+                  }}
+                  onDrop={(e) => {
+                    setDropEmpty(false)
+                    e.stopPropagation()
+                    if (!draggingNode) return
+                    e.preventDefault()
+                    if (draggingNode.wholeTrail) void api.moveTrailToFolder(draggingNode.trailId, folder.id, null)
+                    else void api.moveNode(draggingNode.id, null, null, { folderId: folder.id })
+                    draggingNode = null
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    ctx.openFolderMenu(folder.id)
+                  }}
+                >
+                  Empty folder
+                </div>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function TrailRow({
+  trail,
+  depth = 0,
+  ctx,
+  autoFold
+}: {
+  trail: TrailWithNodes
+  depth?: number
+  ctx: TreeCtx
+  autoFold: boolean
+}) {
+  const { s, setEditing, openTrailMenu } = ctx
   const byParent = useMemo(() => {
     const m = new Map<string | null, TrailNode[]>()
     for (const n of trail.nodes) m.set(n.parentId, [...(m.get(n.parentId) ?? []), n])
@@ -545,7 +849,15 @@ function TrailRow({ trail, ctx, autoFold }: { trail: TrailWithNodes; ctx: TreeCt
   // An empty trail is just an address row; once a page loads, that
   // page *is* the top of the trail.
   if (roots.length === 0) {
-    return <NewTrailRow trail={trail} isCurrent={isCurrent} onDone={() => setEditing(null)} />
+    return (
+      <NewTrailRow
+        trail={trail}
+        depth={depth}
+        isCurrent={isCurrent}
+        onDone={() => setEditing(null)}
+        onContextMenu={() => openTrailMenu({ kind: 'empty', trailId: trail.id })}
+      />
+    )
   }
 
   return (
@@ -553,7 +865,7 @@ function TrailRow({ trail, ctx, autoFold }: { trail: TrailWithNodes; ctx: TreeCt
       <AnimatePresence initial={false}>
         {roots.map((n) => (
           <motion.div key={n.id} {...rowMotion}>
-            <NodeRow node={n} depth={0} byParent={byParent} ctx={ctx} trail={trail} autoFold={autoFold} />
+            <NodeRow node={n} depth={depth} byParent={byParent} ctx={ctx} trail={trail} autoFold={autoFold} />
           </motion.div>
         ))}
       </AnimatePresence>
@@ -571,7 +883,19 @@ type Suggestion =
  * and their space shows what browsers show under the address bar: the typed
  * text, query completions, and pages you've been to.
  */
-function NewTrailRow({ trail, isCurrent, onDone }: { trail: TrailWithNodes; isCurrent: boolean; onDone: () => void }) {
+function NewTrailRow({
+  trail,
+  depth = 0,
+  isCurrent,
+  onDone,
+  onContextMenu
+}: {
+  trail: TrailWithNodes
+  depth?: number
+  isCurrent: boolean
+  onDone: () => void
+  onContextMenu: () => void
+}) {
   const [query, setQuery] = useState('')
   const [focused, setFocused] = useState(false)
   const [found, setFound] = useState<Suggestions>({ searches: [], pages: [] })
@@ -614,7 +938,17 @@ function NewTrailRow({ trail, isCurrent, onDone }: { trail: TrailWithNodes; isCu
 
   return (
     <div className="trail new-trail">
-      <div className="row trail-row" data-active={isCurrent || undefined}>
+      <div
+        className="row trail-row"
+        style={{ paddingLeft: 4 + depth * 16 }}
+        data-active={isCurrent || undefined}
+        onContextMenu={(e) => {
+          if ((e.target as HTMLElement).closest('input')) return
+          e.preventDefault()
+          e.stopPropagation()
+          onContextMenu()
+        }}
+      >
         <span className="chevron" aria-hidden>
           <span className="dot" />
         </span>
@@ -704,6 +1038,7 @@ const NODE_DRAG_TYPE = 'application/x-cooper-node'
  * it carries its whole trail. Drag data isn't readable mid-drag.
  */
 let draggingNode: { id: string; trailId: string; branch: Set<string>; wholeTrail: boolean } | null = null
+let draggingFolder: string | null = null
 
 function branchOf(id: string, byParent: Map<string | null, TrailNode[]>): Set<string> {
   const out = new Set([id])
@@ -770,6 +1105,14 @@ function NodeRow({
         onDragEnd={() => (draggingNode = null)}
         data-drop={dropHere ?? undefined}
         onDragOver={(e) => {
+          if (draggingFolder) {
+            if (!isTop || trail.folderId) return setDropHere(null)
+            e.stopPropagation()
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            setDropHere('before')
+            return
+          }
           if (!draggingNode) return
           e.stopPropagation()
           // The top edge of a trail's top page: drop the trail (or page) above this trail.
@@ -790,8 +1133,14 @@ function NodeRow({
           setDropHere(null)
           // A row never lets a drop fall through to the list behind it.
           e.stopPropagation()
-          if (!draggingNode || !zone) return
+          if (!zone) return
           e.preventDefault()
+          if (draggingFolder) {
+            void api.reorderFolder(draggingFolder, { kind: 'trail', id: trail.id })
+            draggingFolder = null
+            return
+          }
+          if (!draggingNode) return
           if (zone === 'before') {
             if (draggingNode.wholeTrail) void api.reorderTrail(draggingNode.trailId, trail.id)
             else void api.moveNode(draggingNode.id, null, trail.id)
@@ -805,8 +1154,15 @@ function NodeRow({
         className="row node-row"
         style={{ paddingLeft: 4 + depth * 16 }}
         data-active={active || undefined}
+        data-menu-open={ctx.menuNodeId === node.id || undefined}
         data-unloaded={!live || undefined}
         onClick={() => !editingThis && api.selectNode(node.id)}
+        onContextMenu={(e) => {
+          if ((e.target as HTMLElement).closest('input')) return
+          e.preventDefault()
+          e.stopPropagation()
+          ctx.openNodeMenu(node.id, open)
+        }}
         // Middle-click unloads the page (no autoscroll cursor on press).
         onMouseDown={(e) => e.button === 1 && e.preventDefault()}
         onAuxClick={(e) => {
@@ -926,16 +1282,19 @@ function InlineInput({
   initial = '',
   placeholder,
   autoFocus = true,
+  commitOnBlur = false,
   onSubmit,
   onCancel
 }: {
   initial?: string
   placeholder?: string
   autoFocus?: boolean
+  commitOnBlur?: boolean
   onSubmit: (v: string) => void
   onCancel: () => void
 }) {
   const ref = useRef<HTMLInputElement>(null)
+  const done = useRef(false)
   useEffect(() => {
     if (autoFocus) {
       ref.current?.focus()
@@ -952,13 +1311,23 @@ function InlineInput({
       autoComplete="off"
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') onSubmit(e.currentTarget.value)
+        e.stopPropagation()
+        if (e.key === 'Enter') {
+          done.current = true
+          onSubmit(e.currentTarget.value)
+        }
         if (e.key === 'Escape') {
+          done.current = true
           e.currentTarget.blur()
           onCancel()
         }
       }}
-      onBlur={() => initial && onCancel()}
+      onBlur={(e) => {
+        if (done.current) return
+        done.current = true
+        if (commitOnBlur) onSubmit(e.currentTarget.value)
+        else if (initial) onCancel()
+      }}
     />
   )
 }

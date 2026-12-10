@@ -27,7 +27,7 @@ import { peekPage } from './peek'
 import { tween, type Tween } from './tween'
 import { searchNodes } from './search'
 import { Store } from './store'
-import { SPACE_HUES, TrailEngine } from './trails'
+import { SPACE_HUES, TrailEngine, type TopRef } from './trails'
 
 const INSET = 4
 const TRAFFIC_LIGHTS = { x: 16, y: 16 }
@@ -159,6 +159,7 @@ function snapshot(): Snapshot {
   return {
     spaces: engine.orderedSpaces(),
     activeSpaceId: space.id,
+    folders: engine.foldersInSpace(space.id),
     trails: engine.trailsInSpace(space.id).map((t) => ({ ...t, nodes: engine.trailNodes(t.id) })),
     currentTrailId: engine.currentTrailId,
     currentNodeId: engine.currentNode?.id ?? null,
@@ -558,11 +559,16 @@ function showCurrent(): void {
 
 // ── actions (sidebar + menu) ─────────────────────────────────
 
-function newTrail(): void {
+function newTrail(folderId: string | null = null): void {
   const cur = engine.currentTrail
   const space = engine.activeSpace
   const trail =
-    cur && cur.spaceId === space.id && engine.trailNodes(cur.id).length === 0 ? cur : engine.createTrail(space.id)
+    cur &&
+    cur.spaceId === space.id &&
+    cur.folderId === folderId &&
+    engine.trailNodes(cur.id).length === 0
+      ? cur
+      : engine.createTrail(space.id, folderId)
   detach()
   changed()
   command({ type: 'edit-trail', trailId: trail.id })
@@ -972,13 +978,58 @@ const actions = {
     showNode(nodeId)
   },
   /** Drag and drop: move a page and its branch under another page, or out into a new trail. */
-  moveNode(nodeId: string, parentId: string | null, beforeTrailId: string | null = null) {
-    if (engine.moveNode(nodeId, parentId, beforeTrailId)) showCurrent()
+  moveNode(
+    nodeId: string,
+    parentId: string | null,
+    beforeTrailId: string | null = null,
+    opts?: { folderId?: string | null; beforeFolderId?: string | null }
+  ) {
+    if (engine.moveNode(nodeId, parentId, beforeTrailId, opts)) {
+      if (opts?.folderId) engine.setFolderCollapsed(opts.folderId, false)
+      showCurrent()
+    }
   },
   /** Drag and drop: put a trail before another, or last. */
   reorderTrail(trailId: string, beforeTrailId: string | null) {
     engine.reorderTrail(trailId, beforeTrailId)
     changed()
+  },
+  createFolder(trailId?: string) {
+    const folder = trailId ? engine.createFolderWithTrail(trailId) : engine.createFolder(engine.activeSpace.id)
+    if (!folder) return
+    changed()
+    command({ type: 'rename-folder', folderId: folder.id })
+  },
+  newTrailInFolder(folderId: string) {
+    const folder = engine.folders.get(folderId)
+    if (!folder) return
+    newTrail(folder.id)
+  },
+  renameFolder(folderId: string, name: string) {
+    engine.renameFolder(folderId, name)
+    changed()
+  },
+  toggleFolder(folderId: string) {
+    engine.toggleFolder(folderId)
+    changed()
+  },
+  moveTrailToFolder(trailId: string, folderId: string | null, before: TopRef | null = null) {
+    engine.moveTrailToFolder(trailId, folderId, before)
+    if (folderId) engine.setFolderCollapsed(folderId, false)
+    changed()
+  },
+  reorderFolder(folderId: string, before: TopRef | null) {
+    engine.reorderFolder(folderId, before)
+    changed()
+  },
+  moveFolder(folderId: string, spaceId: string) {
+    const wasCurrent = engine.trailsInFolder(folderId).some((t) => t.id === engine.currentTrailId)
+    engine.moveFolder(folderId, spaceId)
+    if (wasCurrent) {
+      detach()
+      if (engine.currentTrail) showCurrent()
+      else newTrail()
+    } else changed()
   },
   /** Middle-click: frees the page's memory; it reloads when next opened. */
   unloadNode(nodeId: string) {
@@ -1152,8 +1203,8 @@ const actions = {
   },
   spaceMenu(spaceId: string) {
     const space = engine.spaces.get(spaceId)
-    if (!space) return
-    Menu.buildFromTemplate([
+    if (!space) return Promise.resolve()
+    return popupMenu([
       { label: 'Rename…', click: () => command({ type: 'rename-space', spaceId }) },
       {
         label: 'Color',
@@ -1181,8 +1232,253 @@ const actions = {
         enabled: engine.spaces.size > 1,
         click: () => void deleteSpace(spaceId)
       }
-    ]).popup({ window: win })
+    ])
+  },
+  nodeMenu(nodeId: string, opts: { open: boolean }) {
+    const node = engine.node(nodeId)
+    const trail = node && engine.trails.get(node.trailId)
+    if (!node || !trail) return Promise.resolve()
+
+    const isTop = node.parentId === null
+    const live = pages.has(nodeId)
+    const isMuted = muted.has(nodeId)
+    const trailNodes = engine.trailNodes(trail.id)
+    const trailLiveIds = trailNodes.filter((n) => pages.has(n.id)).map((n) => n.id)
+    const hasChildren = engine.children(nodeId, trail.id).length > 0
+    const isWholeTrail = engine.subtree(nodeId).length === trailNodes.length
+    const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== trail.spaceId)
+    const foldersInSpace = engine.foldersInSpace(trail.spaceId)
+
+    const items: Electron.MenuItemConstructorOptions[] = []
+    const sep = () => items.length && items.at(-1)?.type !== 'separator' && items.push({ type: 'separator' })
+
+    items.push(
+      { label: 'Reload', click: () => actions.reloadNode(nodeId) },
+      {
+        label: 'Duplicate',
+        click: () => {
+          const copy = engine.duplicateNode(nodeId)
+          if (copy) showNode(copy.id)
+        }
+      }
+    )
+    if (live) {
+      items.push({
+        label: isMuted ? 'Unmute Page' : 'Mute Page',
+        click: () => actions.toggleMute(nodeId)
+      })
+    }
+    items.push({
+      label: 'Unload Page',
+      enabled: live,
+      click: () => actions.unloadNode(nodeId)
+    })
+    if (trailLiveIds.length > 1 || (!live && trailLiveIds.length > 0)) {
+      items.push({
+        label: 'Unload Trail',
+        click: () => trailLiveIds.forEach((id) => actions.unloadNode(id))
+      })
+    }
+
+    sep()
+    items.push(
+      {
+        label: 'Copy Link',
+        click: () => {
+          clipboard.writeText(node.url)
+          command({ type: 'toast', label: 'Copied link' }, false)
+        }
+      },
+      {
+        label: 'Edit Address…',
+        click: () => command({ type: 'edit-node', nodeId })
+      }
+    )
+
+    sep()
+    if (hasChildren) {
+      items.push({
+        label: isTop ? (opts.open ? 'Collapse Trail' : 'Expand Trail') : opts.open ? 'Collapse Branch' : 'Expand Branch',
+        click: () => command({ type: 'toggle-fold', nodeId }, false)
+      })
+    }
+    if (!isTop) {
+      items.push({
+        label: 'Move to New Trail',
+        click: () => {
+          const slot = engine.afterTrailTarget(trail.id)
+          actions.moveNode(
+            nodeId,
+            null,
+            slot.before?.kind === 'trail' ? slot.before.id : null,
+            slot.before?.kind === 'folder'
+              ? { folderId: null, beforeFolderId: slot.before.id }
+              : { folderId: slot.folderId }
+          )
+        }
+      })
+    }
+    items.push({
+      label: 'Rename Trail…',
+      click: () => command({ type: 'rename-trail', trailId: trail.id })
+    })
+    if (trail.customTitle) {
+      items.push({
+        label: 'Reset Trail Name',
+        click: () => actions.renameTrail(trail.id, '')
+      })
+    }
+    if (foldersInSpace.length === 0) {
+      items.push({
+        label: isTop ? 'Move to New Folder…' : 'Move Trail to New Folder…',
+        click: () => actions.createFolder(trail.id)
+      })
+    } else {
+      const folderSubmenu: Electron.MenuItemConstructorOptions[] = []
+      const otherFolders = foldersInSpace.filter((f) => f.id !== trail.folderId)
+      if (trail.folderId) {
+        folderSubmenu.push({
+          label: 'Remove from Folder',
+          click: () => {
+            const top = engine.topItems(trail.spaceId)
+            const fi = top.findIndex((x) => x.kind === 'folder' && x.item.id === trail.folderId)
+            const next = fi >= 0 ? top[fi + 1] : undefined
+            actions.moveTrailToFolder(trail.id, null, next ? { kind: next.kind, id: next.item.id } : null)
+          }
+        })
+        if (otherFolders.length) folderSubmenu.push({ type: 'separator' })
+      }
+      for (const f of otherFolders) {
+        folderSubmenu.push({
+          label: f.name,
+          click: () => actions.moveTrailToFolder(trail.id, f.id, null)
+        })
+      }
+      if (folderSubmenu.length) folderSubmenu.push({ type: 'separator' })
+      folderSubmenu.push({
+        label: 'New Folder with Trail…',
+        click: () => actions.createFolder(trail.id)
+      })
+      items.push({
+        label: isTop ? 'Move to Folder' : 'Move Trail to Folder',
+        submenu: folderSubmenu
+      })
+    }
+    if (otherSpaces.length) {
+      items.push({
+        label: isTop ? 'Move to Profile' : 'Move Trail to Profile',
+        submenu: otherSpaces.map((sp) => ({
+          label: sp.name,
+          click: () => {
+            actions.moveTrail(trail.id, sp.id)
+            command({ type: 'toast', label: `Moved to “${sp.name}”` }, false)
+          }
+        }))
+      })
+    }
+
+    sep()
+    if (trailNodes.length > 1) {
+      items.push({
+        label: 'Close Page',
+        click: () => actions.closeNode(nodeId, 'page')
+      })
+    }
+    if (hasChildren && !isWholeTrail) {
+      items.push({
+        label: 'Close Branch',
+        click: () => actions.closeNode(nodeId, 'branch')
+      })
+    }
+    items.push({
+      label: 'Close Trail',
+      click: () => actions.closeTrail(trail.id)
+    })
+
+    return popupMenu(items)
+  },
+  folderMenu(folderId: string) {
+    const folder = engine.folders.get(folderId)
+    if (!folder) return Promise.resolve()
+    const trails = engine.trailsInFolder(folderId)
+    const liveIds = trails.flatMap((t) => engine.trailNodes(t.id)).filter((n) => pages.has(n.id)).map((n) => n.id)
+    const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== folder.spaceId)
+
+    const items: Electron.MenuItemConstructorOptions[] = [
+      { label: 'New Trail', click: () => actions.newTrailInFolder(folderId) },
+      {
+        label: folder.collapsed ? 'Expand Folder' : 'Collapse Folder',
+        click: () => actions.toggleFolder(folderId)
+      },
+      { type: 'separator' },
+      { label: 'Rename Folder…', click: () => command({ type: 'rename-folder', folderId }) }
+    ]
+    if (otherSpaces.length) {
+      items.push({
+        label: 'Move to Profile',
+        submenu: otherSpaces.map((sp) => ({
+          label: sp.name,
+          click: () => {
+            actions.moveFolder(folderId, sp.id)
+            command({ type: 'toast', label: `Moved “${folder.name}” to ${sp.name}` }, false)
+          }
+        }))
+      })
+    }
+    items.push({ type: 'separator' })
+    if (liveIds.length) {
+      items.push({
+        label: 'Unload Trails',
+        click: () => liveIds.forEach((id) => actions.unloadNode(id))
+      })
+    }
+    if (trails.length) {
+      items.push({
+        label: 'Ungroup Folder',
+        click: () => {
+          engine.ungroupFolder(folderId)
+          changed()
+        }
+      })
+    }
+    items.push({
+      label: trails.length ? 'Close Folder & Trails' : 'Delete Folder',
+      click: () => {
+        const hadPages = trails.some((t) => engine.trailNodes(t.id).length > 0)
+        const removed = engine.closeFolder(folderId)
+        removed.forEach(destroyView)
+        showCurrent()
+        if (hadPages) command({ type: 'closed', label: engine.peekUndoLabel() ?? folder.name })
+      }
+    })
+    return popupMenu(items)
+  },
+  trailMenu(target: { kind: 'empty'; trailId: string } | { kind: 'downloads' } | { kind: 'list' }) {
+    if (target.kind === 'empty') {
+      if (!engine.trails.has(target.trailId)) return Promise.resolve()
+      return popupMenu([{ label: 'Close Trail', click: () => actions.closeTrail(target.trailId) }])
+    }
+    if (target.kind === 'downloads') {
+      return popupMenu([
+        { label: 'Open Downloads Folder', click: () => actions.openDownloadsFolder() },
+        { type: 'separator' },
+        { label: 'Close Downloads', click: () => actions.closeDownloads() }
+      ])
+    }
+    return popupMenu([
+      { label: 'New Trail', click: () => actions.newTrail() },
+      { label: 'New Folder', click: () => actions.createFolder() },
+      { label: 'Reopen Closed', enabled: engine.canUndoClose, click: () => actions.undoClose() },
+      { type: 'separator' },
+      { label: 'Search Trails…', click: () => actions.openPalette() }
+    ])
   }
+}
+
+function popupMenu(template: Electron.MenuItemConstructorOptions[]): Promise<void> {
+  return new Promise((resolve) => {
+    Menu.buildFromTemplate(template).popup({ window: win, callback: resolve })
+  })
 }
 
 
@@ -1444,7 +1740,8 @@ function buildMenu(): void {
       {
         label: 'File',
         submenu: [
-          { label: 'New Trail', accelerator: 'CmdOrCtrl+T', click: newTrail },
+          { label: 'New Trail', accelerator: 'CmdOrCtrl+T', click: () => newTrail() },
+          { label: 'New Folder', accelerator: 'Shift+CmdOrCtrl+N', click: () => actions.createFolder() },
           {
             label: 'Search Trails…',
             accelerator: 'CmdOrCtrl+K',

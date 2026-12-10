@@ -21,9 +21,21 @@ export interface Space {
   createdAt: number
 }
 
+export interface Folder {
+  id: string
+  spaceId: string
+  name: string
+  collapsed: boolean
+  /** Position among top-level items (folders and unfiled trails) in the space, lowest first. */
+  order: number
+  createdAt: number
+}
+
 export interface Trail {
   id: string
   spaceId: string
+  /** Folder this trail lives in, or null if it's at the top level of the space. */
+  folderId: string | null
   title: string
   /** True once the user renamed it; auto-titling stops. */
   customTitle: boolean
@@ -31,7 +43,7 @@ export interface Trail {
   currentNodeId: string | null
   createdAt: number
   lastUsedAt: number
-  /** Position in the sidebar, lowest first. Set by drag and drop. */
+  /** Position in its container (top level or its folder), lowest first. Set by drag and drop. */
   order: number
 }
 
@@ -108,7 +120,9 @@ export interface PeekBackdrop {
 export interface Snapshot {
   spaces: Space[]
   activeSpaceId: string
-  /** Trails of the active space, most recently used first. */
+  /** Folders of the active space, in display order. */
+  folders: Folder[]
+  /** Trails of the active space, in display order. */
   trails: TrailWithNodes[]
   currentTrailId: string | null
   currentNodeId: string | null
@@ -137,7 +151,10 @@ export interface Snapshot {
 /** Commands main asks the sidebar UI to perform. */
 export type UiCommand =
   | { type: 'edit-trail'; trailId: string }
+  | { type: 'rename-trail'; trailId: string }
+  | { type: 'rename-folder'; folderId: string }
   | { type: 'edit-node'; nodeId: string }
+  | { type: 'toggle-fold'; nodeId: string }
   | { type: 'closed'; label: string }
   | { type: 'toast'; label: string }
   | { type: 'find-open'; text: string }
@@ -160,10 +177,29 @@ export interface CooperApi {
   selectNode(nodeId: string): Promise<void>
   navigateNode(nodeId: string, input: string): Promise<void>
   closeNode(nodeId: string, mode: CloseMode): Promise<void>
-  /** Drag and drop: under another page, or `null` for a new trail placed before `beforeTrailId` (or last). */
-  moveNode(nodeId: string, parentId: string | null, beforeTrailId?: string | null): Promise<void>
+  /** Drag and drop: under another page, or `null` for a new trail placed before `beforeTrailId` (or last / inside a folder). */
+  moveNode(
+    nodeId: string,
+    parentId: string | null,
+    beforeTrailId?: string | null,
+    opts?: { folderId?: string | null; beforeFolderId?: string | null }
+  ): Promise<void>
   /** Drag and drop: put a trail before another, or last when null. */
   reorderTrail(trailId: string, beforeTrailId: string | null): Promise<void>
+  /** Folders */
+  createFolder(trailId?: string): Promise<void>
+  newTrailInFolder(folderId: string): Promise<void>
+  renameFolder(folderId: string, name: string): Promise<void>
+  toggleFolder(folderId: string): Promise<void>
+  moveTrailToFolder(
+    trailId: string,
+    folderId: string | null,
+    before?: { kind: 'folder' | 'trail'; id: string } | null
+  ): Promise<void>
+  reorderFolder(folderId: string, before: { kind: 'folder' | 'trail'; id: string } | null): Promise<void>
+  moveFolder(folderId: string, spaceId: string): Promise<void>
+  /** Opens the native right-click menu for a folder. */
+  folderMenu(folderId: string): Promise<void>
   /** Middle-click: unload the page (goes to the trail's top page if it is on screen). */
   unloadNode(nodeId: string): Promise<void>
   closeTrail(trailId: string): Promise<void>
@@ -181,6 +217,10 @@ export interface CooperApi {
   renameSpace(spaceId: string, name: string): Promise<void>
   /** Opens the native right-click menu for a space. */
   spaceMenu(spaceId: string): Promise<void>
+  /** Opens the native right-click menu for a page row in a trail. */
+  nodeMenu(nodeId: string, opts: { open: boolean }): Promise<void>
+  /** Opens the native right-click menu for an empty trail row, downloads row, or trails list background. */
+  trailMenu(target: { kind: 'empty'; trailId: string } | { kind: 'downloads' } | { kind: 'list' }): Promise<void>
   moveTrail(trailId: string, spaceId: string): Promise<void>
   setSpaceIsolated(spaceId: string, isolated: boolean): Promise<void>
   setSpaceHue(spaceId: string, hue: number): Promise<void>

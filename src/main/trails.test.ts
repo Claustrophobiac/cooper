@@ -407,4 +407,225 @@ describe('reordering trails', () => {
     e.moveTrail(a.id, work.id)
     expect(e.trailsInSpace(work.id).map((t) => t.id)).toEqual([a.id, w.id])
   })
+
+  it('afterTrailId finds the next trail or null at the end', () => {
+    const { e, a, b, c } = three()
+    expect(e.afterTrailId(c.id)).toBe(b.id)
+    expect(e.afterTrailId(b.id)).toBe(a.id)
+    expect(e.afterTrailId(a.id)).toBeNull()
+    expect(e.afterTrailId('missing')).toBeNull()
+  })
+
+  it('duplicating a top page opens a new trail right below it', () => {
+    const { e, a, b, c, ids } = three()
+    const bRoot = e.children(null, b.id)[0]
+    e.updateNode(bRoot.id, { title: 'B Page', favicon: 'b.ico' })
+    const copy = e.duplicateNode(bRoot.id)!
+    expect(copy.trailId).not.toBe(b.id)
+    expect(copy.parentId).toBeNull()
+    expect(copy).toMatchObject({ url: 'https://b.com', title: 'B Page', favicon: 'b.ico' })
+    expect(ids()).toEqual([c.id, b.id, copy.trailId, a.id])
+    expect(e.currentNode?.id).toBe(copy.id)
+    expect(e.trails.get(copy.trailId)?.title).toBe('B Page')
+  })
+
+  it('duplicating the last trail places the copy at the end', () => {
+    const { e, a, b, c, ids } = three()
+    const aRoot = e.children(null, a.id)[0]
+    const copy = e.duplicateNode(aRoot.id)!
+    expect(ids()).toEqual([c.id, b.id, a.id, copy.trailId])
+  })
+
+  it('duplicating a child page adds a sibling under the same parent', () => {
+    const { e, trail, tea, matcha } = teaTrail()
+    e.updateNode(matcha.id, { title: 'Matcha', favicon: 'm.ico' })
+    const copy = e.duplicateNode(matcha.id)!
+    expect(copy.trailId).toBe(trail.id)
+    expect(copy.parentId).toBe(tea.id)
+    expect(copy).toMatchObject({ url: matcha.url, title: 'Matcha', favicon: 'm.ico' })
+    expect(e.children(tea.id, trail.id).map((n) => n.id)).toEqual([matcha.id, copy.id])
+    expect(e.currentNode?.id).toBe(copy.id)
+  })
+
+  it('duplicating a missing node returns null', () => {
+    const { e } = setup()
+    expect(e.duplicateNode('nope')).toBeNull()
+  })
+})
+
+describe('folders', () => {
+  function sample() {
+    let t = 1000
+    let id = 0
+    const e = new TrailEngine(undefined, () => ++t, () => `id${++id}`)
+    const space = e.ensureSpace()
+    const a = e.createTrail(space.id)
+    const aRoot = e.addNode(a.id, null, 'https://a.com', { focus: true })
+    const b = e.createTrail(space.id)
+    const bRoot = e.addNode(b.id, null, 'https://b.com', { focus: true })
+    const c = e.createTrail(space.id)
+    const cRoot = e.addNode(c.id, null, 'https://c.com', { focus: true })
+    const topIds = () => e.topItems(space.id).map((x) => `${x.kind}:${x.item.id}`)
+    return { e, space, a, b, c, aRoot, bRoot, cRoot, topIds }
+  }
+
+  it('creates, renames, toggles, and orders folders alongside trails', () => {
+    const { e, space, a, b, c, topIds } = sample()
+    const f = e.createFolder(space.id, 'Research')
+    expect(f.name).toBe('Research')
+    expect(f.collapsed).toBe(false)
+    expect(topIds()).toEqual([`folder:${f.id}`, `trail:${c.id}`, `trail:${b.id}`, `trail:${a.id}`])
+
+    e.renameFolder(f.id, '  Tea Notes  ')
+    expect(e.folders.get(f.id)?.name).toBe('Tea Notes')
+    e.renameFolder(f.id, '   ') // blank keeps current name
+    expect(e.folders.get(f.id)?.name).toBe('Tea Notes')
+
+    e.toggleFolder(f.id)
+    expect(e.folders.get(f.id)?.collapsed).toBe(true)
+
+    e.reorderFolder(f.id, { kind: 'trail', id: a.id })
+    expect(topIds()).toEqual([`trail:${c.id}`, `trail:${b.id}`, `folder:${f.id}`, `trail:${a.id}`])
+    e.reorderFolder(f.id, null)
+    expect(topIds()).toEqual([`trail:${c.id}`, `trail:${b.id}`, `trail:${a.id}`, `folder:${f.id}`])
+  })
+
+  it('createFolderWithTrail places the folder where the trail stood', () => {
+    const { e, a, b, c, topIds } = sample()
+    const f = e.createFolderWithTrail(b.id, 'Docs')!
+    expect(topIds()).toEqual([`trail:${c.id}`, `folder:${f.id}`, `trail:${a.id}`])
+    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([b.id])
+    expect(e.trails.get(b.id)?.folderId).toBe(f.id)
+  })
+
+  it('moves trails into, within, and out of folders', () => {
+    const { e, space, a, b, c, topIds } = sample()
+    const f = e.createFolder(space.id, 'Work')
+    e.moveTrailToFolder(a.id, f.id, null)
+    e.moveTrailToFolder(b.id, f.id, null)
+    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([a.id, b.id])
+
+    // Reorder inside folder
+    e.reorderTrail(b.id, a.id)
+    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([b.id, a.id])
+
+    // Pull out before c
+    e.moveTrailToFolder(b.id, null, { kind: 'trail', id: c.id })
+    expect(e.trails.get(b.id)?.folderId).toBeNull()
+    expect(topIds()).toEqual([`folder:${f.id}`, `trail:${b.id}`, `trail:${c.id}`])
+    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([a.id])
+  })
+
+  it('pulls a nested page into a folder or before a folder as a new trail', () => {
+    const { e, space, c, cRoot, topIds } = sample()
+    const f = e.createFolder(space.id, 'Saved')
+    const child1 = e.addNode(c.id, cRoot.id, 'https://c.com/1', { focus: false })
+    const child2 = e.addNode(c.id, cRoot.id, 'https://c.com/2', { focus: false })
+
+    expect(e.moveNode(child1.id, null, null, { folderId: f.id })).toBe(true)
+    const t1 = e.node(child1.id)!.trailId
+    expect(e.trails.get(t1)?.folderId).toBe(f.id)
+    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([t1])
+
+    expect(e.moveNode(child2.id, null, null, { beforeFolderId: f.id })).toBe(true)
+    const t2 = e.node(child2.id)!.trailId
+    expect(e.trails.get(t2)?.folderId).toBeNull()
+    expect(topIds()[0]).toBe(`trail:${t2}`)
+    expect(topIds()[1]).toBe(`folder:${f.id}`)
+  })
+
+  it('duplicating a top page inside a folder keeps the copy right below it in the same folder', () => {
+    const { e, space, a, b, aRoot } = sample()
+    const f = e.createFolder(space.id, 'Tea')
+    e.moveTrailToFolder(a.id, f.id, null)
+    e.moveTrailToFolder(b.id, f.id, null)
+    const copy = e.duplicateNode(aRoot.id)!
+    expect(e.trails.get(copy.trailId)?.folderId).toBe(f.id)
+    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([a.id, copy.trailId, b.id])
+  })
+
+  it('selecting a node inside a collapsed folder expands that folder', () => {
+    const { e, space, a, aRoot } = sample()
+    const f = e.createFolder(space.id, 'Archive')
+    e.moveTrailToFolder(a.id, f.id, null)
+    e.setFolderCollapsed(f.id, true)
+    expect(e.folders.get(f.id)?.collapsed).toBe(true)
+    e.select(aRoot.id)
+    expect(e.folders.get(f.id)?.collapsed).toBe(false)
+  })
+
+  it('ungroupFolder puts trails back at top level right where the folder stood', () => {
+    const { e, a, b, c, topIds } = sample()
+    const f = e.createFolderWithTrail(b.id, 'Group')!
+    e.moveTrailToFolder(a.id, f.id, null)
+    expect(topIds()).toEqual([`trail:${c.id}`, `folder:${f.id}`])
+    e.ungroupFolder(f.id)
+    expect(e.folders.has(f.id)).toBe(false)
+    expect(topIds()).toEqual([`trail:${c.id}`, `trail:${b.id}`, `trail:${a.id}`])
+    expect(e.trails.get(b.id)?.folderId).toBeNull()
+    expect(e.trails.get(a.id)?.folderId).toBeNull()
+  })
+
+  it('closeFolder and undoClose remove and restore the folder and all its trails together', () => {
+    const { e, a, b, c, bRoot } = sample()
+    const f = e.createFolderWithTrail(b.id, 'Project')!
+    e.moveTrailToFolder(a.id, f.id, null)
+    e.select(bRoot.id)
+
+    const removed = e.closeFolder(f.id)
+    expect(removed).toHaveLength(2)
+    expect(e.folders.has(f.id)).toBe(false)
+    expect(e.trails.has(a.id)).toBe(false)
+    expect(e.trails.has(b.id)).toBe(false)
+    expect(e.currentTrailId).toBe(c.id)
+
+    expect(e.undoClose()).toBe(bRoot.id)
+    expect(e.folders.has(f.id)).toBe(true)
+    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([b.id, a.id])
+    expect(e.currentNode?.id).toBe(bRoot.id)
+  })
+
+  it('undoing a closed trail whose folder was deleted restores it at top level', () => {
+    const { e, a } = sample()
+    const f = e.createFolderWithTrail(a.id, 'Temp')!
+    e.closeTrail(a.id)
+    e.closeFolder(f.id) // empty folder: quiet delete, doesn't push undo
+    e.undoClose()
+    expect(e.trails.get(a.id)?.folderId).toBeNull()
+  })
+
+  it('moving a folder to another profile moves its trails; moving a single trail clears folderId', () => {
+    const { e, space, a, b, c, bRoot } = sample()
+    const work = e.createSpace('Work')
+    const f = e.createFolderWithTrail(b.id, 'Client')!
+    e.moveTrailToFolder(a.id, f.id, null)
+    e.select(bRoot.id)
+
+    // Move single trail out of folder to another profile
+    e.moveTrail(a.id, work.id)
+    expect(e.trails.get(a.id)?.spaceId).toBe(work.id)
+    expect(e.trails.get(a.id)?.folderId).toBeNull()
+
+    // Move remaining folder to another profile
+    e.moveFolder(f.id, work.id)
+    expect(e.folders.get(f.id)?.spaceId).toBe(work.id)
+    expect(e.trails.get(b.id)?.spaceId).toBe(work.id)
+    expect(e.trails.get(b.id)?.folderId).toBe(f.id)
+    expect(e.currentTrailId).toBe(c.id)
+    expect(e.foldersInSpace(space.id)).toHaveLength(0)
+    expect(e.foldersInSpace(work.id).map((x) => x.id)).toEqual([f.id])
+  })
+
+  it('deleteSpace deletes folders in that space and drainChanges reports folder changes', () => {
+    const { e, space } = sample()
+    const work = e.createSpace('Work')
+    const f = e.createFolder(work.id, 'Work Folder')
+    const created = e.drainChanges()
+    expect(created.folders.map((x) => x.id)).toEqual([f.id])
+
+    e.deleteSpace(work.id)
+    const deleted = e.drainChanges()
+    expect(deleted.deletedFolderIds).toEqual([f.id])
+    expect(e.activeSpaceId).toBe(space.id)
+  })
 })

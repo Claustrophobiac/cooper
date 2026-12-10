@@ -335,13 +335,71 @@ button {
     background: oklch(from var(--bg) calc(l + 0.025) calc(c * 0.85) calc(h + 8));
   }
 }
+.new-trail-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
 .new-trail-btn {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   color: var(--faint);
   text-align: left;
 }
 .new-trail-btn .favicon-btn {
   color: inherit;
+}
+.new-folder-btn {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--faint);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.new-folder-btn:hover {
+  background: var(--hover);
+  color: var(--muted);
+}
+/* ── folders ── */
+.folder-icon {
+  color: var(--muted);
+}
+.folder-title {
+  font-weight: 500;
+}
+.folder-count {
+  position: absolute;
+  right: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  transition: opacity 100ms ease;
+}
+.folder-row:hover .folder-count,
+.folder-row:focus-within .folder-count {
+  opacity: 0;
+}
+.folder-body {
+  overflow: hidden;
+}
+.folder-trail-wrap {
+  overflow: hidden;
+}
+.folder-empty {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  padding-left: 44px;
+  padding-right: 8px;
+  border-radius: 8px;
+  color: var(--faint);
+  font-size: 12px;
+  transition: background-color 120ms ease;
 }
 /* The downloads page's own trail: its icon reads like a favicon. */
 .downloads-trail-icon {
@@ -355,14 +413,17 @@ button {
   color: var(--muted);
 }
 /* Drag a page: onto a page to move it under that page; onto the top edge of a
-   trail to put it (or its trail) above that trail; onto the open list space
-   to put it last. */
-.node-row[data-drop='into'] {
+   trail or folder to put it above; onto a folder to file it inside; onto the
+   open list space to put it last. */
+.node-row[data-drop='into'],
+.folder-row[data-drop='into'],
+.folder-empty[data-drop='into'] {
   background: var(--hover);
   outline: 1.5px dashed var(--focus);
   outline-offset: -1px;
 }
-.node-row[data-drop='before']::before {
+.node-row[data-drop='before']::before,
+.folder-row[data-drop='before']::before {
   content: '';
   position: absolute;
   top: -2px;
@@ -388,7 +449,7 @@ button {
 .trails[data-drop='end']::after {
   content: 'Move to the end';
 }
-.trails:has(.node-row[data-drop])::after {
+.trails:has([data-drop])::after {
   display: none;
 }
 
@@ -460,7 +521,8 @@ button {
   margin-left: 1px;
   margin-right: -1px;
 }
-.row:hover {
+.row:hover,
+.row[data-menu-open] {
   background: var(--hover);
 }
 .row[data-active] {
@@ -1653,10 +1715,14 @@ kbd {
 /* While the address row has focus, the other trails step back so the list
    reads as the address bar's dropdown. */
 /* (On the inner trail: Motion keeps an inline opacity on the wrapper.) */
-.trails > .trail-wrap > .trail {
+.trails > .trail-wrap > .trail,
+.trails > .trail-wrap > .folder,
+.folder-trail-wrap > .trail {
   transition: opacity 150ms ease-out;
 }
-.trails:has(.new-trail:focus-within) > .trail-wrap:not(:has(.new-trail:focus-within)) > .trail {
+.trails:has(.new-trail:focus-within) > .trail-wrap:not(:has(.new-trail:focus-within)) > .trail,
+.trails:has(.new-trail:focus-within) > .trail-wrap:not(:has(.new-trail:focus-within)) > .folder,
+.folder:has(.new-trail:focus-within) .folder-trail-wrap:not(:has(.new-trail:focus-within)) > .trail {
   opacity: 0;
   pointer-events: none;
   /* Going away waits a beat; coming back doesn't. */
@@ -1665,7 +1731,11 @@ kbd {
 /* The list floats over the faded trails rather than pushing them down, so
    nothing below it moves as it comes and goes. */
 .trail-wrap:has(.new-trail:focus-within),
-.trail-wrap:has(.suggest-list) {
+.trail-wrap:has(.suggest-list),
+.folder-body:has(.new-trail:focus-within),
+.folder-body:has(.suggest-list),
+.folder-trail-wrap:has(.new-trail:focus-within),
+.folder-trail-wrap:has(.suggest-list) {
   position: relative;
   z-index: 2;
   overflow: visible;
@@ -1706,7 +1776,9 @@ kbd {
   color: var(--faint);
 }
 @media (prefers-reduced-motion: reduce) {
-  .trails > .trail-wrap > .trail {
+  .trails > .trail-wrap > .trail,
+  .trails > .trail-wrap > .folder,
+  .folder-trail-wrap > .trail {
     transition: none;
   }
 }

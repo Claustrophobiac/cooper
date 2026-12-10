@@ -6,6 +6,7 @@ import { SpaceOrb } from './SpaceOrb'
 
 const api = window.cooper
 export const TRAIL_DRAG_TYPE = 'application/x-cooper-trail'
+export const FOLDER_DRAG_TYPE = 'application/x-cooper-folder'
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
@@ -117,7 +118,7 @@ export function SpaceSwitcher({
               void api.spaceMenu(active.id)
             }}
             onDragOver={(e) => {
-              if (!e.dataTransfer.types.includes(TRAIL_DRAG_TYPE)) return
+              if (!e.dataTransfer.types.includes(TRAIL_DRAG_TYPE) && !e.dataTransfer.types.includes(FOLDER_DRAG_TYPE)) return
               e.preventDefault()
               setOpen(true)
             }}
@@ -167,7 +168,10 @@ export function SpaceSwitcher({
                       void api.spaceMenu(sp.id)
                     }}
                     onDragOver={(e) => {
-                      if (!e.dataTransfer.types.includes(TRAIL_DRAG_TYPE) || sp.id === activeId) return
+                      const ok =
+                        e.dataTransfer.types.includes(TRAIL_DRAG_TYPE) ||
+                        e.dataTransfer.types.includes(FOLDER_DRAG_TYPE)
+                      if (!ok || sp.id === activeId) return
                       e.preventDefault()
                       e.dataTransfer.dropEffect = 'move'
                       setDropTarget(sp.id)
@@ -175,6 +179,8 @@ export function SpaceSwitcher({
                     onDrop={(e) => {
                       setDropTarget(null)
                       setOpen(false)
+                      const folderId = e.dataTransfer.getData(FOLDER_DRAG_TYPE)
+                      if (folderId) return void api.moveFolder(folderId, sp.id)
                       const trailId = e.dataTransfer.getData(TRAIL_DRAG_TYPE)
                       if (trailId) void api.moveTrail(trailId, sp.id)
                     }}
