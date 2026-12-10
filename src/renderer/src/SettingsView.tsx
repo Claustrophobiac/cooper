@@ -1,3 +1,4 @@
+import { IconX } from '@tabler/icons-react'
 import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { SEARCH_ENGINES, type SearchEngineId, type Settings } from '../../shared/settings'
@@ -68,9 +69,7 @@ export function SettingsView() {
         <header className="settings-head">
           <h1 id="settings-title">Settings</h1>
           <button className="icon-btn" aria-label="Close settings" onClick={close}>
-            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
-              <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
+            <IconX size={14} stroke={1.75} aria-hidden />
           </button>
         </header>
 

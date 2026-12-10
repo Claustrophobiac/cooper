@@ -1,3 +1,4 @@
+import { IconSearch } from '@tabler/icons-react'
 import { MotionConfig, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import type { SearchHit } from '../../shared/types'
@@ -203,11 +204,5 @@ function HitRow({ hit, otherSpace }: { hit: SearchHit; otherSpace: boolean }) {
 }
 
 function SearchGlyph({ small }: { small?: boolean }) {
-  const s = small ? 11 : 15
-  return (
-    <svg width={s} height={s} viewBox="0 0 12 12" aria-hidden className="palette-glyph">
-      <circle cx="5.2" cy="5.2" r="3.4" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <path d="M7.8 7.8L10.5 10.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    </svg>
-  )
+  return <IconSearch className="palette-glyph" size={small ? 13 : 17} stroke={1.75} aria-hidden />
 }

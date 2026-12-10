@@ -1,3 +1,4 @@
+import { IconCheck, IconChevronDown, IconLock, IconPlus } from '@tabler/icons-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react'
 import type { Space } from '../../shared/types'
@@ -121,9 +122,7 @@ export function SpaceBar({
             </span>
             <span className="space-switch-name">{active.name}</span>
             {active.isolated && <LockIcon />}
-            <svg className="space-switch-chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden>
-              <path d="M2.5 4L5 6.5 7.5 4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            <IconChevronDown className="space-switch-chev" size={12} stroke={2} aria-hidden />
           </button>
         )}
 
@@ -187,9 +186,7 @@ export function SpaceBar({
                     {sp.isolated && <LockIcon />}
                     <span className="space-option-trail">
                       {sp.id === activeId ? (
-                        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
-                          <path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
+                        <IconCheck size={14} stroke={2} aria-hidden />
                       ) : (
                         i < 9 && <kbd>⌃{i + 1}</kbd>
                       )}
@@ -206,9 +203,7 @@ export function SpaceBar({
                 }}
               >
                 <span className="space-new-icon" aria-hidden>
-                  <svg width="10" height="10" viewBox="0 0 14 14">
-                    <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-                  </svg>
+                  <IconPlus size={12} stroke={2} />
                 </span>
                 <span className="space-option-name">New space</span>
                 <span className="space-option-trail">
@@ -225,12 +220,7 @@ export function SpaceBar({
 }
 
 function LockIcon() {
-  return (
-    <svg className="space-lock-icon" width="10" height="10" viewBox="0 0 10 10" aria-label="Separate logins">
-      <rect x="2" y="4.5" width="6" height="4.5" rx="1.2" fill="currentColor" />
-      <path d="M3.4 4.5V3.4a1.6 1.6 0 0 1 3.2 0v1.1" fill="none" stroke="currentColor" strokeWidth="1.2" />
-    </svg>
-  )
+  return <IconLock className="space-lock-icon" size={12} stroke={2} aria-label="Separate logins" />
 }
 
 /** Inline rename for a space's name, in the switcher or its list row. */

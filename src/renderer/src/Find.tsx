@@ -1,3 +1,4 @@
+import { IconChevronDown, IconChevronUp, IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FindResult } from '../../shared/types'
 
@@ -64,18 +65,12 @@ export function FindBar() {
         <Chevron />
       </button>
       <button className="icon-btn" aria-label="Close (esc)" title="Close  esc" onClick={() => api.closeFind()}>
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
-          <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-        </svg>
+        <IconX size={14} stroke={1.75} aria-hidden />
       </button>
     </div>
   )
 }
 
 function Chevron({ up }: { up?: boolean }) {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden style={{ transform: up ? 'rotate(180deg)' : undefined }}>
-      <path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
+  return up ? <IconChevronUp size={14} stroke={1.75} aria-hidden /> : <IconChevronDown size={14} stroke={1.75} aria-hidden />
 }

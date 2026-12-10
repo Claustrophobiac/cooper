@@ -1,3 +1,4 @@
+import { IconChevronDown, IconLayoutSidebar, IconPlus, IconSearch, IconX } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PeekBackdrop, Snapshot, TrailNode, TrailWithNodes } from '../../shared/types'
@@ -509,7 +510,7 @@ function TrailRow({ trail, ctx, autoFold }: { trail: TrailWithNodes; ctx: TreeCt
           <span className="chevron" aria-hidden>
             <span className="dot" />
           </span>
-          <span className="favicon" aria-hidden>
+          <span className="favicon favicon-glyph" aria-hidden>
             <SearchIcon />
           </span>
           <InlineInput
@@ -811,43 +812,23 @@ function CloseButton({ label, onClose }: { label: string; onClose: (alt: boolean
         onClose(e.altKey)
       }}
     >
-      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
-        <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-      </svg>
+      <IconX size={12} stroke={2} aria-hidden />
     </button>
   )
 }
 
 function ChevronIcon({ open }: { open: boolean }) {
-  return (
-    <svg className="chev" data-open={open || undefined} width="10" height="10" viewBox="0 0 10 10" aria-hidden>
-      <path d="M3 4l2 2 2-2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
+  return <IconChevronDown className="chev" data-open={open || undefined} size={12} stroke={2} aria-hidden />
 }
 
 function SearchIcon() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden>
-      <circle cx="5.2" cy="5.2" r="3.4" fill="none" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M7.8 7.8L10.5 10.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-    </svg>
-  )
+  return <IconSearch size={14} stroke={1.75} aria-hidden />
 }
 
 function PlusIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
-      <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  )
+  return <IconPlus size={16} stroke={1.75} aria-hidden />
 }
 
 function SidebarIcon() {
-  return (
-    <svg width="15" height="14" viewBox="0 0 15 14" aria-hidden>
-      <rect x="1.5" y="2" width="12" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <path d="M5.5 2v10" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  )
+  return <IconLayoutSidebar size={16} stroke={1.75} aria-hidden />
 }

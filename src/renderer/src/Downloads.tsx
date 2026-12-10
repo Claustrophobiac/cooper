@@ -1,3 +1,4 @@
+import { IconDownload, IconX } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { DownloadInfo } from "../../shared/types";
@@ -21,16 +22,6 @@ function status(d: DownloadInfo): string {
   return "Failed";
 }
 
-const ARROW = (
-  <path
-    d="M6 1.5v6.5M3 5.5L6 8.5l3-3M2 10.5h8"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.4"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  />
-);
 
 /**
  * The download button at the bottom-left of the sidebar. Its list pops up
@@ -79,9 +70,7 @@ export function DownloadsButton({ items }: { items: DownloadInfo[] }) {
         data-active={active.length > 0 || undefined}
         onClick={() => setOpen((o) => !o)}
       >
-        <svg width="14" height="14" viewBox="0 0 12 12" aria-hidden>
-          {ARROW}
-        </svg>
+        <IconDownload size={16} stroke={1.75} aria-hidden />
         {active.length > 0 && (
           <svg className="downloads-ring" viewBox="0 0 28 28" aria-hidden>
             <circle cx="14" cy="14" r="12" pathLength="100" />
@@ -131,9 +120,7 @@ export function DownloadsButton({ items }: { items: DownloadInfo[] }) {
                     }
                   >
                     <span className="download-icon" aria-hidden>
-                      <svg width="12" height="12" viewBox="0 0 12 12">
-                        {ARROW}
-                      </svg>
+                      <IconDownload size={14} stroke={1.75} />
                     </span>
                     <span className="download-text">
                       <span className="download-name">{d.filename}</span>
@@ -165,19 +152,7 @@ export function DownloadsButton({ items }: { items: DownloadInfo[] }) {
                         void api.clearDownload(d.id);
                       }}
                     >
-                      <svg
-                        width="10"
-                        height="10"
-                        viewBox="0 0 10 10"
-                        aria-hidden
-                      >
-                        <path
-                          d="M2 2l6 6M8 2l-6 6"
-                          stroke="currentColor"
-                          strokeWidth="1.4"
-                          strokeLinecap="round"
-                        />
-                      </svg>
+                      <IconX size={12} stroke={2} aria-hidden />
                     </button>
                   </div>
                 );
