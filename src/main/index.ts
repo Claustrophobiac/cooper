@@ -47,6 +47,7 @@ let findOpen = false
 /** ⌘, settings: a full-window transparent view, like the palette. */
 let settingsView: WebContentsView
 let tipView: WebContentsView
+let swipeView: WebContentsView
 let settingsOpen = false
 let engine: TrailEngine
 let store: Store
@@ -264,6 +265,7 @@ function createPage(nodeId: string): WebContentsView {
   view.setBorderRadius(10)
   view.setBackgroundColor('#ffffff')
   const wc = view.webContents
+  wc.on('input-event', (_e, ev) => swipeInput(wc, ev.type))
   extensions.addTab(wc)
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
   const meta: PageMeta = { nodeId, programmatic: false, lastGesture: 0, pendingGesture: false, histLen: 0, histIndex: -1 }
@@ -1217,20 +1219,27 @@ ipcMain.on('cooper:scroll', (e, y: number) => {
 })
 
 // ── swipe back/forward ──
-// A two-finger swipe's movement arrives from the page (preload/page.ts) and,
-// once the page has stepped aside, from the sidebar view under it (the
-// gesture follows the pointer there). A snapshot of the page stands in for
-// it, since a native view can't scale: the sidebar view slides and shrinks
-// it over a darker well with a chevron. When the movement stops (or the
-// fingers lift), past the threshold it goes; short of it, it springs home.
+// A two-finger swipe's movement arrives from the page (preload/page.ts). The
+// page stays put; a bubble with a chevron comes in from the side it's going,
+// in its own small view over the page, and fills in past the threshold.
+// It's decided when the fingers lift: Chromium ends the scroll gesture then
+// (or once the momentum dies), and momentum is smooth where fingers aren't,
+// so the first few frames of it are a lift too. Past the threshold, or
+// thrown hard enough to get there, it goes; short of it, nothing happens.
 const SWIPE_GO = 160 // travel (px of wheel delta) that commits
+const SWIPE_VIEW = { width: 72, height: 72 }
 let swipe: {
   nodeId: string
   dx: number
-  shown: boolean
-  quiet: ReturnType<typeof setTimeout> | null
+  side: 'back' | 'forward' | null
+  recent: number[]
+  fallback: ReturnType<typeof setTimeout> | null
 } | null = null
-let swipeIdleUntil = 0
+// After a swipe is decided, the rest of that gesture (momentum mostly) is spent.
+let swipeSpent = false
+let lastWheelAt = 0
+let swipeViewOpen = false
+let swipeViewClose: ReturnType<typeof setTimeout> | null = null
 
 function canSwipe(dir: 'back' | 'forward'): boolean {
   const h = attachedHistory()
@@ -1238,67 +1247,87 @@ function canSwipe(dir: 'back' | 'forward'): boolean {
 }
 
 function swipeSend(c: Extract<UiCommand, { type: 'swipe' }>): void {
-  sidebar.webContents.send('command', c satisfies UiCommand)
+  swipeView.webContents.send('command', c satisfies UiCommand)
+}
+
+/** Raw input, seen before any page gets it: where gestures begin and end. */
+function swipeInput(from: WebContents, type: string): void {
+  if (type === 'mouseWheel') {
+    const now = Date.now()
+    // A pause between wheel events means a new gesture.
+    if (now - lastWheelAt > 120) swipeSpent = false
+    lastWheelAt = now
+  } else if (type === 'gestureScrollEnd' && swipe && from === pages.get(swipe.nodeId)?.webContents) finishSwipe()
+}
+
+function placeSwipeView(dir: 'back' | 'forward'): void {
+  const r = pageRect()
+  const x = dir === 'back' ? r.x : r.x + r.width - SWIPE_VIEW.width
+  swipeView.setBounds({ x, y: Math.round(r.y + (r.height - SWIPE_VIEW.height) / 2), ...SWIPE_VIEW })
+  if (swipeViewClose) clearTimeout(swipeViewClose)
+  swipeViewClose = null
+  if (swipeViewOpen) return
+  swipeViewOpen = true
+  win.contentView.addChildView(swipeView)
 }
 
 function swipeMoved(d: number): void {
-  if (Date.now() < swipeIdleUntil || !attached) return
+  if (swipeSpent || !attached || !d) return
   if (!swipe) {
     // Fingers moving right scroll content right (d < 0): back.
     if (!canSwipe(d < 0 ? 'back' : 'forward')) return
-    const view = pages.get(attached)
-    if (!view) return
-    const s = (swipe = { nodeId: attached, dx: 0, shown: false, quiet: null })
-    void view.webContents.capturePage().then((img) => {
-      if (swipe !== s) return
-      swipeSend({ type: 'swipe', phase: 'start', rect: pageRect(), img: `data:image/jpeg;base64,${img.toJPEG(88).toString('base64')}` })
-    })
+    swipe = { nodeId: attached, dx: 0, side: null, recent: [], fallback: null }
   }
   swipe.dx += d
-  if (swipe.quiet) clearTimeout(swipe.quiet)
-  swipe.quiet = setTimeout(finishSwipe, 140)
   const dir = swipe.dx < 0 ? 'back' : 'forward'
-  if (swipe.shown) swipeSend({ type: 'swipe', phase: 'move', dir, progress: canSwipe(dir) ? Math.abs(swipe.dx) / SWIPE_GO : 0 })
+  const able = canSwipe(dir)
+  if (able && swipe.side !== dir) {
+    swipe.side = dir
+    placeSwipeView(dir)
+  }
+  swipeSend({ type: 'swipe', phase: 'move', dir, progress: able ? Math.abs(swipe.dx) / SWIPE_GO : 0 })
+  // Nothing more for a while (fingers resting, or an end that never came): settle it.
+  if (swipe.fallback) clearTimeout(swipe.fallback)
+  swipe.fallback = setTimeout(finishSwipe, 600)
+  // Momentum: each step a steady fraction smaller than the last, in the same
+  // direction. Fingers are never that smooth, so they've lifted.
+  const r = swipe.recent
+  r.push(d)
+  if (r.length > 6) r.shift()
+  const a = r.map(Math.abs)
+  const smooth = a.every((v, i) => i === 0 || (Math.sign(r[i]) === Math.sign(r[0]) && v <= a[i - 1] && v >= a[i - 1] * 0.75))
+  if (r.length === 6 && a[0] >= 4 && smooth && a[5] <= a[0] * 0.85 && a.filter((v, i) => i > 0 && v < a[i - 1]).length >= 3) {
+    // Where it would coast to, had it been left to run out.
+    const ratio = Math.min(0.95, (a[5] / a[0]) ** (1 / 5))
+    finishSwipe(swipe.dx + (d * ratio) / (1 - ratio))
+  }
 }
 
-function finishSwipe(): void {
+function finishSwipe(projected?: number): void {
   const s = swipe
   swipe = null
   if (!s) return
-  if (s.quiet) clearTimeout(s.quiet)
+  if (s.fallback) clearTimeout(s.fallback)
+  swipeSpent = true
   const dir = s.dx < 0 ? 'back' : 'forward'
-  const go = Math.abs(s.dx) >= SWIPE_GO && canSwipe(dir)
-  // Momentum keeps coming for a while; it mustn't start another swipe.
-  swipeIdleUntil = Date.now() + (go ? 800 : 300)
-  const view = pages.get(s.nodeId)
+  const reach = projected !== undefined && Math.sign(projected) === Math.sign(s.dx) ? projected : s.dx
+  const go = Math.abs(reach) >= SWIPE_GO && canSwipe(dir)
+  swipeSend({ type: 'swipe', phase: 'end', go })
   if (go) {
     if (dir === 'back') actions.back()
     else actions.forward()
-    // The page we land on (or this one, a step through its own history) is back at rest, on top.
-    view?.setVisible(true)
-    swipeSend({ type: 'swipe', phase: 'end', settle: false })
-    return
   }
-  // Spring home, then the real page takes over again.
-  swipeSend({ type: 'swipe', phase: 'end', settle: true })
-  setTimeout(() => view?.setVisible(true), s.shown ? 230 : 0)
+  // The bubble fades out, then its view goes.
+  if (swipeViewClose) clearTimeout(swipeViewClose)
+  swipeViewClose = setTimeout(() => {
+    swipeViewClose = null
+    if (swipeViewOpen) win.contentView.removeChildView(swipeView)
+    swipeViewOpen = false
+  }, 260)
 }
 
-ipcMain.on('cooper:swipe', (e, msg: { d?: number; release?: boolean }) => {
-  const fromSidebar = e.sender === sidebar.webContents
-  if (!fromSidebar && metaOf.get(e.sender)?.nodeId !== attached) return
-  if (fromSidebar && !swipe) return
-  if (msg?.release) finishSwipe()
-  else if (typeof msg?.d === 'number') swipeMoved(msg.d)
-})
-
-/** The sidebar view has the snapshot up: the real page can step aside. */
-ipcMain.on('cooper:swipe-shown', () => {
-  if (!swipe || swipe.shown) return
-  swipe.shown = true
-  pages.get(swipe.nodeId)?.setVisible(false)
-  const dir = swipe.dx < 0 ? 'back' : 'forward'
-  swipeSend({ type: 'swipe', phase: 'move', dir, progress: Math.abs(swipe.dx) / SWIPE_GO })
+ipcMain.on('cooper:swipe', (e, d: unknown) => {
+  if (typeof d === 'number' && metaOf.get(e.sender)?.nodeId === attached) swipeMoved(d)
 })
 
 ipcMain.on('cooper:gesture', (e) => {
@@ -1508,6 +1537,7 @@ app.whenReady().then(() => {
   findBar = overlayView('find')
   settingsView = overlayView('settings')
   tipView = overlayView('tip')
+  swipeView = overlayView('swipe')
 
   win.on('resize', layout)
   // Three-finger swipe between pages, when macOS is set up for it (no peek: macOS gives no travel).

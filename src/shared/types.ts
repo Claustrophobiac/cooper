@@ -142,12 +142,10 @@ export type UiCommand =
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-open' }
   | { type: 'tip-show' }
-  /** Swipe back/forward: a snapshot of the page to slide (start), the swipe's
-   *  travel (move; progress 1 = letting go will go), and its end (settle:
-   *  spring home first, or just clear because a page arrived). */
-  | { type: 'swipe'; phase: 'start'; rect: { x: number; y: number; width: number; height: number }; img: string }
+  /** Swipe back/forward, for the bubble: the swipe's travel (progress 1 =
+   *  letting go will go) and its end (go: it went). */
   | { type: 'swipe'; phase: 'move'; dir: 'back' | 'forward'; progress: number }
-  | { type: 'swipe'; phase: 'end'; settle: boolean }
+  | { type: 'swipe'; phase: 'end'; go: boolean }
 
 export interface CooperApi {
   newTrail(): Promise<void>
@@ -227,10 +225,6 @@ export interface CooperApi {
   /** The sidebar's color as #rrggbb, for the window behind the views. */
   setWindowColor(hex: string): Promise<void>
   peekBackdrop(): Promise<PeekBackdrop | null>
-  /** The swipe snapshot is on screen (see UiCommand 'swipe'). */
-  swipeShown(): void
-  /** A swipe's movement (or its release) while the pointer is over the snapshot. */
-  swipeMove(msg: { d?: number; release?: boolean }): void
   raisePeek(): Promise<void>
   ready(): Promise<Snapshot>
   onState(cb: (s: Snapshot) => void): () => void

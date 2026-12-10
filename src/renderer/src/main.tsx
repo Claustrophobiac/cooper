@@ -5,6 +5,7 @@ import { FindBar } from './Find'
 import { Palette } from './Palette'
 import { ResizeTip } from './ResizeTip'
 import { SettingsView } from './SettingsView'
+import { SwipeBubble } from './SwipeBubble'
 import './styles.css'
 
 // One bundle, several views: the sidebar, or an overlay picked by the URL hash.
@@ -13,7 +14,8 @@ const overlays: Record<string, () => ReactNode> = {
   palette: () => <Palette />,
   find: () => <FindBar />,
   settings: () => <SettingsView />,
-  tip: () => <ResizeTip />
+  tip: () => <ResizeTip />,
+  swipe: () => <SwipeBubble />
 }
 if (overlays[view]) document.documentElement.dataset.view = 'overlay'
 

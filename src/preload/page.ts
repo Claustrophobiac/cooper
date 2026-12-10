@@ -40,14 +40,12 @@ window.addEventListener(
 /**
  * Two-finger swipe left/right goes back/forward, like Chrome and Safari.
  * The page passes a sideways swipe's movement on to Cooper, which slides
- * the page aside and decides when the swipe ends whether it goes.
+ * the page aside and decides when the fingers lift whether it goes.
  * Not when something under the pointer can scroll that way (a carousel, a
  * wide table) or the page took the wheel itself (maps, editors).
  */
 let swipeOn = false
 let swipeBlocked = false
-let swipePeak = 0
-let swipeDecay = 0
 let swipeQuiet: ReturnType<typeof setTimeout> | null = null
 
 function canScrollX(from: EventTarget | null, dx: number): boolean {
@@ -68,8 +66,6 @@ window.addEventListener(
     swipeQuiet = setTimeout(() => {
       swipeOn = false
       swipeBlocked = false
-      swipePeak = 0
-      swipeDecay = 0
     }, 160)
     if (swipeBlocked) return
     if (!swipeOn) {
@@ -85,13 +81,7 @@ window.addEventListener(
       }
       swipeOn = true
     }
-    ipcRenderer.send('cooper:swipe', { d: e.deltaX })
-    // Fingers lifted: what follows is momentum, dying away. Say so, so the
-    // step happens on release rather than when the momentum runs out.
-    const d = Math.abs(e.deltaX)
-    swipePeak = Math.max(swipePeak, d)
-    swipeDecay = swipePeak > 8 && d < swipePeak * 0.5 ? swipeDecay + 1 : 0
-    if (swipeDecay === 3) ipcRenderer.send('cooper:swipe', { release: true })
+    ipcRenderer.send('cooper:swipe', e.deltaX)
   },
   { passive: true }
 )
