@@ -1,4 +1,4 @@
-import { IconChevronDown, IconLayoutSidebar, IconPlus, IconRefresh, IconSearch, IconWorld, IconX } from '@tabler/icons-react'
+import { IconChevronDown, IconLayoutSidebar, IconPlus, IconReload, IconSearch, IconWorld, IconX } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PeekBackdrop, SearchHit, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
@@ -798,7 +798,7 @@ function NodeRow({
           }}
         >
           <Favicon src={node.favicon} url={node.url} loading={detour} />
-          <IconRefresh className="favicon-reload" size={14} stroke={2} aria-hidden />
+          <IconReload className="favicon-reload" size={14} stroke={2} aria-hidden />
         </button>
         {renaming ? (
           <InlineInput

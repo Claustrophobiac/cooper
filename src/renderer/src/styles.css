@@ -1304,7 +1304,11 @@ kbd {
 }
 .favicon-btn > * {
   grid-area: 1 / 1;
-  transition: opacity 120ms ease;
+}
+/* The swap is instant, both ways. */
+.favicon-btn .favicon,
+.favicon-btn .favicon-reload {
+  transition: none;
 }
 .favicon-reload {
   opacity: 0;
