@@ -1305,8 +1305,10 @@ kbd {
 .favicon-btn > * {
   grid-area: 1 / 1;
 }
-/* The swap is instant, both ways. */
-.favicon-btn .favicon,
+/* The swap is instant, both ways (the unloaded gray-out still eases). */
+.favicon-btn .favicon {
+  transition: filter 200ms ease;
+}
 .favicon-btn .favicon-reload {
   transition: none;
 }
