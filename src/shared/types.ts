@@ -137,13 +137,18 @@ export interface PeekBackdrop {
   height: number
 }
 
+export interface SectionSummary extends Section {
+  folderCount: number
+  trailCount: number
+}
+
 export interface AppInfo {
   version: string
   electron: string
   chrome: string
   node: string
   isDefaultBrowser: boolean
-  counts: { spaces: number; folders: number; trails: number; nodes: number }
+  counts: { spaces: number; sections: number; folders: number; trails: number; nodes: number }
 }
 
 export type SettingsSection =
@@ -202,6 +207,9 @@ export interface Snapshot {
     | 'shiftReturnEngine'
     | 'returnTakesTopSuggestion'
     | 'shortcuts'
+    | 'spaceSpacing'
+    | 'showSpaceCounts'
+    | 'showNewSpaceButton'
   >
   /** Sidebar is hidden but shown floating because the pointer is at the edge. */
   peeking: boolean
@@ -271,13 +279,16 @@ export interface CooperApi {
   /** Opens the native right-click menu for a folder. */
   folderMenu(folderId: string): Promise<void>
   /** Sidebar Spaces (sections) */
-  createSection(initial?: { trailId?: string; folderId?: string }): Promise<void>
+  createSection(initial?: { trailId?: string; folderId?: string; spaceId?: string; stay?: boolean }): Promise<void>
+  listSections(): Promise<SectionSummary[]>
   newTrailInSection(sectionId: string): Promise<void>
   renameSection(sectionId: string, name: string): Promise<void>
   setSectionIcon(sectionId: string, icon: string): Promise<void>
   toggleSection(sectionId: string): Promise<void>
   placeSection(sectionId: string, ref: ItemRef | null, pos?: PlacePos): Promise<void>
   moveSection(sectionId: string, spaceId: string): Promise<void>
+  ungroupSection(sectionId: string): Promise<void>
+  deleteSection(sectionId: string): Promise<void>
   /** Opens the native right-click menu for a sidebar Space. */
   sectionMenu(sectionId: string): Promise<void>
   /** Middle-click: unload the page (goes to the trail's top page if it is on screen). */

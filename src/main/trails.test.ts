@@ -789,4 +789,23 @@ describe('sections (sidebar spaces) & before/after placement', () => {
     expect(deleted.deletedFolderIds).toEqual([f.id])
     expect(e.activeSpaceId).toBe(space.id)
   })
+
+  it('collapseOtherSections collapses sibling spaces in the same profile only and supports default icon', () => {
+    const { e, space, a } = sample()
+    const otherProfile = e.createSpace('Work')
+    const s1 = e.createSection(space.id, 'One', '🚀')
+    const s2 = e.createSectionWith({ trailId: a.id }, 'Two', 'icon:code')!
+    const sOther = e.createSection(otherProfile.id, 'External')
+
+    expect(s1.icon).toBe('🚀')
+    expect(s2.icon).toBe('icon:code')
+    expect(s1.collapsed).toBe(false)
+    expect(s2.collapsed).toBe(false)
+    expect(sOther.collapsed).toBe(false)
+
+    e.collapseOtherSections(space.id, s2.id)
+    expect(e.sections.get(s1.id)?.collapsed).toBe(true)
+    expect(e.sections.get(s2.id)?.collapsed).toBe(false)
+    expect(e.sections.get(sOther.id)?.collapsed).toBe(false)
+  })
 })

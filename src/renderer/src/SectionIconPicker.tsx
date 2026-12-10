@@ -64,12 +64,16 @@ export function SectionIconButton({
   sectionId,
   icon,
   open,
-  onOpenChange
+  onOpenChange,
+  onPick,
+  className = 'favicon-btn section-icon-btn'
 }: {
-  sectionId: string
+  sectionId?: string
   icon: string
   open: boolean
   onOpenChange: (open: boolean) => void
+  onPick?: (icon: string) => void
+  className?: string
 }) {
   const btnRef = useRef<HTMLButtonElement>(null)
   const popRef = useRef<HTMLDivElement>(null)
@@ -79,10 +83,11 @@ export function SectionIconButton({
   useLayoutEffect(() => {
     if (!open || !btnRef.current) return
     const r = btnRef.current.getBoundingClientRect()
+    const popW = 224
     const popH = 216
     const above = r.bottom + popH + 12 > window.innerHeight && r.top > popH + 12
     const top = above ? Math.max(8, r.top - popH - 6) : Math.min(window.innerHeight - popH - 8, r.bottom + 6)
-    const left = Math.max(8, Math.min(r.left - 8, 24))
+    const left = Math.max(8, Math.min(r.left - 8, window.innerWidth - popW - 8))
     setPos({ top, left, above })
     setCustom('')
   }, [open])
@@ -95,27 +100,32 @@ export function SectionIconButton({
       if (btnRef.current?.contains(t) || popRef.current?.contains(t)) return
       close()
     }
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      close()
+    }
     window.addEventListener('pointerdown', onDown, true)
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('blur', close)
     return () => {
       window.removeEventListener('pointerdown', onDown, true)
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', close)
     }
   }, [open, onOpenChange])
 
   const pick = (val: string) => {
     onOpenChange(false)
-    void api.setSectionIcon(sectionId, val)
+    if (onPick) onPick(val)
+    else if (sectionId) void api.setSectionIcon(sectionId, val)
   }
 
   return (
     <>
       <button
         ref={btnRef}
-        className="favicon-btn section-icon-btn"
+        className={className}
         aria-label="Choose space icon"
         aria-expanded={open}
         title="Click to choose icon or emoji"

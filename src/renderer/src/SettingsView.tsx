@@ -8,7 +8,7 @@ import {
   IconPlus,
   IconPuzzleFilled,
   IconRotateClockwise,
-  IconSearchFilled,
+  IconSearch,
   IconSettingsFilled,
   IconShieldFilled,
   IconTrashFilled,
@@ -33,6 +33,7 @@ import {
   type SearchEngineId,
   type Settings,
   type SiteShortcut,
+  type SpaceSpacingMode,
   type StartupMode,
   type ThemeMode,
   type TrailIconMode
@@ -48,7 +49,8 @@ import {
   type ShortcutId,
   type ShortcutOverrides
 } from '../../shared/shortcuts'
-import { SPACE_HUES, type AppInfo, type ExtensionInfo, type SettingsSection, type Space } from '../../shared/types'
+import { SPACE_HUES, type AppInfo, type ExtensionInfo, type SectionSummary, type SettingsSection, type Space } from '../../shared/types'
+import { SectionIconButton } from './SectionIconPicker'
 import { SpaceOrb } from './SpaceOrb'
 
 const api = window.cooper
@@ -68,7 +70,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'appearance', label: 'Appearance', icon: IconPaletteFilled },
   { id: 'trails', label: 'Trails', icon: IconBinaryTreeFilled },
   { id: 'browsing', label: 'Browsing', icon: IconWorldFilled },
-  { id: 'profiles', label: 'Profiles', icon: IconUserFilled },
+  { id: 'profiles', label: 'Profiles & Spaces', icon: IconUserFilled },
   { id: 'privacy', label: 'Privacy', icon: IconShieldFilled, divide: true },
   { id: 'extensions', label: 'Extensions', icon: IconPuzzleFilled },
   { id: 'shortcuts', label: 'Keyboard & Mouse', icon: IconKeyboardFilled },
@@ -103,6 +105,8 @@ export function SettingsView() {
   const [open, setOpen] = useState(false)
   const [s, setS] = useState<Settings | null>(null)
   const [spaces, setSpaces] = useState<Space[]>([])
+  const [sections, setSections] = useState<SectionSummary[]>([])
+  const [openIconKey, setOpenIconKey] = useState<string | null>(null)
   const [hosts, setHosts] = useState('')
   const [exts, setExts] = useState<ExtensionInfo[]>([])
   const [info, setInfo] = useState<AppInfo | null>(null)
@@ -124,6 +128,7 @@ export function SettingsView() {
           setHosts(v.signInHosts.join('\n'))
         })
         void api.listExtensions().then(setExts)
+        void api.listSections().then(setSections)
         void api.getAppInfo().then(setInfo)
         void api.ready().then((snap) => {
           setSpaces(snap.spaces)
@@ -134,13 +139,21 @@ export function SettingsView() {
     []
   )
 
-  // Profiles change from here and from the sidebar; keep the list live.
-  useEffect(() => api.onState((snap) => setSpaces(snap.spaces)), [])
+  // Profiles & Spaces change from here and from the sidebar; keep both lists live.
+  useEffect(
+    () =>
+      api.onState((snap) => {
+        setSpaces(snap.spaces)
+        void api.listSections().then(setSections)
+      }),
+    []
+  )
 
   const update = async (patch: Partial<Settings>) => setS(await api.updateSettings(patch))
   const saveHosts = () => update({ signInHosts: hosts.split(/[\s,]+/).filter(Boolean) })
   const close = () => {
     setRecordingId(null)
+    setOpenIconKey(null)
     void saveHosts()
     setOpen(false)
     void api.closeSettings()
@@ -267,7 +280,7 @@ export function SettingsView() {
       >
         <nav className="settings-nav" aria-label="Settings">
           <label className="settings-search">
-            <IconSearchFilled size={14} aria-hidden />
+            <IconSearch size={14} stroke={2} aria-hidden />
             <input
               value={q}
               placeholder="Search"
@@ -809,13 +822,104 @@ export function SettingsView() {
                 {[...spaces]
                   .sort((a, b) => a.order - b.order)
                   .map((sp) => (
-                    <Profile key={sp.id} space={sp} canDelete={spaces.length > 1} />
+                    <Profile
+                      key={sp.id}
+                      space={sp}
+                      allSpaces={spaces}
+                      sections={sections.filter((sec) => sec.spaceId === sp.id)}
+                      canDelete={spaces.length > 1}
+                      openIconKey={openIconKey}
+                      setOpenIconKey={setOpenIconKey}
+                    />
                   ))}
                 <NewProfile />
+
+                <Group
+                  title="Spaces"
+                  keywords="space section accordion default icon emoji spacing count button sidebar"
+                  hint="Spaces organize folders and trails into distinct areas inside each profile."
+                >
+                  <Row
+                    label="New trails stay in the active space"
+                    hint="Pressing ⌘T while viewing a page inside a space opens the new trail in that space."
+                  >
+                    <Toggle
+                      checked={s.newTrailInActiveSpace}
+                      onChange={(v) => update({ newTrailInActiveSpace: v })}
+                    />
+                  </Row>
+                  <Row
+                    label="Keep only one space open"
+                    hint="Expanding a space automatically collapses the other spaces in that profile."
+                  >
+                    <Toggle checked={s.singleOpenSpace} onChange={(v) => update({ singleOpenSpace: v })} />
+                  </Row>
+                  <Row
+                    label="Default icon for new spaces"
+                    hint="Click to pick a built-in icon or any emoji for newly created spaces."
+                  >
+                    <div className="settings-inline">
+                      {s.defaultSpaceIcon && (
+                        <button
+                          className="icon-btn shortcut-reset-btn"
+                          aria-label="Reset default space icon"
+                          title="Reset to default Stack icon"
+                          onClick={() => update({ defaultSpaceIcon: '' })}
+                        >
+                          <IconRotateClockwise size={13} stroke={1.75} aria-hidden />
+                        </button>
+                      )}
+                      <SectionIconButton
+                        icon={s.defaultSpaceIcon}
+                        open={openIconKey === 'default-space-icon'}
+                        onOpenChange={(next) => setOpenIconKey(next ? 'default-space-icon' : null)}
+                        onPick={(val) => void update({ defaultSpaceIcon: val })}
+                        className="settings-icon-pick-btn"
+                      />
+                    </div>
+                  </Row>
+                  <Row
+                    label="Space separation"
+                    hint="Vertical breathing room above each space in the sidebar."
+                  >
+                    <div className="settings-segmented" role="radiogroup" aria-label="Space separation">
+                      {(
+                        [
+                          { id: 'compact', label: 'Compact' },
+                          { id: 'comfortable', label: 'Comfortable' },
+                          { id: 'spacious', label: 'Spacious' }
+                        ] as { id: SpaceSpacingMode; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          role="radio"
+                          aria-checked={s.spaceSpacing === opt.id}
+                          className="settings-seg-btn"
+                          onClick={() => update({ spaceSpacing: opt.id })}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </Row>
+                  <Row
+                    label="Show trail count when collapsed"
+                    hint="Displays how many trails are tucked inside a collapsed space."
+                  >
+                    <Toggle checked={s.showSpaceCounts} onChange={(v) => update({ showSpaceCounts: v })} />
+                  </Row>
+                  <Row
+                    label="Show New Space button in sidebar"
+                    hint="Keeps the quick New Space button beside Downloads at the bottom-left."
+                  >
+                    <Toggle checked={s.showNewSpaceButton} onChange={(v) => update({ showNewSpaceButton: v })} />
+                  </Row>
+                </Group>
+
                 <div className="settings-foot" hidden={searching}>
                   <p className="settings-hint">
-                    Each profile keeps its own trails and folders. Separate logins gives it its own cookies, so you can
-                    be signed in to different accounts.
+                    Each profile keeps its own spaces, folders and trails. Separate logins gives a profile its own
+                    cookies, so you can stay signed in to different accounts.
                   </p>
                 </div>
               </SettingsPage>
@@ -982,7 +1086,7 @@ export function SettingsView() {
                   {info && (
                     <Row
                       label="Saved library"
-                      detail={`${info.counts.spaces} ${info.counts.spaces === 1 ? 'profile' : 'profiles'} · ${info.counts.folders} ${info.counts.folders === 1 ? 'folder' : 'folders'} · ${info.counts.trails} ${info.counts.trails === 1 ? 'trail' : 'trails'} · ${info.counts.nodes} ${info.counts.nodes === 1 ? 'page' : 'pages'}`}
+                      detail={`${info.counts.spaces} ${info.counts.spaces === 1 ? 'profile' : 'profiles'} · ${info.counts.sections} ${info.counts.sections === 1 ? 'space' : 'spaces'} · ${info.counts.folders} ${info.counts.folders === 1 ? 'folder' : 'folders'} · ${info.counts.trails} ${info.counts.trails === 1 ? 'trail' : 'trails'} · ${info.counts.nodes} ${info.counts.nodes === 1 ? 'page' : 'pages'}`}
                     />
                   )}
                   <Row label="Local data folder" hint="Trails, folders, settings and extensions are stored locally on this Mac.">
@@ -1002,11 +1106,26 @@ export function SettingsView() {
   )
 }
 
-/** One profile in Settings: its name, color and logins, as one group. */
-function Profile({ space, canDelete }: { space: Space; canDelete: boolean }) {
-  // Its name (or "profile") keeps the whole profile; otherwise only matching rows show, under its name.
-  const m = useMatch(space.name, 'profile delete rename')
-  const rows = !m.q || m.hit || matches(m.q, 'Color') || matches(m.q, 'Separate cookies and logins')
+/** One profile in Settings: its name, color, logins and spaces, as one group. */
+function Profile({
+  space,
+  allSpaces,
+  sections,
+  canDelete,
+  openIconKey,
+  setOpenIconKey
+}: {
+  space: Space
+  allSpaces: Space[]
+  sections: SectionSummary[]
+  canDelete: boolean
+  openIconKey: string | null
+  setOpenIconKey: (k: string | null) => void
+}) {
+  // Its name (or "profile" / one of its space names) keeps the whole profile card visible.
+  const spaceNames = sections.map((sec) => sec.name).join(' ')
+  const m = useMatch(space.name, `profile delete rename space section ${spaceNames}`)
+  const rows = !m.q || m.hit || matches(m.q, 'Color') || matches(m.q, 'Separate cookies and logins') || matches(m.q, 'Spaces')
   const [name, setName] = useState(space.name)
   useEffect(() => setName(space.name), [space.name])
   const commit = () => {
@@ -1064,8 +1183,128 @@ function Profile({ space, canDelete }: { space: Space; canDelete: boolean }) {
         <Row label="Separate cookies and logins">
           <Toggle checked={space.isolated} onChange={(v) => api.setSpaceIsolated(space.id, v)} />
         </Row>
+        <div className="settings-row settings-row-visual profile-spaces-row">
+          <div className="shortcut-head">
+            <div className="settings-row-text">
+              <span className="settings-row-label">Spaces</span>
+              <span className="settings-row-hint">
+                {sections.length === 0
+                  ? 'No spaces in this profile yet'
+                  : `${sections.length} ${sections.length === 1 ? 'space' : 'spaces'} in ${space.name}`}
+              </span>
+            </div>
+            <button
+              className="settings-btn"
+              onClick={() => void api.createSection({ spaceId: space.id, stay: true })}
+            >
+              New space
+            </button>
+          </div>
+          {sections.length > 0 && (
+            <div className="profile-spaces-list">
+              {sections.map((sec) => (
+                <ProfileSpaceItem
+                  key={sec.id}
+                  section={sec}
+                  allSpaces={allSpaces}
+                  pickerOpen={openIconKey === `sec:${sec.id}`}
+                  onPickerChange={(next) => setOpenIconKey(next ? `sec:${sec.id}` : null)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </Search.Provider>
+  )
+}
+
+function ProfileSpaceItem({
+  section,
+  allSpaces,
+  pickerOpen,
+  onPickerChange
+}: {
+  section: SectionSummary
+  allSpaces: Space[]
+  pickerOpen: boolean
+  onPickerChange: (open: boolean) => void
+}) {
+  const [name, setName] = useState(section.name)
+  useEffect(() => setName(section.name), [section.name])
+  const commit = () => {
+    const trimmed = name.trim()
+    if (trimmed && trimmed !== section.name) void api.renameSection(section.id, trimmed)
+    else setName(section.name)
+  }
+  const counts: string[] = []
+  if (section.folderCount > 0) counts.push(`${section.folderCount} ${section.folderCount === 1 ? 'folder' : 'folders'}`)
+  if (section.trailCount > 0) counts.push(`${section.trailCount} ${section.trailCount === 1 ? 'trail' : 'trails'}`)
+  const hasItems = section.folderCount > 0 || section.trailCount > 0
+
+  return (
+    <div className="profile-space-item">
+      <SectionIconButton
+        sectionId={section.id}
+        icon={section.icon}
+        open={pickerOpen}
+        onOpenChange={onPickerChange}
+        className="profile-space-icon"
+      />
+      <input
+        className="profile-space-name"
+        value={name}
+        spellCheck={false}
+        aria-label={`Space name: ${section.name}`}
+        onChange={(e) => setName(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur()
+          if (e.key === 'Escape') {
+            e.stopPropagation()
+            setName(section.name)
+            requestAnimationFrame(() => (e.target as HTMLInputElement).blur())
+          }
+        }}
+      />
+      <span className="profile-space-meta">{counts.length ? counts.join(' · ') : 'Empty'}</span>
+      {allSpaces.length > 1 && (
+        <select
+          className="profile-space-move"
+          aria-label={`Profile for ${section.name}`}
+          title="Move space to another profile"
+          value={section.spaceId}
+          onChange={(e) => {
+            if (e.target.value !== section.spaceId) void api.moveSection(section.id, e.target.value)
+          }}
+        >
+          {[...allSpaces]
+            .sort((a, b) => a.order - b.order)
+            .map((sp) => (
+              <option key={sp.id} value={sp.id}>
+                {sp.name}
+              </option>
+            ))}
+        </select>
+      )}
+      {hasItems && (
+        <button
+          className="settings-btn profile-space-ungroup"
+          title="Remove space wrapper and keep all folders and trails"
+          onClick={() => void api.ungroupSection(section.id)}
+        >
+          Ungroup
+        </button>
+      )}
+      <button
+        className="icon-btn shortcut-reset-btn"
+        aria-label={`Delete ${section.name} space`}
+        title={hasItems ? 'Delete space and its trails' : 'Delete empty space'}
+        onClick={() => void api.deleteSection(section.id)}
+      >
+        <IconTrashFilled size={13} aria-hidden />
+      </button>
+    </div>
   )
 }
 

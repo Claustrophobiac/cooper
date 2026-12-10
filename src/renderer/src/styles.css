@@ -357,14 +357,21 @@ button {
   margin-top: 2px;
 }
 /* Sidebar Spaces (sections): extra breathing room above each section. */
-.trail-wrap + .section-wrap {
-  margin-top: 14px;
+.trail-wrap + .section-wrap,
+.section-wrap + .section-wrap {
+  margin-top: var(--space-gap, 14px);
 }
 .section-wrap + .trail-wrap {
   margin-top: 8px;
 }
-.section-wrap + .section-wrap {
-  margin-top: 14px;
+:root[data-space-spacing='compact'] {
+  --space-gap: 8px;
+}
+:root[data-space-spacing='comfortable'] {
+  --space-gap: 14px;
+}
+:root[data-space-spacing='spacious'] {
+  --space-gap: 22px;
 }
 /* New trail: a row after the last trail. It sticks to the bottom of the list
    when the list is longer than the sidebar, on a band of the sidebar's own
@@ -447,7 +454,7 @@ button {
 }
 .icon-picker-pop {
   position: fixed;
-  z-index: 40;
+  z-index: 60;
   width: 224px;
   padding: 8px;
   border-radius: 14px;
@@ -1193,15 +1200,33 @@ kbd {
   transform-origin: bottom left;
 }
 .downloads-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   padding: 4px 6px 6px;
-  font-size: 11px;
+}
+.downloads-head h2 {
+  margin: 0;
+  font-size: 13px;
   font-weight: 600;
+}
+.downloads-count {
+  font-size: 12px;
+  font-weight: 500;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .downloads-empty {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  padding: 10px 6px 12px;
+  padding: 0 6px;
   color: var(--muted);
+}
+.downloads-empty .download-glyph {
+  color: var(--faint);
 }
 .downloads-list {
   max-height: 320px;
@@ -1254,12 +1279,56 @@ kbd {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-/* The popover's way to the full list. */
+/* In the popover each download is one line, like a trail: name, then its
+   size (or %, or what went wrong) where the close button lands on hover. */
+.download-line {
+  height: 30px;
+  min-height: 0;
+  padding: 0 6px;
+}
+.download-line .download-name {
+  flex: 1;
+  min-width: 0;
+  text-overflow: clip;
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
+.download-line[data-state='interrupted'] .download-brief {
+  color: oklch(0.7 0.14 25);
+}
+.download-end {
+  position: relative;
+  flex-shrink: 0;
+  min-width: 18px;
+  display: grid;
+  justify-items: end;
+}
+.download-brief {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  transition: opacity 100ms ease;
+}
+.download-end .close-btn {
+  position: absolute;
+  right: -1px;
+  top: 50%;
+  translate: 0 -50%;
+}
+.download-line:hover .download-brief,
+.download-line:focus-within .download-brief {
+  opacity: 0;
+}
+/* The popover's way to the full list: a row like the rest. */
 .downloads-all {
   width: 100%;
   margin-top: 4px;
   padding: 0 6px;
+  gap: 8px;
   color: var(--muted);
+  font-weight: 500;
+}
+.downloads-all span {
+  flex: 1;
   text-align: left;
 }
 .downloads-all:hover {
@@ -2141,6 +2210,88 @@ kbd {
 }
 .profile-color[aria-checked='true'] {
   box-shadow: 0 0 0 1.5px var(--focus);
+}
+.profile-spaces-row {
+  gap: 8px;
+}
+.profile-spaces-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.profile-space-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 2px 4px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.profile-space-icon {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--muted);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.profile-space-icon:hover,
+.profile-space-icon[aria-expanded='true'] {
+  background: var(--hover);
+  color: var(--text);
+}
+.profile-space-name {
+  flex: 1;
+  min-width: 72px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  outline: none;
+}
+.profile-space-name:hover {
+  background: var(--hover);
+}
+.profile-space-name:focus {
+  background: var(--field-focus);
+}
+.profile-space-meta {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.profile-space-move {
+  max-width: 110px;
+  height: 24px !important;
+  font-size: 11.5px !important;
+  padding: 0 20px 0 7px !important;
+}
+.profile-space-ungroup {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+.settings-icon-pick-btn {
+  width: 30px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--active);
+  color: var(--text);
+  transition: background-color 120ms ease;
+}
+.settings-icon-pick-btn:hover,
+.settings-icon-pick-btn[aria-expanded='true'] {
+  background: var(--field-focus);
 }
 .icon-btn:disabled {
   opacity: 0.35;

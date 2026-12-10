@@ -18,7 +18,18 @@ import {
 import { join } from 'node:path'
 import { normalizeSettings, SEARCH_ENGINES, SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId, type Settings } from '../shared/settings'
 import { resolveShortcut, type ShortcutId } from '../shared/shortcuts'
-import type { AppInfo, CloseMode, ItemRef, PeekBackdrop, PlacePos, SettingsSection, Snapshot, Suggestions, UiCommand } from '../shared/types'
+import type {
+  AppInfo,
+  CloseMode,
+  ItemRef,
+  PeekBackdrop,
+  PlacePos,
+  SectionSummary,
+  SettingsSection,
+  Snapshot,
+  Suggestions,
+  UiCommand
+} from '../shared/types'
 import { searchSuggestions } from './suggest'
 import { resolveInput as resolveRaw, resolveMailto } from '../shared/url'
 import { decideNavigation } from './detour'
@@ -196,7 +207,10 @@ function snapshot(): Snapshot {
       siteShortcuts: settings.siteShortcuts,
       shiftReturnEngine: settings.shiftReturnEngine,
       returnTakesTopSuggestion: settings.returnTakesTopSuggestion,
-      shortcuts: settings.shortcuts
+      shortcuts: settings.shortcuts,
+      spaceSpacing: settings.spaceSpacing,
+      showSpaceCounts: settings.showSpaceCounts,
+      showNewSpaceButton: settings.showNewSpaceButton
     },
     peeking,
     downloadsOpen,
@@ -668,6 +682,11 @@ function evictWarm(): void {
 function showNode(nodeId: string): void {
   const node = engine.select(nodeId)
   if (!node) return
+  if (settings.singleOpenSpace) {
+    const trail = engine.trails.get(node.trailId)
+    const secId = trail ? engine.sectionOfTrail(trail) : null
+    if (trail && secId) engine.collapseOtherSections(trail.spaceId, secId)
+  }
   parked = null
   closeDownloads(false)
   const view = ensureView(nodeId)!
@@ -745,8 +764,8 @@ function newTrail(folderId?: string | null, sectionId?: string | null): void {
       ? null
       : sectionId !== undefined
         ? sectionId
-        : settings.newTrailInActiveFolder && cur?.spaceId === space.id
-          ? cur.sectionId
+        : settings.newTrailInActiveSpace && cur?.spaceId === space.id
+          ? engine.sectionOfTrail(cur)
           : null
   const trail =
     cur &&
@@ -756,6 +775,10 @@ function newTrail(folderId?: string | null, sectionId?: string | null): void {
     engine.trailNodes(cur.id).length === 0
       ? cur
       : engine.createTrail(space.id, targetFolder, { position: settings.newTrailPosition, sectionId: targetSection })
+  if (settings.singleOpenSpace) {
+    const activeSec = engine.sectionOfTrail(trail)
+    if (activeSec) engine.collapseOtherSections(space.id, activeSec)
+  }
   detach()
   changed()
   command({ type: 'edit-trail', trailId: trail.id })
@@ -1136,6 +1159,7 @@ const actions = {
       isDefaultBrowser: app.isDefaultProtocolClient('http'),
       counts: {
         spaces: engine.spaces.size,
+        sections: engine.sections.size,
         folders: engine.folders.size,
         trails: engine.trails.size,
         nodes: engine.nodes.size
@@ -1342,14 +1366,30 @@ const actions = {
       else newTrail()
     } else changed()
   },
-  createSection(initial?: { trailId?: string; folderId?: string }) {
+  createSection(initial?: { trailId?: string; folderId?: string; spaceId?: string; stay?: boolean }) {
+    const icon = settings.defaultSpaceIcon
+    const spaceId = initial?.spaceId && engine.spaces.has(initial.spaceId) ? initial.spaceId : engine.activeSpace.id
     const sec =
       initial?.trailId || initial?.folderId
-        ? engine.createSectionWith(initial)
-        : engine.createSection(engine.activeSpace.id)
+        ? engine.createSectionWith(initial, 'New space', icon)
+        : engine.createSection(spaceId, 'New space', icon)
     if (!sec) return
+    if (settings.singleOpenSpace) engine.collapseOtherSections(sec.spaceId, sec.id)
     changed()
-    command({ type: 'rename-section', sectionId: sec.id })
+    if (!initial?.stay) command({ type: 'rename-section', sectionId: sec.id })
+  },
+  listSections(): SectionSummary[] {
+    const out: SectionSummary[] = []
+    for (const sp of engine.orderedSpaces()) {
+      for (const sec of engine.sectionsInSpace(sp.id)) {
+        out.push({
+          ...sec,
+          folderCount: engine.foldersInSection(sec.id).length,
+          trailCount: engine.allTrailsInSection(sec.id).length
+        })
+      }
+    }
+    return out
   },
   newTrailInSection(sectionId: string) {
     if (!engine.sections.has(sectionId)) return
@@ -1365,6 +1405,10 @@ const actions = {
   },
   toggleSection(sectionId: string) {
     engine.toggleSection(sectionId)
+    const sec = engine.sections.get(sectionId)
+    if (settings.singleOpenSpace && sec && !sec.collapsed) {
+      engine.collapseOtherSections(sec.spaceId, sec.id)
+    }
     changed()
   },
   placeSection(sectionId: string, ref: ItemRef | null, pos: PlacePos = 'before') {
@@ -1379,6 +1423,30 @@ const actions = {
       if (engine.currentTrail) showCurrent()
       else newTrail()
     } else changed()
+  },
+  ungroupSection(sectionId: string) {
+    if (!engine.sections.has(sectionId)) return
+    engine.ungroupSection(sectionId)
+    changed()
+  },
+  async deleteSection(sectionId: string) {
+    const sec = engine.sections.get(sectionId)
+    if (!sec) return
+    const trails = engine.allTrailsInSection(sectionId)
+    if (trails.length > 0) {
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning',
+        message: `Delete “${sec.name}” and its ${trails.length === 1 ? '1 trail' : `${trails.length} trails`}?`,
+        detail: 'You can undo this with ⇧⌘T, or use Ungroup to keep its trails.',
+        buttons: ['Delete Space', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1
+      })
+      if (response !== 0) return
+    }
+    const gone = engine.closeSection(sectionId)
+    gone.forEach(destroyView)
+    showCurrent()
   },
   /** Middle-click: frees the page's memory; it reloads when next opened. */
   unloadNode(nodeId: string) {

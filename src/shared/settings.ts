@@ -19,6 +19,7 @@ export type NewTrailPosition = 'top' | 'bottom'
 export type CmdClickLinkMode = 'background' | 'foreground' | 'new-trail'
 export type SameSiteLinksMode = 'branch' | 'replace'
 export type MiddleClickRowMode = 'unload' | 'close' | 'none'
+export type SpaceSpacingMode = 'compact' | 'comfortable' | 'spacious'
 
 export const MAILTO_HANDLERS = {
   system: { name: 'Your mail app' },
@@ -117,6 +118,18 @@ export interface Settings {
   middleClickRow: MiddleClickRowMode
   /** When pressing ⌘T inside a folder, open the new trail in that folder. */
   newTrailInActiveFolder: boolean
+  /** When pressing ⌘T inside a sidebar Space, open the new trail in that Space. */
+  newTrailInActiveSpace: boolean
+  /** Accordion mode: expanding a sidebar Space collapses the other Spaces in that profile. */
+  singleOpenSpace: boolean
+  /** Default icon or emoji applied to newly created sidebar Spaces (empty = default Stack). */
+  defaultSpaceIcon: string
+  /** Extra vertical separation above each sidebar Space. */
+  spaceSpacing: SpaceSpacingMode
+  /** Show trail counts on collapsed sidebar Spaces. */
+  showSpaceCounts: boolean
+  /** Show the New Space button beside Downloads in the sidebar footer. */
+  showNewSpaceButton: boolean
   /** Number of background pages kept alive in memory besides the visible one. */
   warmPages: number
   /** Exempt pages currently playing audio from background unloading. */
@@ -174,6 +187,12 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultCloseMode: 'page',
   middleClickRow: 'unload',
   newTrailInActiveFolder: false,
+  newTrailInActiveSpace: true,
+  singleOpenSpace: false,
+  defaultSpaceIcon: '',
+  spaceSpacing: 'comfortable',
+  showSpaceCounts: true,
+  showNewSpaceButton: true,
   warmPages: 3,
   keepAudibleLoaded: true,
   showCmdHint: true,
@@ -205,6 +224,11 @@ export function normalizeSettings(raw: unknown): Settings {
   if (s.middleClickRow !== 'unload' && s.middleClickRow !== 'close' && s.middleClickRow !== 'none') {
     s.middleClickRow = DEFAULT_SETTINGS.middleClickRow
   }
+  if (s.spaceSpacing !== 'compact' && s.spaceSpacing !== 'comfortable' && s.spaceSpacing !== 'spacious') {
+    s.spaceSpacing = DEFAULT_SETTINGS.spaceSpacing
+  }
+  if (typeof s.defaultSpaceIcon !== 'string') s.defaultSpaceIcon = ''
+  s.defaultSpaceIcon = s.defaultSpaceIcon.trim()
   if (!(s.searchEngine in SEARCH_ENGINES)) s.searchEngine = DEFAULT_SETTINGS.searchEngine
   if (s.shiftReturnEngine !== null && !(s.shiftReturnEngine in SEARCH_ENGINES)) s.shiftReturnEngine = null
   if (!Array.isArray(r.siteShortcuts)) {

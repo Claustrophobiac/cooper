@@ -1,4 +1,4 @@
-import { IconFileCheckFilled, IconFileDownloadFilled, IconFileXFilled, IconFolderFilled, IconSearchFilled, IconX } from '@tabler/icons-react'
+import { IconFileCheckFilled, IconFileDownloadFilled, IconFileXFilled, IconFolderFilled, IconSearch, IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { dateBucket } from '../../shared/dates'
 import type { DownloadInfo, Snapshot } from '../../shared/types'
@@ -90,7 +90,7 @@ export function DownloadsPage() {
 
         {all.length > 0 && (
           <label className="settings-search dlpage-search">
-            <IconSearchFilled size={14} aria-hidden />
+            <IconSearch size={14} stroke={2} aria-hidden />
             <input
               value={q}
               placeholder="Search downloads"

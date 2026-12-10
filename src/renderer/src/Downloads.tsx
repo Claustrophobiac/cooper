@@ -1,4 +1,12 @@
-import { IconDownloadFilled, IconFileCheckFilled, IconFileDownloadFilled, IconFileXFilled, IconX } from '@tabler/icons-react'
+import {
+  IconArrowBigDown,
+  IconArrowBigDownFilled,
+  IconChevronRight,
+  IconFileCheckFilled,
+  IconFileDownloadFilled,
+  IconFileXFilled,
+  IconX
+} from '@tabler/icons-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import type { DownloadsClickMode } from '../../shared/settings'
@@ -30,6 +38,15 @@ export function status(d: DownloadInfo): string {
   if (d.state === 'completed') return size(d.received || d.total)
   if (d.state === 'cancelled') return 'Cancelled'
   return d.total ? `Failed at ${Math.round((d.received / d.total) * 100)}%` : 'Failed'
+}
+
+/** The short form for a one-line row: the size, how far along, or what went wrong. */
+function brief(d: DownloadInfo): string {
+  if (d.missing) return 'Deleted'
+  if (d.state === 'progressing') return d.total ? `${Math.round(progressOf(d) * 100)}%` : size(d.received)
+  if (d.state === 'completed') return size(d.received || d.total)
+  if (d.state === 'cancelled') return 'Cancelled'
+  return 'Failed'
 }
 
 type FillState = DownloadInfo['state'] | 'idle'
@@ -152,7 +169,7 @@ export function DownloadsButton({
         }}
       >
         <Fill p={pct} state={active.length ? 'progressing' : 'idle'} />
-        <IconDownloadFilled size={16} aria-hidden />
+        <IconArrowBigDownFilled size={16} aria-hidden />
         {label && (
           <>
             <span className="downloads-pill-label">{label}</span>
@@ -170,17 +187,28 @@ export function DownloadsButton({
             exit={{ opacity: 0, transition: { duration: 0.12, ease: EASE_OUT } }}
             transition={{ duration: 0.16, ease: EASE_OUT }}
           >
-            <header className="downloads-head">Downloads</header>
-            {items.length === 0 && <p className="downloads-empty">Nothing downloaded yet</p>}
+            <header className="downloads-head">
+              <h2>Downloads</h2>
+              {items.length > 0 && <span className="downloads-count">{items.length}</span>}
+            </header>
+            {items.length === 0 && (
+              <p className="downloads-empty">
+                <span className="download-glyph" aria-hidden>
+                  <IconArrowBigDown size={16} stroke={1.75} />
+                </span>
+                No downloads yet
+              </p>
+            )}
             <div className="downloads-list">
               {items.slice(0, RECENT).map((d) => {
                 const Glyph = d.state === 'completed' ? IconFileCheckFilled : d.state === 'progressing' ? IconFileDownloadFilled : IconFileXFilled
+                const hint = d.state === 'completed' ? 'Click to open · ⌥-click to show in Finder' : d.url
                 return (
                   <div
                     key={d.id}
-                    className="row download-row"
+                    className="row download-row download-line"
                     data-state={d.state}
-                    title={d.state === 'completed' ? 'Click to open · ⌥-click to show in Finder' : d.url}
+                    title={`${d.filename} — ${status(d)}\n${hint}`}
                     onClick={(e) =>
                       e.altKey || d.state !== 'completed' ? api.revealDownload(d.id) : api.openDownload(d.id)
                     }
@@ -189,21 +217,22 @@ export function DownloadsButton({
                     <span className="download-glyph" aria-hidden>
                       <Glyph size={16} />
                     </span>
-                    <span className="download-text">
-                      <span className="download-name">{d.filename}</span>
-                      <span className="download-status">{status(d)}</span>
+                    <span className="download-name">{d.filename}</span>
+                    {/* The size sits where the close button lands; hover trades one for the other. */}
+                    <span className="download-end">
+                      <span className="download-brief">{brief(d)}</span>
+                      <button
+                        className="close-btn"
+                        aria-label={d.state === 'progressing' ? 'Cancel download' : 'Remove from list'}
+                        title={d.state === 'progressing' ? 'Cancel' : 'Remove from list'}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void api.clearDownload(d.id)
+                        }}
+                      >
+                        <IconX size={12} stroke={2} aria-hidden />
+                      </button>
                     </span>
-                    <button
-                      className="close-btn"
-                      aria-label={d.state === 'progressing' ? 'Cancel download' : 'Remove from list'}
-                      title={d.state === 'progressing' ? 'Cancel' : 'Remove from list'}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void api.clearDownload(d.id)
-                      }}
-                    >
-                      <IconX size={12} stroke={2} aria-hidden />
-                    </button>
                   </div>
                 )
               })}
@@ -215,7 +244,8 @@ export function DownloadsButton({
                 void api.openDownloads()
               }}
             >
-              See all downloads
+              <span>See all downloads</span>
+              <IconChevronRight size={14} stroke={2} aria-hidden />
             </button>
           </motion.section>
         )}

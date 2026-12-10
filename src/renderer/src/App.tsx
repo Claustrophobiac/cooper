@@ -1,13 +1,13 @@
 import {
+  IconArrowBigDownFilled,
   IconChevronDown,
-  IconDownloadFilled,
   IconFolderFilled,
   IconFolderOpenFilled,
   IconGitBranch,
   IconLayoutSidebarFilled,
   IconPlus,
   IconReload,
-  IconSearchFilled,
+  IconSearch,
   IconStackPlus,
   IconVolume,
   IconVolumeOff,
@@ -161,7 +161,9 @@ export function App() {
     else root.removeAttribute('data-high-contrast')
     if (p?.reduceMotion) root.setAttribute('data-reduce-motion', '')
     else root.removeAttribute('data-reduce-motion')
-  }, [s?.prefs.roomierTrails, s?.prefs.highContrastText, s?.prefs.reduceMotion])
+    if (p?.spaceSpacing) root.setAttribute('data-space-spacing', p.spaceSpacing)
+    else root.removeAttribute('data-space-spacing')
+  }, [s?.prefs.roomierTrails, s?.prefs.highContrastText, s?.prefs.reduceMotion, s?.prefs.spaceSpacing])
 
   const onWheel = useSpaceSwipe((d) => {
     if (!s || !s.prefs.swipeSpaces) return
@@ -496,7 +498,7 @@ export function App() {
                             <span className="dot" />
                           </span>
                           <span className="favicon-btn downloads-trail-icon" aria-hidden>
-                            <IconDownloadFilled size={15} />
+                            <IconArrowBigDownFilled size={15} />
                           </span>
                           <span className="node-text">
                             <span className="node-title">Downloads</span>
@@ -575,15 +577,17 @@ export function App() {
             alwaysShow={s.prefs.alwaysShowDownloadsButton}
             clickMode={s.prefs.downloadsClickMode}
           />
-          <IconButton
-            label={(() => {
-              const k = shortcutHint('newSpace', s.prefs.shortcuts)
-              return k ? `New space (${k})` : 'New space'
-            })()}
-            onClick={() => api.createSection()}
-          >
-            <IconStackPlus size={16} stroke={1.75} aria-hidden />
-          </IconButton>
+          {s.prefs.showNewSpaceButton && (
+            <IconButton
+              label={(() => {
+                const k = shortcutHint('newSpace', s.prefs.shortcuts)
+                return k ? `New space (${k})` : 'New space'
+              })()}
+              onClick={() => api.createSection()}
+            >
+              <IconStackPlus size={16} stroke={1.75} aria-hidden />
+            </IconButton>
+          )}
         </footer>
 
         <AnimatePresence>
@@ -905,7 +909,9 @@ function SectionRow({
             <span className="node-title folder-title">{section.name}</span>
           </span>
         )}
-        {!open && totalTrails > 0 && !renaming && <span className="folder-count">{totalTrails}</span>}
+        {s.prefs.showSpaceCounts && !open && totalTrails > 0 && !renaming && (
+          <span className="folder-count">{totalTrails}</span>
+        )}
         {!renaming && (
           <button
             className="close-btn folder-add-btn"
@@ -1900,7 +1906,7 @@ function ChevronIcon({ open }: { open: boolean }) {
 }
 
 function SearchIcon() {
-  return <IconSearchFilled size={14} aria-hidden />
+  return <IconSearch size={14} stroke={2} aria-hidden />
 }
 
 function SidebarIcon() {

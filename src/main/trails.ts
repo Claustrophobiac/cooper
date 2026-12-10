@@ -572,7 +572,7 @@ export class TrailEngine {
   }
 
   /** Creates a Space right where `trailId` or `folderId` sits and moves it inside. */
-  createSectionWith(initial: { trailId?: string; folderId?: string }, name = 'New space'): Section | null {
+  createSectionWith(initial: { trailId?: string; folderId?: string }, name = 'New space', icon = ''): Section | null {
     if (initial.folderId) {
       const folder = this.folders.get(initial.folderId)
       if (!folder) return null
@@ -582,7 +582,7 @@ export class TrailEngine {
         : { kind: 'folder' as const, id: folder.id }
       const idx = top.findIndex((x) => x.kind === anchor.kind && x.item.id === anchor.id)
       const next = idx >= 0 ? top[idx + 1] : undefined
-      const sec = this.createSection(folder.spaceId, name)
+      const sec = this.createSection(folder.spaceId, name, icon)
       this.placeSection(sec.id, next ? { kind: next.kind, id: next.item.id } : null, 'before')
       this.placeFolder(folder.id, { sectionId: sec.id, ref: null })
       return sec
@@ -599,7 +599,7 @@ export class TrailEngine {
           : { kind: 'trail', id: trail.id }
       const idx = top.findIndex((x) => x.kind === anchor.kind && x.item.id === anchor.id)
       const next = idx >= 0 ? top[idx + 1] : undefined
-      const sec = this.createSection(trail.spaceId, name)
+      const sec = this.createSection(trail.spaceId, name, icon)
       this.placeSection(sec.id, next ? { kind: next.kind, id: next.item.id } : null, 'before')
       this.placeTrail(trail.id, { folderId: null, sectionId: sec.id, ref: null })
       return sec
@@ -635,6 +635,16 @@ export class TrailEngine {
     if (!sec || sec.collapsed === collapsed) return
     sec.collapsed = collapsed
     this.markSection(sec)
+  }
+
+  /** Accordion mode: collapses every other sidebar Space in `spaceId`. */
+  collapseOtherSections(spaceId: string, exceptSectionId: string): void {
+    for (const sec of this.sectionsInSpace(spaceId)) {
+      if (sec.id !== exceptSectionId && !sec.collapsed) {
+        sec.collapsed = true
+        this.markSection(sec)
+      }
+    }
   }
 
   /** Moves a Space, its folders, and all its trails to another profile. */
