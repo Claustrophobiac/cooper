@@ -7,6 +7,7 @@ import {
   Menu,
   MenuItem,
   net,
+  screen,
   session,
   systemPreferences,
   WebContentsView,
@@ -48,6 +49,7 @@ let findOpen = false
 let settingsView: WebContentsView
 let tipView: WebContentsView
 let swipeView: WebContentsView
+let linkHintView: WebContentsView
 let settingsOpen = false
 let engine: TrailEngine
 let store: Store
@@ -267,6 +269,11 @@ function createPage(nodeId: string): WebContentsView {
   const wc = view.webContents
   wc.on('input-event', (_e, ev) => swipeInput(wc, ev.type))
   wc.on('before-input-event', (_e, i) => i.key === 'Meta' && setCmdHeld(i.type !== 'keyUp'))
+  wc.on('update-target-url', (_e, url) => {
+    if (meta.nodeId !== attached) return
+    hoveredLink = url
+    syncLinkHint()
+  })
   extensions.addTab(wc)
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
   const meta: PageMeta = { nodeId, programmatic: false, lastGesture: 0, pendingGesture: false, histLen: 0, histIndex: -1 }
@@ -1225,6 +1232,35 @@ function setCmdHeld(held: boolean): void {
   if (held === cmdHeld) return
   cmdHeld = held
   sidebar.webContents.send('command', { type: 'cmd-held', held } satisfies UiCommand)
+  syncLinkHint()
+}
+
+// ⌘ held over a link: a label by the cursor says where clicking it puts it.
+// Its own small view, so it can sit over the page; it follows the cursor
+// while it's up, off to the lower right so the pointer stays on the page.
+const LINK_HINT = { width: 180, height: 44, dx: 12, dy: 16 } // room for the shadow
+let hoveredLink = ''
+let linkHintFollow: ReturnType<typeof setInterval> | null = null
+function syncLinkHint(): void {
+  const show = cmdHeld && !!hoveredLink && win.isFocused()
+  if (show === !!linkHintFollow) return
+  if (!show) {
+    clearInterval(linkHintFollow!)
+    linkHintFollow = null
+    win.contentView.removeChildView(linkHintView)
+    return
+  }
+  const place = () => {
+    const c = win.getContentBounds()
+    const p = screen.getCursorScreenPoint()
+    const x = Math.min(p.x - c.x + LINK_HINT.dx, c.width - LINK_HINT.width - 4)
+    const y = Math.min(p.y - c.y + LINK_HINT.dy, c.height - LINK_HINT.height - 4)
+    linkHintView.setBounds({ x: Math.round(x), y: Math.round(y), width: LINK_HINT.width, height: LINK_HINT.height })
+  }
+  place()
+  linkHintFollow = setInterval(place, 16)
+  win.contentView.addChildView(linkHintView)
+  linkHintView.webContents.send('command', { type: 'tip-show' } satisfies UiCommand)
 }
 
 // ── swipe back/forward ──
@@ -1550,6 +1586,7 @@ app.whenReady().then(() => {
   settingsView = overlayView('settings')
   tipView = overlayView('tip')
   swipeView = overlayView('swipe')
+  linkHintView = overlayView('link-hint')
 
   win.on('resize', layout)
   // Three-finger swipe between pages, when macOS is set up for it (no peek: macOS gives no travel).

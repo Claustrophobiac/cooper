@@ -1482,6 +1482,20 @@ kbd {
   padding-left: 4px;
   pointer-events: none;
 }
+.link-hint-view {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.link-hint-view .resize-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px;
+}
+.link-hint-view svg {
+  color: var(--muted);
+}
 .resize-tip {
   padding: 5px 9px;
   border-radius: 7px;

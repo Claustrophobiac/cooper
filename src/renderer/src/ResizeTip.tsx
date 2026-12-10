@@ -1,10 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { IconArrowDown } from '@tabler/icons-react'
+import { useEffect, useRef, type ReactNode } from 'react'
 
 const api = window.cooper
 
-/** The sidebar-edge hint, in its own small view so it can sit over the page. */
-export function ResizeTip() {
-  const ref = useRef<HTMLDivElement>(null)
+/** Fades a small overlay's label in each time it's shown, in the profile's hue. */
+function useShow(ref: React.RefObject<HTMLDivElement | null>, origin: string): void {
   useEffect(
     () =>
       api.onCommand((c) => {
@@ -16,19 +16,43 @@ export function ResizeTip() {
         if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
         ref.current?.animate(
           [
-            { opacity: 0, transform: 'scale(0.97)' },
-            { opacity: 1, transform: 'none' }
+            { opacity: 0, transform: 'scale(0.97)', transformOrigin: origin },
+            { opacity: 1, transform: 'none', transformOrigin: origin }
           ],
           { duration: 125, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
         )
       }),
-    []
+    [ref, origin]
   )
+}
+
+function Tip({ origin, className, children }: { origin: string; className: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useShow(ref, origin)
   return (
-    <div className="resize-tip-view">
+    <div className={className}>
       <div ref={ref} className="resize-tip">
-        Drag to resize sidebar
+        {children}
       </div>
     </div>
+  )
+}
+
+/** The sidebar-edge hint, in its own small view so it can sit over the page. */
+export function ResizeTip() {
+  return (
+    <Tip origin="left center" className="resize-tip-view">
+      Drag to resize sidebar
+    </Tip>
+  )
+}
+
+/** By the cursor while ⌘ is held over a link: where clicking it puts it. */
+export function LinkHint() {
+  return (
+    <Tip origin="left top" className="link-hint-view">
+      <IconArrowDown size={12} stroke={2} aria-hidden />
+      Opens under this page
+    </Tip>
   )
 }
