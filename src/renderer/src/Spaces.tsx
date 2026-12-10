@@ -13,22 +13,18 @@ export function spaceLetter(space: Space): string {
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
 /**
- * The bottom of the sidebar: the space switcher on the left (new space lives
- * in its list), `end` (downloads) on the right. The switcher is just the space's
- * tile and name; its list pops up above it. Dragging a trail onto it opens
- * the list so the trail can be dropped on another space.
+ * The space switcher in the sidebar's top bar, right of the window buttons:
+ * the active space's name; its list drops down below it. Dragging a trail
+ * onto it opens the list so the trail can be dropped on another space.
  */
-export function SpaceBar({
+export function SpaceSwitcher({
   spaces,
   activeId,
-  end,
   renamingId,
   setRenamingId
 }: {
   spaces: Space[]
   activeId: string
-  /** Right of the switcher (downloads). */
-  end?: ReactNode
   /** The space being renamed (double-click, its menu, or a brand-new space). */
   renamingId: string | null
   setRenamingId: (id: string | null) => void
@@ -65,7 +61,6 @@ export function SpaceBar({
   }
 
   return (
-    <footer className="spacebar">
       <div
         className="space-switch-anchor"
         ref={ref}
@@ -90,9 +85,6 @@ export function SpaceBar({
         {renamingActive ? (
           // Same look as the switcher, but not a button: an input can't live in one.
           <div className="space-switch" data-open>
-            <span className="space-glyph" style={{ '--space-h': active.hue } as React.CSSProperties}>
-              {spaceLetter(active)}
-            </span>
             <SpaceNameInput space={active} className="space-switch-input" onDone={() => setRenamingId(null)} />
           </div>
         ) : (
@@ -117,9 +109,6 @@ export function SpaceBar({
               setOpen(true)
             }}
           >
-            <span className="space-glyph" style={{ '--space-h': active.hue } as React.CSSProperties}>
-              {spaceLetter(active)}
-            </span>
             <span className="space-switch-name">{active.name}</span>
             {active.isolated && <LockIcon />}
             <IconChevronDown className="space-switch-chev" size={12} stroke={2} aria-hidden />
@@ -132,9 +121,9 @@ export function SpaceBar({
               className="space-menu"
               role="listbox"
               aria-label="Spaces"
-              initial={{ opacity: 0, scale: 0.96, y: 4 }}
+              initial={{ opacity: 0, scale: 0.96, y: -4 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.98, y: 2, transition: { duration: 0.12, ease: EASE_OUT } }}
+              exit={{ opacity: 0, scale: 0.98, y: -2, transition: { duration: 0.12, ease: EASE_OUT } }}
               transition={{ duration: 0.18, ease: EASE_OUT }}
             >
               {spaces.map((sp, i) =>
@@ -214,8 +203,6 @@ export function SpaceBar({
           )}
         </AnimatePresence>
       </div>
-      <div className="spacebar-side spacebar-end">{end}</div>
-    </footer>
   )
 }
 

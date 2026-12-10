@@ -6,7 +6,7 @@ import { dateBucket } from '../../shared/dates'
 import { SIDEBAR_MAX, SIDEBAR_MIN } from '../../shared/settings'
 import { resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
-import { SpaceBar, SpaceSlide, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
+import { SpaceSlide, SpaceSwitcher, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 /** Must match main's PEEK_W / PEEK_MARGIN. */
 const PEEK_W = 260
@@ -277,6 +277,12 @@ export function App() {
         )}
         {s.sidebarVisible && <ResizeHandle width={s.sidebarWidth} onDrag={setEdgeDrag} />}
         <header className="topbar">
+          <SpaceSwitcher
+            spaces={s.spaces}
+            activeId={activeSpace.id}
+            renamingId={renamingSpace}
+            setRenamingId={setRenamingSpace}
+          />
           <span className="topbar-spacer" />
           <browser-action-list
             key={actionPartition ?? 'default'}
@@ -335,13 +341,9 @@ export function App() {
           </AnimatePresence>
         </div>
 
-        <SpaceBar
-          spaces={s.spaces}
-          activeId={activeSpace.id}
-          end={<DownloadsButton items={s.downloads} />}
-          renamingId={renamingSpace}
-          setRenamingId={setRenamingSpace}
-        />
+        <footer className="spacebar">
+          <DownloadsButton items={s.downloads} />
+        </footer>
 
         <AnimatePresence>
           {toast && (

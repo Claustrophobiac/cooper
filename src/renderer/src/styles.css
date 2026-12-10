@@ -139,8 +139,8 @@ button {
 }
 
 .spacebar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  justify-content: flex-end;
   align-items: center;
   height: 44px;
   padding: 0 8px 2px 6px;
@@ -159,14 +159,15 @@ button {
 .space-switch-anchor {
   position: relative;
   min-width: 0;
+  flex: 0 1 auto;
 }
 .space-switch {
   max-width: 168px;
   height: 28px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 9px 0 5px;
+  gap: 5px;
+  padding: 0 7px 0 9px;
   border-radius: 999px;
   color: var(--text);
   font: inherit;
@@ -223,8 +224,10 @@ button {
 
 .space-menu {
   position: absolute;
-  left: -2px;
-  bottom: calc(100% + 8px);
+  /* The switcher sits 82px in (past the window buttons); the list lines up
+     with the sidebar's own 8px inset so it never runs off a narrow sidebar. */
+  left: -74px;
+  top: calc(100% + 6px);
   width: min(224px, calc(var(--sidebar-w, 280px) - 16px));
   padding: 5px;
   border-radius: 14px;
@@ -232,7 +235,7 @@ button {
   box-shadow:
     0 0 0 1px var(--active),
     0 12px 32px -10px rgb(0 0 0 / 0.4);
-  transform-origin: bottom left;
+  transform-origin: 80px top;
   z-index: 20;
 }
 .space-option {
