@@ -109,6 +109,8 @@ export interface Snapshot {
   currentNodeId: string | null
   liveNodeIds: string[]
   loadingNodeIds: string[]
+  /** Estimated load progress (0–1) for pages that are loading. */
+  loadProgress: Record<string, number>
   /** Nodes in the middle of a sign-in or payment flow. */
   detourNodeIds: string[]
   canGoBack: boolean

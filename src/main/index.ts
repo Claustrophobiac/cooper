@@ -75,6 +75,16 @@ let attached: string | null = null
 /** The page on screen that was middle-clicked: stays current but unloaded until opened again. */
 let parked: string | null = null
 const loading = new Set<string>()
+/**
+ * Pages don't report how far along they are: an estimate stepped forward by
+ * load events (start → response → DOM ready → main frame loaded).
+ */
+const progress = new Map<string, number>()
+function bumpProgress(nodeId: string, to: number): void {
+  if (!loading.has(nodeId) || (progress.get(nodeId) ?? 0) >= to) return
+  progress.set(nodeId, to)
+  changed()
+}
 
 interface PageMeta {
   nodeId: string
@@ -133,6 +143,7 @@ function snapshot(): Snapshot {
     currentNodeId: engine.currentNode?.id ?? null,
     liveNodeIds: [...pages.keys()],
     loadingNodeIds: [...loading],
+    loadProgress: Object.fromEntries(progress),
     detourNodeIds: engine.detourNodeIds,
     canGoBack: !!back,
     canGoForward: !!fwd,
@@ -248,7 +259,10 @@ function createPage(nodeId: string): WebContentsView {
   wc.on('did-navigate', (_e, url) => {
     applyZoom(wc, url)
     onNavigate(meta, url)
+    bumpProgress(meta.nodeId, 0.45)
   })
+  wc.on('dom-ready', () => bumpProgress(meta.nodeId, 0.75))
+  wc.on('did-frame-finish-load', (_e, isMainFrame) => isMainFrame && bumpProgress(meta.nodeId, 0.9))
   wc.on('found-in-page', (_e, r) => {
     if (findOpen && attached === meta.nodeId)
       findBar.webContents.send('command', {
@@ -272,10 +286,12 @@ function createPage(nodeId: string): WebContentsView {
   })
   wc.on('did-start-loading', () => {
     loading.add(meta.nodeId)
+    progress.set(meta.nodeId, 0.12)
     changed()
   })
   wc.on('did-stop-loading', () => {
     loading.delete(meta.nodeId)
+    progress.delete(meta.nodeId)
     changed()
   })
   wc.setWindowOpenHandler(({ url, disposition }) => {
@@ -389,6 +405,11 @@ function rekey(from: string, to: string): void {
   lru = lru.map((id) => (id === from ? to : id))
   if (attached === from) attached = to
   if (loading.delete(from)) loading.add(to)
+  const p = progress.get(from)
+  if (p !== undefined) {
+    progress.delete(from)
+    progress.set(to, p)
+  }
 }
 
 /** Pages Cooper itself is closing; their 'destroyed' is not an extension closing a tab. */
@@ -401,6 +422,7 @@ function destroyView(nodeId: string): void {
   pages.delete(nodeId)
   lru = lru.filter((id) => id !== nodeId)
   loading.delete(nodeId)
+  progress.delete(nodeId)
   if (attached === nodeId) {
     win.contentView.removeChildView(view)
     attached = null

@@ -785,7 +785,8 @@ function NodeRow({
         >
           {kids.length ? <ChevronIcon open={open} /> : <span className="dot" />}
         </button>
-        <Favicon src={node.favicon} url={node.url} loading={loading || detour} />
+        <LoadLayer loading={loading} progress={s.loadProgress[node.id]} />
+        <Favicon src={node.favicon} url={node.url} loading={detour} />
         {renaming ? (
           <InlineInput
             initial={trail.customTitle ? trail.title : pageName}
@@ -885,6 +886,35 @@ function InlineInput({
       onBlur={() => initial && onCancel()}
     />
   )
+}
+
+/**
+ * Loading: a second highlight layer fills across the row as the page loads,
+ * then fades once it's in. The row's own highlight shows at once.
+ */
+function LoadLayer({ loading, progress }: { loading: boolean; progress: number | undefined }) {
+  const [shown, setShown] = useState(loading)
+  const [done, setDone] = useState(false)
+  const [p, setP] = useState(progress ?? 0.12)
+  useEffect(() => {
+    if (loading) {
+      setShown(true)
+      setDone(false)
+      setP(progress ?? 0.12)
+      return
+    }
+    if (!shown) return
+    // Finished: run to the end, hold a beat, fade, then go.
+    setP(1)
+    const fade = setTimeout(() => setDone(true), 250)
+    const gone = setTimeout(() => setShown(false), 550)
+    return () => {
+      clearTimeout(fade)
+      clearTimeout(gone)
+    }
+  }, [loading, progress])
+  if (!shown) return null
+  return <span className="load-layer" data-done={done || undefined} style={{ transform: `scaleX(${p})` }} aria-hidden />
 }
 
 function Favicon({ src, url, loading }: { src: string | null; url: string; loading: boolean }) {
