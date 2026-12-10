@@ -306,6 +306,49 @@ button {
 .trail-wrap + .trail-wrap {
   margin-top: 2px;
 }
+/* New trail: a row after the last trail. It sticks to the bottom of the list
+   when the list is longer than the sidebar, on a band of the sidebar's own
+   color that fades into the trails scrolling under it. */
+.new-trail-dock {
+  position: sticky;
+  /* The list's bottom padding (room to drop below the last trail) counts
+     against sticking: reach past it to the list's real bottom edge. */
+  bottom: -64px;
+  z-index: 1;
+  margin: 2px -4px 0;
+  container-type: scroll-state;
+}
+.new-trail-band {
+  position: relative;
+  padding: 0 4px;
+}
+@container scroll-state(stuck: bottom) {
+  .new-trail-band {
+    padding-bottom: 6px;
+    background: var(--bg-deep);
+  }
+  .new-trail-band::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: 16px;
+    background: linear-gradient(to bottom, transparent, var(--bg-deep));
+    pointer-events: none;
+  }
+}
+.new-trail-btn {
+  width: 100%;
+  color: var(--muted);
+  text-align: left;
+}
+.new-trail-btn:hover {
+  color: var(--text);
+}
+.new-trail-btn .node-title {
+  font-weight: 450;
+}
 /* Drag a page: onto a page to move it under that page; onto the top edge of a
    trail to put it (or its trail) above that trail; onto the open list space
    to put it last. */

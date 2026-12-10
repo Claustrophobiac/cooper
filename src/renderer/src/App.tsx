@@ -293,9 +293,6 @@ export function App() {
             alignment="bottom right"
             partition={actionPartition}
           />
-          <IconButton label="New trail (⌘T)" onClick={() => api.newTrail()}>
-            <PlusIcon />
-          </IconButton>
           <IconButton label="Toggle sidebar (⌘S)" onClick={() => api.toggleSidebar()}>
             <SidebarIcon />
           </IconButton>
@@ -339,6 +336,22 @@ export function App() {
                     </motion.div>
                   ))}
                 </AnimatePresence>
+                {/* Last in the list, like a trail; pinned above the footer once the list runs past it. */}
+                {!s.trails.some((t) => t.nodes.length === 0) && (
+                  <div className="new-trail-dock">
+                    <div className="new-trail-band">
+                      <button className="row new-trail-btn" title="New trail (⌘T)" onClick={() => api.newTrail()}>
+                        <span className="chevron" aria-hidden />
+                        <span className="favicon-btn" aria-hidden>
+                          <PlusIcon />
+                        </span>
+                        <span className="node-text">
+                          <span className="node-title">New trail</span>
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </nav>
             </SpaceSlide>
           </AnimatePresence>
