@@ -138,10 +138,17 @@ function command(c: UiCommand, focus = true): void {
   sidebar.webContents.send('command', c)
 }
 
+/** Navigation history of the page on screen, if it's live. */
+function attachedHistory(): Electron.NavigationHistory | null {
+  const wc = attached ? pages.get(attached)?.webContents : undefined
+  return wc && !wc.isDestroyed() ? wc.navigationHistory : null
+}
+
 function snapshot(): Snapshot {
   const space = engine.activeSpace
-  const back = engine.backTarget()
-  const fwd = engine.forwardTarget()
+  const h = attachedHistory()
+  const back = engine.backTarget() || h?.canGoBack()
+  const fwd = engine.forwardTarget() || h?.canGoForward()
   return {
     spaces: engine.orderedSpaces(),
     activeSpaceId: space.id,
@@ -982,13 +989,31 @@ const actions = {
     engine.toggleTrail(trailId)
     changed()
   },
+  /**
+   * Back steps through the page's own history first (clicks within a site
+   * stay one node, so its history lives in the page), then up the trail.
+   * An entry that is the trail parent's address goes to the parent node.
+   */
   back() {
-    const t = engine.backTarget()
-    if (t) showNode(t.id)
+    const h = attachedHistory()
+    const parent = engine.backTarget()
+    if (h?.canGoBack()) {
+      const prev = h.getEntryAtIndex(h.getActiveIndex() - 1)
+      if (parent && prev?.url === parent.url) return showNode(parent.id)
+      return h.goBack()
+    }
+    if (parent) showNode(parent.id)
   },
+  /** Forward: the page's own forward history first, then down the trail. */
   forward() {
-    const t = engine.forwardTarget()
-    if (t) showNode(t.id)
+    const h = attachedHistory()
+    const child = engine.forwardTarget()
+    if (h?.canGoForward()) {
+      const next = h.getEntryAtIndex(h.getActiveIndex() + 1)
+      if (child && next?.url === child.url) return showNode(child.id)
+      return h.goForward()
+    }
+    if (child) showNode(child.id)
   },
   reload() {
     if (parked) showNode(parked)
