@@ -481,14 +481,11 @@ button {
   place-items: center;
   border-radius: 4px;
   overflow: hidden;
-  font-size: 9px;
+  /* No tile behind it: a site without an icon shows its letter bare, so a
+     touch larger than it was on the tile. */
+  font-size: 11px;
   font-weight: 700;
   color: var(--muted);
-  background: var(--input-bg);
-}
-/* A glyph standing in for a favicon (the search row): no tile behind it. */
-.favicon.favicon-glyph {
-  background: none;
 }
 .favicon img {
   width: 16px;
