@@ -1547,6 +1547,76 @@ let draggingFolder: string | null = null
 let draggingSection: string | null = null
 let draggingPin: string | null = null
 
+const PIN_COLUMNS = 4
+
+type PinTipContent = {
+  id: string
+  align: 'start' | 'center' | 'end'
+  name: string
+  detail: string
+  hint: string | null
+}
+
+/**
+ * Hover label for the icon-only pin tiles. Waits a beat the first time, then
+ * follows instantly while you scan across neighbours. Positioned inside the
+ * pin bar (the space slide is transformed, so `position: fixed` won't do).
+ */
+function usePinTip(barRef: { current: HTMLDivElement | null }) {
+  const [content, setContent] = useState<PinTipContent | null>(null)
+  const [pos, setPos] = useState({ x: 0, y: 0 })
+  const [shown, setShown] = useState(false)
+  const [instant, setInstant] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const shownRef = useRef(false)
+  const warmUntil = useRef(0)
+
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current)
+  }, [])
+
+  const show = (el: HTMLElement, next: PinTipContent, now: boolean) => {
+    const bar = barRef.current
+    if (!bar) return
+    const b = bar.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    const x = next.align === 'start' ? r.left - b.left : next.align === 'end' ? r.right - b.left : r.left - b.left + r.width / 2
+    setPos({ x, y: r.bottom - b.top + 6 })
+    setContent(next)
+    setInstant(now)
+    shownRef.current = true
+    setShown(true)
+  }
+
+  return {
+    content,
+    shown,
+    instant,
+    x: pos.x,
+    y: pos.y,
+    enter(el: HTMLElement, next: PinTipContent) {
+      if (timer.current) clearTimeout(timer.current)
+      if (shownRef.current || performance.now() < warmUntil.current) show(el, next, true)
+      else timer.current = setTimeout(() => show(el, next, false), 450)
+    },
+    leave() {
+      if (timer.current) clearTimeout(timer.current)
+      if (shownRef.current) warmUntil.current = performance.now() + 400
+      shownRef.current = false
+      setInstant(false)
+      setShown(false)
+    },
+    /** Clicking, dragging or opening the menu: gone now, and no warm follow-up. */
+    dismiss() {
+      if (timer.current) clearTimeout(timer.current)
+      warmUntil.current = 0
+      shownRef.current = false
+      setInstant(true)
+      setShown(false)
+    }
+  }
+}
+
 /** Arc-style Pinned Favorite tiles at the top of the sidebar (per profile). */
 function PinnedBar({
   s,
@@ -1565,6 +1635,16 @@ function PinnedBar({
 }) {
   const [dropOnBar, setDropOnBar] = useState(false)
   const [dropPinId, setDropPinId] = useState<string | null>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  const tip = usePinTip(barRef)
+  // Pins present when this bar mounted (app start, space switch) appear as-is;
+  // only ones added while it's on screen get the settle-in animation.
+  const knownPins = useRef<Set<string> | null>(null)
+  if (knownPins.current === null) knownPins.current = new Set(s.pins.map((p) => p.id))
+  const freshPins = s.pins.filter((p) => !knownPins.current!.has(p.id)).map((p) => p.id)
+  useEffect(() => {
+    for (const p of s.pins) knownPins.current!.add(p.id)
+  }, [s.pins])
   const editingPin =
     editing && (editing.kind === 'edit-pin-url' || editing.kind === 'rename-pin')
       ? s.pins.find((p) => p.id === editing.pinId) ?? null
@@ -1574,6 +1654,7 @@ function PinnedBar({
 
   return (
     <div
+      ref={barRef}
       className="pin-bar"
       data-empty={s.pins.length === 0 || undefined}
       data-drop={dropOnBar || undefined}
@@ -1605,21 +1686,11 @@ function PinnedBar({
       }}
     >
       {s.pins.length > 0 ? (
-        <div
-          className="pin-grid"
-          data-many={s.pins.length >= 4 || undefined}
-          role="list"
-          aria-label="Pinned tabs"
-        >
-          {s.pins.map((pin) => {
+        <div className="pin-grid" role="list" aria-label="Pinned tabs">
+          {s.pins.map((pin, index) => {
             const active = s.activePinId === pin.id && !s.downloadsOpen
             const live = s.livePinIds.includes(pin.id)
             const loading = s.loadingPinIds.includes(pin.id)
-            const sound = s.mutedPinIds.includes(pin.id)
-              ? 'muted'
-              : s.audiblePinIds.includes(pin.id)
-                ? 'playing'
-                : null
             const away = pin.url !== pin.pinnedUrl
             const label = pin.customTitle && pin.title ? pin.title : pageLabel(pin.title, pin.url || pin.pinnedUrl)
             const host = siteLabel(pin.pinnedUrl)
@@ -1630,14 +1701,23 @@ function PinnedBar({
                 className="pin-tile"
                 draggable
                 data-active={active || undefined}
+                data-fresh={freshPins.includes(pin.id) || undefined}
                 data-unloaded={!live && !active ? '' : undefined}
                 data-menu-open={menuPinId === pin.id || undefined}
                 data-drop={dropPinId === pin.id ? 'before' : undefined}
-                title={
-                  away
-                    ? `${label}${host ? ` · ${host}` : ''}\nDouble-click to return to pinned URL`
-                    : `${label}${host ? ` · ${host}` : ''}`
-                }
+                aria-label={label}
+                onMouseEnter={(e) => {
+                  if (draggingPin || draggingNode || menuPinId) return
+                  tip.enter(e.currentTarget, {
+                    id: pin.id,
+                    align: index % PIN_COLUMNS === 0 ? 'start' : index % PIN_COLUMNS === PIN_COLUMNS - 1 ? 'end' : 'center',
+                    name: label,
+                    detail: `${away ? pin.title || pin.url : host}${!live && !active ? ' · asleep' : ''}`,
+                    hint: away ? 'Double-click to go back' : null
+                  })
+                }}
+                onMouseLeave={() => tip.leave()}
+                onMouseDownCapture={() => tip.dismiss()}
                 onClick={() => void api.selectPin(pin.id)}
                 onDoubleClick={() => {
                   if (away) void api.resetPin(pin.id)
@@ -1651,10 +1731,12 @@ function PinnedBar({
                 onContextMenu={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
+                  tip.dismiss()
                   openPinMenu(pin.id)
                 }}
                 onDragStart={(e) => {
                   e.stopPropagation()
+                  tip.dismiss()
                   draggingPin = pin.id
                   e.dataTransfer.setData(PIN_DRAG_TYPE, pin.id)
                   e.dataTransfer.effectAllowed = 'move'
@@ -1691,31 +1773,28 @@ function PinnedBar({
               >
                 {loading && <span className="pin-loading" aria-hidden />}
                 <PinGlyph pin={pin} lettersOnly={s.prefs.trailIcons === 'letters'} />
-                {sound ? (
-                  <button
-                    className="pin-sound"
-                    aria-label={sound === 'muted' ? 'Unmute pinned tab' : 'Mute pinned tab'}
-                    title={sound === 'muted' ? 'Unmute' : 'Mute'}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      void api.toggleMutePin(pin.id)
-                    }}
-                  >
-                    {sound === 'muted' ? (
-                      <IconVolumeOff size={11} stroke={2} aria-hidden />
-                    ) : (
-                      <IconVolume size={11} stroke={2} aria-hidden />
-                    )}
-                  </button>
-                ) : (
-                  away && <span className="pin-away-dot" aria-hidden />
-                )}
+                {away && <span className="pin-away-dot" aria-hidden />}
               </div>
             )
           })}
         </div>
       ) : (
         <div className="pin-drop-empty">Drop here to pin</div>
+      )}
+
+      {tip.content && (
+        <div
+          className="pin-tip"
+          role="tooltip"
+          data-align={tip.content.align}
+          data-show={tip.shown || undefined}
+          data-instant={tip.instant || undefined}
+          style={{ left: tip.x, top: tip.y }}
+        >
+          <span className="pin-tip-name">{tip.content.name}</span>
+          {tip.content.detail && <span className="pin-tip-detail">{tip.content.detail}</span>}
+          {tip.content.hint && <span className="pin-tip-detail">{tip.content.hint}</span>}
+        </div>
       )}
 
       {editingPin && (editing?.kind === 'edit-pin-url' || editing?.kind === 'rename-pin') && (
