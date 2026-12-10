@@ -85,6 +85,12 @@ export interface SearchHit {
   score: number
 }
 
+/** Below a new trail's address row: query completions, then known pages. */
+export interface Suggestions {
+  searches: string[]
+  pages: SearchHit[]
+}
+
 /** A downscaled shot of the page behind the peek card, in window coordinates. */
 export interface PeekBackdrop {
   url: string
@@ -158,6 +164,7 @@ export interface CooperApi {
   openPalette(): Promise<void>
   closePalette(): Promise<void>
   search(query: string): Promise<SearchHit[]>
+  suggest(query: string): Promise<Suggestions>
   /** Opens a search result; `newTrail` opens its page as a fresh trail. */
   openResult(nodeId: string, newTrail: boolean): Promise<void>
   /** Opens typed text (address or search) as a new trail. */

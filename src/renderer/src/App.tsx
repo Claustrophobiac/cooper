@@ -1,10 +1,10 @@
-import { IconChevronDown, IconLayoutSidebar, IconPlus, IconSearch, IconX } from '@tabler/icons-react'
+import { IconChevronDown, IconLayoutSidebar, IconPlus, IconSearch, IconWorld, IconX } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { PeekBackdrop, Snapshot, TrailNode, TrailWithNodes } from '../../shared/types'
+import type { PeekBackdrop, SearchHit, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
 import { dateBucket } from '../../shared/dates'
 import { SIDEBAR_MAX, SIDEBAR_MIN } from '../../shared/settings'
-import { siteLabel } from '../../shared/url'
+import { resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
 import { SpaceBar, SpaceSlide, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
@@ -504,28 +504,7 @@ function TrailRow({ trail, ctx, autoFold }: { trail: TrailWithNodes; ctx: TreeCt
   // An empty trail is just an address row; once a page loads, that
   // page *is* the top of the trail.
   if (roots.length === 0) {
-    return (
-      <div className="trail">
-        <div className="row trail-row" data-active={isCurrent || undefined}>
-          <span className="chevron" aria-hidden>
-            <span className="dot" />
-          </span>
-          <span className="favicon favicon-glyph" aria-hidden>
-            <SearchIcon />
-          </span>
-          <InlineInput
-            placeholder="Search or enter address"
-            autoFocus={isCurrent}
-            onSubmit={(v) => {
-              setEditing(null)
-              void api.submitTrail(trail.id, v)
-            }}
-            onCancel={() => setEditing(null)}
-          />
-          <CloseButton label="Close trail" onClose={() => api.closeTrail(trail.id)} />
-        </div>
-      </div>
-    )
+    return <NewTrailRow trail={trail} isCurrent={isCurrent} onDone={() => setEditing(null)} />
   }
 
   return (
@@ -537,6 +516,133 @@ function TrailRow({ trail, ctx, autoFold }: { trail: TrailWithNodes; ctx: TreeCt
           </motion.div>
         ))}
       </AnimatePresence>
+    </div>
+  )
+}
+
+type Suggestion =
+  | { kind: 'go'; input: string; isUrl: boolean }
+  | { kind: 'search'; input: string }
+  | { kind: 'page'; input: string; hit: SearchHit }
+
+/**
+ * A new trail's address row. While it has focus, the trails below fade away
+ * and their space shows what browsers show under the address bar: the typed
+ * text, query completions, and pages you've been to.
+ */
+function NewTrailRow({ trail, isCurrent, onDone }: { trail: TrailWithNodes; isCurrent: boolean; onDone: () => void }) {
+  const [query, setQuery] = useState('')
+  const [focused, setFocused] = useState(false)
+  const [found, setFound] = useState<Suggestions>({ searches: [], pages: [] })
+  const [sel, setSel] = useState(0)
+  const input = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (isCurrent) input.current?.focus()
+  }, [isCurrent])
+  useEffect(() => {
+    if (!focused) return
+    let live = true
+    // A beat of debounce while typing; instant for the empty field.
+    const t = setTimeout(
+      () =>
+        void api.suggest(query).then((r) => {
+          if (!live) return
+          setFound(r)
+          setSel(0)
+        }),
+      query ? 70 : 0
+    )
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [query, focused])
+
+  const q = query.trim()
+  const items: Suggestion[] = [
+    ...(q ? [{ kind: 'go' as const, input: q, isUrl: !resolveInput(q, '\u0000').startsWith('\u0000') }] : []),
+    ...found.searches.map((s) => ({ kind: 'search' as const, input: s })),
+    ...found.pages.map((hit) => ({ kind: 'page' as const, input: hit.url, hit }))
+  ]
+  const submit = (v: string) => {
+    if (!v.trim()) return
+    onDone()
+    void api.submitTrail(trail.id, v)
+  }
+
+  return (
+    <div className="trail new-trail">
+      <div className="row trail-row" data-active={isCurrent || undefined}>
+        <span className="chevron" aria-hidden>
+          <span className="dot" />
+        </span>
+        <span className="favicon favicon-glyph" aria-hidden>
+          <SearchIcon />
+        </span>
+        <input
+          ref={input}
+          className="inline-input"
+          placeholder="Search or enter address"
+          spellCheck={false}
+          autoComplete="off"
+          role="combobox"
+          aria-expanded={focused && items.length > 0}
+          aria-controls={`suggest-${trail.id}`}
+          aria-activedescendant={focused && items[sel] ? `suggest-${trail.id}-${sel}` : undefined}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              if (!items.length) return
+              setSel((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length)
+            }
+            if (e.key === 'Enter') submit(items[sel]?.input ?? query)
+            if (e.key === 'Escape') {
+              e.currentTarget.blur()
+              onDone()
+            }
+          }}
+        />
+        <CloseButton label="Close trail" onClose={() => api.closeTrail(trail.id)} />
+      </div>
+      {focused && items.length > 0 && (
+        <div className="suggest-list" role="listbox" id={`suggest-${trail.id}`}>
+          {items.map((it, i) => (
+            <div
+              key={it.kind + it.input}
+              id={`suggest-${trail.id}-${i}`}
+              role="option"
+              aria-selected={i === sel}
+              className="row suggest-row"
+              data-active={i === sel || undefined}
+              // Keep the input focused: a blur would close the list first.
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseMove={() => setSel(i)}
+              onClick={() => submit(it.input)}
+            >
+              <span className="chevron" aria-hidden />
+              {it.kind === 'page' ? (
+                <Favicon src={it.hit.favicon} url={it.hit.url} loading={false} />
+              ) : (
+                <span className="favicon favicon-glyph" aria-hidden>
+                  {it.kind === 'go' && it.isUrl ? <IconWorld size={14} stroke={1.75} /> : <SearchIcon />}
+                </span>
+              )}
+              <span className="suggest-label">
+                {it.kind === 'page' ? pageLabel(it.hit.title, it.hit.url) : it.input}
+              </span>
+              <span className="suggest-hint">
+                {it.kind === 'page' ? siteLabel(it.hit.url) : it.kind === 'go' ? (it.isUrl ? 'Go to' : 'Search') : ''}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

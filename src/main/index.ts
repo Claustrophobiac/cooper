@@ -6,6 +6,7 @@ import {
   ipcMain,
   Menu,
   MenuItem,
+  net,
   session,
   systemPreferences,
   WebContentsView,
@@ -13,7 +14,8 @@ import {
 } from 'electron'
 import { join } from 'node:path'
 import { normalizeSettings, SEARCH_ENGINES, SIDEBAR_MAX, SIDEBAR_MIN, type Settings } from '../shared/settings'
-import type { CloseMode, PeekBackdrop, Snapshot, UiCommand } from '../shared/types'
+import type { CloseMode, PeekBackdrop, Snapshot, Suggestions, UiCommand } from '../shared/types'
+import { searchSuggestions } from './suggest'
 import { resolveInput as resolveRaw } from '../shared/url'
 import { decideNavigation } from './detour'
 import { AdBlock } from './adblock'
@@ -741,6 +743,15 @@ const actions = {
   closePalette,
   search(query: string) {
     return searchNodes(engine, query)
+  },
+  /** What a new trail's address row offers below it as you type. */
+  async suggest(query: string): Promise<Suggestions> {
+    const seen = new Set<string>()
+    const pages = searchNodes(engine, query, { limit: 20 })
+      .filter((h) => !seen.has(h.url) && seen.add(h.url))
+      .slice(0, query.trim() ? 4 : 6)
+    const searches = await searchSuggestions(settings.searchEngine, query, (u, init) => net.fetch(u, init))
+    return { searches, pages }
   },
   openResult(nodeId: string, newTrail: boolean) {
     const node = engine.node(nodeId)
