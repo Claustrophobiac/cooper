@@ -342,13 +342,14 @@ button {
   width: 100%;
   color: var(--muted);
   text-align: left;
+  opacity: 0.6;
+  transition: opacity 120ms ease, background-color 120ms ease;
 }
-.new-trail-btn:hover,
-.new-trail-btn:hover .chevron {
-  color: var(--text);
+.new-trail-btn:hover {
+  opacity: 1;
 }
 .new-trail-btn .node-title {
-  font-weight: 450;
+  font-weight: 400;
 }
 /* Drag a page: onto a page to move it under that page; onto the top edge of a
    trail to put it (or its trail) above that trail; onto the open list space
