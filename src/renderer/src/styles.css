@@ -1211,7 +1211,22 @@ kbd {
   opacity: 0;
   pointer-events: none;
 }
+/* The list floats over the faded trails rather than pushing them down, so
+   nothing below it moves as it comes and goes. */
+.trail-wrap:has(.new-trail:focus-within),
+.trail-wrap:has(.suggest-list) {
+  position: relative;
+  z-index: 2;
+  overflow: visible;
+}
+.new-trail {
+  position: relative;
+}
 .suggest-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: column;
   padding: 2px 0 6px;
