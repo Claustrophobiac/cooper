@@ -10,7 +10,7 @@ import {
   IconX
 } from '@tabler/icons-react'
 import { motion } from 'motion/react'
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { SEARCH_ENGINES, type SearchEngineId, type Settings } from '../../shared/settings'
 import { SPACE_HUES, type ExtensionInfo, type Space } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
@@ -51,7 +51,6 @@ export function SettingsView() {
   const [exts, setExts] = useState<ExtensionInfo[]>([])
   const [page, setPage] = useState<Page>('general')
   const [q, setQ] = useState('')
-  const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(
     () =>
@@ -60,7 +59,6 @@ export function SettingsView() {
         setOpen(true)
         setPage(c.section ?? 'general')
         setQ('')
-        searchRef.current?.focus()
         void api.getSettings().then((v) => {
           setS(v)
           setHosts(v.signInHosts.join('\n'))
@@ -132,8 +130,6 @@ export function SettingsView() {
           <label className="settings-search">
             <IconSearch size={14} stroke={2} aria-hidden />
             <input
-              ref={searchRef}
-              autoFocus
               value={q}
               placeholder="Search"
               spellCheck={false}
