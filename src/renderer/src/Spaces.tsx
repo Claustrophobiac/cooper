@@ -121,10 +121,10 @@ export function SpaceSwitcher({
               className="space-menu"
               role="listbox"
               aria-label="Spaces"
-              initial={{ opacity: 0, scale: 0.96, y: -4 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.98, y: -2, transition: { duration: 0.12, ease: EASE_OUT } }}
-              transition={{ duration: 0.18, ease: EASE_OUT }}
+              initial={{ opacity: 0, transform: 'scale(0.97)' }}
+              animate={{ opacity: 1, transform: 'scale(1)' }}
+              exit={{ opacity: 0, transition: { duration: 0.12, ease: EASE_OUT } }}
+              transition={{ duration: 0.16, ease: EASE_OUT }}
             >
               {spaces.map((sp, i) =>
                 renamingId === sp.id && sp.id !== activeId ? (
