@@ -337,11 +337,15 @@ button {
 }
 .new-trail-btn {
   width: 100%;
-  color: var(--muted);
+  color: var(--faint);
   text-align: left;
 }
+/* Its dot keeps the trails' spacing but isn't drawn. */
+.new-trail-btn .dot {
+  visibility: hidden;
+}
 .new-trail-btn:hover {
-  color: var(--text);
+  color: var(--muted);
 }
 /* Drag a page: onto a page to move it under that page; onto the top edge of a
    trail to put it (or its trail) above that trail; onto the open list space
