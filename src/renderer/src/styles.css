@@ -1299,8 +1299,8 @@ kbd {
 }
 .settings-btn {
   flex-shrink: 0;
-  padding: 5px 10px;
-  border-radius: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
   background: var(--active);
   font-weight: 500;
 }
