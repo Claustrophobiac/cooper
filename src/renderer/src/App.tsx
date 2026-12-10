@@ -276,15 +276,6 @@ export function App() {
         )}
         {s.sidebarVisible && <ResizeHandle width={s.sidebarWidth} onDrag={setEdgeDrag} />}
         <header className="topbar">
-          <IconButton label="Toggle sidebar (⌘S)" onClick={() => api.toggleSidebar()}>
-            <SidebarIcon />
-          </IconButton>
-          <IconButton label="Back (⌘[)" disabled={!s.canGoBack} onClick={() => api.back()}>
-            <ArrowIcon dir="left" />
-          </IconButton>
-          <IconButton label="Forward (⌘])" disabled={!s.canGoForward} onClick={() => api.forward()}>
-            <ArrowIcon dir="right" />
-          </IconButton>
           <span className="topbar-spacer" />
           <browser-action-list
             key={actionPartition ?? 'default'}
@@ -294,6 +285,9 @@ export function App() {
           />
           <IconButton label="New trail (⌘T)" onClick={() => api.newTrail()}>
             <PlusIcon />
+          </IconButton>
+          <IconButton label="Toggle sidebar (⌘S)" onClick={() => api.toggleSidebar()}>
+            <SidebarIcon />
           </IconButton>
         </header>
 
@@ -828,14 +822,6 @@ function ChevronIcon({ open }: { open: boolean }) {
   return (
     <svg className="chev" data-open={open || undefined} width="10" height="10" viewBox="0 0 10 10" aria-hidden>
       <path d="M3 4l2 2 2-2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
-
-function ArrowIcon({ dir }: { dir: 'left' | 'right' }) {
-  return (
-    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden style={{ transform: dir === 'right' ? 'scaleX(-1)' : undefined }}>
-      <path d="M11 7H3m3.5-3.5L3 7l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
