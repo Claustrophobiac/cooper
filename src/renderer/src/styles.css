@@ -1215,12 +1215,6 @@ kbd {
   display: flex;
   flex-direction: column;
   padding: 2px 0 6px;
-  animation: suggest-in 150ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-@keyframes suggest-in {
-  from {
-    opacity: 0;
-  }
 }
 .suggest-row {
   color: var(--muted);
@@ -1246,8 +1240,5 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .trails > .trail-wrap > .trail {
     transition: none;
-  }
-  .suggest-list {
-    animation: none;
   }
 }

@@ -610,8 +610,18 @@ function NewTrailRow({ trail, isCurrent, onDone }: { trail: TrailWithNodes; isCu
         />
         <CloseButton label="Close trail" onClose={() => api.closeTrail(trail.id)} />
       </div>
-      {focused && items.length > 0 && (
-        <div className="suggest-list" role="listbox" id={`suggest-${trail.id}`}>
+      <AnimatePresence>
+        {focused && items.length > 0 && (
+          <motion.div
+            className="suggest-list"
+            role="listbox"
+            id={`suggest-${trail.id}`}
+            // Fade only, in and out.
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}
+          >
           {items.map((it, i) => (
             <div
               key={it.kind + it.input}
@@ -641,8 +651,9 @@ function NewTrailRow({ trail, isCurrent, onDone }: { trail: TrailWithNodes; isCu
               </span>
             </div>
           ))}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }
