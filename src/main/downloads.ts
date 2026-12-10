@@ -33,6 +33,8 @@ function uniquePath(dir: string, filename: string): string {
 export class Downloads {
   private entries = new Map<string, Entry>()
   private hooked = new WeakSet<Session>()
+  /** Explicit downloads started from a context menu (don't treat the page as download-only). */
+  private pendingManual = new WeakMap<WebContents, { ask: boolean; at: number }>()
 
   constructor(
     private settings: () => { downloadsDir: string; askWhereToSave: boolean },
@@ -51,9 +53,19 @@ export class Downloads {
     if (this.hooked.has(session)) return
     this.hooked.add(session)
     session.on('will-download', (_e, item, wc) => {
-      this.onStart(wc)
-      this.track(item)
+      const pending = this.pendingManual.get(wc)
+      const manual = pending && Date.now() - pending.at < 10_000 ? pending : null
+      if (pending) this.pendingManual.delete(wc)
+      if (!manual) this.onStart(wc)
+      this.track(item, manual?.ask ?? false)
     })
+  }
+
+  /** Starts a download from a page context menu (e.g. Download Image / Save Image As…). */
+  downloadURL(wc: WebContents, url: string, opts?: { ask?: boolean }): void {
+    this.hook(wc.session)
+    this.pendingManual.set(wc, { ask: !!opts?.ask, at: Date.now() })
+    wc.downloadURL(url)
   }
 
   list(): DownloadInfo[] {
@@ -90,10 +102,13 @@ export class Downloads {
     this.onChange()
   }
 
-  private track(item: DownloadItem): void {
+  private track(item: DownloadItem, forceAsk = false): void {
     const { downloadsDir, askWhereToSave } = this.settings()
-    if (!askWhereToSave) {
-      item.setSavePath(uniquePath(downloadsDir || app.getPath('downloads'), item.getFilename()))
+    const dir = downloadsDir || app.getPath('downloads')
+    if (forceAsk || askWhereToSave) {
+      item.setSaveDialogOptions({ defaultPath: join(dir, item.getFilename()) })
+    } else {
+      item.setSavePath(uniquePath(dir, item.getFilename()))
     }
     const info: DownloadInfo = {
       id: randomUUID(),

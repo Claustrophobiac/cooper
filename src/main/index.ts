@@ -948,10 +948,12 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
     )
     sep()
   }
-  if (p.hasImageContents && p.srcURL) {
+  if ((p.hasImageContents || p.mediaType === 'image') && p.srcURL) {
     items.push(
       { label: 'Open Image in New Trail', click: () => openInNewTrail(p.srcURL) },
-      { label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) },
+      { label: 'Download Image', click: () => downloads.downloadURL(wc, p.srcURL) },
+      { label: 'Save Image As…', click: () => downloads.downloadURL(wc, p.srcURL, { ask: true }) },
+      ...(p.hasImageContents ? [{ label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) }] : []),
       { label: 'Copy Image Address', click: () => clipboard.writeText(p.srcURL) }
     )
     sep()
