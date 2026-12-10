@@ -14,7 +14,7 @@ import {
   IconX
 } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Folder, PeekBackdrop, Pin, SearchHit, Section, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
 import { dateBucket } from '../../shared/dates'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
@@ -23,6 +23,7 @@ import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
 import { FolderIconButton } from './IconPicker'
 import { MediaPlayer } from './MediaPlayer'
+import { SpacebarToast, type ToastMessage } from './SpacebarToast'
 import { FOLDER_DRAG_TYPE, PIN_DRAG_TYPE, SECTION_DRAG_TYPE, SpaceSlide, SpaceSwitcher, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 /** Must match main's PEEK_W / PEEK_MARGIN. */
@@ -76,7 +77,8 @@ export function App() {
       window.removeEventListener('drop', off, true)
     }
   }, [])
-  const [toast, setToast] = useState<{ label: string; key: number; undo: boolean } | null>(null)
+  const [toast, setToast] = useState<ToastMessage | null>(null)
+  const clearToast = useCallback(() => setToast(null), [])
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** Explicit open/collapsed overrides per node (true = expanded, false = collapsed). */
   const [openOverrides, setOpenOverrides] = useState<Map<string, boolean>>(new Map())
@@ -161,12 +163,6 @@ export function App() {
       offCmd()
     }
   }, [])
-
-  useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(() => setToast(null), 4000)
-    return () => clearTimeout(t)
-  }, [toast])
 
   // Slide direction follows the order of spaces in the bar.
   const spaceIndex = s ? s.spaces.findIndex((sp) => sp.id === s.activeSpaceId) : 0
@@ -450,17 +446,10 @@ export function App() {
       )}
       <div
         className="sidebar"
-        style={
-          {
-            width: sidebarW,
-            '--sidebar-w': `${sidebarW}px`,
-            '--media-rows': s.mediaSessions.length
-          } as React.CSSProperties
-        }
+style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSProperties}
         data-collapsing={edgeDrag?.collapsing || undefined}
         data-hidden={!s.sidebarVisible || undefined}
         data-contents-hidden={contentsHidden || undefined}
-        data-media={s.mediaSessions.length > 0 || undefined}
       >
         {s.peeking && backdrop && (
           // The page behind the card, blurred: positioned in window space
@@ -658,7 +647,7 @@ export function App() {
 
         <MediaPlayer sessions={s.mediaSessions} />
 
-        <footer className="spacebar">
+        <footer className="spacebar" data-speaking={toast ? '' : undefined}>
           <DownloadsButton
             items={s.downloads}
             autoOpen={s.prefs.autoOpenDownloads}
@@ -676,34 +665,17 @@ export function App() {
               <IconStackPlus size={16} stroke={1.75} aria-hidden />
             </IconButton>
           )}
+          <SpacebarToast
+            toast={toast}
+            undoHint={shortcutHint('reopenClosed', s.prefs.shortcuts)}
+            onUndo={() => {
+              setToast(null)
+              void api.undoClose()
+            }}
+            onDone={clearToast}
+          />
         </footer>
 
-        <AnimatePresence>
-          {toast && (
-            <motion.div
-              key={toast.key}
-              className="toast"
-              role="status"
-              initial={{ opacity: 0, y: 8, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 4 }}
-              transition={{ duration: 0.2, ease }}
-            >
-              <span className="toast-label">{toast.label}</span>
-              {toast.undo && (
-                <button
-                  className="toast-undo"
-                  onClick={() => {
-                    setToast(null)
-                    void api.undoClose()
-                  }}
-                >
-                  Undo
-                </button>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
     </MotionConfig>
   )
