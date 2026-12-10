@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest'
+import {
+  eventToAccelerator,
+  formatAccelerator,
+  normalizeAccelerator,
+  normalizeShortcuts,
+  resolveShortcut,
+  shortcutHint
+} from './shortcuts'
+
+describe('shortcuts helpers', () => {
+  it('canonicalizes accelerators and rejects bare non-function keys', () => {
+    expect(normalizeAccelerator('cmd+shift+n')).toBe('Shift+CmdOrCtrl+N')
+    expect(normalizeAccelerator('Option+Command+Ctrl+Shift+i')).toBe('Ctrl+Alt+Shift+CmdOrCtrl+I')
+    expect(normalizeAccelerator('CmdOrCtrl++')).toBe('CmdOrCtrl+Plus')
+    expect(normalizeAccelerator('f5')).toBe('F5')
+    expect(normalizeAccelerator('')).toBe('')
+    expect(normalizeAccelerator('a')).toBeNull()
+    expect(normalizeAccelerator('Shift+A')).toBeNull()
+    expect(normalizeAccelerator('CmdOrCtrl')).toBeNull()
+  })
+
+  it('formats accelerators with macOS symbols', () => {
+    expect(formatAccelerator('Alt+Shift+CmdOrCtrl+N')).toBe('⌥⇧⌘N')
+    expect(formatAccelerator('CmdOrCtrl+Plus')).toBe('⌘+')
+    expect(formatAccelerator('CmdOrCtrl+[')).toBe('⌘[')
+    expect(formatAccelerator('Ctrl+CmdOrCtrl+N')).toBe('⌃⌘N')
+    expect(formatAccelerator('')).toBe('Not set')
+  })
+
+  it('maps KeyboardEvents using e.code so Option+key works on macOS', () => {
+    // On macOS, Option+W gives key='∑' while code='KeyW'.
+    expect(
+      eventToAccelerator({ key: '∑', code: 'KeyW', metaKey: true, ctrlKey: false, altKey: true, shiftKey: false })
+    ).toBe('Alt+CmdOrCtrl+W')
+
+    // Shift + '=' with Cmd normalizes to CmdOrCtrl+Plus
+    expect(
+      eventToAccelerator({ key: '+', code: 'Equal', metaKey: true, ctrlKey: false, altKey: false, shiftKey: true })
+    ).toBe('CmdOrCtrl+Plus')
+
+    // Function key without modifiers is allowed
+    expect(
+      eventToAccelerator({ key: 'F5', code: 'F5', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false })
+    ).toBe('F5')
+
+    // Bare letters and modifier-only keys return null
+    expect(
+      eventToAccelerator({ key: 't', code: 'KeyT', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false })
+    ).toBeNull()
+    expect(
+      eventToAccelerator({ key: 'Meta', code: 'MetaLeft', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false })
+    ).toBeNull()
+  })
+
+  it('resolves defaults, custom overrides, explicit unbinding, and sanitizes stored maps', () => {
+    expect(resolveShortcut('newTrail')).toBe('CmdOrCtrl+T')
+    expect(resolveShortcut('newTrail', { newTrail: 'Alt+CmdOrCtrl+T' })).toBe('Alt+CmdOrCtrl+T')
+    expect(resolveShortcut('newTrail', { newTrail: '' })).toBe('')
+    expect(shortcutHint('newTrail', { newTrail: '' })).toBe('')
+    expect(shortcutHint('newTrail', { newTrail: 'Alt+CmdOrCtrl+T' })).toBe('⌥⌘T')
+
+    const clean = normalizeShortcuts({
+      newTrail: 'CmdOrCtrl+T', // redundant default -> dropped
+      toggleSidebar: 'cmd+b', // canonicalized
+      closeBranch: '', // explicitly unbound -> kept
+      reload: 'r', // invalid bare key -> dropped
+      unknownId: 'CmdOrCtrl+Z' // unknown -> dropped
+    })
+    expect(clean).toEqual({
+      toggleSidebar: 'CmdOrCtrl+B',
+      closeBranch: ''
+    })
+  })
+})

@@ -17,6 +17,7 @@ import {
 } from 'electron'
 import { join } from 'node:path'
 import { normalizeSettings, SEARCH_ENGINES, SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId, type Settings } from '../shared/settings'
+import { resolveShortcut, type ShortcutId } from '../shared/shortcuts'
 import type { AppInfo, CloseMode, ItemRef, PeekBackdrop, PlacePos, SettingsSection, Snapshot, Suggestions, UiCommand } from '../shared/types'
 import { searchSuggestions } from './suggest'
 import { resolveInput as resolveRaw, resolveMailto } from '../shared/url'
@@ -194,7 +195,8 @@ function snapshot(): Snapshot {
       reduceMotion: settings.reduceMotion,
       siteShortcuts: settings.siteShortcuts,
       shiftReturnEngine: settings.shiftReturnEngine,
-      returnTakesTopSuggestion: settings.returnTakesTopSuggestion
+      returnTakesTopSuggestion: settings.returnTakesTopSuggestion,
+      shortcuts: settings.shortcuts
     },
     peeking,
     downloadsOpen,
@@ -876,10 +878,17 @@ function saveSettings(patch: Partial<Settings>): Settings {
     }
   }
   if (!settings.showCmdHint) setCmdHeld(false)
+  if (patch.shortcuts !== undefined) buildMenu()
   evictWarm()
   adblock.setEnabled(settings.adBlock)
   changed()
   return settings
+}
+
+function setRecordingShortcut(on: boolean): void {
+  if (recordingShortcut === on) return
+  recordingShortcut = on
+  buildMenu()
 }
 
 function openSettings(section?: SettingsSection): void {
@@ -893,6 +902,7 @@ function openSettings(section?: SettingsSection): void {
 }
 
 function closeSettings(): void {
+  setRecordingShortcut(false)
   if (!settingsOpen) return
   settingsOpen = false
   win.contentView.removeChildView(settingsView)
@@ -1116,6 +1126,7 @@ const actions = {
   },
   openSettings,
   closeSettings,
+  setRecordingShortcut,
   getAppInfo(): AppInfo {
     return {
       version: app.getVersion(),
@@ -2192,8 +2203,15 @@ ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
 
 // ── menu ─────────────────────────────────────────────────────
 
+let recordingShortcut = false
+
 function buildMenu(): void {
   const page = () => (attached ? pages.get(attached)?.webContents : undefined)
+  const acc = (id: ShortcutId): string | undefined => {
+    if (recordingShortcut) return undefined
+    return resolveShortcut(id, settings.shortcuts) || undefined
+  }
+  const zoomInAcc = acc('zoomIn')
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
@@ -2201,7 +2219,7 @@ function buildMenu(): void {
         submenu: [
           { role: 'about' },
           { type: 'separator' },
-          { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => openSettings() },
+          { label: 'Settings…', accelerator: acc('settings'), click: () => openSettings() },
           { type: 'separator' },
           { role: 'services' },
           { type: 'separator' },
@@ -2215,17 +2233,17 @@ function buildMenu(): void {
       {
         label: 'File',
         submenu: [
-          { label: 'New Trail', accelerator: 'CmdOrCtrl+T', click: () => newTrail() },
-          { label: 'New Folder', accelerator: 'Shift+CmdOrCtrl+N', click: () => actions.createFolder() },
-          { label: 'New Space', accelerator: 'Alt+Shift+CmdOrCtrl+N', click: () => actions.createSection() },
+          { label: 'New Trail', accelerator: acc('newTrail'), click: () => newTrail() },
+          { label: 'New Folder', accelerator: acc('newFolder'), click: () => actions.createFolder() },
+          { label: 'New Space', accelerator: acc('newSpace'), click: () => actions.createSection() },
           {
             label: 'Search Trails…',
-            accelerator: 'CmdOrCtrl+K',
+            accelerator: acc('searchTrails'),
             click: () => (paletteOpen ? closePalette() : openPalette())
           },
           {
             label: 'Open Location…',
-            accelerator: 'CmdOrCtrl+L',
+            accelerator: acc('openLocation'),
             click: () => {
               const n = engine.currentNode
               if (n) command({ type: 'edit-node', nodeId: n.id })
@@ -2235,7 +2253,7 @@ function buildMenu(): void {
           { type: 'separator' },
           {
             label: 'Close Page',
-            accelerator: 'CmdOrCtrl+W',
+            accelerator: acc('closePage'),
             click: () => {
               const n = engine.currentNode
               if (n) actions.closeNode(n.id, settings.defaultCloseMode)
@@ -2244,13 +2262,13 @@ function buildMenu(): void {
           },
           {
             label: 'Close Branch',
-            accelerator: 'Alt+CmdOrCtrl+W',
+            accelerator: acc('closeBranch'),
             click: () => {
               const n = engine.currentNode
               if (n) actions.closeNode(n.id, 'branch')
             }
           },
-          { label: 'Reopen Closed', accelerator: 'Shift+CmdOrCtrl+T', click: actions.undoClose }
+          { label: 'Reopen Closed', accelerator: acc('reopenClosed'), click: actions.undoClose }
         ]
       },
       {
@@ -2265,27 +2283,29 @@ function buildMenu(): void {
           { role: 'pasteAndMatchStyle' },
           { role: 'selectAll' },
           { type: 'separator' },
-          { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: openFind },
-          { label: 'Find Next', accelerator: 'CmdOrCtrl+G', click: () => findStep(true) },
-          { label: 'Find Previous', accelerator: 'Shift+CmdOrCtrl+G', click: () => findStep(false) }
+          { label: 'Find…', accelerator: acc('find'), click: openFind },
+          { label: 'Find Next', accelerator: acc('findNext'), click: () => findStep(true) },
+          { label: 'Find Previous', accelerator: acc('findPrev'), click: () => findStep(false) }
         ]
       },
       {
         label: 'View',
         submenu: [
-          { label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+S', click: () => actions.toggleSidebar() },
-          { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: actions.reload },
-          { label: 'Downloads', accelerator: 'Alt+CmdOrCtrl+L', click: () => openDownloads() },
+          { label: 'Toggle Sidebar', accelerator: acc('toggleSidebar'), click: () => actions.toggleSidebar() },
+          { label: 'Reload', accelerator: acc('reload'), click: actions.reload },
+          { label: 'Downloads', accelerator: acc('downloads'), click: () => openDownloads() },
           { type: 'separator' },
-          { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(1) },
-          { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => zoom(1), visible: false },
-          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-1) },
-          { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => zoom(0) },
+          { label: 'Zoom In', accelerator: zoomInAcc, click: () => zoom(1) },
+          ...(zoomInAcc === 'CmdOrCtrl+Plus'
+            ? [{ label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => zoom(1), visible: false }]
+            : []),
+          { label: 'Zoom Out', accelerator: acc('zoomOut'), click: () => zoom(-1) },
+          { label: 'Actual Size', accelerator: acc('zoomReset'), click: () => zoom(0) },
           { type: 'separator' },
-          { label: 'Developer Tools', accelerator: 'Alt+CmdOrCtrl+I', click: () => page()?.toggleDevTools() },
+          { label: 'Developer Tools', accelerator: acc('devTools'), click: () => page()?.toggleDevTools() },
           {
             label: 'Sidebar Developer Tools',
-            accelerator: 'Alt+Shift+CmdOrCtrl+I',
+            accelerator: acc('sidebarDevTools'),
             click: () => sidebar.webContents.openDevTools({ mode: 'detach' })
           }
         ]
@@ -2293,11 +2313,11 @@ function buildMenu(): void {
       {
         label: 'Profiles',
         submenu: [
-          { label: 'New Profile', accelerator: 'Ctrl+CmdOrCtrl+N', click: () => actions.createSpace() },
+          { label: 'New Profile', accelerator: acc('newProfile'), click: () => actions.createSpace() },
           { type: 'separator' },
           ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
             label: `Profile ${n}`,
-            accelerator: `Ctrl+${n}`,
+            accelerator: recordingShortcut ? undefined : `Ctrl+${n}`,
             click: () => {
               const s = engine.orderedSpaces()[n - 1]
               if (s) actions.switchSpace(s.id)
@@ -2308,8 +2328,8 @@ function buildMenu(): void {
       {
         label: 'Go',
         submenu: [
-          { label: 'Back', accelerator: 'CmdOrCtrl+[', click: actions.back },
-          { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: actions.forward }
+          { label: 'Back', accelerator: acc('back'), click: actions.back },
+          { label: 'Forward', accelerator: acc('forward'), click: actions.forward }
         ]
       },
       { role: 'windowMenu' }
@@ -2420,7 +2440,10 @@ app.whenReady().then(() => {
   })
   win.on('leave-full-screen', () => (lastFullscreenEsc = 0))
   // A ⌘ let go of elsewhere never comes back up here.
-  win.on('blur', () => setCmdHeld(false))
+  win.on('blur', () => {
+    setCmdHeld(false)
+    setRecordingShortcut(false)
+  })
   win.contentView.addChildView(sidebar)
 
   loadUi(sidebar)
@@ -2430,6 +2453,7 @@ app.whenReady().then(() => {
   palette.webContents.on('blur', closePalette)
   findBar = overlayView('find')
   settingsView = overlayView('settings')
+  settingsView.webContents.on('blur', () => setRecordingShortcut(false))
   downloadsView = overlayView('downloads')
   downloadsView.setBorderRadius(pageRadius())
   tipView = overlayView('tip')

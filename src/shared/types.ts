@@ -26,7 +26,7 @@ export interface Section {
   id: string
   spaceId: string
   name: string
-  /** Empty = default archive icon; 'icon:<id>' = built-in icon; otherwise an emoji string. */
+  /** Empty = default stack icon; 'icon:<id>' = built-in icon; otherwise an emoji string. */
   icon: string
   collapsed: boolean
   /** Position among top-level items in the profile, lowest first. */
@@ -201,6 +201,7 @@ export interface Snapshot {
     | 'siteShortcuts'
     | 'shiftReturnEngine'
     | 'returnTakesTopSuggestion'
+    | 'shortcuts'
   >
   /** Sidebar is hidden but shown floating because the pointer is at the edge. */
   peeking: boolean
@@ -337,6 +338,8 @@ export interface CooperApi {
   chooseDownloadsDir(): Promise<Settings>
   openSettings(section?: SettingsSection): Promise<void>
   closeSettings(): Promise<void>
+  /** Suspends custom app menu accelerators while recording a new keyboard shortcut. */
+  setRecordingShortcut(recording: boolean): Promise<void>
   getAppInfo(): Promise<AppInfo>
   setDefaultBrowser(): Promise<boolean>
   clearBrowsingData(kind: 'cache' | 'site-data'): Promise<void>

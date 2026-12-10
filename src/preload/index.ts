@@ -75,6 +75,7 @@ const api: CooperApi = {
   chooseDownloadsDir: call('chooseDownloadsDir') as CooperApi['chooseDownloadsDir'],
   openSettings: call('openSettings'),
   closeSettings: call('closeSettings'),
+  setRecordingShortcut: call('setRecordingShortcut'),
   getAppInfo: call('getAppInfo') as CooperApi['getAppInfo'],
   setDefaultBrowser: call('setDefaultBrowser') as CooperApi['setDefaultBrowser'],
   clearBrowsingData: call('clearBrowsingData'),

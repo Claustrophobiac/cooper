@@ -8,6 +8,7 @@ import {
   IconPlus,
   IconReload,
   IconSearch,
+  IconStackPlus,
   IconVolume,
   IconVolumeOff,
   IconWorld,
@@ -18,6 +19,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { Folder, PeekBackdrop, SearchHit, Section, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
 import { dateBucket } from '../../shared/dates'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
+import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
 import { SectionIconButton } from './SectionIconPicker'
@@ -415,7 +417,13 @@ export function App() {
             alignment="bottom right"
             partition={actionPartition}
           />
-          <IconButton label="Toggle sidebar (⌘S)" onClick={() => api.toggleSidebar()}>
+          <IconButton
+            label={(() => {
+              const k = shortcutHint('toggleSidebar', s.prefs.shortcuts)
+              return k ? `Toggle sidebar (${k})` : 'Toggle sidebar'
+            })()}
+            onClick={() => api.toggleSidebar()}
+          >
             <SidebarIcon />
           </IconButton>
         </header>
@@ -534,7 +542,14 @@ export function App() {
                 {!s.trails.some((t) => t.nodes.length === 0) && (
                   <div className="new-trail-dock">
                     <div className="new-trail-band">
-                      <button className="row new-trail-btn" title="New trail (⌘T)" onClick={() => api.newTrail()}>
+                      <button
+                        className="row new-trail-btn"
+                        title={(() => {
+                          const k = shortcutHint('newTrail', s.prefs.shortcuts)
+                          return k ? `New trail (${k})` : 'New trail'
+                        })()}
+                        onClick={() => api.newTrail()}
+                      >
                         <span className="chevron" aria-hidden>
                           <span className="dot" />
                         </span>
@@ -560,8 +575,14 @@ export function App() {
             alwaysShow={s.prefs.alwaysShowDownloadsButton}
             clickMode={s.prefs.downloadsClickMode}
           />
-          <IconButton label="New space (⌥⇧⌘N)" onClick={() => api.createSection()}>
-            <NewSpaceIcon />
+          <IconButton
+            label={(() => {
+              const k = shortcutHint('newSpace', s.prefs.shortcuts)
+              return k ? `New space (${k})` : 'New space'
+            })()}
+            onClick={() => api.createSection()}
+          >
+            <IconStackPlus size={16} stroke={1.75} aria-hidden />
           </IconButton>
         </footer>
 
@@ -1884,30 +1905,6 @@ function SearchIcon() {
 
 function SidebarIcon() {
   return <IconLayoutSidebar size={16} stroke={1.75} aria-hidden />
-}
-
-/** Archive box (Space's default icon) with a Tabler-matched bottom-right +. */
-function NewSpaceIcon() {
-  return (
-    <svg
-      width={16}
-      height={16}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M3 6a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2" />
-      <path d="M5 8v10a2 2 0 0 0 2 2h5.5" />
-      <path d="M19 8v4.5" />
-      <path d="M10 12h4" />
-      <path d="M16 19h6" />
-      <path d="M19 16v6" />
-    </svg>
-  )
 }
 
 /**

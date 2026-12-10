@@ -1,3 +1,5 @@
+import { normalizeShortcuts, type ShortcutOverrides } from './shortcuts'
+
 export const SEARCH_ENGINES = {
   google: { name: 'Google', url: 'https://www.google.com/search?q=' },
   duckduckgo: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
@@ -131,6 +133,8 @@ export interface Settings {
   defaultZoom: number
   /** Zoom level per hostname (Chromium zoom levels; 0 = 100%). */
   zoom: Record<string, number>
+  /** Custom keyboard shortcut overrides (Electron accelerators; `''` = disabled). */
+  shortcuts: ShortcutOverrides
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -177,7 +181,8 @@ export const DEFAULT_SETTINGS: Settings = {
   swipeNavigation: true,
   swipeSpaces: true,
   defaultZoom: 100,
-  zoom: {}
+  zoom: {},
+  shortcuts: {}
 }
 
 export const SIDEBAR_MIN = 220
@@ -230,5 +235,6 @@ export function normalizeSettings(raw: unknown): Settings {
   if (typeof s.defaultZoom !== 'number' || !Number.isFinite(s.defaultZoom)) s.defaultZoom = 100
   s.defaultZoom = Math.min(200, Math.max(50, Math.round(s.defaultZoom)))
   if (!s.zoom || typeof s.zoom !== 'object') s.zoom = {}
+  s.shortcuts = normalizeShortcuts(r.shortcuts)
   return s
 }

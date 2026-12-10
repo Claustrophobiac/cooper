@@ -8,6 +8,7 @@ import {
   IconMinus,
   IconPlus,
   IconPuzzle,
+  IconRotateClockwise,
   IconSearch,
   IconSettings,
   IconTrash,
@@ -36,6 +37,17 @@ import {
   type ThemeMode,
   type TrailIconMode
 } from '../../shared/settings'
+import {
+  eventToAccelerator,
+  formatAccelerator,
+  formatHeldModifiers,
+  resolveShortcut,
+  SHORTCUT_BY_ID,
+  SHORTCUT_DEFS,
+  SHORTCUT_GROUPS_META,
+  type ShortcutId,
+  type ShortcutOverrides
+} from '../../shared/shortcuts'
 import { SPACE_HUES, type AppInfo, type ExtensionInfo, type SettingsSection, type Space } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
 
@@ -61,42 +73,6 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'extensions', label: 'Extensions', icon: IconPuzzle },
   { id: 'shortcuts', label: 'Keyboard & Mouse', icon: IconKeyboard },
   { id: 'about', label: 'About', icon: IconInfoCircle, divide: true }
-]
-
-const SHORTCUT_GROUPS: { title: string; items: { label: string; keys: string }[] }[] = [
-  {
-    title: 'Trails & folders',
-    items: [
-      { label: 'New trail', keys: '⌘T' },
-      { label: 'New folder', keys: '⇧⌘N' },
-      { label: 'Search trails', keys: '⌘K' },
-      { label: 'Edit address in place', keys: '⌘L' },
-      { label: 'Close page', keys: '⌘W' },
-      { label: 'Close branch', keys: '⌥⌘W' },
-      { label: 'Reopen closed page or trail', keys: '⇧⌘T' }
-    ]
-  },
-  {
-    title: 'Navigation',
-    items: [
-      { label: 'Back', keys: '⌘[' },
-      { label: 'Forward', keys: '⌘]' },
-      { label: 'Reload page', keys: '⌘R' },
-      { label: 'Find in page', keys: '⌘F' },
-      { label: 'Find next / previous', keys: '⌘G / ⇧⌘G' }
-    ]
-  },
-  {
-    title: 'View & profiles',
-    items: [
-      { label: 'Toggle sidebar', keys: '⌘S' },
-      { label: 'Zoom in / out / reset', keys: '⌘+ / ⌘- / ⌘0' },
-      { label: 'Downloads', keys: '⌥⌘L' },
-      { label: 'Settings', keys: '⌘,' },
-      { label: 'Switch profile', keys: '⌃1–9' },
-      { label: 'New profile', keys: '⌃⌘N' }
-    ]
-  }
 ]
 
 /**
@@ -132,6 +108,9 @@ export function SettingsView() {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [page, setPage] = useState<Page>('general')
   const [q, setQ] = useState('')
+  const [recordingId, setRecordingId] = useState<ShortcutId | null>(null)
+  const [heldMods, setHeldMods] = useState('')
+  const [shortcutNotice, setShortcutNotice] = useState<{ id: ShortcutId; text: string } | null>(null)
 
   useEffect(
     () =>
@@ -161,16 +140,100 @@ export function SettingsView() {
   const update = async (patch: Partial<Settings>) => setS(await api.updateSettings(patch))
   const saveHosts = () => update({ signInHosts: hosts.split(/[\s,]+/).filter(Boolean) })
   const close = () => {
+    setRecordingId(null)
     void saveHosts()
     setOpen(false)
     void api.closeSettings()
   }
 
+  const applyShortcut = (id: ShortcutId, accel: string) => {
+    if (!s) return
+    const next: ShortcutOverrides = { ...s.shortcuts }
+    let conflictLabel: string | null = null
+    if (accel) {
+      for (const def of SHORTCUT_DEFS) {
+        if (def.id === id) continue
+        if (resolveShortcut(def.id, next) === accel) {
+          next[def.id] = ''
+          conflictLabel = def.label
+        }
+      }
+    }
+    if (accel === SHORTCUT_BY_ID[id].defaultAccelerator) delete next[id]
+    else next[id] = accel
+    void update({ shortcuts: next })
+    if (conflictLabel) setShortcutNotice({ id, text: `Moved from “${conflictLabel}”` })
+    else setShortcutNotice(null)
+  }
+
+  const resetShortcut = (id: ShortcutId) => {
+    if (!s) return
+    const defAccel = SHORTCUT_BY_ID[id].defaultAccelerator
+    applyShortcut(id, defAccel)
+  }
+
+  useEffect(() => {
+    if (!shortcutNotice) return
+    const t = setTimeout(() => setShortcutNotice(null), 3500)
+    return () => clearTimeout(t)
+  }, [shortcutNotice])
+
+  // Suspend Cooper's custom menu accelerators while recording so any existing combo can be captured.
+  useEffect(() => {
+    void api.setRecordingShortcut(open && recordingId !== null)
+    if (!recordingId) setHeldMods('')
+  }, [open, recordingId])
+
+  useEffect(() => {
+    if (!open || !recordingId) return
+    const stop = () => setRecordingId(null)
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        stop()
+        return
+      }
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        applyShortcut(recordingId, '')
+        stop()
+        return
+      }
+      if (e.key === 'Meta' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Shift' || e.key === 'CapsLock') {
+        setHeldMods(formatHeldModifiers(e))
+        return
+      }
+      const accel = eventToAccelerator(e)
+      if (!accel) {
+        setShortcutNotice({ id: recordingId, text: 'Include ⌘, ⌥, or ⌃ (or use F1–F24)' })
+        return
+      }
+      applyShortcut(recordingId, accel)
+      stop()
+    }
+    const onKeyUp = (e: KeyboardEvent) => setHeldMods(formatHeldModifiers(e))
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('.shortcut-kbd-btn[data-recording]')) return
+      stop()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keyup', onKeyUp, true)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('blur', stop)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keyup', onKeyUp, true)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('blur', stop)
+    }
+  })
+
   useEffect(() => {
     if (!open) return
-    // Esc clears a search first, then closes.
+    // Esc clears a search first, then closes (ignored while recording a shortcut).
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (recordingId || e.key !== 'Escape') return
       if (q) setQ('')
       else close()
     }
@@ -823,15 +886,82 @@ export function SettingsView() {
                     <Toggle checked={s.swipeSpaces} onChange={(v) => update({ swipeSpaces: v })} />
                   </Row>
                 </Group>
-                {SHORTCUT_GROUPS.map((g) => (
-                  <Group key={g.title} title={g.title} keywords="shortcut hotkey keybinding">
-                    {g.items.map((it) => (
-                      <Row key={it.label} label={it.label}>
-                        <kbd className="settings-kbd">{it.keys}</kbd>
-                      </Row>
-                    ))}
-                  </Group>
-                ))}
+                {SHORTCUT_GROUPS_META.map((g, gi) => {
+                  const defs = SHORTCUT_DEFS.filter((d) => d.group === g.id)
+                  const isLast = gi === SHORTCUT_GROUPS_META.length - 1
+                  const customCount = Object.keys(s.shortcuts).length
+                  return (
+                    <Group
+                      key={g.id}
+                      title={g.title}
+                      keywords="shortcut hotkey keybinding edit customize"
+                      hint={
+                        gi === 0
+                          ? 'Click any shortcut to record a new key combination. Press Backspace to clear, or Escape to cancel.'
+                          : undefined
+                      }
+                    >
+                      {defs.map((def) => {
+                        const effective = resolveShortcut(def.id, s.shortcuts)
+                        const isCustom = def.id in s.shortcuts
+                        const isRec = recordingId === def.id
+                        const notice = shortcutNotice?.id === def.id ? shortcutNotice.text : undefined
+                        return (
+                          <Row
+                            key={def.id}
+                            label={def.label}
+                            hint={notice}
+                          >
+                            <div className="shortcut-controls">
+                              {isCustom && !isRec && (
+                                <button
+                                  className="icon-btn shortcut-reset-btn"
+                                  aria-label={`Reset ${def.label} shortcut to default`}
+                                  title={`Reset to default (${formatAccelerator(def.defaultAccelerator)})`}
+                                  onClick={() => resetShortcut(def.id)}
+                                >
+                                  <IconRotateClockwise size={13} stroke={1.75} aria-hidden />
+                                </button>
+                              )}
+                              <button
+                                className="settings-kbd shortcut-kbd-btn"
+                                data-recording={isRec || undefined}
+                                data-custom={isCustom || undefined}
+                                data-empty={!effective || undefined}
+                                title={isRec ? 'Press keys…' : 'Click to edit shortcut'}
+                                onClick={() => setRecordingId(isRec ? null : def.id)}
+                              >
+                                {isRec ? (heldMods ? `${heldMods}…` : 'Press keys…') : formatAccelerator(effective)}
+                              </button>
+                            </div>
+                          </Row>
+                        )
+                      })}
+                      {isLast && (
+                        <Row label="Switch profile" detail="Fixed to Control + number">
+                          <kbd className="settings-kbd">⌃1–9</kbd>
+                        </Row>
+                      )}
+                      {isLast && customCount > 0 && (
+                        <Row
+                          label="Reset keyboard shortcuts"
+                          detail={`${customCount} custom ${customCount === 1 ? 'shortcut' : 'shortcuts'}`}
+                        >
+                          <button
+                            className="settings-btn"
+                            onClick={() => {
+                              setRecordingId(null)
+                              setShortcutNotice(null)
+                              void update({ shortcuts: {} })
+                            }}
+                          >
+                            Reset all
+                          </button>
+                        </Row>
+                      )}
+                    </Group>
+                  )
+                })}
               </SettingsPage>
             )}
 

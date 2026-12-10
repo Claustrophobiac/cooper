@@ -1,5 +1,4 @@
 import {
-  IconArchive,
   IconBolt,
   IconBook,
   IconBookmark,
@@ -10,6 +9,7 @@ import {
   IconHome,
   IconPalette,
   IconSparkles,
+  IconStack,
   IconStar
 } from '@tabler/icons-react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -20,7 +20,7 @@ const api = window.cooper
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
 const ICONS = [
-  { id: '', label: 'Archive', Icon: IconArchive },
+  { id: '', label: 'Stack', Icon: IconStack },
   { id: 'icon:home', label: 'Home', Icon: IconHome },
   { id: 'icon:briefcase', label: 'Work', Icon: IconBriefcase },
   { id: 'icon:code', label: 'Code', Icon: IconCode },
@@ -42,7 +42,8 @@ const EMOJIS = [
 ]
 
 export function SectionGlyph({ icon }: { icon: string }) {
-  if (!icon || icon === 'icon:archive') return <IconArchive size={15} stroke={1.75} aria-hidden />
+  // 'icon:archive' is the old default; it shows as the stack now too.
+  if (!icon || icon === 'icon:archive') return <IconStack size={15} stroke={1.75} aria-hidden />
   const builtIn = ICONS.find((x) => x.id === icon)
   if (builtIn) {
     const Glyph = builtIn.Icon
@@ -56,7 +57,7 @@ export function SectionGlyph({ icon }: { icon: string }) {
 }
 
 /**
- * Clickable Space icon (Archive by default): opens a raised borderless popover
+ * Clickable Space icon (a stack by default): opens a raised borderless popover
  * to pick a built-in icon or any emoji, rendered in a portal so it never clips.
  */
 export function SectionIconButton({
