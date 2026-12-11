@@ -255,6 +255,11 @@ ${runBody}
   console.log(`Created ${appDir}`)
 }
 
+if (process.platform !== 'darwin') {
+  console.error('`npm run launcher` builds macOS .app bundles only. On Windows, run `npm start` or `npm run dev`.')
+  process.exit(1)
+}
+
 mkdirSync(DIST_DIR, { recursive: true })
 buildLauncherApp({ name: 'Cooper', bundleId: 'com.cooper.browser.launcher', mode: 'build' })
 buildLauncherApp({ name: 'Cooper Dev', bundleId: 'com.cooper.browser.devlauncher', mode: 'dev' })

@@ -1,5 +1,6 @@
 import { IconChevronDown, IconChevronUp, IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
+import { hasPrimaryMod, isMac } from '../../shared/platform'
 import type { FindResult } from '../../shared/types'
 
 const api = window.cooper
@@ -49,7 +50,7 @@ export function FindBar() {
             step(!e.shiftKey)
           }
           if (e.key === 'Escape') void api.closeFind()
-          if (e.key === 'g' && e.metaKey) {
+          if (e.key.toLowerCase() === 'g' && hasPrimaryMod(e)) {
             e.preventDefault()
             step(!e.shiftKey)
           }
@@ -58,10 +59,20 @@ export function FindBar() {
       <span className="findbar-count" aria-live="polite">
         {text && result ? (result.total ? `${result.active} of ${result.total}` : 'No matches') : ''}
       </span>
-      <button className="icon-btn" aria-label="Previous match (⇧↵)" title="Previous  ⇧↵" onClick={() => step(false)}>
+      <button
+        className="icon-btn"
+        aria-label={`Previous match (${isMac() ? '⇧↵' : 'Shift+Enter'})`}
+        title={`Previous  ${isMac() ? '⇧↵' : 'Shift+Enter'}`}
+        onClick={() => step(false)}
+      >
         <Chevron up />
       </button>
-      <button className="icon-btn" aria-label="Next match (↵)" title="Next  ↵" onClick={() => step(true)}>
+      <button
+        className="icon-btn"
+        aria-label={`Next match (${isMac() ? '↵' : 'Enter'})`}
+        title={`Next  ${isMac() ? '↵' : 'Enter'}`}
+        onClick={() => step(true)}
+      >
         <Chevron />
       </button>
       <button className="icon-btn" aria-label="Close (esc)" title="Close  esc" onClick={() => api.closeFind()}>

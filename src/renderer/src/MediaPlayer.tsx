@@ -12,6 +12,7 @@ import {
 } from '@tabler/icons-react'
 import { AnimatePresence, m } from 'motion/react'
 import { memo, useEffect, useState } from 'react'
+import { shortcutHint } from '../../shared/shortcuts'
 import type { MediaSessionInfo } from '../../shared/types'
 
 const api = window.cooper
@@ -225,7 +226,9 @@ const MediaRow = memo(function MediaRow({ session, hidden }: { session: MediaSes
             className="media-btn"
             data-active={session.floating || undefined}
             aria-label={session.floating ? 'Return floating video to tab' : 'Float video'}
-            title={session.floating ? 'Back to tab' : 'Float video (⇧⌘P)'}
+            title={
+              session.floating ? 'Back to tab' : `Float video (${shortcutHint('toggleFloatingVideo')})`
+            }
             onClick={control('float')}
           >
             {session.floating ? (

@@ -10,6 +10,7 @@ import {
 } from '@tabler/icons-react'
 import { LazyMotion, domAnimation, m } from 'motion/react'
 import { useEffect, useState } from 'react'
+import { modCombo } from '../../shared/platform'
 import type { LinkPeekState } from '../../shared/types'
 import { siteLabel } from '../../shared/url'
 import { paintRoot } from './tint'
@@ -160,7 +161,7 @@ export function LinkPeek() {
           </button>
           <button
             className="link-peek-pill link-peek-expand"
-            title="Expand into current trail (⌘O)"
+            title={`Expand into current trail (${modCombo('O')})`}
             onClick={(e) => void api.expandLinkPeek(e.altKey)}
           >
             <IconArrowsMaximize size={13} stroke={2} aria-hidden />

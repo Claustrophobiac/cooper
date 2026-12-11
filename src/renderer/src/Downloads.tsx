@@ -9,6 +9,7 @@ import {
 } from '@tabler/icons-react'
 import { AnimatePresence, m } from 'motion/react'
 import { memo, useEffect, useRef, useState } from 'react'
+import { altClickLabel, fileManagerName } from '../../shared/platform'
 import type { DownloadsClickMode } from '../../shared/settings'
 import type { DownloadInfo } from '../../shared/types'
 
@@ -200,7 +201,10 @@ export const DownloadsButton = memo(function DownloadsButton({
             <div className="downloads-list">
               {items.slice(0, RECENT).map((d) => {
                 const Glyph = d.state === 'completed' ? IconFileCheckFilled : d.state === 'progressing' ? IconFileDownloadFilled : IconFileXFilled
-                const hint = d.state === 'completed' ? 'Click to open · ⌥-click to show in Finder' : d.url
+                const hint =
+                  d.state === 'completed'
+                    ? `Click to open · ${altClickLabel()} to show in ${fileManagerName()}`
+                    : d.url
                 return (
                   <div
                     key={d.id}

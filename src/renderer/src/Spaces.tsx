@@ -1,6 +1,8 @@
 import { IconCheck, IconChevronDown, IconLockFilled, IconPlus, IconSettingsFilled } from '@tabler/icons-react'
 import { AnimatePresence, m } from 'motion/react'
 import { memo, useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react'
+import { isMac } from '../../shared/platform'
+import { shortcutHint } from '../../shared/shortcuts'
 import type { Space } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
 
@@ -206,7 +208,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
                       {sp.id === activeId ? (
                         <IconCheck size={14} stroke={2} aria-hidden />
                       ) : (
-                        i < 9 && <kbd>⌃{i + 1}</kbd>
+                        i < 9 && <kbd>{isMac() ? `⌃${i + 1}` : `Ctrl+${i + 1}`}</kbd>
                       )}
                     </span>
                   </button>
@@ -224,7 +226,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
                 </span>
                 <span className="space-option-name">New profile</span>
                 <span className="space-option-trail">
-                  <kbd>⌃⌘N</kbd>
+                  <kbd>{shortcutHint('newProfile')}</kbd>
                 </span>
               </button>
               <button

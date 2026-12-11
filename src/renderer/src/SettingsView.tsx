@@ -56,11 +56,23 @@ import {
   type TrailIconMode
 } from '../../shared/settings'
 import {
+  altClickLabel,
+  deviceNoun,
+  isMac,
+  isWin,
+  keychainName,
+  modClickLabel,
+  modCombo,
+  primaryModLabel,
+  systemName
+} from '../../shared/platform'
+import {
+  defaultAcceleratorFor,
   eventToAccelerator,
   formatAccelerator,
   formatHeldModifiers,
   resolveShortcut,
-  SHORTCUT_BY_ID,
+  shortcutHint,
   SHORTCUT_DEFS,
   SHORTCUT_GROUPS_META,
   type ShortcutId,
@@ -311,7 +323,7 @@ export function SettingsView() {
         }
       }
     }
-    if (accel === SHORTCUT_BY_ID[id].defaultAccelerator) delete next[id]
+    if (accel === defaultAcceleratorFor(id)) delete next[id]
     else next[id] = accel
     void update({ shortcuts: next })
     if (conflictLabel) setShortcutNotice({ id, text: `Moved from “${conflictLabel}”` })
@@ -320,7 +332,7 @@ export function SettingsView() {
 
   const resetShortcut = (id: ShortcutId) => {
     if (!s) return
-    const defAccel = SHORTCUT_BY_ID[id].defaultAccelerator
+    const defAccel = defaultAcceleratorFor(id)
     applyShortcut(id, defAccel)
   }
 
@@ -366,7 +378,10 @@ export function SettingsView() {
       }
       const accel = eventToAccelerator(e)
       if (!accel) {
-        setShortcutNotice({ id: recordingId, text: 'Include ⌘, ⌥, or ⌃ (or use F1–F24)' })
+        setShortcutNotice({
+          id: recordingId,
+          text: isMac() ? 'Include ⌘, ⌥, or ⌃ (or use F1–F24)' : 'Include Ctrl or Alt (or use F1–F24)'
+        })
         return
       }
       applyShortcutRef.current(recordingId, accel)
@@ -585,7 +600,7 @@ export function SettingsView() {
                 >
                   <Row
                     label="Confirm before quitting"
-                    hint="Ask before ⌘Q or Quit Cooper closes the browser."
+                    hint={`Ask before ${isMac() ? '⌘Q or ' : ''}Quit Cooper closes the browser.`}
                   >
                     <Toggle checked={s.confirmQuit} onChange={(v) => update({ confirmQuit: v })} />
                   </Row>
@@ -631,7 +646,7 @@ export function SettingsView() {
                 <Group title="Light and dark" keywords="theme dark light auto system color mode">
                   <VisualRow
                     label="Appearance"
-                    hint="Light, dark, or whatever the Mac is doing. Pages follow it too."
+                    hint={`Light, dark, or whatever ${isMac() ? 'the Mac' : systemName()} is doing. Pages follow it too.`}
                   >
                     <div className="visual-choices" role="radiogroup" aria-label="Appearance">
                       {(
@@ -815,7 +830,7 @@ export function SettingsView() {
                       ))}
                     </div>
                   </Row>
-                  <Row label="⌘-click a link" hint="Also applies to middle-clicking links on a page.">
+                  <Row label={`${modClickLabel()} a link`} hint="Also applies to middle-clicking links on a page.">
                     <select
                       value={s.cmdClickLink}
                       onChange={(e) => update({ cmdClickLink: e.target.value as CmdClickLinkMode })}
@@ -838,7 +853,7 @@ export function SettingsView() {
                     </select>
                   </Row>
                   <Row
-                    label="⌘T inside a folder"
+                    label={`${modCombo('T')} inside a folder`}
                     hint="When you’re viewing a trail inside a folder, start new trails in that same folder."
                   >
                     <Toggle
@@ -851,7 +866,7 @@ export function SettingsView() {
                 <Group title="Closing & clicks" keywords="close branch promote child middle click unload sidebar">
                   <Row
                     label="Closing a page with children"
-                    hint="Applies to ⌘W and clicking ×. ⌥-click always does the opposite."
+                    hint={`Applies to ${modCombo('W')} and clicking ×. ${altClickLabel()} always does the opposite.`}
                   >
                     <select
                       value={s.defaultCloseMode}
@@ -945,7 +960,7 @@ export function SettingsView() {
                 <Group title="Links" keywords="external mail slack profile branch command hint shift peek preview">
                   <Row
                     label="Shift-click links to peek"
-                    hint="Opens a floating preview over the current page without leaving your trail. Press Esc to dismiss or ⌘O to expand."
+                    hint={`Opens a floating preview over the current page without leaving your trail. Press Esc to dismiss or ${modCombo('O')} to expand.`}
                   >
                     <Toggle checked={s.shiftClickPeek} onChange={(v) => update({ shiftClickPeek: v })} />
                   </Row>
@@ -966,8 +981,8 @@ export function SettingsView() {
                     </select>
                   </Row>
                   <Row
-                    label="Show branch hint when holding ⌘"
-                    hint="Marks the current row and cursor when holding ⌘ over a link."
+                    label={`Show branch hint when holding ${primaryModLabel()}`}
+                    hint={`Marks the current row and cursor when holding ${primaryModLabel()} over a link.`}
                   >
                     <Toggle checked={s.showCmdHint} onChange={(v) => update({ showCmdHint: v })} />
                   </Row>
@@ -976,7 +991,7 @@ export function SettingsView() {
                 <Group title="Pages" keywords="zoom scale font scroll position sso login auth hosts detour floating video pip picture in picture">
                   <Row
                     label="Page zoom"
-                    hint="Where every site starts. ⌘+ and ⌘- are kept per site."
+                    hint={`Where every site starts. ${modCombo('+')} and ${modCombo('-')} are kept per site.`}
                   >
                     <ZoomStepper value={s.defaultZoom} onChange={(defaultZoom) => update({ defaultZoom })} />
                   </Row>
@@ -1054,7 +1069,7 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Floating video when leaving a tab"
-                    hint="Leave a tab playing video or switch apps and it follows in a small always-on-top window. Press ⇧⌘P anytime to float or return it."
+                    hint={`Leave a tab playing video or switch apps and it follows in a small always-on-top window. Press ${shortcutHint('toggleFloatingVideo', s.shortcuts) || formatAccelerator(defaultAcceleratorFor('toggleFloatingVideo'))} anytime to float or return it.`}
                   >
                     <Toggle checked={s.floatingVideo} onChange={(v) => update({ floatingVideo: v })} />
                   </Row>
@@ -1091,7 +1106,7 @@ export function SettingsView() {
                 >
                   <Row
                     label="New trails stay in the active space"
-                    hint="Pressing ⌘T while viewing a page inside a space opens the new trail in that space."
+                    hint={`Pressing ${modCombo('T')} while viewing a page inside a space opens the new trail in that space.`}
                   >
                     <Toggle
                       checked={s.newTrailInActiveSpace}
@@ -1334,7 +1349,7 @@ export function SettingsView() {
                                 <button
                                   className="icon-btn shortcut-reset-btn"
                                   aria-label={`Reset ${def.label} shortcut to default`}
-                                  title={`Reset to default (${formatAccelerator(def.defaultAccelerator)})`}
+                                  title={`Reset to default (${formatAccelerator(defaultAcceleratorFor(def.id))})`}
                                   onClick={() => resetShortcut(def.id)}
                                 >
                                   <IconRotateClockwise size={13} stroke={1.75} aria-hidden />
@@ -1356,7 +1371,7 @@ export function SettingsView() {
                       })}
                       {isLast && (
                         <Row label="Switch profile" detail="Fixed to Control + number">
-                          <kbd className="settings-kbd">⌃1–9</kbd>
+                          <kbd className="settings-kbd">{isMac() ? '⌃1–9' : 'Ctrl+1–9'}</kbd>
                         </Row>
                       )}
                       {isLast && customCount > 0 && (
@@ -1402,7 +1417,10 @@ export function SettingsView() {
                       detail={`${info.counts.spaces} ${info.counts.spaces === 1 ? 'profile' : 'profiles'} · ${info.counts.sections} ${info.counts.sections === 1 ? 'space' : 'spaces'} · ${info.counts.folders} ${info.counts.folders === 1 ? 'folder' : 'folders'} · ${info.counts.trails} ${info.counts.trails === 1 ? 'trail' : 'trails'} · ${info.counts.nodes} ${info.counts.nodes === 1 ? 'page' : 'pages'}`}
                     />
                   )}
-                  <Row label="Local data folder" hint="Trails, folders, settings and extensions are stored locally on this Mac.">
+                  <Row
+                    label="Local data folder"
+                    hint={`Trails, folders, settings and extensions are stored locally on this ${deviceNoun()}.`}
+                  >
                     <button className="settings-btn" onClick={() => api.openDataFolder()}>
                       Open folder
                     </button>
@@ -2756,7 +2774,7 @@ function ProxyRow({
 
   const hint =
     draft.mode === 'system'
-      ? 'Off: Cooper follows your Mac’s own network settings.'
+      ? `Off: Cooper follows ${isMac() ? 'your Mac’s' : `${systemName()}’s`} own network settings.`
       : draft.mode === 'direct'
         ? 'Direct: connects without using any system proxy.'
         : draft.mode === 'manual'
@@ -2779,7 +2797,7 @@ function ProxyRow({
             if (mode === 'system' || mode === 'direct') void commit(next)
           }}
         >
-          <option value="system">Off, or the Mac’s own</option>
+          <option value="system">Off, or {isMac() ? 'the Mac’s' : `${systemName()}’s`} own</option>
           <option value="direct">Direct (no proxy)</option>
           <option value="manual">Manual proxy…</option>
           <option value="pac">Auto-config URL (PAC)…</option>
@@ -2938,7 +2956,7 @@ function PasswordsSection({
           hint={
             usingExtension
               ? 'Cooper’s built-in save and autofill popups are paused so your extension handles sign-ins cleanly.'
-              : 'Cooper saves and fills passwords using your Mac’s Keychain.'
+              : `Cooper saves and fills passwords using ${keychainName()}.`
           }
         >
           <div className="settings-segmented" role="radiogroup" aria-label="Manage passwords with">
@@ -3032,20 +3050,22 @@ function PasswordsSection({
                 onChange={(v) => void onUpdate({ autofillPasswords: v })}
               />
             </Row>
-            <Row
-              label="Ask for Touch ID before filling"
-              hint={
-                touchIdAvailable
-                  ? 'Requires Touch ID before a saved password goes into a page.'
-                  : 'Touch ID isn’t available on this Mac.'
-              }
-            >
-              <Toggle
-                checked={touchIdAvailable && s.requireTouchIdToFill}
-                disabled={!touchIdAvailable}
-                onChange={(v) => void onUpdate({ requireTouchIdToFill: v })}
-              />
-            </Row>
+            {isMac() && (
+              <Row
+                label="Ask for Touch ID before filling"
+                hint={
+                  touchIdAvailable
+                    ? 'Requires Touch ID before a saved password goes into a page.'
+                    : 'Touch ID isn’t available on this Mac.'
+                }
+              >
+                <Toggle
+                  checked={touchIdAvailable && s.requireTouchIdToFill}
+                  disabled={!touchIdAvailable}
+                  onChange={(v) => void onUpdate({ requireTouchIdToFill: v })}
+                />
+              </Row>
+            )}
             <Row
               label="Clear copied passwords automatically"
               hint="Erases a password from your clipboard 30 seconds after you copy it."
@@ -3058,7 +3078,7 @@ function PasswordsSection({
         </Reveal>
         <Row
           label="Offer passkeys"
-          hint="Sign in with Touch ID or security keys on sites that support passkeys."
+          hint={`Sign in with ${isMac() ? 'Touch ID' : isWin() ? 'Windows Hello' : 'biometric'} or security keys on sites that support passkeys.`}
         >
           <Toggle checked={s.allowPasskeys} onChange={(v) => void onUpdate({ allowPasskeys: v })} />
         </Row>
@@ -3234,7 +3254,7 @@ function PasswordVaultRow({
               ? 'Autofill is paused while using an extension. Open anytime to view or export your saved logins.'
               : touchId
                 ? 'Kept safe in your Mac’s Keychain, shown with Touch ID.'
-                : 'Kept encrypted on your Mac with your Keychain.'}
+                : `Kept encrypted on this ${deviceNoun()} with ${keychainName()}.`}
           </span>
         </div>
         {unlocked ? (
@@ -3513,7 +3533,7 @@ function ContactDetailsRow({
         <div className="settings-row-text">
           <span className="settings-row-label">Fill in your contact details</span>
           <span className="settings-row-hint">
-            Offered under name, email, phone and address boxes. Kept only on this Mac.
+            Offered under name, email, phone and address boxes. Kept only on this {deviceNoun()}.
           </span>
         </div>
         <Toggle checked={enabled} onChange={onToggle} />

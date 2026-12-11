@@ -19,6 +19,7 @@ ipcRenderer.on('command', (_: unknown, c: UiCommand) => {
 })
 
 const api: CooperApi = {
+  platform: process.platform,
   newTrail: call('newTrail'),
   submitTrail: call('submitTrail'),
   selectNode: call('selectNode'),
