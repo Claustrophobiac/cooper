@@ -1,6 +1,7 @@
 import { IconFileCheckFilled, IconFileDownloadFilled, IconFileXFilled, IconFolderFilled, IconSearch, IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { dateBucket } from '../../shared/dates'
+import { altClickLabel, fileManagerName } from '../../shared/platform'
 import type { DownloadInfo, Snapshot } from '../../shared/types'
 import { paintRoot } from './tint'
 import { Fill, progressOf, status } from './Downloads'
@@ -138,7 +139,7 @@ function DownloadRow({ d }: { d: DownloadInfo }) {
       className="row download-row dlpage-row"
       data-state={d.state}
       data-missing={d.missing || undefined}
-      title={openable ? 'Click to open · ⌥-click to show in Finder' : d.url}
+      title={openable ? `Click to open · ${altClickLabel()} to show in ${fileManagerName()}` : d.url}
       onClick={(e) => {
         if (openable && !e.altKey) void api.openDownload(d.id)
         else if (!d.missing) void api.revealDownload(d.id)
@@ -159,8 +160,8 @@ function DownloadRow({ d }: { d: DownloadInfo }) {
         {!d.missing && d.state !== 'cancelled' && (
           <button
             className="icon-btn"
-            aria-label="Show in Finder"
-            title="Show in Finder"
+            aria-label={`Show in ${fileManagerName()}`}
+            title={`Show in ${fileManagerName()}`}
             onClick={(e) => {
               e.stopPropagation()
               void api.revealDownload(d.id)

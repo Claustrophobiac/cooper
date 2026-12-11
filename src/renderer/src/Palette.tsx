@@ -3,6 +3,7 @@ import { LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
 import { memo, useEffect, useRef, useState } from 'react'
 import type { SearchEngineId, SiteShortcut } from '../../shared/settings'
 import type { SearchHit } from '../../shared/types'
+import { hasPrimaryMod, isMac } from '../../shared/platform'
 import { matchSiteShortcut, siteLabel } from '../../shared/url'
 import { paintRoot } from './tint'
 
@@ -143,7 +144,7 @@ export function Palette() {
                         setOpen(false)
                         void api.openInput(q, shiftEngine)
                       } else {
-                        choose(rows[sel], e.metaKey)
+                        choose(rows[sel], hasPrimaryMod(e))
                       }
                     } else if (e.key === 'Escape') {
                       e.preventDefault()
@@ -163,7 +164,7 @@ export function Palette() {
                     aria-selected={i === sel}
                     className="palette-row"
                     onPointerEnter={() => setSel(i)}
-                    onClick={(e) => choose(row, e.metaKey)}
+                    onClick={(e) => choose(row, hasPrimaryMod(e))}
                   >
                     {row.kind === 'web' ? (
                       <>
@@ -188,10 +189,10 @@ export function Palette() {
               </div>
               <div className="palette-foot">
                 <span>
-                  <kbd>↵</kbd> open
+                  <kbd>{isMac() ? '↵' : 'Enter'}</kbd> open
                 </span>
                 <span>
-                  <kbd>⌘↵</kbd> in new trail
+                  <kbd>{isMac() ? '⌘↵' : 'Ctrl+Enter'}</kbd> in new trail
                 </span>
                 <span>
                   <kbd>esc</kbd> close

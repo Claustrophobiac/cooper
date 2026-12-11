@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  defaultAcceleratorFor,
   eventToAccelerator,
   formatAccelerator,
+  formatHeldModifiers,
   normalizeAccelerator,
   normalizeShortcuts,
   resolveShortcut,
-  shortcutHint
+  shortcutHint,
+  toElectronAccelerator
 } from './shortcuts'
 
 describe('shortcuts helpers', () => {
@@ -71,5 +74,31 @@ describe('shortcuts helpers', () => {
       toggleSidebar: 'CmdOrCtrl+B',
       closeBranch: ''
     })
+  })
+
+  it('formats and records shortcuts appropriately on Windows', () => {
+    expect(formatAccelerator('CmdOrCtrl+T', 'win32')).toBe('Ctrl+T')
+    expect(formatAccelerator('Alt+Shift+CmdOrCtrl+N', 'win32')).toBe('Ctrl+Alt+Shift+N')
+    expect(formatAccelerator('CmdOrCtrl+Plus', 'win32')).toBe('Ctrl++')
+    expect(formatAccelerator('Ctrl+CmdOrCtrl+N', 'win32')).toBe('Ctrl+N')
+    expect(formatAccelerator('CmdOrCtrl+Return', 'win32')).toBe('Ctrl+Enter')
+
+    // newProfile avoids invalid Ctrl+Ctrl+N on Windows
+    expect(defaultAcceleratorFor('newProfile', 'darwin')).toBe('Ctrl+CmdOrCtrl+N')
+    expect(defaultAcceleratorFor('newProfile', 'win32')).toBe('Alt+CmdOrCtrl+N')
+    expect(resolveShortcut('newProfile', undefined, 'win32')).toBe('Alt+CmdOrCtrl+N')
+    expect(shortcutHint('newProfile', undefined, 'win32')).toBe('Ctrl+Alt+N')
+    expect(toElectronAccelerator('Ctrl+CmdOrCtrl+N', 'win32')).toBe('CmdOrCtrl+N')
+
+    // Recording Ctrl+T on Windows produces CmdOrCtrl+T (not Ctrl+T)
+    expect(
+      eventToAccelerator({ key: 't', code: 'KeyT', metaKey: false, ctrlKey: true, altKey: false, shiftKey: false }, 'win32')
+    ).toBe('CmdOrCtrl+T')
+    expect(
+      eventToAccelerator({ key: '+', code: 'Equal', metaKey: false, ctrlKey: true, altKey: false, shiftKey: true }, 'win32')
+    ).toBe('CmdOrCtrl+Plus')
+    expect(
+      formatHeldModifiers({ metaKey: false, ctrlKey: true, altKey: true, shiftKey: false }, 'win32')
+    ).toBe('Ctrl+Alt')
   })
 })

@@ -1,3 +1,5 @@
+import { currentPlatform, isMac } from './platform'
+
 export type ShortcutGroupId = 'trails' | 'navigation' | 'view'
 
 export interface ShortcutDef {
@@ -6,6 +8,8 @@ export interface ShortcutDef {
   label: string
   /** Default Electron accelerator, e.g. "CmdOrCtrl+T". */
   defaultAccelerator: string
+  /** Optional Windows/Linux default when `defaultAccelerator` combines Ctrl + CmdOrCtrl. */
+  nonMacAccelerator?: string
 }
 
 export type ShortcutId =
@@ -64,7 +68,13 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: 'zoomReset', group: 'view', label: 'Actual size', defaultAccelerator: 'CmdOrCtrl+0' },
   { id: 'downloads', group: 'view', label: 'Downloads', defaultAccelerator: 'Alt+CmdOrCtrl+L' },
   { id: 'settings', group: 'view', label: 'Settings', defaultAccelerator: 'CmdOrCtrl+,' },
-  { id: 'newProfile', group: 'view', label: 'New profile', defaultAccelerator: 'Ctrl+CmdOrCtrl+N' },
+  {
+    id: 'newProfile',
+    group: 'view',
+    label: 'New profile',
+    defaultAccelerator: 'Ctrl+CmdOrCtrl+N',
+    nonMacAccelerator: 'Alt+CmdOrCtrl+N'
+  },
   { id: 'devTools', group: 'view', label: 'Developer Tools', defaultAccelerator: 'Alt+CmdOrCtrl+I' },
   { id: 'sidebarDevTools', group: 'view', label: 'Sidebar Developer Tools', defaultAccelerator: 'Alt+Shift+CmdOrCtrl+I' }
 ]
@@ -92,7 +102,7 @@ const MOD_ALIASES: Record<string, CanonicalMod> = {
   super: 'CmdOrCtrl'
 }
 
-const KEY_DISPLAY: Record<string, string> = {
+const KEY_DISPLAY_MAC: Record<string, string> = {
   Plus: '+',
   Space: 'Space',
   Tab: '⇥',
@@ -111,7 +121,26 @@ const KEY_DISPLAY: Record<string, string> = {
   PageDown: '⇟'
 }
 
-const MOD_DISPLAY: Record<CanonicalMod, string> = {
+const KEY_DISPLAY_WIN: Record<string, string> = {
+  Plus: '+',
+  Space: 'Space',
+  Tab: 'Tab',
+  Return: 'Enter',
+  Enter: 'Enter',
+  Backspace: 'Backspace',
+  Delete: 'Del',
+  Escape: 'Esc',
+  Up: '↑',
+  Down: '↓',
+  Left: '←',
+  Right: '→',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PgUp',
+  PageDown: 'PgDn'
+}
+
+const MOD_DISPLAY_MAC: Record<CanonicalMod, string> = {
   Ctrl: '⌃',
   Alt: '⌥',
   Shift: '⇧',
@@ -223,39 +252,78 @@ export function normalizeAccelerator(raw: string): string | null {
   return [...orderedMods, key].join('+')
 }
 
+/** Returns the default Electron accelerator for an action on `platform`. */
+export function defaultAcceleratorFor(id: ShortcutId, platform = currentPlatform()): string {
+  const def = SHORTCUT_BY_ID[id]
+  return !isMac(platform) && def.nonMacAccelerator ? def.nonMacAccelerator : def.defaultAccelerator
+}
+
+/** Ensures an accelerator is valid for Electron on `platform` (deduplicating Ctrl + CmdOrCtrl off macOS). */
+export function toElectronAccelerator(accel: string, platform = currentPlatform()): string {
+  if (!accel) return ''
+  const norm = normalizeAccelerator(accel)
+  if (!norm) return ''
+  if (isMac(platform)) return norm
+  const parts = norm.split('+')
+  const key = parts.pop()!
+  const mods = new Set(parts)
+  if (mods.has('Ctrl') && mods.has('CmdOrCtrl')) mods.delete('Ctrl')
+  const ordered = MODIFIER_ORDER.filter((m) => mods.has(m))
+  return [...ordered, key].join('+')
+}
+
 /** Returns the effective Electron accelerator for an action (`''` when explicitly unbound). */
-export function resolveShortcut(id: ShortcutId, overrides?: ShortcutOverrides): string {
+export function resolveShortcut(
+  id: ShortcutId,
+  overrides?: ShortcutOverrides,
+  platform = currentPlatform()
+): string {
   if (overrides && id in overrides) {
     const v = overrides[id]
     if (v === '') return ''
     if (typeof v === 'string') {
-      const norm = normalizeAccelerator(v)
-      if (norm !== null) return norm
+      const norm = toElectronAccelerator(v, platform)
+      if (norm) return norm
     }
   }
-  return SHORTCUT_BY_ID[id].defaultAccelerator
+  return defaultAcceleratorFor(id, platform)
 }
 
-/** Formats an Electron accelerator for macOS display (e.g. "Alt+Shift+CmdOrCtrl+N" -> "⌥⇧⌘N"). */
-export function formatAccelerator(accel: string): string {
+/** Formats an Electron accelerator for display (macOS symbols on darwin, Ctrl+Alt+Shift+Key elsewhere). */
+export function formatAccelerator(accel: string, platform = currentPlatform()): string {
   if (!accel) return 'Not set'
   const norm = normalizeAccelerator(accel)
   if (!norm) return 'Not set'
   const parts = norm.split('+')
   const key = parts.pop()!
-  const modStr = parts.map((m) => MOD_DISPLAY[m as CanonicalMod] ?? m).join('')
-  const keyStr = KEY_DISPLAY[key] ?? key
-  return modStr + keyStr
+  if (isMac(platform)) {
+    const modStr = parts.map((m) => MOD_DISPLAY_MAC[m as CanonicalMod] ?? m).join('')
+    const keyStr = KEY_DISPLAY_MAC[key] ?? key
+    return modStr + keyStr
+  }
+  const mods: string[] = []
+  if (parts.includes('Ctrl') || parts.includes('CmdOrCtrl')) mods.push('Ctrl')
+  if (parts.includes('Alt')) mods.push('Alt')
+  if (parts.includes('Shift')) mods.push('Shift')
+  const keyStr = KEY_DISPLAY_WIN[key] ?? key
+  return [...mods, keyStr].join('+')
 }
 
 /** Formats a shortcut action's effective binding for tooltips/labels; returns `''` when unbound. */
-export function shortcutHint(id: ShortcutId, overrides?: ShortcutOverrides): string {
-  const accel = resolveShortcut(id, overrides)
-  return accel ? formatAccelerator(accel) : ''
+export function shortcutHint(
+  id: ShortcutId,
+  overrides?: ShortcutOverrides,
+  platform = currentPlatform()
+): string {
+  const accel = resolveShortcut(id, overrides, platform)
+  return accel ? formatAccelerator(accel, platform) : ''
 }
 
 /** Converts a DOM KeyboardEvent to a canonical Electron accelerator, or `null` if incomplete/invalid. */
-export function eventToAccelerator(e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>): string | null {
+export function eventToAccelerator(
+  e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
+  platform = currentPlatform()
+): string | null {
   if (e.key === 'Meta' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Shift' || e.key === 'CapsLock') {
     return null
   }
@@ -267,16 +335,18 @@ export function eventToAccelerator(e: Pick<KeyboardEvent, 'key' | 'code' | 'meta
   else key = canonicalKey(e.key)
 
   if (!key) return null
-  // Pressing Shift + '=' (i.e. '+') with Cmd/Ctrl is naturally Zoom In ("CmdOrCtrl+Plus").
+  const mac = isMac(platform)
+  const primary = mac ? e.metaKey : e.ctrlKey
   const mods: CanonicalMod[] = []
-  if (e.ctrlKey) mods.push('Ctrl')
+  if (mac && e.ctrlKey) mods.push('Ctrl')
   if (e.altKey) mods.push('Alt')
-  if (key === '=' && e.shiftKey && !e.altKey && !e.ctrlKey && e.metaKey) {
+  // Pressing Shift + '=' (i.e. '+') with Cmd/Ctrl is naturally Zoom In ("CmdOrCtrl+Plus").
+  if (key === '=' && e.shiftKey && !e.altKey && primary && (!mac || !e.ctrlKey)) {
     key = 'Plus'
   } else if (e.shiftKey) {
     mods.push('Shift')
   }
-  if (e.metaKey) mods.push('CmdOrCtrl')
+  if (primary) mods.push('CmdOrCtrl')
 
   const hasPrimaryMod = mods.includes('CmdOrCtrl') || mods.includes('Ctrl') || mods.includes('Alt')
   if (!hasPrimaryMod && !isFunctionKey(key)) return null
@@ -284,18 +354,28 @@ export function eventToAccelerator(e: Pick<KeyboardEvent, 'key' | 'code' | 'meta
   return [...mods, key].join('+')
 }
 
-/** Formats currently held modifier keys during recording (e.g. "⌥⌘"). */
-export function formatHeldModifiers(e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>): string {
-  let out = ''
-  if (e.ctrlKey) out += '⌃'
-  if (e.altKey) out += '⌥'
-  if (e.shiftKey) out += '⇧'
-  if (e.metaKey) out += '⌘'
-  return out
+/** Formats currently held modifier keys during recording (e.g. "⌥⌘" on macOS, "Ctrl+Alt" on Windows). */
+export function formatHeldModifiers(
+  e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
+  platform = currentPlatform()
+): string {
+  if (isMac(platform)) {
+    let out = ''
+    if (e.ctrlKey) out += '⌃'
+    if (e.altKey) out += '⌥'
+    if (e.shiftKey) out += '⇧'
+    if (e.metaKey) out += '⌘'
+    return out
+  }
+  const mods: string[] = []
+  if (e.ctrlKey) mods.push('Ctrl')
+  if (e.altKey) mods.push('Alt')
+  if (e.shiftKey) mods.push('Shift')
+  return mods.join('+')
 }
 
 /** Sanitizes a persisted shortcuts map, dropping unknown IDs, invalid values, and redundant defaults. */
-export function normalizeShortcuts(raw: unknown): ShortcutOverrides {
+export function normalizeShortcuts(raw: unknown, platform = currentPlatform()): ShortcutOverrides {
   if (!raw || typeof raw !== 'object') return {}
   const out: ShortcutOverrides = {}
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
@@ -303,7 +383,7 @@ export function normalizeShortcuts(raw: unknown): ShortcutOverrides {
     const id = k as ShortcutId
     const norm = normalizeAccelerator(v)
     if (norm === null) continue
-    if (norm === SHORTCUT_BY_ID[id].defaultAccelerator) continue
+    if (norm === defaultAcceleratorFor(id, platform)) continue
     out[id] = norm
   }
   return out

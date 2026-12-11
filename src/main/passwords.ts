@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { keychainName } from '../shared/platform'
 import type { ContactProfile, Settings } from '../shared/settings'
 import type { PasswordVaultStatus, SavedPasswordSummary, SavePasswordInput } from '../shared/types'
 import {
@@ -379,8 +380,8 @@ export class PasswordVault {
             type: 'question',
             message: `Save password for “${parsed.host}”?`,
             detail: cleanUser
-              ? `Account: ${cleanUser}. Saved passwords are encrypted with your Mac’s Keychain.`
-              : 'Saved passwords are encrypted with your Mac’s Keychain.',
+              ? `Account: ${cleanUser}. Saved passwords are encrypted with ${keychainName()}.`
+              : `Saved passwords are encrypted with ${keychainName()}.`,
             buttons: ['Save', 'Not Now', 'Never for This Site'],
             defaultId: 0,
             cancelId: 1

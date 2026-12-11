@@ -406,6 +406,8 @@ export type UiCommand =
   | { type: 'swipe'; phase: 'end'; go: boolean }
 
 export interface CooperApi {
+  /** Host OS platform (`'darwin'`, `'win32'`, `'linux'`, ...). */
+  platform: string
   newTrail(): Promise<void>
   submitTrail(trailId: string, input: string, engine?: SearchEngineId): Promise<void>
   selectNode(nodeId: string): Promise<void>

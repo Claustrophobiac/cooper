@@ -52,7 +52,7 @@ import type {
   UiCommand
 } from '../shared/types'
 import { searchSuggestions } from './suggest'
-import { resolveInput as resolveRaw, resolveMailto } from '../shared/url'
+import { extractExternalUrls, resolveInput as resolveRaw, resolveMailto } from '../shared/url'
 import { decideInPageNavigation, decideNavigation, isAuthUrl, siteOf } from './detour'
 import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
@@ -88,6 +88,10 @@ import { SPACE_HUES, TrailEngine, type TopRef } from './trails'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
 import { chromeUserAgent } from './ua'
 
+const IS_MAC = process.platform === 'darwin'
+const IS_WIN = process.platform === 'win32'
+const WIN_TITLEBAR_H = 32
+const PRIMARY_MOD_KEY = IS_MAC ? 'Meta' : 'Control'
 const INSET = 4
 const TRAFFIC_LIGHTS = { x: 16, y: 16 }
 /** Chromium zoom levels are log base 1.2 of the factor; we step through these. */
@@ -412,8 +416,9 @@ function moveEdge(to: number, ms: number, done?: () => void): void {
 function pageRect(bounds?: { width: number; height: number }) {
   const { width, height } = bounds ?? win.getContentBounds()
   const inset = pageInset()
+  const topInset = IS_WIN && !win.isFullScreen() ? WIN_TITLEBAR_H : inset
   const x = edgeX ?? (sidebarVisible ? settings.sidebarWidth : inset)
-  return { x, y: inset, width: Math.max(0, width - x - inset), height: Math.max(0, height - inset * 2) }
+  return { x, y: topInset, width: Math.max(0, width - x - inset), height: Math.max(0, height - topInset - inset) }
 }
 
 function layout(): void {
@@ -732,7 +737,9 @@ function ensurePipWindow(): BaseWindow {
     show: false
   })
   pipWin.setAlwaysOnTop(true, 'floating')
-  pipWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+  if (IS_MAC) {
+    pipWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+  }
   pipOverlay = overlayView('pip', () => syncPipUi())
   pipOverlay.setBorderRadius(12)
   pipOverlay.webContents.on('before-input-event', (e, i) => {
@@ -1109,7 +1116,7 @@ function createPage(nodeId: string): WebContentsView {
   const wc = view.webContents
   privacy.attachWebContents(wc)
   wc.on('before-input-event', (e, i) => {
-    if (i.key === 'Meta') setCmdHeld(i.type !== 'keyUp')
+    if (i.key === PRIMARY_MOD_KEY) setCmdHeld(i.type !== 'keyUp')
     if (i.key === 'Shift') setShiftHeld(i.type !== 'keyUp')
     if (handleFullscreenEsc(i)) e.preventDefault()
   })
@@ -1466,7 +1473,7 @@ function ensurePinView(pinId: string): WebContentsView | null {
   pinViews.set(pinId, view)
 
   wc.on('before-input-event', (e, i) => {
-    if (i.key === 'Meta') setCmdHeld(i.type !== 'keyUp')
+    if (i.key === PRIMARY_MOD_KEY) setCmdHeld(i.type !== 'keyUp')
     if (i.key === 'Shift') setShiftHeld(i.type !== 'keyUp')
     if (handleFullscreenEsc(i)) e.preventDefault()
   })
@@ -2520,7 +2527,11 @@ const actions = {
   setDefaultBrowser(): boolean {
     app.setAsDefaultProtocolClient('http')
     app.setAsDefaultProtocolClient('https')
-    return app.isDefaultProtocolClient('http')
+    const ok = app.isDefaultProtocolClient('http')
+    if (IS_WIN && !ok) {
+      void shell.openExternal('ms-settings:defaultapps')
+    }
+    return ok
   },
   async clearBrowsingData(kind: 'cache' | 'site-data', scope: ClearDataScope = 'active'): Promise<void> {
     const space = engine.activeSpace
@@ -2726,7 +2737,23 @@ const actions = {
   },
   peekSidebar: (on: boolean) => setPeek(on),
   setWindowColor(hex: string) {
-    if (typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex)) win.setBackgroundColor(hex)
+    if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return
+    win.setBackgroundColor(hex)
+    if (IS_WIN) {
+      const r = parseInt(hex.slice(1, 3), 16)
+      const g = parseInt(hex.slice(3, 5), 16)
+      const b = parseInt(hex.slice(5, 7), 16)
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+      try {
+        win.setTitleBarOverlay({
+          color: '#00000000',
+          symbolColor: lum < 0.5 ? '#eceee6' : '#2a2d24',
+          height: WIN_TITLEBAR_H
+        })
+      } catch {
+        // Ignore if titleBarOverlay is unavailable.
+      }
+    }
   },
   /**
    * A small, blurred-to-be copy of the page behind where the card will float:
@@ -3889,7 +3916,7 @@ ipcMain.on('cooper:pip-drag', (e, phase: unknown, vx: unknown, vy: unknown) => {
       velocityX: typeof vx === 'number' ? vx : 0,
       velocityY: typeof vy === 'number' ? vy : 0
     })
-    pipWin.setBounds(next, true)
+    pipWin.setBounds(next, IS_MAC)
     pipRemembered = { x: next.x, y: next.y, width: next.width }
   } else if (phase === 'cancel') {
     pipDrag = null
@@ -4200,24 +4227,29 @@ function buildMenu(): void {
     return resolveShortcut(id, settings.shortcuts) || undefined
   }
   const zoomInAcc = acc('zoomIn')
+  const appMenu: Electron.MenuItemConstructorOptions[] = IS_MAC
+    ? [
+        {
+          label: app.name,
+          submenu: [
+            { role: 'about' },
+            { type: 'separator' },
+            { label: 'Settings…', accelerator: acc('settings'), click: () => openSettings() },
+            { type: 'separator' },
+            { role: 'services' },
+            { type: 'separator' },
+            { role: 'hide' },
+            { role: 'hideOthers' },
+            { role: 'unhide' },
+            { type: 'separator' },
+            { role: 'quit' }
+          ]
+        }
+      ]
+    : []
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      {
-        label: app.name,
-        submenu: [
-          { role: 'about' },
-          { type: 'separator' },
-          { label: 'Settings…', accelerator: acc('settings'), click: () => openSettings() },
-          { type: 'separator' },
-          { role: 'services' },
-          { type: 'separator' },
-          { role: 'hide' },
-          { role: 'hideOthers' },
-          { role: 'unhide' },
-          { type: 'separator' },
-          { role: 'quit' }
-        ]
-      },
+      ...appMenu,
       {
         label: 'File',
         submenu: [
@@ -4266,7 +4298,14 @@ function buildMenu(): void {
               if (n) actions.closeNode(n.id, 'branch')
             }
           },
-          { label: 'Reopen Closed', accelerator: acc('reopenClosed'), click: actions.undoClose }
+          { label: 'Reopen Closed', accelerator: acc('reopenClosed'), click: actions.undoClose },
+          ...(!IS_MAC
+            ? [
+                { type: 'separator' as const },
+                { label: 'Settings…', accelerator: acc('settings'), click: () => openSettings() },
+                { role: 'quit' as const }
+              ]
+            : [])
         ]
       },
       {
@@ -4340,12 +4379,27 @@ function buildMenu(): void {
 
 app.userAgentFallback = chromeUserAgent(app.userAgentFallback)
 
-const pendingUrls: string[] = []
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) {
+  app.quit()
+}
+
+const pendingUrls: string[] = extractExternalUrls(process.argv)
 app.on('open-url', (e, url) => {
   // Links from outside (Slack, Mail…) always start a new trail.
   e.preventDefault()
   if (app.isReady() && win) openExternal(url)
   else pendingUrls.push(url)
+})
+app.on('second-instance', (_e, argv) => {
+  if (win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore()
+    win.focus()
+  }
+  for (const url of extractExternalUrls(argv)) {
+    if (app.isReady() && win) openExternal(url)
+    else pendingUrls.push(url)
+  }
 })
 
 let lastFullscreenEsc = 0
@@ -4389,6 +4443,7 @@ function openExternal(url: string): void {
 }
 
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
   settings = store.loadSettings()
   nativeTheme.themeSource = settings.theme
@@ -4460,20 +4515,32 @@ app.whenReady().then(() => {
     height: 820,
     minWidth: 640,
     minHeight: 400,
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: TRAFFIC_LIGHTS,
+    ...(IS_MAC
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHTS }
+      : IS_WIN
+        ? {
+            titleBarStyle: 'hidden' as const,
+            titleBarOverlay: { color: '#00000000', symbolColor: '#2a2d24', height: WIN_TITLEBAR_H },
+            autoHideMenuBar: true
+          }
+        : { autoHideMenuBar: true }),
     backgroundColor: '#e3e5c2'
   })
+  if (!IS_MAC) win.setMenuBarVisibility(false)
   sidebar = new WebContentsView({
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
   })
   sidebar.setBackgroundColor('#00000000')
   sidebar.webContents.on('before-input-event', (e, i) => {
-    if (i.key === 'Meta') setCmdHeld(i.type !== 'keyUp')
+    if (i.key === PRIMARY_MOD_KEY) setCmdHeld(i.type !== 'keyUp')
     if (i.key === 'Shift') setShiftHeld(i.type !== 'keyUp')
     if (handleFullscreenEsc(i)) e.preventDefault()
   })
-  win.on('leave-full-screen', () => (lastFullscreenEsc = 0))
+  win.on('enter-full-screen', layout)
+  win.on('leave-full-screen', () => {
+    lastFullscreenEsc = 0
+    layout()
+  })
   // A ⌘/⇧ let go of elsewhere never comes back up here.
   win.on('blur', () => {
     setCmdHeld(false)

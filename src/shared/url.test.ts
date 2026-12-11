@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SITE_SHORTCUTS, normalizeSettings } from './settings'
-import { matchSiteShortcut, resolveInput, resolveMailto } from './url'
+import { extractExternalUrls, matchSiteShortcut, resolveInput, resolveMailto } from './url'
 
 describe('site shortcuts', () => {
   it('matches keyword prefixes and builds search URLs', () => {
@@ -71,5 +71,21 @@ describe('normalizeSettings', () => {
   it('migrates legacy autoFoldTrails=false to autoFoldMode=never', () => {
     expect(normalizeSettings({ autoFoldTrails: false }).autoFoldMode).toBe('never')
     expect(normalizeSettings({ autoFoldTrails: false, autoFoldMode: 'inactive' }).autoFoldMode).toBe('inactive')
+  })
+})
+
+describe('extractExternalUrls', () => {
+  it('extracts http/https URLs from Windows/Linux argv while ignoring exe, flags, and paths', () => {
+    expect(
+      extractExternalUrls([
+        'C:\\Program Files\\Cooper\\Cooper.exe',
+        '--allow-file-access-from-files',
+        '.',
+        'https://example.com/a?b=1',
+        'http://localhost:3000/test',
+        'not-a-url',
+        'file:///C:/foo.html'
+      ])
+    ).toEqual(['https://example.com/a?b=1', 'http://localhost:3000/test'])
   })
 })

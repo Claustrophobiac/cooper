@@ -115,3 +115,25 @@ export function resolveMailto(raw: string, handler: MailtoHandlerId): string | n
       ])
   }
 }
+
+/**
+ * Extracts http/https URLs passed on the command line (used on Windows/Linux
+ * when Cooper is launched or invoked via `second-instance` from another app).
+ */
+export function extractExternalUrls(argv: readonly string[]): string[] {
+  const urls: string[] = []
+  for (let i = 1; i < argv.length; i++) {
+    const raw = argv[i]?.trim()
+    if (!raw || raw.startsWith('-')) continue
+    if (!/^https?:\/\//i.test(raw)) continue
+    try {
+      const parsed = new URL(raw)
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        urls.push(parsed.toString())
+      }
+    } catch {
+      // Ignore malformed arguments.
+    }
+  }
+  return urls
+}
