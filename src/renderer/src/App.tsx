@@ -7,14 +7,13 @@ import {
   IconPlus,
   IconReload,
   IconSearch,
-  IconStackPlus,
   IconVolume,
   IconVolumeOff,
   IconWorldFilled,
   IconX
 } from '@tabler/icons-react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Folder, PeekBackdrop, Pin, SearchHit, Section, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
 import { dateBucket } from '../../shared/dates'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
@@ -704,7 +703,7 @@ style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSPropertie
               })()}
               onClick={() => api.createSection()}
             >
-              <IconStackPlus size={16} stroke={1.75} aria-hidden />
+              <NewSpaceIcon />
             </IconButton>
           )}
           <ExtensionsButton partition={actionPartition} />
@@ -2314,6 +2313,26 @@ function SearchIcon() {
 
 function SidebarIcon() {
   return <IconLayoutSidebarFilled size={16} aria-hidden />
+}
+
+/** Tabler's filled stack-2 with a + badge cut into its corner (Tabler has no filled stack-plus). */
+function NewSpaceIcon() {
+  // useId can include characters a url(#…) reference won't parse.
+  const mask = 'new-space-' + useId().replace(/[^\w-]/g, '')
+  return (
+    <svg width={16} height={16} viewBox="0 0 24 24" aria-hidden>
+      <mask id={mask}>
+        <rect width="24" height="24" fill="#fff" />
+        <circle cx="19" cy="19" r="6" fill="#000" />
+      </mask>
+      <path
+        fill="currentColor"
+        mask={`url(#${mask})`}
+        d="M20.894 15.553a1 1 0 0 1 -.447 1.341l-8 4a1 1 0 0 1 -.894 0l-8 -4a1 1 0 0 1 .894 -1.788l7.553 3.774l7.554 -3.775a1 1 0 0 1 1.341 .447m0 -4a1 1 0 0 1 -.447 1.341l-8 4a1 1 0 0 1 -.894 0l-8 -4a1 1 0 0 1 .894 -1.788l7.552 3.775l7.554 -3.775a1 1 0 0 1 1.341 .447m-8.887 -8.552q .056 0 .111 .007l.111 .02l.086 .024l.012 .006l.012 .002l.029 .014l.05 .019l.016 .009l.012 .005l8 4a1 1 0 0 1 0 1.788l-8 4a1 1 0 0 1 -.894 0l-8 -4a1 1 0 0 1 0 -1.788l8 -4l.011 -.005l.018 -.01l.078 -.032l.011 -.002l.013 -.006l.086 -.024l.11 -.02l.056 -.005z"
+      />
+      <path d="M19 16v6M16 19h6" stroke="currentColor" strokeWidth={2} strokeLinecap="round" fill="none" />
+    </svg>
+  )
 }
 
 /**
