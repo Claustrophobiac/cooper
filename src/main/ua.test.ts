@@ -1,26 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { chromeUserAgent } from './ua'
+import { adjustWhatsAppUserAgent } from './ua'
 
-describe('chromeUserAgent', () => {
-  it('strips the app name and Electron tokens', () => {
-    const raw =
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) cooper/0.1.0 Chrome/156.0.8078.129 Electron/45.7.0 Safari/537.36'
-    expect(chromeUserAgent(raw)).toBe(
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.129 Safari/537.36'
-    )
+const ua = 'Mozilla/5.0 Cooper/0.1.0 Chrome/156.0.8078.129 Electron/45.7.0 Safari/537.36'
+
+describe('adjustWhatsAppUserAgent', () => {
+  it.each(['User-Agent', 'user-agent'])('omits only Cooper from WhatsApp’s %s', (key) => {
+    const headers = { [key]: ua }
+    expect(adjustWhatsAppUserAgent('https://web.whatsapp.com/login', headers)).toBe(true)
+    expect(headers[key]).toBe('Mozilla/5.0 Chrome/156.0.8078.129 Electron/45.7.0 Safari/537.36')
+    expect(adjustWhatsAppUserAgent('https://web.whatsapp.com/', headers)).toBe(false)
   })
 
-  it('handles multi-word app names before Chrome', () => {
-    const raw =
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Project Cooper/0.1.0 Chrome/156.0.8078.129 Electron/45.7.0 Safari/537.36'
-    expect(chromeUserAgent(raw)).toBe(
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.129 Safari/537.36'
-    )
-  })
-
-  it('leaves a standard Chrome UA untouched', () => {
-    const clean =
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.129 Safari/537.36'
-    expect(chromeUserAgent(clean)).toBe(clean)
+  it.each([
+    'https://accounts.google.com/v3/signin/identifier',
+    'https://web.whatsapp.com.example.org/',
+    'https://web.whatsapp.com@example.org/',
+    'http://web.whatsapp.com/'
+  ])('preserves the native User-Agent for %s', (url) => {
+    const headers = { 'User-Agent': ua }
+    expect(adjustWhatsAppUserAgent(url, headers)).toBe(false)
+    expect(headers['User-Agent']).toBe(ua)
   })
 })
