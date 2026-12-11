@@ -208,6 +208,13 @@ button {
   /* 4px here + 4px inside each row = content 8px in, highlight 4px in. */
   padding: 2px 4px 64px;
   scrollbar-width: none;
+  /* Trails fade out under the pinned tiles instead of being cut at their
+     edge. The fade grows in over the first 20px of scroll, so nothing is
+     dimmed at rest. (--top-fade and its keyframes live with Settings.) */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--top-fade));
+  animation: settings-top-fade linear both;
+  animation-timeline: scroll(self);
+  animation-range: 0 20px;
 }
 
 .spacebar {
