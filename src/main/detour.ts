@@ -115,3 +115,17 @@ export function decideNavigation(n: NavInput): NavDecision {
   if (n.sameSiteLinks === 'replace' && siteOf(n.toUrl) && siteOf(n.toUrl) === siteOf(n.fromUrl)) return 'merge'
   return 'branch'
 }
+
+/**
+ * An in-page navigation (history.pushState / replaceState, #hash) doesn't
+ * grow the trail, but it can end a sign-in: single-page apps often come back
+ * from the provider on ?code&state and then tidy the address in-page, so the
+ * flow is over once the address is no longer a sign-in step.
+ */
+export function decideInPageNavigation(n: {
+  toUrl: string
+  inDetour: boolean
+  extraAuthHosts?: readonly string[]
+}): 'detour-end' | 'stay' {
+  return n.inDetour && !isAuthUrl(n.toUrl, n.extraAuthHosts) ? 'detour-end' : 'stay'
+}

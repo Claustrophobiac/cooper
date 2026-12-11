@@ -50,7 +50,7 @@ import type {
 } from '../shared/types'
 import { searchSuggestions } from './suggest'
 import { resolveInput as resolveRaw, resolveMailto } from '../shared/url'
-import { decideNavigation, isAuthUrl, siteOf } from './detour'
+import { decideInPageNavigation, decideNavigation, isAuthUrl, siteOf } from './detour'
 import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
 import { Extensions } from './extensions'
@@ -563,6 +563,12 @@ function createPage(nodeId: string): WebContentsView {
     // #hash and SPA route changes stay in the same node.
     if (!isMainFrame) return
     engine.updateNode(meta.nodeId, { url })
+    const inPage = decideInPageNavigation({
+      toUrl: url,
+      inDetour: engine.inDetour(meta.nodeId),
+      extraAuthHosts: settings.signInHosts
+    })
+    if (inPage === 'detour-end') engine.endDetour(meta.nodeId)
     if (media.isActive('node', meta.nodeId)) {
       setTimeout(() => !wc.isDestroyed() && void media.probe('node', meta.nodeId, wc), 350)
     }
