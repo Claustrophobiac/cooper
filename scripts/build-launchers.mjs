@@ -7,155 +7,22 @@
  * Drag either app into your Dock or Applications folder, or open from Finder / Spotlight.
  */
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { deflateSync } from 'node:zlib'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const PROJECT_DIR = resolve(__dirname, '..')
 const DIST_DIR = join(PROJECT_DIR, 'dist')
 
-// ── Minimal pure-Node PNG encoder for a crisp macOS .icns icon ──
+const APP_ICON = join(PROJECT_DIR, 'src', 'main', 'assets', 'cooper.png')
 
-function crc32(buf) {
-  let c = 0xffffffff
-  for (let i = 0; i < buf.length; i++) {
-    c ^= buf[i]
-    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1))
-  }
-  return (c ^ 0xffffffff) >>> 0
-}
-
-function pngChunk(type, data) {
-  const t = Buffer.from(type, 'ascii')
-  const len = Buffer.alloc(4)
-  len.writeUInt32BE(data.length, 0)
-  const crc = Buffer.alloc(4)
-  crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0)
-  return Buffer.concat([len, t, data, crc])
-}
-
-function encodePng(width, height, rgba) {
-  const raw = Buffer.alloc(height * (1 + width * 4))
-  for (let y = 0; y < height; y++) {
-    raw[y * (1 + width * 4)] = 0
-    rgba.copy(raw, y * (1 + width * 4) + 1, y * width * 4, (y + 1) * width * 4)
-  }
-  const ihdr = Buffer.alloc(13)
-  ihdr.writeUInt32BE(width, 0)
-  ihdr.writeUInt32BE(height, 4)
-  ihdr[8] = 8 // bit depth
-  ihdr[9] = 6 // RGBA
-  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
-  return Buffer.concat([sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))])
-}
-
-function clamp(v, lo, hi) {
-  return Math.max(lo, Math.min(hi, v))
-}
-
-function smoothstep(edge0, edge1, x) {
-  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1)
-  return t * t * (3 - 2 * t)
-}
-
-/** Distance from point (px, py) to segment (ax, ay)-(bx, by). */
-function distSeg(px, py, ax, ay, bx, by) {
-  const dx = bx - ax
-  const dy = by - ay
-  const len2 = dx * dx + dy * dy
-  const t = len2 > 0 ? clamp(((px - ax) * dx + (py - ay) * dy) / len2, 0, 1) : 0
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
-}
-
-/** Renders a 512×512 macOS squircle icon with Cooper's branching trail mark. */
-function renderIconPng(isDev) {
-  const size = 512
-  const buf = Buffer.alloc(size * size * 4)
-
-  // Olive-lime Cooper tint for normal build; deep slate/charcoal with lime accent for Dev.
-  const topCol = isDev ? [44, 48, 42] : [229, 232, 198]
-  const botCol = isDev ? [26, 29, 25] : [201, 207, 162]
-  const markCol = isDev ? [216, 232, 146] : [35, 42, 26]
-  const accentCol = isDev ? [246, 192, 92] : [96, 124, 52]
-
-  const half = size * 0.5
-  const pad = size * 0.095
-  const rHalf = half - pad
-  const corner = rHalf * 0.44 // macOS squircle-like superellipse
-
-  for (let y = 0; y < size; y++) {
-    const ny = (y + 0.5) / size
-    for (let x = 0; x < size; x++) {
-      const nx = (x + 0.5) / size
-      const dx = Math.abs(x + 0.5 - half)
-      const dy = Math.abs(y + 0.5 - half)
-
-      // Smooth rounded-square SDF
-      const qx = dx - (rHalf - corner)
-      const qy = dy - (rHalf - corner)
-      const sd = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - corner
-      const alpha = 1 - smoothstep(-1.2, 1.2, sd)
-      if (alpha <= 0.001) continue
-
-      const grad = clamp(ny * 1.1 - 0.05, 0, 1)
-      let r = topCol[0] + (botCol[0] - topCol[0]) * grad
-      let g = topCol[1] + (botCol[1] - topCol[1]) * grad
-      let b = topCol[2] + (botCol[2] - topCol[2]) * grad
-
-      // Subtle inner rim highlight
-      const rim = smoothstep(-5.5, -1.5, sd) * (1 - smoothstep(-1.5, 0.5, sd))
-      const rimGain = isDev ? 22 : 18
-      r = clamp(r + rim * rimGain, 0, 255)
-      g = clamp(g + rim * rimGain, 0, 255)
-      b = clamp(b + rim * rimGain, 0, 255)
-
-      // Branching trail glyph (normalized coords 0..1)
-      const stroke = 0.036
-      const dTrunk = distSeg(nx, ny, 0.34, 0.28, 0.34, 0.72)
-      const dBranch1 = distSeg(nx, ny, 0.34, 0.48, 0.64, 0.34)
-      const dBranch2 = distSeg(nx, ny, 0.34, 0.56, 0.64, 0.68)
-      const dLine = Math.min(dTrunk, dBranch1, dBranch2)
-
-      // Trail nodes (circles)
-      const dRoot = Math.hypot(nx - 0.34, ny - 0.28) - 0.068
-      const dLeaf1 = Math.hypot(nx - 0.64, ny - 0.34) - 0.062
-      const dLeaf2 = Math.hypot(nx - 0.64, ny - 0.68) - 0.062
-      const dEnd = Math.hypot(nx - 0.34, ny - 0.72) - 0.052
-
-      const lineCov = 1 - smoothstep(stroke - 0.003, stroke + 0.003, dLine)
-      const markNodeCov = 1 - smoothstep(-0.003, 0.003, Math.min(dRoot, dLeaf2, dEnd))
-      const accentNodeCov = 1 - smoothstep(-0.003, 0.003, dLeaf1)
-
-      const mCov = Math.max(lineCov, markNodeCov)
-      if (mCov > 0) {
-        r = r * (1 - mCov) + markCol[0] * mCov
-        g = g * (1 - mCov) + markCol[1] * mCov
-        b = b * (1 - mCov) + markCol[2] * mCov
-      }
-      if (accentNodeCov > 0) {
-        r = r * (1 - accentNodeCov) + accentCol[0] * accentNodeCov
-        g = g * (1 - accentNodeCov) + accentCol[1] * accentNodeCov
-        b = b * (1 - accentNodeCov) + accentCol[2] * accentNodeCov
-      }
-
-      const idx = (y * size + x) * 4
-      buf[idx] = Math.round(r)
-      buf[idx + 1] = Math.round(g)
-      buf[idx + 2] = Math.round(b)
-      buf[idx + 3] = Math.round(alpha * 255)
-    }
-  }
-  return encodePng(size, size, buf)
-}
-
-function buildIcns(destIcns, isDev) {
+function buildIcns(destIcns) {
   const iconset = `${destIcns}.iconset`
   rmSync(iconset, { recursive: true, force: true })
   mkdirSync(iconset, { recursive: true })
   const basePng = join(iconset, 'icon_512x512.png')
-  writeFileSync(basePng, renderIconPng(isDev))
+  copyFileSync(APP_ICON, basePng)
   const targets = [
     ['icon_16x16.png', 16],
     ['icon_16x16@2x.png', 32],
@@ -187,7 +54,7 @@ function buildLauncherApp({ name, bundleId, mode }) {
   mkdirSync(resources, { recursive: true })
 
   const icnsPath = join(resources, 'AppIcon.icns')
-  buildIcns(icnsPath, mode === 'dev')
+  buildIcns(icnsPath)
 
   const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

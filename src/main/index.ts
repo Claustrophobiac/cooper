@@ -87,6 +87,7 @@ import { Store } from './store'
 import { SPACE_HUES, TrailEngine, type TopRef } from './trails'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
 import { chromeUserAgent } from './ua'
+import cooperIcon from './assets/cooper.png?asset'
 
 const IS_MAC = process.platform === 'darwin'
 const IS_WIN = process.platform === 'win32'
@@ -4512,6 +4513,7 @@ function openExternal(url: string): void {
 
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return
+  app.dock?.setIcon(cooperIcon)
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
   settings = store.loadSettings()
   nativeTheme.themeSource = settings.theme
@@ -4579,6 +4581,7 @@ app.whenReady().then(() => {
     .catch((err) => console.error('[extensions]', err))
 
   win = new BaseWindow({
+    icon: cooperIcon,
     width: 1280,
     height: 820,
     minWidth: 640,
