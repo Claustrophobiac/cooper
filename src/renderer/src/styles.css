@@ -1832,6 +1832,29 @@ kbd {
   background: var(--active);
   color: var(--text);
 }
+.settings-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Under a search: pages with matches read as text with a count; the rest step back. */
+.settings-nav-item[data-no-hits] {
+  opacity: 0.45;
+}
+.settings-nav-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: var(--active);
+}
 .settings-main {
   flex: 1;
   min-width: 0;
@@ -1892,6 +1915,56 @@ kbd {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
+}
+/* Groups carry their own "Page › Group" crumb, so the page's title only shows for rows outside a group. */
+.settings-page:not(:has(> :not(.settings-page-title, .settings-group))) > .settings-page-title {
+  display: none;
+}
+.settings-crumb-wrap {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--muted);
+}
+.settings-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border-radius: 6px;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+}
+.settings-crumb > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-crumb-sep {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+.settings-crumb-go {
+  flex-shrink: 0;
+  opacity: 0.6;
+  transition:
+    opacity 0.15s,
+    transform 0.15s var(--ease-out, ease-out);
+}
+.settings-crumb:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.settings-crumb:hover .settings-crumb-go,
+.settings-crumb:focus-visible .settings-crumb-go {
+  opacity: 1;
+  transform: translateX(2px);
 }
 /* Under a search, anything left with no matching row drops out. */
 .settings-body[data-searching] .settings-group:not(:has(.settings-row, .settings-row-block)),
