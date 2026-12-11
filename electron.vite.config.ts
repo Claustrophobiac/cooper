@@ -11,7 +11,8 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
-          page: resolve(__dirname, 'src/preload/page.ts')
+          page: resolve(__dirname, 'src/preload/page.ts'),
+          'extension-browser': resolve(__dirname, 'src/preload/extension-browser.ts')
         }
       }
     }

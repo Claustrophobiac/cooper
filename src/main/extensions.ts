@@ -1,5 +1,7 @@
-import { dialog } from 'electron'
+import { BrowserWindow, dialog } from 'electron'
 import type { BaseWindow, ContextMenuParams, MenuItem, Session, WebContents } from 'electron'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { installChromeWebStore, uninstallExtension } from 'electron-chrome-web-store'
 import type { ExtensionInfo } from '../shared/types'
@@ -22,6 +24,7 @@ export interface TabHost {
  */
 export class Extensions {
   private bySession = new Map<Session, ElectronChromeExtensions>()
+  private extensionWindows = new WeakSet<BaseWindow>()
 
   constructor(
     private host: TabHost,
@@ -39,7 +42,7 @@ export class Extensions {
   async ensure(session: Session, primary = false): Promise<void> {
     if (this.bySession.has(session)) return
     const host = this.host
-    const ext = new ElectronChromeExtensions({
+    const ext: ElectronChromeExtensions = new ElectronChromeExtensions({
       session,
       async createTab(details) {
         const wc = host.createTab(details.url ?? 'about:blank', details.active !== false)
@@ -47,8 +50,14 @@ export class Extensions {
         return [wc, host.window()]
       },
       selectTab: (wc) => host.selectTab(wc),
-      removeTab: (wc) => host.removeTab(wc)
+      removeTab: (wc) => host.removeTab(wc),
+      createWindow: async (details): Promise<BrowserWindow> => this.createExtensionWindow(session, ext, details),
+      removeWindow: (win) => {
+        if (this.extensionWindows.has(win) && !win.isDestroyed()) win.close()
+      },
+      requestPermissions: (extension, permissions) => this.confirmPermissions(extension.name, permissions)
     })
+    this.registerBrowserAliasPreload(session)
     this.bySession.set(session, ext)
     ext.on('browser-action-popup-created', (popup: ActionPopup) => fitPopup(popup))
     // An install from the store lands in one session; mirror it into the rest.
@@ -72,6 +81,81 @@ export class Extensions {
     } catch (err) {
       console.error('[extensions] web store setup failed', err)
     }
+  }
+
+  private registerBrowserAliasPreload(session: Session): void {
+    const filePath = join(__dirname, '../preload/extension-browser.js')
+    if (!existsSync(filePath)) {
+      console.error('[extensions] browser alias preload missing at', filePath)
+      return
+    }
+    session.registerPreloadScript({
+      id: 'cooper-crx-browser-frame',
+      type: 'frame',
+      filePath
+    })
+    session.registerPreloadScript({
+      id: 'cooper-crx-browser-sw',
+      type: 'service-worker',
+      filePath
+    })
+  }
+
+  private createExtensionWindow(
+    session: Session,
+    ext: ElectronChromeExtensions,
+    details: {
+      url?: string | string[]
+      width?: number
+      height?: number
+      left?: number
+      top?: number
+      focused?: boolean
+      state?: string
+      type?: string
+    }
+  ): BrowserWindow {
+    const isPopup = details.type === 'popup' || details.type === 'panel'
+    const popupWin = new BrowserWindow({
+      width: typeof details.width === 'number' ? Math.max(200, Math.round(details.width)) : isPopup ? 520 : 960,
+      height: typeof details.height === 'number' ? Math.max(200, Math.round(details.height)) : isPopup ? 680 : 720,
+      x: typeof details.left === 'number' ? Math.round(details.left) : undefined,
+      y: typeof details.top === 'number' ? Math.round(details.top) : undefined,
+      show: details.focused !== false,
+      autoHideMenuBar: true,
+      webPreferences: {
+        session,
+        sandbox: true,
+        contextIsolation: true
+      }
+    })
+    this.extensionWindows.add(popupWin)
+    if (details.focused === false) popupWin.showInactive()
+    if (details.state === 'maximized') popupWin.maximize()
+    else if (details.state === 'minimized') popupWin.minimize()
+    else if (details.state === 'fullscreen') popupWin.setFullScreen(true)
+
+    ext.addTab(popupWin.webContents, popupWin)
+    const url = Array.isArray(details.url) ? details.url[0] : details.url
+    if (url) void popupWin.loadURL(url)
+    return popupWin
+  }
+
+  private async confirmPermissions(
+    name: string,
+    permissions: { permissions?: string[]; origins?: string[] }
+  ): Promise<boolean> {
+    if (process.env.COOPER_E2E === '1') return true
+    const items = [...(permissions.permissions ?? []), ...(permissions.origins ?? [])]
+    const { response } = await dialog.showMessageBox(this.host.window(), {
+      type: 'question',
+      message: `Allow “${name}” additional permissions?`,
+      detail: items.length ? `It wants access to: ${items.join(', ')}` : undefined,
+      buttons: ['Allow', 'Deny'],
+      defaultId: 0,
+      cancelId: 1
+    })
+    return response === 0
   }
 
   private mirror(from: Session, loaded: Electron.Extension): void {

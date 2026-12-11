@@ -783,6 +783,7 @@ function detach(): void {
 function destroyPinView(pinId: string): void {
   const view = pinViews.get(pinId)
   if (!view) return
+  closing.add(view.webContents)
   pinViews.delete(pinId)
   pinLoading.delete(pinId)
   pinAudible.delete(pinId)
@@ -825,6 +826,7 @@ function ensurePinView(pinId: string): WebContentsView | null {
   view.setBackgroundColor('#ffffff')
   const wc = view.webContents
   privacy.attachWebContents(wc)
+  extensions.addTab(wc)
   const pmeta = { pinId, lastGesture: 0 }
   pinMeta.set(wc, pmeta)
   pinViews.set(pinId, view)
@@ -953,6 +955,7 @@ function showPin(pinId: string): void {
     detach()
     win.contentView.addChildView(view)
     activePinId = pinId
+    extensions.selectTab(view.webContents)
   }
   layout()
   syncLoadBar()
@@ -1331,8 +1334,25 @@ function syncLinkPeek(): void {
   linkPeekShell.webContents.send('command', { type: 'link-peek', state: linkPeekState() } satisfies UiCommand)
 }
 
+function syncActiveExtensionTab(): void {
+  if (linkPeekOpen && linkPeekPage && !linkPeekPage.webContents.isDestroyed()) {
+    extensions.selectTab(linkPeekPage.webContents)
+    return
+  }
+  if (activePinId) {
+    const pview = pinViews.get(activePinId)
+    if (pview && !pview.webContents.isDestroyed()) extensions.selectTab(pview.webContents)
+    return
+  }
+  if (attached) {
+    const view = pages.get(attached)
+    if (view && !view.webContents.isDestroyed()) extensions.selectTab(view.webContents)
+  }
+}
+
 function destroyPeekPage(view: WebContentsView | null): void {
   if (!view) return
+  closing.add(view.webContents)
   win.contentView.removeChildView(view)
   if (!view.webContents.isDestroyed()) view.webContents.close()
 }
@@ -1400,6 +1420,8 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   view.setBackgroundColor('#ffffff')
   const wc = view.webContents
   privacy.attachWebContents(wc)
+  extensions.addTab(wc)
+  extensions.selectTab(wc)
 
   wc.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return
@@ -1499,6 +1521,7 @@ function closeLinkPeek(refocus = true, immediate = false): void {
   if (immediate || reducedMotion()) {
     destroyPeekPage(view)
     detachPeekShell()
+    syncActiveExtensionTab()
     if (refocus) focusPage()
     return
   }
@@ -1515,6 +1538,7 @@ function closeLinkPeek(refocus = true, immediate = false): void {
     // Wait one paint so the shell's snapshot stands in seamlessly as the native view detaches.
     setTimeout(() => {
       destroyPeekPage(view)
+      syncActiveExtensionTab()
     }, shot ? 16 : 0)
     linkPeekTimer = setTimeout(() => {
       if (seq !== linkPeekSeq) return
@@ -1679,14 +1703,23 @@ const tabHost = {
   },
   selectTab(wc: WebContents) {
     const id = nodeIdOf(wc)
-    if (id) actions.openResult(id, false)
+    if (id) {
+      actions.openResult(id, false)
+      return
+    }
+    const pmeta = pinMeta.get(wc)
+    if (pmeta) showPin(pmeta.pinId)
   },
   removeTab(wc: WebContents) {
     // The extensions library also calls this when any page is destroyed,
     // including pages we unload; only a real chrome.tabs.remove closes a node.
     if (closing.has(wc) || wc.isDestroyed()) return
     const id = nodeIdOf(wc)
-    if (id) actions.closeNode(id, 'page')
+    if (id) {
+      actions.closeNode(id, 'page')
+      return
+    }
+    if (wc === linkPeekPage?.webContents) closeLinkPeek()
   }
 }
 
