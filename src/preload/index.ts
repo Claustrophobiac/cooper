@@ -149,3 +149,27 @@ contextBridge.exposeInMainWorld('cooper', api)
 
 // window.browserAction (run an extension, read its icon) for the sidebar's Extensions popover.
 if (!location.hash) injectBrowserAction()
+
+// Extensions' content scripts match any http page, and in development the UI
+// is one (localhost). Their injected layers (a password manager's autofill
+// root, fixed over everything) can swallow clicks in the palette and sidebar.
+// Our pages only ever put #root and plain portals at the top level, so remove
+// any custom element an extension adds there.
+if (location.protocol === 'http:') {
+  const foreign = (n: Node): n is Element => n instanceof Element && n.tagName.includes('-')
+  const sweep = (parent: Element | null) => parent && [...parent.children].filter(foreign).forEach((e) => e.remove())
+  const watch = () => {
+    sweep(document.documentElement)
+    sweep(document.body)
+    new MutationObserver((records) => {
+      for (const r of records) r.addedNodes.forEach((n) => foreign(n) && n.remove())
+    }).observe(document.documentElement, { childList: true })
+    if (document.body) {
+      new MutationObserver((records) => {
+        for (const r of records) r.addedNodes.forEach((n) => foreign(n) && n.remove())
+      }).observe(document.body, { childList: true })
+    }
+  }
+  if (document.body) watch()
+  else document.addEventListener('DOMContentLoaded', watch, { once: true })
+}
