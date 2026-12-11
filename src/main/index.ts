@@ -349,6 +349,7 @@ function snapshot(): Snapshot {
     sidebarVisible,
     sidebarWidth: settings.sidebarWidth,
     prefs: {
+      pictureInPicture: settings.pictureInPicture,
       autoFoldMode: settings.autoFoldMode,
       defaultCloseMode: settings.defaultCloseMode,
       middleClickRow: settings.middleClickRow,
@@ -846,6 +847,7 @@ function syncPipUi(): void {
 }
 
 async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promise<boolean> {
+  if (!settings.pictureInPicture) return false
   const view = viewOfTarget(target)
   if (!view || view.webContents.isDestroyed()) return false
   if (samePipTarget(pipTarget, target)) {
@@ -864,7 +866,8 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
   if (seq !== pipSeq || view.webContents.isDestroyed() || !entered.ok) return false
 
   // Re-verify auto-trigger conditions in case focus/tab changed while probing.
-  if (trigger === 'tab-switch' && samePipTarget(target, activeTabTarget())) {
+  if (!settings.pictureInPicture || (trigger !== 'manual' && !settings.floatingVideo) ||
+      (trigger === 'tab-switch' && samePipTarget(target, activeTabTarget()))) {
     void exitPipInWebContents(view.webContents, entered.frameTreeNodeId)
     return false
   }
@@ -998,14 +1001,14 @@ function isTargetAutoFloatable(target: PipTarget): boolean {
       audible: tabAudible
     },
     {
-      enabled: settings.floatingVideo,
+      enabled: settings.pictureInPicture && settings.floatingVideo,
       dismissed: pipDismissals.isDismissed(target, pipTrackSignature(target))
     }
   )
 }
 
 function maybeAutoFloatTarget(target: PipTarget | null, trigger: Exclude<PipTrigger, 'manual'>): void {
-  if (!target || !settings.floatingVideo || samePipTarget(target, pipTarget)) return
+  if (!target || !settings.pictureInPicture || !settings.floatingVideo || samePipTarget(target, pipTarget)) return
   if (trigger === 'tab-switch' && samePipTarget(target, activeTabTarget())) return
   const view = viewOfTarget(target)
   if (!view || view.webContents.isDestroyed()) return
@@ -1040,6 +1043,7 @@ function handleTabTransitionBeforeAttach(nextActive: PipTarget | null): void {
 }
 
 async function toggleFloatingVideo(): Promise<void> {
+  if (!settings.pictureInPicture) return
   const active = activeTabTarget()
   if (pipTarget) {
     if (samePipTarget(pipTarget, active)) {
@@ -1863,6 +1867,7 @@ function zoom(dir: 1 | -1 | 0): void {
 // ── settings ──
 
 function saveSettings(patch: Partial<Settings>): Settings {
+  const prevPip = settings.pictureInPicture
   const prevWidth = settings.sidebarWidth
   const prevTheme = settings.theme
   const prevPageCard = settings.pageCard
@@ -1872,6 +1877,9 @@ function saveSettings(patch: Partial<Settings>): Settings {
   const prevZoom = settings.zoom
   settings = normalizeSettings({ ...settings, ...patch })
   store.saveSettings(settings)
+  if (pipTarget && (!settings.pictureInPicture || (!settings.floatingVideo && pipTrigger !== 'manual'))) {
+    closeFloatingVideo({ pause: false })
+  }
   if (settings.pageCard !== prevPageCard) {
     const r = pageRadius()
     for (const [id, view] of pages.entries()) if (!isFloatingTarget('node', id)) view.setBorderRadius(r)
@@ -1902,7 +1910,7 @@ function saveSettings(patch: Partial<Settings>): Settings {
   }
   if (!settings.showCmdHint) setCmdHeld(false)
   if (!settings.shiftClickPeek) setShiftHeld(false)
-  if (patch.shortcuts !== undefined) buildMenu()
+  if (patch.shortcuts !== undefined || prevPip !== settings.pictureInPicture) buildMenu()
   evictWarm()
   const liveWcs: WebContents[] = []
   for (const v of pages.values()) liveWcs.push(v.webContents)
@@ -4385,7 +4393,7 @@ function buildMenu(): void {
         label: 'View',
         submenu: [
           { label: 'Toggle Sidebar', accelerator: acc('toggleSidebar'), click: () => actions.toggleSidebar() },
-          { label: 'Floating Video', accelerator: acc('toggleFloatingVideo'), click: () => void toggleFloatingVideo() },
+          { label: 'Floating Video', enabled: settings.pictureInPicture, accelerator: acc('toggleFloatingVideo'), click: () => void toggleFloatingVideo() },
           { label: 'Reload', accelerator: acc('reload'), click: actions.reload },
           { label: 'Downloads', accelerator: acc('downloads'), click: () => openDownloads() },
           { type: 'separator' },

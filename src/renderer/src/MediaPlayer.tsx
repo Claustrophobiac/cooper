@@ -19,16 +19,6 @@ const api = window.cooper
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 const fold = { duration: 0.2, ease: EASE_OUT }
 
-function formatTime(sec: number): string {
-  if (!Number.isFinite(sec) || sec < 0) return '0:00'
-  const total = Math.floor(sec)
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-  return `${m}:${String(s).padStart(2, '0')}`
-}
-
 function estimatePosition(session: MediaSessionInfo, now: number): number {
   if (!session.duration || !Number.isFinite(session.duration)) return 0
   if (!session.playing) return Math.min(session.duration, Math.max(0, session.currentTime))
@@ -44,9 +34,11 @@ function estimatePosition(session: MediaSessionInfo, now: number): number {
  */
 export const MediaPlayer = memo(function MediaPlayer({
   sessions: all,
+  pictureInPicture,
   hidden = false
 }: {
   sessions: MediaSessionInfo[]
+  pictureInPicture: boolean
   hidden?: boolean
 }) {
   const sessions = all.filter((s) => !s.isActiveTab)
@@ -72,7 +64,7 @@ export const MediaPlayer = memo(function MediaPlayer({
                 exit={{ opacity: 0, height: 0 }}
                 transition={fold}
               >
-                <MediaRow session={session} hidden={hidden} />
+                <MediaRow session={session} hidden={hidden} showFloat={pictureInPicture && session.hasVideo} />
               </m.div>
             ))}
           </AnimatePresence>
@@ -82,7 +74,11 @@ export const MediaPlayer = memo(function MediaPlayer({
   )
 })
 
-const MediaRow = memo(function MediaRow({ session, hidden }: { session: MediaSessionInfo; hidden: boolean }) {
+const MediaRow = memo(function MediaRow({ session, hidden, showFloat }: {
+  session: MediaSessionInfo
+  hidden: boolean
+  showFloat: boolean
+}) {
   const [now, setNow] = useState(() => Date.now())
   const [artBroken, setArtBroken] = useState(false)
   const [favBroken, setFavBroken] = useState(false)
@@ -92,7 +88,7 @@ const MediaRow = memo(function MediaRow({ session, hidden }: { session: MediaSes
 
   const hasDuration = session.duration > 0 && Number.isFinite(session.duration)
 
-  // Advance the countdown & fill while playing and visible (paused when sidebar/window is hidden).
+  // Advance the progress fill while playing and visible (paused when sidebar/window is hidden).
   useEffect(() => {
     if (!session.playing || !hasDuration || hidden) return
     let t: ReturnType<typeof setInterval> | null = null
@@ -120,7 +116,6 @@ const MediaRow = memo(function MediaRow({ session, hidden }: { session: MediaSes
   const progress = hasDuration ? Math.min(1, Math.max(0, position / session.duration)) : 0
   const showPrev = session.canPrevious || hasDuration
   const showNext = session.canNext || hasDuration
-  const showFloat = session.hasVideo
   const buttons = 2 + (showPrev ? 1 : 0) + (showNext ? 1 : 0) + (showFloat ? 1 : 0)
   const label = `${session.title}${session.subtitle ? ` — ${session.subtitle}` : ''}`
 
@@ -134,7 +129,6 @@ const MediaRow = memo(function MediaRow({ session, hidden }: { session: MediaSes
       className="row media-row"
       data-playing={session.playing || undefined}
       data-muted={session.muted || undefined}
-      data-timed={hasDuration || undefined}
       style={{ '--media-ctl': `${buttons * 24 + 6}px` } as React.CSSProperties}
       role="button"
       tabIndex={0}
@@ -174,9 +168,9 @@ const MediaRow = memo(function MediaRow({ session, hidden }: { session: MediaSes
         {session.subtitle && <span className="media-row-sub">{session.subtitle}</span>}
       </span>
 
-      {(hasDuration || session.muted) && (
+      {session.muted && (
         <span className="media-row-time" aria-hidden>
-          {session.muted ? 'Muted' : `${formatTime(session.duration - position)} left`}
+          Muted
         </span>
       )}
 

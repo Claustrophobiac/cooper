@@ -3874,7 +3874,7 @@ kbd {
   overflow: hidden;
 }
 .media-row {
-  /* The title fades out --clear before the row's edge: past the time label at
+  /* The title fades out --clear before the row's edge: past the muted label at
      rest, past the controls (--media-ctl wide) on hover. */
   --clear: 0px;
   padding-left: 4px;
@@ -3885,7 +3885,6 @@ kbd {
   background: oklch(from var(--text) l c h / 0.03);
   transition: background-color 120ms ease, --clear 150ms ease;
 }
-.media-row[data-timed],
 .media-row[data-muted] {
   --clear: 64px;
 }

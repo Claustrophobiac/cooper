@@ -18,16 +18,6 @@ import { paintRoot } from './tint'
 
 const api = window.cooper
 
-function formatTime(sec: number): string {
-  if (!Number.isFinite(sec) || sec < 0) return '0:00'
-  const total = Math.floor(sec)
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-  return `${m}:${String(s).padStart(2, '0')}`
-}
-
 function estimatePosition(st: FloatingVideoState, now: number): number {
   if (!st.duration || !Number.isFinite(st.duration)) return 0
   if (!st.playing) return Math.min(st.duration, Math.max(0, st.currentTime))
@@ -307,15 +297,7 @@ export function FloatingVideoOverlay() {
           <span className="pip-dock-title">{st?.title}</span>
           {st?.subtitle && <span className="pip-dock-sub">{st.subtitle}</span>}
         </span>
-        {(hasDuration || st?.muted) && st && (
-          <span className="pip-dock-time">
-            {scrubbing !== null
-              ? formatTime(position)
-              : st.muted
-                ? 'Muted'
-                : `${formatTime(st.duration - position)} left`}
-          </span>
-        )}
+        {st?.muted && <span className="pip-dock-time">Muted</span>}
         <span className="pip-dock-ctl">
           {showPrev && (
             <button

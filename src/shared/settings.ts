@@ -113,6 +113,8 @@ export interface Settings {
   doubleEscFullscreen: boolean
   /** Shift-clicking a link opens a floating Peek preview over the current page. */
   shiftClickPeek: boolean
+  /** Enable the floating video player and its controls. */
+  pictureInPicture: boolean
   /** Automatically float a playing video when leaving its tab or switching apps. */
   floatingVideo: boolean
   /** Where mailto: links open: the system mail app or a webmail compose page. */
@@ -255,6 +257,7 @@ export const DEFAULT_SETTINGS: Settings = {
   reuseExistingTrail: false,
   doubleEscFullscreen: false,
   shiftClickPeek: true,
+  pictureInPicture: false,
   floatingVideo: true,
   mailtoHandler: 'system',
   confirmQuit: false,
@@ -330,6 +333,7 @@ export const SIDEBAR_MAX = 420
 export function normalizeSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings> & { autoFoldTrails?: boolean }
   const s = { ...DEFAULT_SETTINGS, ...r }
+  s.pictureInPicture = r.pictureInPicture === true
   if (r.autoFoldMode === undefined && r.autoFoldTrails === false) s.autoFoldMode = 'never'
   if (s.autoFoldMode !== 'never' && s.autoFoldMode !== 'older' && s.autoFoldMode !== 'inactive') {
     s.autoFoldMode = DEFAULT_SETTINGS.autoFoldMode

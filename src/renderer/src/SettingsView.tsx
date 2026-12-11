@@ -1114,12 +1114,20 @@ export function SettingsView() {
                     <Toggle checked={s.reuseExistingTrail} onChange={(v) => update({ reuseExistingTrail: v })} />
                   </Row>
                   <Row
-                    label="Floating video when leaving a tab"
-                    hint="Video follows you in a floating window."
-                    info={`Leave a tab playing video or switch apps and it follows in a small always-on-top window. Press ${shortcutHint('toggleFloatingVideo', s.shortcuts) || formatAccelerator(defaultAcceleratorFor('toggleFloatingVideo'))} anytime to float or return it.`}
+                    label="Picture-in-Picture"
+                    hint="Play video in a floating window above other apps."
+                    info={`Press ${shortcutHint('toggleFloatingVideo', s.shortcuts) || formatAccelerator(defaultAcceleratorFor('toggleFloatingVideo'))} to float a video or return it to its tab.`}
                   >
-                    <Toggle checked={s.floatingVideo} onChange={(v) => update({ floatingVideo: v })} />
+                    <Toggle checked={s.pictureInPicture} onChange={(v) => update({ pictureInPicture: v })} />
                   </Row>
+                  {s.pictureInPicture && (
+                    <Row
+                      label="Open Picture-in-Picture automatically"
+                      hint="Float playing video when you switch tabs or apps."
+                    >
+                      <Toggle checked={s.floatingVideo} onChange={(v) => update({ floatingVideo: v })} />
+                    </Row>
+                  )}
                   <Row
                     label="Press Esc twice to leave full screen"
                     hint="Stop Escape exiting full screen by accident."
