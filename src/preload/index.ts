@@ -147,5 +147,5 @@ const api: CooperApi = {
 
 contextBridge.exposeInMainWorld('cooper', api)
 
-// Extension action buttons (<browser-action-list>) live in the sidebar only.
+// window.browserAction (run an extension, read its icon) for the sidebar's Extensions popover.
 if (!location.hash) injectBrowserAction()

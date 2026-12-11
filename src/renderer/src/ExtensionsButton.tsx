@@ -1,0 +1,175 @@
+import { IconChevronRight, IconPuzzle, IconPuzzleFilled } from '@tabler/icons-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useRef, useState } from 'react'
+import type { ExtensionInfo } from '../../shared/types'
+
+const api = window.cooper
+const EASE_OUT = [0.23, 1, 0.32, 1] as const
+
+/** What electron-chrome-extensions puts on `window.browserAction` in the sidebar. */
+interface ActionInfo {
+  id: string
+  title?: string
+  iconModified?: number
+}
+interface ActionState {
+  activeTabId?: number
+  actions: ActionInfo[]
+}
+interface BrowserActionApi {
+  getState(partition: string): Promise<ActionState>
+  activate(
+    partition: string,
+    details: {
+      eventType: string
+      extensionId: string
+      tabId?: number
+      alignment?: string
+      anchorRect: { x: number; y: number; width: number; height: number }
+    }
+  ): Promise<void>
+  addEventListener(name: 'update', listener: (state: ActionState) => void): void
+  removeEventListener(name: 'update', listener: (state: ActionState) => void): void
+}
+const browserAction = (window as unknown as { browserAction?: BrowserActionApi }).browserAction
+
+const DEFAULT_PARTITION = '_self'
+
+/**
+ * The puzzle button in the footer: lists the installed extensions above it.
+ * Clicking one runs it (opens its popup by that row); closes on Esc or a click
+ * anywhere else.
+ */
+export function ExtensionsButton({ partition }: { partition?: string }) {
+  const [open, setOpen] = useState(false)
+  const [exts, setExts] = useState<ExtensionInfo[]>([])
+  const [state, setState] = useState<ActionState>({ actions: [] })
+  const ref = useRef<HTMLDivElement>(null)
+  const part = partition ?? DEFAULT_PARTITION
+
+  useEffect(() => {
+    if (!open) return
+    void api.listExtensions().then(setExts)
+    if (!browserAction) return
+    const onUpdate = (s: ActionState) => setState(s)
+    browserAction.addEventListener('update', onUpdate)
+    void browserAction.getState(part).then(setState)
+    return () => browserAction.removeEventListener('update', onUpdate)
+  }, [open, part])
+
+  useEffect(() => {
+    if (!open) return
+    const close = () => setOpen(false)
+    const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && close()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('blur', close)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('blur', close)
+    }
+  }, [open])
+
+  const actions = new Map(state.actions.map((a) => [a.id, a]))
+
+  const run = (ext: ExtensionInfo, row: HTMLElement) => {
+    const action = actions.get(ext.id)
+    if (!browserAction || !action) {
+      setOpen(false)
+      void api.openSettings('extensions')
+      return
+    }
+    const r = row.getBoundingClientRect()
+    void browserAction.activate(part, {
+      eventType: 'click',
+      extensionId: ext.id,
+      tabId: state.activeTabId,
+      alignment: 'top right',
+      anchorRect: { x: r.left, y: r.top, width: r.width, height: r.height }
+    })
+    setOpen(false)
+  }
+
+  const iconUrl = (id: string) => {
+    const a = actions.get(id)
+    const q = new URLSearchParams({ tabId: String(state.activeTabId ?? -1), partition: part })
+    if (a?.iconModified) q.append('t', String(a.iconModified))
+    return `crx://extension-icon/${id}/32/2?${q}`
+  }
+
+  return (
+    <div className="ext-anchor" ref={ref}>
+      <button
+        className="icon-btn ext-btn"
+        aria-label="Extensions"
+        aria-expanded={open}
+        title="Extensions"
+        data-open={open || undefined}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <IconPuzzleFilled size={16} aria-hidden />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.section
+            className="downloads-pop ext-pop"
+            aria-label="Extensions"
+            initial={{ opacity: 0, transform: 'scale(0.97)' }}
+            animate={{ opacity: 1, transform: 'scale(1)' }}
+            exit={{ opacity: 0, transition: { duration: 0.12, ease: EASE_OUT } }}
+            transition={{ duration: 0.16, ease: EASE_OUT }}
+          >
+            <header className="downloads-head">
+              <h2>Extensions</h2>
+              {exts.length > 0 && <span className="downloads-count">{exts.length}</span>}
+            </header>
+            {exts.length === 0 && (
+              <p className="downloads-empty">
+                <span className="download-glyph" aria-hidden>
+                  <IconPuzzle size={16} stroke={1.75} />
+                </span>
+                No extensions yet
+              </p>
+            )}
+            <div className="downloads-list">
+              {exts.map((ext) => (
+                <button
+                  key={ext.id}
+                  className="row ext-row"
+                  title={actions.has(ext.id) ? `${ext.name} ${ext.version}` : `${ext.name} — no button to show`}
+                  onClick={(e) => run(ext, e.currentTarget)}
+                >
+                  <ExtIcon src={iconUrl(ext.id)} name={ext.name} />
+                  <span className="ext-name">{ext.name}</span>
+                </button>
+              ))}
+            </div>
+            <button
+              className="row downloads-all"
+              onClick={() => {
+                setOpen(false)
+                void api.openSettings('extensions')
+              }}
+            >
+              <span>Manage extensions</span>
+              <IconChevronRight size={14} stroke={2} aria-hidden />
+            </button>
+          </motion.section>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+/** The extension's own icon, or its first letter when it has none. */
+function ExtIcon({ src, name }: { src: string; name: string }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setFailed(false), [src])
+  return (
+    <span className="ext-icon" aria-hidden>
+      {failed ? name.charAt(0).toUpperCase() : <img src={src} alt="" onError={() => setFailed(true)} />}
+    </span>
+  )
+}

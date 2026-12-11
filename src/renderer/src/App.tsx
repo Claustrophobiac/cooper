@@ -21,6 +21,7 @@ import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/sett
 import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
+import { ExtensionsButton } from './ExtensionsButton'
 import { FolderIconButton } from './IconPicker'
 import { MediaPlayer } from './MediaPlayer'
 import { SpacebarToast, type ToastMessage } from './SpacebarToast'
@@ -521,12 +522,6 @@ style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSPropertie
             setRenamingId={setRenamingSpace}
           />
           <span className="topbar-spacer" />
-          <browser-action-list
-            key={actionPartition ?? 'default'}
-            className="extension-actions"
-            alignment="bottom right"
-            partition={actionPartition}
-          />
           <IconButton
             label={(() => {
               const k = shortcutHint('toggleSidebar', s.prefs.shortcuts)
@@ -711,6 +706,7 @@ style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSPropertie
               <IconStackPlus size={16} stroke={1.75} aria-hidden />
             </IconButton>
           )}
+          <ExtensionsButton partition={actionPartition} />
           <SpacebarToast
             toast={toast}
             undoHint={shortcutHint('reopenClosed', s.prefs.shortcuts)}

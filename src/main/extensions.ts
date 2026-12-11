@@ -50,6 +50,7 @@ export class Extensions {
       removeTab: (wc) => host.removeTab(wc)
     })
     this.bySession.set(session, ext)
+    ext.on('browser-action-popup-created', (popup: ActionPopup) => fitPopup(popup))
     // An install from the store lands in one session; mirror it into the rest.
     session.extensions.on('extension-loaded', (_e, loaded) => this.mirror(session, loaded))
     if (!primary) {
@@ -127,5 +128,41 @@ export class Extensions {
       }
     }
     await uninstallExtension(id, { session: this.defaultSession, extensionsPath: this.extensionsPath })
+  }
+}
+
+/** What we use of electron-chrome-extensions' PopupView (it isn't exported). */
+interface ActionPopup {
+  browserWindow?: Electron.BrowserWindow
+  setSize(rect: Partial<Electron.Rectangle>): void
+}
+
+/**
+ * Keeps extension popups at the size their page asks for. Some popups (Proton
+ * Pass) size themselves to whatever the window is, so they copy any size the
+ * window passes through: the library's 25×25 shrink after load, or the
+ * window's 800×600 default before the first size report lands. Chrome never
+ * shows them either, so: skip the shrink, and when a page copies the window's
+ * old size, put the window back and have the page measure again.
+ */
+function fitPopup(popup: ActionPopup): void {
+  const setSize = popup.setSize.bind(popup)
+  let wanted: Partial<Electron.Rectangle> | null = null
+  let stale: Electron.Rectangle | null = null
+  popup.setSize = (rect) => {
+    const win = popup.browserWindow
+    const reported = (popup as unknown as { usingPreferredSize?: boolean }).usingPreferredSize
+    if (!win || win.isDestroyed() || !reported) return setSize(rect)
+    if (rect.width === 25 && rect.height === 25) return
+    if (wanted && stale && rect.width === stale.width && rect.height === stale.height) {
+      setSize(wanted)
+      setTimeout(() => {
+        if (!win.isDestroyed()) void win.webContents.executeJavaScript("dispatchEvent(new Event('resize'))").catch(() => {})
+      }, 50)
+      return
+    }
+    stale = win.getContentBounds()
+    wanted = rect
+    setSize(rect)
   }
 }
