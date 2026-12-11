@@ -1728,6 +1728,17 @@ function showCurrent(): void {
 
 // ── actions (sidebar + menu) ─────────────────────────────────
 
+/** ⌘1–⌘8 jump to that tab (pins first, then trails as the sidebar lists them); ⌘9 goes to the last one. */
+function goToTab(n: number): void {
+  const tabs = engine.tabOrder(engine.activeSpace.id)
+  const tab = n === 9 ? tabs[tabs.length - 1] : tabs[n - 1]
+  if (!tab) return
+  if (tab.kind === 'pin') return showPin(tab.id)
+  const trail = engine.trails.get(tab.id)
+  const nodeId = trail?.currentNodeId ?? engine.trailNodes(tab.id)[0]?.id
+  if (nodeId) showNode(nodeId)
+}
+
 function newTrail(folderId?: string | null, sectionId?: string | null): void {
   const cur = engine.currentTrail
   const space = engine.activeSpace
@@ -4405,7 +4416,13 @@ function buildMenu(): void {
         label: 'Go',
         submenu: [
           { label: 'Back', accelerator: acc('back'), click: actions.back },
-          { label: 'Forward', accelerator: acc('forward'), click: actions.forward }
+          { label: 'Forward', accelerator: acc('forward'), click: actions.forward },
+          { type: 'separator' },
+          ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
+            label: n === 9 ? 'Last Tab' : `Tab ${n}`,
+            accelerator: recordingShortcut ? undefined : `CmdOrCtrl+${n}`,
+            click: () => goToTab(n)
+          }))
         ]
       },
       // Windows/Linux `windowMenu` adds Close on Ctrl+W, which would beat "Close page".

@@ -864,4 +864,19 @@ describe('pinned favorite tabs', () => {
     e.removePin(mail.id)
     expect(e.drainChanges().deletedPinIds).toEqual([mail.id])
   })
+
+  it('orders ⌘-number tabs as pins, then trails in sidebar order, skipping empty trails', () => {
+    const { e, trail } = setup()
+    const space = e.activeSpace
+    e.addNode(trail.id, null, 'https://a.com', { focus: true })
+    const pin = e.createPin(space.id, 'https://mail.com')
+    const f = e.createFolder(space.id, 'Research')
+    const inFolder = e.createTrail(space.id, f.id)
+    e.addNode(inFolder.id, null, 'https://b.com', { focus: true })
+    e.createTrail(space.id) // empty, skipped
+    const ids = e.tabOrder(space.id).map((x) => x.id)
+    expect(ids[0]).toBe(pin.id)
+    expect(ids).toHaveLength(3)
+    expect(new Set(ids.slice(1))).toEqual(new Set([trail.id, inFolder.id]))
+  })
 })
