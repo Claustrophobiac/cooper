@@ -171,13 +171,9 @@ button {
 :root[data-platform='win32'] .topbar {
   padding: 0 10px;
 }
-:root[data-platform='win32'] .win-titlebar-drag {
-  position: fixed;
-  top: 0;
-  right: 0;
-  height: 32px;
-  -webkit-app-region: drag;
-  z-index: 1;
+/* No window buttons to clear on Windows: the switcher sits 10px in. */
+:root[data-platform='win32'] .space-menu {
+  left: -2px;
 }
 
 .icon-btn {

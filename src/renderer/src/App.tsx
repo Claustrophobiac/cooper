@@ -17,7 +17,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import type { Folder, PeekBackdrop, Pin, SearchHit, Section, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
 import { COLORWAY_TINT, oklchToHex, paintRoot } from './tint'
-import { altClickLabel, isWin, modClickLabel } from '../../shared/platform'
+import { altClickLabel, modClickLabel } from '../../shared/platform'
 import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
@@ -558,9 +558,6 @@ export function App() {
           style={{ left: s.sidebarVisible ? s.sidebarWidth : s.prefs.pageCard ? 4 : 0 }}
           aria-hidden
         />
-        {isWin() && !s.peeking && (
-          <div className="win-titlebar-drag" aria-hidden style={{ left: s.sidebarVisible ? sidebarW : 0 }} />
-        )}
         {parkedNode && (
           <div className="parked-page" style={{ left: s.sidebarVisible ? s.sidebarWidth : 0 }}>
             <Favicon src={parkedNode.favicon} url={parkedNode.url} loading={false} lettersOnly={s.prefs.trailIcons === 'letters'} />
