@@ -87,7 +87,7 @@ export function Fill({ p, state }: { p: number; state: FillState }) {
       className="load-layer"
       data-done={done || undefined}
       data-failed={state === 'interrupted' || undefined}
-      style={{ transform: `scaleX(${w})` }}
+      style={{ clipPath: `inset(0 ${((1 - w) * 100).toFixed(2)}% 0 0)` }}
       aria-hidden
     />
   )
