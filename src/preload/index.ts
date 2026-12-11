@@ -78,6 +78,7 @@ const api: CooperApi = {
   renameSpace: call('renameSpace'),
   spaceMenu: call('spaceMenu'),
   nodeMenu: call('nodeMenu'),
+  chooseTrailMenu: (request, id) => ipcRenderer.send('trail-menu-choice', request, id),
   trailMenu: call('trailMenu'),
   moveTrail: call('moveTrail'),
   setSpaceIsolated: call('setSpaceIsolated'),

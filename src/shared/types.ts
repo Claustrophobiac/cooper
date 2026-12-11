@@ -374,8 +374,32 @@ export interface FloatingVideoState {
   colorway: Colorway
 }
 
+export type TrailMenuIcon =
+  | 'pin' | 'reload' | 'duplicate' | 'mute' | 'unmute' | 'unload' | 'copy' | 'edit'
+  | 'collapse' | 'expand' | 'branch' | 'rename' | 'reset' | 'folder' | 'space'
+  | 'cookies' | 'settings' | 'icons' | 'ungroup' | 'peek' | 'image' | 'download' | 'save'
+  | 'cut' | 'paste' | 'select' | 'back' | 'forward' | 'inspect' | 'extension'
+  | 'profile' | 'close' | 'add' | 'search' | 'folderPlus' | 'spacePlus' | 'folderMinus' | 'spaceMinus'
+
+export type TrailMenuItem =
+  | { type: 'separator' }
+  | {
+      type: 'item'
+      label: string
+      icon: TrailMenuIcon
+      profileHue?: number
+      disabled: boolean
+      id: number
+      check?: 'radio' | 'checkbox'
+      checked?: boolean
+      submenu?: TrailMenuItem[]
+    }
+
 /** Commands main asks the sidebar UI to perform. */
 export type UiCommand =
+  | { type: 'trail-menu'; request: number; items: TrailMenuItem[]; x: number; y: number;
+      hue: number; vivid: number; colorway: Colorway; highContrast: boolean; reduceMotion: boolean }
+  | { type: 'trail-menu-dismiss' }
   | { type: 'edit-trail'; trailId: string }
   | { type: 'rename-trail'; trailId: string }
   | { type: 'rename-folder'; folderId: string }
@@ -488,6 +512,7 @@ export interface CooperApi {
   /** Opens the native right-click menu for a space. */
   spaceMenu(spaceId: string): Promise<void>
   /** Opens the native right-click menu for a page row in a trail. */
+  chooseTrailMenu(request: number, id?: number): void
   nodeMenu(nodeId: string, opts: { open: boolean }): Promise<void>
   /** Opens the native right-click menu for an empty trail row, downloads row, or trails list background. */
   trailMenu(target: { kind: 'empty'; trailId: string } | { kind: 'downloads' } | { kind: 'list' }): Promise<void>
