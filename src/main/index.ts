@@ -15,11 +15,22 @@ import {
   WebContentsView,
   type WebContents
 } from 'electron'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { normalizeSettings, SEARCH_ENGINES, SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId, type Settings } from '../shared/settings'
+import {
+  normalizeSettings,
+  SEARCH_ENGINES,
+  SIDEBAR_MAX,
+  SIDEBAR_MIN,
+  type PermissionDecision,
+  type SearchEngineId,
+  type Settings,
+  type SitePermissionKind
+} from '../shared/settings'
 import { resolveShortcut, type ShortcutId } from '../shared/shortcuts'
 import type {
   AppInfo,
+  ClearDataScope,
   CloseMode,
   ItemRef,
   LinkPeekState,
@@ -27,6 +38,10 @@ import type {
   MediaSourceKind,
   PeekBackdrop,
   PlacePos,
+  PasswordVaultStatus,
+  PrivacyStats,
+  SavedPasswordSummary,
+  SavePasswordInput,
   SectionSummary,
   SettingsSection,
   Snapshot,
@@ -41,6 +56,9 @@ import { Downloads } from './downloads'
 import { Extensions } from './extensions'
 import { MediaTracker, type MediaTabContext } from './media'
 import { peekPage } from './peek'
+import { PasswordVault } from './passwords'
+import { PrivacyManager } from './privacy'
+import { formatHistoryHtml, formatHistoryJson } from './privacy-rules'
 import { tween, type Tween } from './tween'
 import { searchNodes } from './search'
 import { Store } from './store'
@@ -94,6 +112,8 @@ let settings: Settings
 let downloads: Downloads
 let extensions: Extensions
 let adblock: AdBlock
+let privacy: PrivacyManager
+let passwords: PasswordVault
 let sidebarVisible = true
 /** Hidden sidebar shown floating over the page while the pointer is on it. */
 let peeking = false
@@ -455,7 +475,7 @@ function partitionFor(nodeId: string): string | undefined {
   const partition = `persist:space-${space.id}`
   const s = session.fromPartition(partition)
   downloads.hook(s)
-  adblock.add(s)
+  privacy.hookSession(s)
   void extensions.ensure(s)
   return partition
 }
@@ -496,6 +516,7 @@ function createPage(nodeId: string): WebContentsView {
   view.setBorderRadius(pageRadius())
   view.setBackgroundColor('#ffffff')
   const wc = view.webContents
+  privacy.attachWebContents(wc)
   wc.on('input-event', (_e, ev) => swipeInput(wc, ev.type))
   wc.on('before-input-event', (e, i) => {
     if (i.key === 'Meta') setCmdHeld(i.type !== 'keyUp')
@@ -773,7 +794,7 @@ function partitionForSpace(spaceId: string): string | undefined {
   const partition = `persist:space-${space.id}`
   const s = session.fromPartition(partition)
   downloads.hook(s)
-  adblock.add(s)
+  privacy.hookSession(s)
   void extensions.ensure(s)
   return partition
 }
@@ -796,6 +817,7 @@ function ensurePinView(pinId: string): WebContentsView | null {
   view.setBorderRadius(pageRadius())
   view.setBackgroundColor('#ffffff')
   const wc = view.webContents
+  privacy.attachWebContents(wc)
   const pmeta = { pinId, lastGesture: 0 }
   pinMeta.set(wc, pmeta)
   pinViews.set(pinId, view)
@@ -1072,6 +1094,7 @@ function openInNewTrail(input: string, engineId?: SearchEngineId): void {
 }
 
 function loadUi(view: WebContentsView, hash?: string): void {
+  privacy.ignoreWebContents(view.webContents)
   if (process.env.ELECTRON_RENDERER_URL) void view.webContents.loadURL(process.env.ELECTRON_RENDERER_URL + (hash ? `#${hash}` : ''))
   else void view.webContents.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined)
 }
@@ -1191,7 +1214,11 @@ function saveSettings(patch: Partial<Settings>): Settings {
   if (!settings.shiftClickPeek) setShiftHeld(false)
   if (patch.shortcuts !== undefined) buildMenu()
   evictWarm()
-  adblock.setEnabled(settings.adBlock)
+  const liveWcs: WebContents[] = []
+  for (const v of pages.values()) liveWcs.push(v.webContents)
+  for (const v of pinViews.values()) liveWcs.push(v.webContents)
+  if (linkPeekPage) liveWcs.push(linkPeekPage.webContents)
+  privacy.syncSettings(liveWcs)
   changed()
   return settings
 }
@@ -1215,6 +1242,7 @@ function openSettings(section?: SettingsSection): void {
 
 function closeSettings(): void {
   setRecordingShortcut(false)
+  passwords?.lock()
   if (!settingsOpen) return
   settingsOpen = false
   win.contentView.removeChildView(settingsView)
@@ -1349,7 +1377,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
     partition = `persist:space-${space.id}`
     const s = session.fromPartition(partition)
     downloads.hook(s)
-    adblock.add(s)
+    privacy.hookSession(s)
     void extensions.ensure(s)
   }
 
@@ -1364,6 +1392,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   view.setBorderRadius(14)
   view.setBackgroundColor('#ffffff')
   const wc = view.webContents
+  privacy.attachWebContents(wc)
 
   wc.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return
@@ -1577,7 +1606,7 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
         }
       },
       { label: 'Open Link in New Trail', click: () => openInNewTrail(p.linkURL) },
-      { label: 'Copy Link', click: () => clipboard.writeText(p.linkURL) }
+      { label: 'Copy Link', click: () => clipboard.writeText(privacy.cleanLinkForCopy(p.linkURL)) }
     )
     sep()
   }
@@ -1766,32 +1795,151 @@ const actions = {
       }
     }
   },
+  getPrivacyStats(): PrivacyStats {
+    return privacy.getStats()
+  },
   setDefaultBrowser(): boolean {
     app.setAsDefaultProtocolClient('http')
     app.setAsDefaultProtocolClient('https')
     return app.isDefaultProtocolClient('http')
   },
-  async clearBrowsingData(kind: 'cache' | 'site-data'): Promise<void> {
+  async clearBrowsingData(kind: 'cache' | 'site-data', scope: ClearDataScope = 'active'): Promise<void> {
     const space = engine.activeSpace
-    const ses = space.isolated ? session.fromPartition(`persist:space-${space.id}`) : session.defaultSession
+    const allSessions = (): Electron.Session[] => {
+      const set = new Set<Electron.Session>([session.defaultSession])
+      for (const sp of engine.spaces.values()) {
+        if (sp.isolated) set.add(session.fromPartition(`persist:space-${sp.id}`))
+      }
+      return [...set]
+    }
+    const targetSessions =
+      scope === 'all'
+        ? allSessions()
+        : [space.isolated ? session.fromPartition(`persist:space-${space.id}`) : session.defaultSession]
+
     if (kind === 'cache') {
-      await ses.clearCache()
-      command({ type: 'toast', label: 'Cleared cache' }, false)
+      await Promise.all(targetSessions.map((ses) => ses.clearCache()))
+      command({ type: 'toast', label: scope === 'all' ? 'Cleared cache for all profiles' : 'Cleared cache' }, false)
       return
     }
     const { response } = await dialog.showMessageBox(win, {
       type: 'warning',
-      message: `Clear cookies and site data for “${space.name}”?`,
-      detail: space.isolated
-        ? 'You will be signed out of websites in this profile.'
-        : 'You will be signed out of websites in all shared profiles.',
+      message:
+        scope === 'all'
+          ? 'Sign out of every site across all profiles?'
+          : `Clear cookies and site data for “${space.name}”?`,
+      detail:
+        scope === 'all'
+          ? 'You will be signed out of websites and stored site data will be cleared in every profile.'
+          : space.isolated
+            ? 'You will be signed out of websites in this profile.'
+            : 'You will be signed out of websites in all shared profiles.',
       buttons: ['Clear Data', 'Cancel'],
       defaultId: 1,
       cancelId: 1
     })
     if (response !== 0) return
-    await ses.clearStorageData()
-    command({ type: 'toast', label: 'Cleared cookies and site data' }, false)
+    await Promise.all(targetSessions.map((ses) => ses.clearStorageData()))
+    command(
+      { type: 'toast', label: scope === 'all' ? 'Cleared cookies and site data for all profiles' : 'Cleared cookies and site data' },
+      false
+    )
+  },
+  async exportHistory(format: 'json' | 'html'): Promise<boolean> {
+    const ext = format === 'html' ? 'html' : 'json'
+    const res = await dialog.showSaveDialog(win, {
+      title: 'Export Cooper History',
+      defaultPath: join(app.getPath('downloads'), `cooper-history.${ext}`),
+      filters:
+        format === 'html'
+          ? [{ name: 'HTML Bookmarks', extensions: ['html'] }]
+          : [{ name: 'JSON Archive', extensions: ['json'] }]
+    })
+    if (res.canceled || !res.filePath) return false
+    const spaces = [...engine.spaces.values()]
+    const trails = [...engine.trails.values()]
+    const nodes = [...engine.nodes.values()]
+    const content = format === 'html' ? formatHistoryHtml(spaces, trails, nodes) : formatHistoryJson(spaces, trails, nodes)
+    await writeFile(res.filePath, content, 'utf8')
+    command({ type: 'toast', label: 'Exported history' }, false)
+    return true
+  },
+  async clearHistory(scope: ClearDataScope = 'active'): Promise<void> {
+    const space = engine.activeSpace
+    const targetTrails = [...engine.trails.values()].filter((t) => scope === 'all' || t.spaceId === space.id)
+    const pageCount = targetTrails.reduce((sum, t) => sum + engine.trailNodes(t.id).length, 0)
+    if (pageCount === 0) {
+      command({ type: 'toast', label: 'No saved pages to clear' }, false)
+      return
+    }
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      message: scope === 'all' ? 'Clear history across all profiles?' : `Clear history for “${space.name}”?`,
+      detail: `This closes ${targetTrails.length} ${targetTrails.length === 1 ? 'trail' : 'trails'} (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}). Pinned tabs and profiles stay intact.`,
+      buttons: ['Clear History', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (response !== 0) return
+    for (const t of targetTrails) {
+      for (const n of engine.trailNodes(t.id)) destroyView(n.id)
+      engine.closeTrail(t.id)
+    }
+    if (!engine.currentTrail) newTrail()
+    else showCurrent()
+    command({ type: 'toast', label: scope === 'all' ? 'Cleared history for all profiles' : 'Cleared history' }, false)
+  },
+  setSitePermission(origin: string, kind: SitePermissionKind, value: PermissionDecision | null): Settings {
+    const next = { ...settings.sitePermissions }
+    const existing = { ...(next[origin] ?? {}) }
+    if (value === null) delete existing[kind]
+    else existing[kind] = value
+    if (Object.keys(existing).length === 0) delete next[origin]
+    else next[origin] = existing
+    return saveSettings({ sitePermissions: next })
+  },
+  forgetSitePermissions(origin?: string): Settings {
+    if (!origin) {
+      const updated = saveSettings({ sitePermissions: {} })
+      command({ type: 'toast', label: 'Forgot all site permissions' }, false)
+      return updated
+    }
+    const next = { ...settings.sitePermissions }
+    delete next[origin]
+    return saveSettings({ sitePermissions: next })
+  },
+  getPasswordVaultStatus(): PasswordVaultStatus {
+    return passwords.getStatus()
+  },
+  unlockPasswords(): Promise<SavedPasswordSummary[] | null> {
+    return passwords.unlock()
+  },
+  lockPasswords(): void {
+    passwords.lock()
+  },
+  revealPassword(id: string): Promise<string | null> {
+    return passwords.reveal(id)
+  },
+  copyPassword(id: string): Promise<boolean> {
+    return passwords.copy(id)
+  },
+  savePassword(input: SavePasswordInput): SavedPasswordSummary[] {
+    return passwords.save(input)
+  },
+  deletePassword(id: string): SavedPasswordSummary[] {
+    return passwords.delete(id)
+  },
+  importPasswordsCsv(): Promise<{ imported: number; skipped: number } | null> {
+    return passwords.importCsv()
+  },
+  exportPasswordsCsv(): Promise<boolean> {
+    return passwords.exportCsv()
+  },
+  generatePassword(length?: number): string {
+    return passwords.generate(length)
+  },
+  openApplePasswords(): Promise<void> {
+    return passwords.openApplePasswords()
   },
   openDataFolder() {
     void shell.openPath(app.getPath('userData'))
@@ -1801,9 +1949,13 @@ const actions = {
     await extensions.remove(id)
     return extensions.list()
   },
-  openWebStore() {
+  openWebStore(url?: string) {
     closeSettings()
-    openInNewTrail('https://chromewebstore.google.com/category/extensions')
+    const target =
+      typeof url === 'string' && url.startsWith('https://chromewebstore.google.com/')
+        ? url
+        : 'https://chromewebstore.google.com/category/extensions'
+    openInNewTrail(target)
   },
   /** Double-click on the edge, or a settled drag: glide the edge to `width`. */
   setSidebarWidth(width: number) {
@@ -1887,7 +2039,7 @@ const actions = {
   },
   linkPeekCopy() {
     if (!linkPeekUrl) return
-    clipboard.writeText(linkPeekUrl)
+    clipboard.writeText(privacy.cleanLinkForCopy(linkPeekUrl))
     command({ type: 'toast', label: 'Copied link' }, false)
   },
   async mediaControl(
@@ -2233,7 +2385,7 @@ const actions = {
       {
         label: 'Copy Link',
         click: () => {
-          clipboard.writeText(pin.url || pin.pinnedUrl)
+          clipboard.writeText(privacy.cleanLinkForCopy(pin.url || pin.pinnedUrl))
           command({ type: 'toast', label: 'Copied link' }, false)
         }
       },
@@ -2547,7 +2699,7 @@ const actions = {
       {
         label: 'Copy Link',
         click: () => {
-          clipboard.writeText(node.url)
+          clipboard.writeText(privacy.cleanLinkForCopy(node.url))
           command({ type: 'toast', label: 'Copied link' }, false)
         }
       },
@@ -3118,6 +3270,38 @@ ipcMain.on('cooper:swipe', (e, d: unknown) => {
   if (typeof d === 'number' && metaOf.get(e.sender)?.nodeId === attached) swipeMoved(d)
 })
 
+ipcMain.on('cooper:page-flags', (e) => {
+  e.returnValue = {
+    gpc: Boolean(settings?.globalPrivacyControl),
+    allowPasskeys: settings?.allowPasskeys !== false
+  }
+})
+
+ipcMain.handle('cooper:autofill-query', (e) => {
+  if (!passwords || e.sender.isDestroyed()) return { accounts: [], contact: null, allowGenerate: false }
+  const url = e.senderFrame?.url || e.sender.getURL()
+  return passwords.queryForPage(url)
+})
+
+ipcMain.handle('cooper:autofill-fill', (e, id: unknown) => {
+  if (!passwords || typeof id !== 'string' || e.sender.isDestroyed()) return null
+  const url = e.senderFrame?.url || e.sender.getURL()
+  return passwords.fillCredential(id, url)
+})
+
+ipcMain.handle('cooper:autofill-generate', () => {
+  return passwords ? passwords.generate(20) : ''
+})
+
+ipcMain.on('cooper:login-submitted', (e, payload: unknown) => {
+  if (!passwords || e.sender.isDestroyed() || !payload || typeof payload !== 'object') return
+  const p = payload as { username?: unknown; password?: unknown }
+  if (typeof p.password !== 'string' || !p.password) return
+  const username = typeof p.username === 'string' ? p.username : ''
+  const url = e.senderFrame?.url || e.sender.getURL()
+  void passwords.onLoginSubmitted(url, username, p.password)
+})
+
 ipcMain.on('cooper:gesture', (e) => {
   const meta = metaOf.get(e.sender)
   if (meta) meta.lastGesture = Date.now()
@@ -3376,8 +3560,40 @@ app.whenReady().then(() => {
   })
   downloads.hook(session.defaultSession)
   adblock = new AdBlock(join(app.getPath('userData'), 'adblock.bin'))
-  adblock.add(session.defaultSession)
-  void adblock.init(settings.adBlock)
+  privacy = new PrivacyManager(
+    adblock,
+    () => settings,
+    (origin, kinds, decision) => {
+      const next = { ...settings.sitePermissions }
+      const entry = { ...(next[origin] ?? {}) }
+      for (const k of kinds) entry[k] = decision
+      next[origin] = entry
+      saveSettings({ sitePermissions: next })
+    },
+    () => win ?? null
+  )
+  passwords = new PasswordVault(
+    store,
+    () => settings,
+    (host) => {
+      if (!settings.passwordNeverSaveHosts.includes(host)) {
+        saveSettings({ passwordNeverSaveHosts: [...settings.passwordNeverSaveHosts, host] })
+      }
+    },
+    () => win ?? null,
+    () => settings.downloadsDir || app.getPath('downloads'),
+    (label) => command({ type: 'toast', label }, false)
+  )
+  privacy.hookSession(session.defaultSession)
+  for (const sp of engine.spaces.values()) {
+    if (sp.isolated) privacy.hookSession(session.fromPartition(`persist:space-${sp.id}`))
+  }
+  void adblock.init({
+    enabled: settings.adBlock,
+    allowlist: settings.adBlockAllowlist,
+    customFiltersEnabled: settings.adBlockCustomFiltersEnabled,
+    customFilters: settings.adBlockCustomFilters
+  })
   extensions = new Extensions(tabHost, join(app.getPath('userData'), 'Extensions'), session.defaultSession)
   // Extensions should be loaded before pages, so their content scripts run.
   const extensionsReady = extensions
@@ -3475,6 +3691,8 @@ app.whenReady().then(() => {
 let storeClosed = false
 let quitConfirmed = false
 let confirmingQuit = false
+let clearedOnQuit = false
+let clearingOnQuit = false
 app.on('before-quit', (e) => {
   if (settings?.confirmQuit && !quitConfirmed && win && !win.isDestroyed()) {
     e.preventDefault()
@@ -3498,8 +3716,30 @@ app.on('before-quit', (e) => {
       })
     return
   }
+  if (settings && settings.clearOnQuit !== 'off' && !clearedOnQuit && engine) {
+    e.preventDefault()
+    if (clearingOnQuit) return
+    clearingOnQuit = true
+    const mode = settings.clearOnQuit
+    const allSes = new Set<Electron.Session>([session.defaultSession])
+    for (const sp of engine.spaces.values()) {
+      if (sp.isolated) allSes.add(session.fromPartition(`persist:space-${sp.id}`))
+    }
+    void Promise.all(
+      [...allSes].map(async (ses) => {
+        await ses.clearCache().catch(() => {})
+        if (mode === 'cookies-and-cache') await ses.clearStorageData().catch(() => {})
+      })
+    ).finally(() => {
+      clearedOnQuit = true
+      clearingOnQuit = false
+      app.quit()
+    })
+    return
+  }
   if (!engine || storeClosed) return
   media.dispose()
+  passwords?.dispose()
   if (saveTimer) clearTimeout(saveTimer)
   engine.revertAllDetours()
   flush()

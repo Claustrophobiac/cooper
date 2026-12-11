@@ -36,7 +36,25 @@ CREATE TABLE IF NOT EXISTS downloads (
   id TEXT PRIMARY KEY, filename TEXT NOT NULL, url TEXT NOT NULL, state TEXT NOT NULL,
   received REAL NOT NULL, total REAL NOT NULL, save_path TEXT NOT NULL, started_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS passwords (
+  id TEXT PRIMARY KEY, origin TEXT NOT NULL, host TEXT NOT NULL, username TEXT NOT NULL,
+  password_enc BLOB NOT NULL, notes TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS passwords_host ON passwords(host);
 `
+
+export interface StoredPasswordRow {
+  id: string
+  origin: string
+  host: string
+  username: string
+  passwordEnc: Uint8Array
+  notes: string
+  createdAt: number
+  updatedAt: number
+  lastUsedAt: number
+}
 
 type Row = Record<string, unknown>
 
@@ -104,6 +122,34 @@ export class Store {
   deleteDownloads(ids: string[] | 'all'): void {
     if (ids === 'all') this.db.exec('DELETE FROM downloads')
     else for (const id of ids) this.db.prepare('DELETE FROM downloads WHERE id = ?').run(id)
+  }
+
+  loadPasswords(): StoredPasswordRow[] {
+    return (this.db.prepare('SELECT * FROM passwords ORDER BY host ASC, username ASC').all() as Row[]).map((r) => ({
+      id: r.id as string,
+      origin: r.origin as string,
+      host: r.host as string,
+      username: r.username as string,
+      passwordEnc: r.password_enc instanceof Uint8Array ? r.password_enc : new Uint8Array(r.password_enc as ArrayBuffer),
+      notes: (r.notes as string) ?? '',
+      createdAt: r.created_at as number,
+      updatedAt: r.updated_at as number,
+      lastUsedAt: r.last_used_at as number
+    }))
+  }
+
+  savePassword(p: StoredPasswordRow): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO passwords
+         (id, origin, host, username, password_enc, notes, created_at, updated_at, last_used_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(p.id, p.origin, p.host, p.username, p.passwordEnc, p.notes, p.createdAt, p.updatedAt, p.lastUsedAt)
+  }
+
+  deletePassword(id: string): void {
+    this.db.prepare('DELETE FROM passwords WHERE id = ?').run(id)
   }
 
   saveSettings(s: Settings): void {

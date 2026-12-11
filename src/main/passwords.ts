@@ -1,0 +1,433 @@
+import { clipboard, dialog, safeStorage, shell, systemPreferences, type BaseWindow } from 'electron'
+import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { ContactProfile, Settings } from '../shared/settings'
+import type { PasswordVaultStatus, SavedPasswordSummary, SavePasswordInput } from '../shared/types'
+import {
+  analyzePasswordHealth,
+  formatPasswordsCsv,
+  generateStrongPassword,
+  matchesSiteForAutofill,
+  normalizeCredentialOrigin,
+  parsePasswordsCsv
+} from './passwords-logic'
+import { hostMatchesAllowlist } from './privacy-rules'
+import type { Store, StoredPasswordRow } from './store'
+
+const APPLE_PASSWORDS_APP = '/System/Applications/Passwords.app'
+const CLIPBOARD_CLEAR_MS = 30_000
+
+export interface AutofillAccountCandidate {
+  id: string
+  username: string
+  host: string
+}
+
+export interface AutofillQueryResult {
+  accounts: AutofillAccountCandidate[]
+  contact: ContactProfile | null
+  allowGenerate: boolean
+}
+
+function hasAnyContactValue(c: ContactProfile): boolean {
+  return Boolean(c.fullName.trim() || c.email.trim() || c.phone.trim() || c.street.trim() || c.city.trim())
+}
+
+/**
+ * Local password vault encrypted at rest with macOS Keychain via Electron safeStorage,
+ * guarded by Touch ID when available, with autofill, save prompts, and CSV import/export.
+ */
+export class PasswordVault {
+  private rows = new Map<string, StoredPasswordRow>()
+  private unlocked = false
+  private clipboardTimer: ReturnType<typeof setTimeout> | null = null
+  private lastCopiedPassword: string | null = null
+  private pendingPromptKey: string | null = null
+
+  constructor(
+    private store: Store,
+    private getSettings: () => Settings,
+    private addNeverSaveHost: (host: string) => void,
+    private getWindow: () => BaseWindow | null,
+    private getDownloadsDir: () => string,
+    private toast: (label: string) => void
+  ) {
+    for (const row of store.loadPasswords()) {
+      this.rows.set(row.id, row)
+    }
+  }
+
+  getStatus(): PasswordVaultStatus {
+    return {
+      count: this.rows.size,
+      touchIdAvailable: this.canTouchId(),
+      encryptionAvailable: safeStorage.isEncryptionAvailable(),
+      applePasswordsAvailable: process.platform === 'darwin' && existsSync(APPLE_PASSWORDS_APP)
+    }
+  }
+
+  lock(): void {
+    this.unlocked = false
+  }
+
+  dispose(): void {
+    if (this.clipboardTimer) {
+      clearTimeout(this.clipboardTimer)
+      this.clipboardTimer = null
+    }
+    this.lastCopiedPassword = null
+    this.unlocked = false
+  }
+
+  /** Prompts Touch ID (when available) and returns all saved password summaries with health flags. */
+  async unlock(): Promise<SavedPasswordSummary[] | null> {
+    if (!this.unlocked) {
+      const ok = await this.authenticate('view your saved passwords in Cooper')
+      if (!ok) return null
+      this.unlocked = true
+    }
+    return this.listSummaries()
+  }
+
+  /** Reveals one password (requires vault to be unlocked). */
+  async reveal(id: string): Promise<string | null> {
+    if (!this.unlocked) {
+      const ok = await this.authenticate('reveal a saved password in Cooper')
+      if (!ok) return null
+      this.unlocked = true
+    }
+    const row = this.rows.get(id)
+    if (!row) return null
+    return this.decrypt(row.passwordEnc)
+  }
+
+  /** Copies a password to the clipboard and optionally clears it after 30s. */
+  async copy(id: string): Promise<boolean> {
+    const pw = await this.reveal(id)
+    if (pw === null) return false
+    clipboard.writeText(pw)
+    this.scheduleClipboardClear(pw)
+    this.toast(this.getSettings().autoClearCopiedPassword ? 'Copied password (clears in 30s)' : 'Copied password')
+    return true
+  }
+
+  /** Creates or updates a saved credential and persists it encrypted. */
+  save(input: SavePasswordInput): SavedPasswordSummary[] {
+    const parsed = normalizeCredentialOrigin(input.url)
+    if (!parsed || !input.password) return this.listSummaries()
+    const username = input.username.trim()
+    const notes = (input.notes ?? '').trim()
+    const now = Date.now()
+
+    const existing =
+      (input.id ? this.rows.get(input.id) : undefined) ??
+      [...this.rows.values()].find((r) => r.origin === parsed.origin && r.username.toLowerCase() === username.toLowerCase())
+
+    const row: StoredPasswordRow = {
+      id: existing?.id ?? randomUUID(),
+      origin: parsed.origin,
+      host: parsed.host,
+      username,
+      passwordEnc: this.encrypt(input.password),
+      notes: notes || existing?.notes || '',
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      lastUsedAt: existing?.lastUsedAt ?? now
+    }
+    this.rows.set(row.id, row)
+    this.store.savePassword(row)
+    return this.listSummaries()
+  }
+
+  delete(id: string): SavedPasswordSummary[] {
+    if (this.rows.delete(id)) {
+      this.store.deletePassword(id)
+    }
+    return this.listSummaries()
+  }
+
+  generate(length = 20): string {
+    return generateStrongPassword(length)
+  }
+
+  async openApplePasswords(): Promise<void> {
+    if (process.platform === 'darwin' && existsSync(APPLE_PASSWORDS_APP)) {
+      await shell.openPath(APPLE_PASSWORDS_APP)
+    }
+  }
+
+  /** Imports credentials from a Chrome/Safari/Bitwarden/1Password CSV file. */
+  async importCsv(): Promise<{ imported: number; skipped: number } | null> {
+    const win = this.getWindow()
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Import Passwords from CSV',
+      properties: ['openFile'],
+      filters: [{ name: 'CSV Files', extensions: ['csv'] }]
+    }
+    const res = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    if (res.canceled || !res.filePaths[0]) return null
+    const raw = await readFile(res.filePaths[0], 'utf8')
+    const entries = parsePasswordsCsv(raw)
+    let imported = 0
+    let skipped = 0
+    for (const e of entries) {
+      const parsed = normalizeCredentialOrigin(e.url)
+      if (!parsed || !e.password) {
+        skipped++
+        continue
+      }
+      this.save({ url: parsed.origin, username: e.username, password: e.password, notes: e.notes })
+      imported++
+    }
+    this.toast(imported > 0 ? `Imported ${imported} ${imported === 1 ? 'password' : 'passwords'}` : 'No passwords found in CSV')
+    return { imported, skipped }
+  }
+
+  /** Exports decrypted passwords to a CSV file after Touch ID / warning confirmation. */
+  async exportCsv(): Promise<boolean> {
+    if (this.rows.size === 0) {
+      this.toast('No saved passwords to export')
+      return false
+    }
+    const win = this.getWindow()
+    const warnOpts: Electron.MessageBoxOptions = {
+      type: 'warning',
+      message: 'Export passwords as unencrypted CSV?',
+      detail: 'Anyone who can read the exported file will be able to see your passwords. Delete the file after importing it elsewhere.',
+      buttons: ['Export CSV…', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    }
+    const { response } =
+      win && !win.isDestroyed() ? await dialog.showMessageBox(win, warnOpts) : await dialog.showMessageBox(warnOpts)
+    if (response !== 0) return false
+
+    const authed = await this.authenticate('export your saved passwords from Cooper')
+    if (!authed) return false
+
+    const saveOpts: Electron.SaveDialogOptions = {
+      title: 'Export Passwords',
+      defaultPath: join(this.getDownloadsDir(), 'cooper-passwords.csv'),
+      filters: [{ name: 'CSV File', extensions: ['csv'] }]
+    }
+    const res =
+      win && !win.isDestroyed() ? await dialog.showSaveDialog(win, saveOpts) : await dialog.showSaveDialog(saveOpts)
+    if (res.canceled || !res.filePath) return false
+
+    const data = [...this.rows.values()]
+      .sort((a, b) => a.host.localeCompare(b.host) || a.username.localeCompare(b.username))
+      .map((r) => ({
+        host: r.host,
+        url: r.origin,
+        username: r.username,
+        password: this.decrypt(r.passwordEnc),
+        notes: r.notes
+      }))
+    await writeFile(res.filePath, formatPasswordsCsv(data), 'utf8')
+    this.toast('Exported passwords')
+    return true
+  }
+
+  /** Returns matching account labels (never plaintext passwords) + local contact profile for a page. */
+  queryForPage(rawUrl: string): AutofillQueryResult {
+    const s = this.getSettings()
+    const parsed = normalizeCredentialOrigin(rawUrl)
+    const accounts: AutofillAccountCandidate[] = []
+    const builtInActive = s.passwordManager === 'cooper'
+
+    if (builtInActive && s.autofillPasswords && parsed) {
+      const matched = [...this.rows.values()]
+        .filter((r) => matchesSiteForAutofill(r.host, parsed.host))
+        .sort((a, b) => {
+          const exactA = a.host === parsed.host ? 0 : 1
+          const exactB = b.host === parsed.host ? 0 : 1
+          if (exactA !== exactB) return exactA - exactB
+          return b.lastUsedAt - a.lastUsedAt
+        })
+      for (const r of matched) {
+        accounts.push({ id: r.id, username: r.username, host: r.host })
+      }
+    }
+
+    const contact = s.autofillContactDetails && hasAnyContactValue(s.contactProfile) ? s.contactProfile : null
+    return {
+      accounts,
+      contact,
+      allowGenerate: builtInActive && (s.autofillPasswords || s.offerSavePasswords)
+    }
+  }
+
+  /** Decrypts a specific account for in-page autofill (checking origin match + optional Touch ID). */
+  async fillCredential(id: string, pageUrl: string): Promise<{ username: string; password: string } | null> {
+    const s = this.getSettings()
+    if (s.passwordManager !== 'cooper' || !s.autofillPasswords) return null
+    const parsed = normalizeCredentialOrigin(pageUrl)
+    const row = this.rows.get(id)
+    if (!parsed || !row || !matchesSiteForAutofill(row.host, parsed.host)) return null
+
+    if (s.requireTouchIdToFill) {
+      const ok = await this.authenticate(`fill your saved password for ${row.host}`)
+      if (!ok) return null
+    }
+
+    const updated: StoredPasswordRow = { ...row, lastUsedAt: Date.now() }
+    this.rows.set(row.id, updated)
+    this.store.savePassword(updated)
+    return { username: row.username, password: this.decrypt(row.passwordEnc) }
+  }
+
+  /** Handles a submitted sign-in form from a page, prompting to save or update when appropriate. */
+  async onLoginSubmitted(rawUrl: string, username: string, password: string): Promise<void> {
+    const s = this.getSettings()
+    if (s.passwordManager !== 'cooper' || !s.offerSavePasswords) return
+    const parsed = normalizeCredentialOrigin(rawUrl)
+    const cleanUser = username.trim()
+    if (!parsed || !password || password.length > 512) return
+    if (hostMatchesAllowlist(parsed.host, s.passwordNeverSaveHosts)) return
+
+    const existing = [...this.rows.values()].find(
+      (r) =>
+        matchesSiteForAutofill(r.host, parsed.host) &&
+        (cleanUser ? r.username.toLowerCase() === cleanUser.toLowerCase() : r.origin === parsed.origin)
+    )
+
+    if (existing) {
+      const currentPw = this.decrypt(existing.passwordEnc)
+      if (currentPw === password) {
+        const touched = { ...existing, lastUsedAt: Date.now() }
+        this.rows.set(touched.id, touched)
+        this.store.savePassword(touched)
+        return
+      }
+    }
+
+    const promptKey = `${parsed.origin}|${cleanUser}`
+    if (this.pendingPromptKey === promptKey) return
+    this.pendingPromptKey = promptKey
+
+    try {
+      const win = this.getWindow()
+      const opts: Electron.MessageBoxOptions = existing
+        ? {
+            type: 'question',
+            message: `Update saved password for “${parsed.host}”?`,
+            detail: cleanUser ? `Account: ${cleanUser}` : 'A new password was entered for this site.',
+            buttons: ['Update', 'Not Now'],
+            defaultId: 0,
+            cancelId: 1
+          }
+        : {
+            type: 'question',
+            message: `Save password for “${parsed.host}”?`,
+            detail: cleanUser
+              ? `Account: ${cleanUser}. Saved passwords are encrypted with your Mac’s Keychain.`
+              : 'Saved passwords are encrypted with your Mac’s Keychain.',
+            buttons: ['Save', 'Not Now', 'Never for This Site'],
+            defaultId: 0,
+            cancelId: 1
+          }
+
+      const { response } =
+        win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
+
+      if (response === 0) {
+        this.save({
+          id: existing?.id,
+          url: parsed.origin,
+          username: cleanUser || existing?.username || '',
+          password
+        })
+        this.toast(existing ? `Updated password for ${parsed.host}` : `Saved password for ${parsed.host}`)
+      } else if (!existing && response === 2) {
+        this.addNeverSaveHost(parsed.host)
+        this.toast(`Won’t ask again for ${parsed.host}`)
+      }
+    } finally {
+      if (this.pendingPromptKey === promptKey) this.pendingPromptKey = null
+    }
+  }
+
+  private listSummaries(): SavedPasswordSummary[] {
+    const entries = [...this.rows.values()].map((r) => ({
+      row: r,
+      password: this.decrypt(r.passwordEnc)
+    }))
+    const { weakIds, reusedIds } = analyzePasswordHealth(
+      entries.map((e) => ({ id: e.row.id, password: e.password }))
+    )
+    return entries
+      .map(({ row }) => ({
+        id: row.id,
+        origin: row.origin,
+        host: row.host,
+        username: row.username,
+        notes: row.notes,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        lastUsedAt: row.lastUsedAt,
+        weak: weakIds.has(row.id) || undefined,
+        reused: reusedIds.has(row.id) || undefined
+      }))
+      .sort((a, b) => a.host.localeCompare(b.host) || a.username.localeCompare(b.username))
+  }
+
+  private canTouchId(): boolean {
+    if (process.platform !== 'darwin') return false
+    try {
+      return systemPreferences.canPromptTouchID()
+    } catch {
+      return false
+    }
+  }
+
+  private async authenticate(reason: string): Promise<boolean> {
+    if (!this.canTouchId()) return true
+    try {
+      await systemPreferences.promptTouchID(reason)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private encrypt(plain: string): Uint8Array {
+    if (safeStorage.isEncryptionAvailable()) {
+      return new Uint8Array(safeStorage.encryptString(plain))
+    }
+    return new Uint8Array(Buffer.from(plain, 'utf8'))
+  }
+
+  private decrypt(enc: Uint8Array): string {
+    const buf = Buffer.from(enc)
+    if (safeStorage.isEncryptionAvailable()) {
+      try {
+        return safeStorage.decryptString(buf)
+      } catch {
+        // Fallback if stored before encryption was available.
+      }
+    }
+    return buf.toString('utf8')
+  }
+
+  private scheduleClipboardClear(copied: string): void {
+    if (this.clipboardTimer) {
+      clearTimeout(this.clipboardTimer)
+      this.clipboardTimer = null
+    }
+    this.lastCopiedPassword = copied
+    if (!this.getSettings().autoClearCopiedPassword) return
+    this.clipboardTimer = setTimeout(() => {
+      this.clipboardTimer = null
+      const expected = this.lastCopiedPassword
+      this.lastCopiedPassword = null
+      if (!expected) return
+      void Promise.resolve(clipboard.readText())
+        .then((current) => {
+          if (current === expected) clipboard.clear()
+        })
+        .catch(() => {})
+    }, CLIPBOARD_CLEAR_MS)
+  }
+}

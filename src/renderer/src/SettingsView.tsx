@@ -1,12 +1,17 @@
 import {
   IconBinaryTreeFilled,
   IconChevronDown,
+  IconCopy,
+  IconEye,
+  IconEyeOff,
   IconInfoCircleFilled,
+  IconKeyFilled,
   IconKeyboardFilled,
   IconMinus,
   IconPaletteFilled,
   IconPlus,
   IconPuzzleFilled,
+  IconRefresh,
   IconRotateClockwise,
   IconSearch,
   IconSettingsFilled,
@@ -24,14 +29,21 @@ import {
   SEARCH_ENGINES,
   WARM_OPTIONS,
   type AutoFoldMode,
+  type ClearOnQuitMode,
   type CmdClickLinkMode,
+  type ContactProfile,
   type DownloadsClickMode,
   type MailtoHandlerId,
   type MiddleClickRowMode,
   type NewTrailPosition,
+  type PasswordManagerMode,
+  type ProxyMode,
+  type ProxyProtocol,
+  type ProxySettings,
   type SameSiteLinksMode,
   type SearchEngineId,
   type Settings,
+  type SitePermissionKind,
   type SiteShortcut,
   type SpaceSpacingMode,
   type StartupMode,
@@ -49,7 +61,18 @@ import {
   type ShortcutId,
   type ShortcutOverrides
 } from '../../shared/shortcuts'
-import { SPACE_HUES, type AppInfo, type ExtensionInfo, type SectionSummary, type SettingsSection, type Space } from '../../shared/types'
+import {
+  SPACE_HUES,
+  type AppInfo,
+  type ClearDataScope,
+  type ExtensionInfo,
+  type PasswordVaultStatus,
+  type PrivacyStats,
+  type SavedPasswordSummary,
+  type SectionSummary,
+  type SettingsSection,
+  type Space
+} from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
 
 const api = window.cooper
@@ -71,6 +94,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'browsing', label: 'Browsing', icon: IconWorldFilled },
   { id: 'profiles', label: 'Profiles & Spaces', icon: IconUserFilled },
   { id: 'privacy', label: 'Privacy', icon: IconShieldFilled, divide: true },
+  { id: 'passwords', label: 'Passwords', icon: IconKeyFilled },
   { id: 'extensions', label: 'Extensions', icon: IconPuzzleFilled },
   { id: 'shortcuts', label: 'Keyboard & Mouse', icon: IconKeyboardFilled },
   { id: 'about', label: 'About', icon: IconInfoCircleFilled, divide: true }
@@ -104,8 +128,12 @@ export function SettingsView() {
   const [open, setOpen] = useState(false)
   const [s, setS] = useState<Settings | null>(null)
   const [spaces, setSpaces] = useState<Space[]>([])
+  const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null)
   const [sections, setSections] = useState<SectionSummary[]>([])
   const [hosts, setHosts] = useState('')
+  const [customFilters, setCustomFilters] = useState('')
+  const [privacyStats, setPrivacyStats] = useState<PrivacyStats | null>(null)
+  const [vaultStatus, setVaultStatus] = useState<PasswordVaultStatus | null>(null)
   const [exts, setExts] = useState<ExtensionInfo[]>([])
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [page, setPage] = useState<Page>('general')
@@ -124,12 +152,16 @@ export function SettingsView() {
         void api.getSettings().then((v) => {
           setS(v)
           setHosts(v.signInHosts.join('\n'))
+          setCustomFilters(v.adBlockCustomFilters)
         })
+        void api.getPrivacyStats().then(setPrivacyStats)
+        void api.getPasswordVaultStatus().then(setVaultStatus)
         void api.listExtensions().then(setExts)
         void api.listSections().then(setSections)
         void api.getAppInfo().then(setInfo)
         void api.ready().then((snap) => {
           setSpaces(snap.spaces)
+          setActiveSpaceId(snap.activeSpaceId)
           const sp = snap.spaces.find((x) => x.id === snap.activeSpaceId)
           if (sp) document.documentElement.style.setProperty('--h', String(sp.hue))
         })
@@ -142,16 +174,26 @@ export function SettingsView() {
     () =>
       api.onState((snap) => {
         setSpaces(snap.spaces)
+        setActiveSpaceId(snap.activeSpaceId)
         void api.listSections().then(setSections)
       }),
     []
   )
 
-  const update = async (patch: Partial<Settings>) => setS(await api.updateSettings(patch))
+  const update = async (patch: Partial<Settings>) => {
+    const next = await api.updateSettings(patch)
+    setS(next)
+    return next
+  }
   const saveHosts = () => update({ signInHosts: hosts.split(/[\s,]+/).filter(Boolean) })
+  const saveCustomFilters = async () => {
+    await update({ adBlockCustomFilters: customFilters })
+    setPrivacyStats(await api.getPrivacyStats())
+  }
   const close = () => {
     setRecordingId(null)
     void saveHosts()
+    if (s && customFilters !== s.adBlockCustomFilters) void saveCustomFilters()
     setOpen(false)
     void api.closeSettings()
   }
@@ -904,26 +946,34 @@ export function SettingsView() {
 
             {show('privacy') && (
               <SettingsPage title={label('privacy')} q={q.trim()}>
-                <Group title="Blocking" keywords="ad block tracker ghostery">
-                  <Row label="Block ads and trackers" hint="Built-in content blocking powered by Ghostery.">
-                    <Toggle checked={s.adBlock} onChange={(v) => update({ adBlock: v })} />
-                  </Row>
-                </Group>
-                <Group title="Browsing data" keywords="cookies cache storage sign out clear reset">
-                  <Row label="Cached files and images" hint="Clears temporary web cache for the active profile.">
-                    <button className="settings-btn" onClick={() => api.clearBrowsingData('cache')}>
-                      Clear cache
-                    </button>
-                  </Row>
-                  <Row
-                    label="Cookies and site data"
-                    hint="Signs you out of websites and clears stored site data for the active profile."
-                  >
-                    <button className="settings-btn" onClick={() => api.clearBrowsingData('site-data')}>
-                      Clear data…
-                    </button>
-                  </Row>
-                </Group>
+                <PrivacySection
+                  s={s}
+                  spaces={spaces}
+                  activeSpaceId={activeSpaceId}
+                  stats={privacyStats}
+                  customFilters={customFilters}
+                  onCustomFiltersChange={setCustomFilters}
+                  onSaveCustomFilters={saveCustomFilters}
+                  onUpdate={update}
+                  onSettingsReplaced={setS}
+                  onRefreshStats={async () => setPrivacyStats(await api.getPrivacyStats())}
+                />
+              </SettingsPage>
+            )}
+
+            {show('passwords') && (
+              <SettingsPage title={label('passwords')} q={q.trim()}>
+                <PasswordsSection
+                  s={s}
+                  status={vaultStatus}
+                  extensions={exts}
+                  onUpdate={update}
+                  onRefreshStatus={async () => setVaultStatus(await api.getPasswordVaultStatus())}
+                  onOpenExtensions={() => {
+                    setQ('')
+                    setPage('extensions')
+                  }}
+                />
               </SettingsPage>
             )}
 
@@ -1512,6 +1562,695 @@ function SiteShortcutsEditor({
   )
 }
 
+const PERMISSION_KIND_LABELS: Record<SitePermissionKind, string> = {
+  camera: 'Camera',
+  microphone: 'Microphone',
+  geolocation: 'Location',
+  notifications: 'Notifications',
+  clipboard: 'Clipboard'
+}
+
+function normalizeHostClient(raw: string): string {
+  const trimmed = raw.trim().toLowerCase()
+  if (!trimmed) return ''
+  let host = trimmed
+  try {
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+    host = new URL(withScheme).hostname.toLowerCase()
+  } catch {
+    host = trimmed.replace(/^https?:\/\//, '').split(/[/?#:]/)[0] ?? ''
+  }
+  host = host.replace(/^www\./, '').replace(/^\.+|\.+$/g, '')
+  if (!host || /\s/.test(host) || (!host.includes('.') && host !== 'localhost')) return ''
+  return host
+}
+
+function displayOrigin(origin: string): string {
+  try {
+    const u = new URL(origin)
+    return u.host
+  } catch {
+    return origin
+  }
+}
+
+function countActiveFilterLines(text: string): number {
+  let n = 0
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line || line.startsWith('!') || line.startsWith('[Adblock')) continue
+    n++
+  }
+  return n
+}
+
+function PrivacySection({
+  s,
+  spaces,
+  activeSpaceId,
+  stats,
+  customFilters,
+  onCustomFiltersChange,
+  onSaveCustomFilters,
+  onUpdate,
+  onSettingsReplaced,
+  onRefreshStats
+}: {
+  s: Settings
+  spaces: Space[]
+  activeSpaceId: string | null
+  stats: PrivacyStats | null
+  customFilters: string
+  onCustomFiltersChange: (value: string) => void
+  onSaveCustomFilters: () => Promise<void>
+  onUpdate: (patch: Partial<Settings>) => Promise<Settings>
+  onSettingsReplaced: (next: Settings) => void
+  onRefreshStats: () => Promise<void>
+}) {
+  const [clearScope, setClearScope] = useState<ClearDataScope>('active')
+  const [exportOpen, setExportOpen] = useState(false)
+
+  const activeSpace = spaces.find((sp) => sp.id === activeSpaceId) ?? spaces[0]
+  const hasMultipleProfiles = spaces.length > 1
+  const scopeLabel =
+    clearScope === 'all' ? 'all profiles' : activeSpace ? `“${activeSpace.name}”` : 'this profile'
+
+  const blockedBadge =
+    s.adBlock && stats && stats.blockedRequests > 0
+      ? `${stats.blockedRequests.toLocaleString()} blocked`
+      : undefined
+  const strippedBadge =
+    s.stripTrackingParams && stats && stats.strippedLinks > 0
+      ? `${stats.strippedLinks.toLocaleString()} cleaned`
+      : undefined
+  const httpsBadge =
+    s.httpsFirst && stats && stats.upgradedHttps > 0
+      ? `${stats.upgradedHttps.toLocaleString()} upgraded`
+      : undefined
+
+  return (
+    <>
+      <Group
+        title="Blocking"
+        keywords="adblock ads trackers ghostery allowlist exceptions off filters ublock adblock plus custom rules"
+      >
+        <Row
+          label="Block ads and trackers"
+          badge={blockedBadge}
+          hint="Stops tracking scripts and ads across sites, powered by Ghostery."
+        >
+          <Toggle
+            checked={s.adBlock}
+            onChange={async (v) => {
+              await onUpdate({ adBlock: v })
+              await onRefreshStats()
+            }}
+          />
+        </Row>
+        {s.adBlock && (
+          <>
+            <AllowlistRow
+              sites={s.adBlockAllowlist}
+              onChange={(adBlockAllowlist) => void onUpdate({ adBlockAllowlist })}
+            />
+            <CustomFiltersRow
+              enabled={s.adBlockCustomFiltersEnabled}
+              value={customFilters}
+              onToggle={async (v) => {
+                await onUpdate({ adBlockCustomFiltersEnabled: v })
+                await onRefreshStats()
+              }}
+              onChange={onCustomFiltersChange}
+              onCommit={onSaveCustomFilters}
+            />
+          </>
+        )}
+      </Group>
+
+      <Group
+        title="Tracking & links"
+        keywords="third party cookies cross-site trackers follow click links utm fbclid gclid gpc dnt sell share data referrer https secure"
+      >
+        <Row
+          label="Stop trackers following you between sites"
+          hint="Blocks third-party cookies across sites. Off by default, as in Chrome, to avoid breaking embedded sign-ins."
+        >
+          <Toggle
+            checked={s.blockThirdPartyCookies}
+            onChange={(v) => void onUpdate({ blockThirdPartyCookies: v })}
+          />
+        </Row>
+        <Row
+          label="Remove click trackers from links"
+          badge={strippedBadge}
+          hint="Takes tracking codes (gclid, fbclid, utm_*) out of links you open and copy."
+        >
+          <Toggle
+            checked={s.stripTrackingParams}
+            onChange={(v) => void onUpdate({ stripTrackingParams: v })}
+          />
+        </Row>
+        <Row
+          label="Tell sites not to sell or share your data"
+          hint="Sends the Global Privacy Control (Sec-GPC) and Do Not Track signals to websites."
+        >
+          <Toggle
+            checked={s.globalPrivacyControl}
+            onChange={(v) => void onUpdate({ globalPrivacyControl: v })}
+          />
+        </Row>
+        <Row
+          label="Trim cross-site referrers"
+          hint="Shares only the site’s domain—not the full page address—when you follow a link to another site."
+        >
+          <Toggle checked={s.trimReferrer} onChange={(v) => void onUpdate({ trimReferrer: v })} />
+        </Row>
+        <Row
+          label="Try HTTPS first"
+          badge={httpsBadge}
+          hint="Loads the encrypted HTTPS version of a page when available, falling back automatically if a site doesn’t support it."
+        >
+          <Toggle checked={s.httpsFirst} onChange={(v) => void onUpdate({ httpsFirst: v })} />
+        </Row>
+      </Group>
+
+      <Group
+        title="Site permissions"
+        keywords="notifications camera microphone mic location geolocation clipboard allow block forget choices"
+      >
+        <Row
+          label="Let sites ask to send notifications"
+          hint="Only a site you allow can send notifications. Turn off to decline all requests silently."
+        >
+          <Toggle
+            checked={s.allowNotifications}
+            onChange={(v) => void onUpdate({ allowNotifications: v })}
+          />
+        </Row>
+        <SitePermissionsRow
+          permissions={s.sitePermissions}
+          onToggle={async (origin, kind, current) => {
+            const next = await api.setSitePermission(origin, kind, current === 'allow' ? 'deny' : 'allow')
+            onSettingsReplaced(next)
+          }}
+          onForgetSite={async (origin) => {
+            const next = await api.forgetSitePermissions(origin)
+            onSettingsReplaced(next)
+          }}
+          onForgetAll={async () => {
+            const next = await api.forgetSitePermissions()
+            onSettingsReplaced(next)
+          }}
+        />
+      </Group>
+
+      <Group
+        title="Browsing data"
+        keywords="clear history trails export html json cookies sign out cache storage quit profile"
+      >
+        {hasMultipleProfiles && (
+          <Row
+            label="Clear data for"
+            hint={
+              clearScope === 'active' && activeSpace
+                ? `Applies to “${activeSpace.name}”${activeSpace.isolated ? ' (isolated cookies)' : ''}.`
+                : 'Applies to every profile in Cooper.'
+            }
+          >
+            <div className="settings-segmented" role="radiogroup" aria-label="Clear data scope">
+              {(
+                [
+                  { id: 'active', label: 'This profile' },
+                  { id: 'all', label: 'All profiles' }
+                ] as { id: ClearDataScope; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  role="radio"
+                  aria-checked={clearScope === opt.id}
+                  className="settings-seg-btn"
+                  onClick={() => setClearScope(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </Row>
+        )}
+        <Row label="History & trails" hint="Every page saved across your trails.">
+          <div className="settings-inline">
+            {exportOpen ? (
+              <>
+                <button
+                  className="settings-btn"
+                  onClick={async () => {
+                    setExportOpen(false)
+                    await api.exportHistory('html')
+                  }}
+                >
+                  HTML
+                </button>
+                <button
+                  className="settings-btn"
+                  onClick={async () => {
+                    setExportOpen(false)
+                    await api.exportHistory('json')
+                  }}
+                >
+                  JSON
+                </button>
+                <button
+                  className="icon-btn"
+                  aria-label="Cancel export"
+                  onClick={() => setExportOpen(false)}
+                >
+                  <IconX size={13} stroke={2} aria-hidden />
+                </button>
+              </>
+            ) : (
+              <button className="settings-btn" onClick={() => setExportOpen(true)}>
+                Export…
+              </button>
+            )}
+            <button className="settings-btn" onClick={() => void api.clearHistory(clearScope)}>
+              Clear…
+            </button>
+          </div>
+        </Row>
+        <Row
+          label="Cookies and site data"
+          hint={`Signs you out of every site in ${scopeLabel}.`}
+        >
+          <button
+            className="settings-btn"
+            onClick={() => void api.clearBrowsingData('site-data', clearScope)}
+          >
+            Sign out of everything
+          </button>
+        </Row>
+        <Row label="Cache" hint="Only the saved copies of pages’ images and files.">
+          <button
+            className="settings-btn"
+            onClick={() => void api.clearBrowsingData('cache', clearScope)}
+          >
+            Clear
+          </button>
+        </Row>
+        <Row
+          label="Clear automatically on quit"
+          hint="Tidies up temporary browsing data whenever Cooper closes."
+        >
+          <select
+            value={s.clearOnQuit}
+            onChange={(e) => void onUpdate({ clearOnQuit: e.target.value as ClearOnQuitMode })}
+          >
+            <option value="off">Off</option>
+            <option value="cache">Cache only</option>
+            <option value="cookies-and-cache">Cookies and cache</option>
+          </select>
+        </Row>
+      </Group>
+
+      <Group
+        title="Network & proxy"
+        keywords="proxy socks5 http https pac network vpn webrtc ip leak local"
+      >
+        <ProxyRow
+          proxy={s.proxy}
+          onApply={async (proxy) => {
+            await onUpdate({ proxy })
+          }}
+        />
+        <Row
+          label="Protect local IP from WebRTC"
+          hint="Stops websites from discovering your local or non-VPN IP address through WebRTC."
+        >
+          <Toggle
+            checked={s.webrtcIpProtection}
+            onChange={(v) => void onUpdate({ webrtcIpProtection: v })}
+          />
+        </Row>
+      </Group>
+    </>
+  )
+}
+
+/** Nested row under AdBlock: per-site allowlist with inline add + removable chips. */
+function AllowlistRow({
+  sites,
+  onChange
+}: {
+  sites: string[]
+  onChange: (next: string[]) => void
+}) {
+  const [input, setInput] = useState('')
+  const m = useMatch(
+    "Sites it's off for",
+    'Includes subdomains. Open pages change when reloaded.',
+    'allowlist whitelist exceptions pause domain',
+    sites.join(' ')
+  )
+  if (!m.show) return null
+
+  const normalized = normalizeHostClient(input)
+  const add = () => {
+    if (!normalized) return
+    if (!sites.includes(normalized)) onChange([...sites, normalized])
+    setInput('')
+  }
+
+  return (
+    <div className="settings-row settings-row-visual settings-row-sub">
+      <div className="shortcut-head">
+        <div className="settings-row-text">
+          <span className="settings-row-label">Sites it’s off for</span>
+          <span className="settings-row-hint">Includes subdomains. Open pages change when reloaded.</span>
+        </div>
+        <div className="privacy-add-inline">
+          <input
+            className="shortcut-input privacy-domain-input"
+            value={input}
+            placeholder="example.com"
+            spellCheck={false}
+            aria-label="Site to allow ads on"
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                add()
+              }
+            }}
+          />
+          <button className="settings-btn" disabled={!normalized} onClick={add}>
+            Add
+          </button>
+        </div>
+      </div>
+      {sites.length > 0 && (
+        <div className="privacy-chips">
+          {sites.map((host) => (
+            <span key={host} className="privacy-chip">
+              <span>{host}</span>
+              <button
+                className="privacy-chip-remove"
+                aria-label={`Remove ${host} from allowlist`}
+                onClick={() => onChange(sites.filter((x) => x !== host))}
+              >
+                <IconX size={11} stroke={2} aria-hidden />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Nested row under AdBlock: custom uBO / ABP filter rules toggle + editor. */
+function CustomFiltersRow({
+  enabled,
+  value,
+  onToggle,
+  onChange,
+  onCommit
+}: {
+  enabled: boolean
+  value: string
+  onToggle: (v: boolean) => Promise<void>
+  onChange: (v: string) => void
+  onCommit: () => Promise<void>
+}) {
+  const m = useMatch(
+    'Use my own filters',
+    'Add rules and filter lists in uBlock Origin or Adblock Plus syntax.',
+    'custom rules cosmetic network'
+  )
+  if (!m.show) return null
+  const ruleCount = countActiveFilterLines(value)
+
+  return (
+    <div className="settings-row settings-row-visual settings-row-sub">
+      <div className="shortcut-head">
+        <div className="settings-row-text">
+          <span className="settings-row-label">
+            Use my own filters
+            {enabled && ruleCount > 0 && (
+              <span className="settings-badge">
+                {ruleCount} {ruleCount === 1 ? 'rule' : 'rules'}
+              </span>
+            )}
+          </span>
+          <span className="settings-row-hint">
+            Add rules in uBlock Origin or Adblock Plus syntax, one per line.
+          </span>
+        </div>
+        <Toggle checked={enabled} onChange={(v) => void onToggle(v)} />
+      </div>
+      {enabled && (
+        <textarea
+          className="privacy-filters-box"
+          rows={4}
+          value={value}
+          spellCheck={false}
+          placeholder={'! Block a tracker or hide an element\n||ads.example.com^\nexample.com##.promo-banner'}
+          aria-label="Custom filter rules"
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={() => void onCommit()}
+        />
+      )}
+    </div>
+  )
+}
+
+/** Saved per-site permissions with granular Allow/Block toggle and Forget all. */
+function SitePermissionsRow({
+  permissions,
+  onToggle,
+  onForgetSite,
+  onForgetAll
+}: {
+  permissions: Settings['sitePermissions']
+  onToggle: (origin: string, kind: SitePermissionKind, current: 'allow' | 'deny') => Promise<void>
+  onForgetSite: (origin: string) => Promise<void>
+  onForgetAll: () => Promise<void>
+}) {
+  const origins = Object.keys(permissions).sort()
+  const m = useMatch(
+    'Camera, microphone, location and notifications',
+    'What each site was allowed or refused',
+    'permissions forget choices reset',
+    origins.join(' ')
+  )
+  if (!m.show) return null
+
+  return (
+    <div className="settings-row settings-row-visual">
+      <div className="shortcut-head">
+        <div className="settings-row-text">
+          <span className="settings-row-label">Camera, microphone, location and notifications</span>
+          <span className="settings-row-hint">
+            {origins.length === 0
+              ? 'What each site was allowed or refused. Cooper asks before granting access.'
+              : `${origins.length} ${origins.length === 1 ? 'site' : 'sites'} remembered. Click a permission to switch Allow or Block.`}
+          </span>
+        </div>
+        <button
+          className="settings-btn"
+          disabled={origins.length === 0}
+          onClick={() => void onForgetAll()}
+        >
+          Forget choices
+        </button>
+      </div>
+      {origins.length > 0 && (
+        <div className="privacy-perms-list">
+          {origins.map((origin) => {
+            const entries = Object.entries(permissions[origin] ?? {}) as [
+              SitePermissionKind,
+              'allow' | 'deny'
+            ][]
+            return (
+              <div key={origin} className="privacy-perm-site">
+                <span className="privacy-perm-origin">{displayOrigin(origin)}</span>
+                <div className="privacy-perm-pills">
+                  {entries.map(([kind, decision]) => (
+                    <button
+                      key={kind}
+                      className="privacy-perm-pill"
+                      data-decision={decision}
+                      title={`Click to ${decision === 'allow' ? 'block' : 'allow'} ${PERMISSION_KIND_LABELS[kind].toLowerCase()}`}
+                      onClick={() => void onToggle(origin, kind, decision)}
+                    >
+                      {PERMISSION_KIND_LABELS[kind]} · {decision === 'allow' ? 'Allowed' : 'Blocked'}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  className="icon-btn"
+                  aria-label={`Forget permissions for ${displayOrigin(origin)}`}
+                  onClick={() => void onForgetSite(origin)}
+                >
+                  <IconX size={12} stroke={2} aria-hidden />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Proxy mode selector with inline Manual / PAC fields and Apply button. */
+function ProxyRow({
+  proxy,
+  onApply
+}: {
+  proxy: ProxySettings
+  onApply: (next: ProxySettings) => Promise<void>
+}) {
+  const [draft, setDraft] = useState<ProxySettings>(proxy)
+  const [justApplied, setJustApplied] = useState(false)
+
+  useEffect(() => {
+    setDraft(proxy)
+  }, [proxy])
+
+  const m = useMatch(
+    'Send everything through a proxy',
+    'Mac network settings direct manual socks5 http https pac auto-config'
+  )
+  if (!m.show) return null
+
+  const dirty =
+    draft.mode !== proxy.mode ||
+    draft.protocol !== proxy.protocol ||
+    draft.host.trim() !== proxy.host.trim() ||
+    draft.port.trim() !== proxy.port.trim() ||
+    draft.bypass !== proxy.bypass ||
+    draft.pacUrl.trim() !== proxy.pacUrl.trim()
+
+  const canApply =
+    draft.mode === 'system' ||
+    draft.mode === 'direct' ||
+    (draft.mode === 'manual' && draft.host.trim().length > 0) ||
+    (draft.mode === 'pac' && draft.pacUrl.trim().length > 0)
+
+  const commit = async (next: ProxySettings) => {
+    await onApply(next)
+    setJustApplied(true)
+    setTimeout(() => setJustApplied(false), 1800)
+  }
+
+  const hint =
+    draft.mode === 'system'
+      ? 'Off: Cooper follows your Mac’s own network settings.'
+      : draft.mode === 'direct'
+        ? 'Direct: connects without using any system proxy.'
+        : draft.mode === 'manual'
+          ? 'Routes all browsing traffic through the proxy server below.'
+          : 'Uses a Proxy Auto-Config (PAC) script URL to choose routes.'
+
+  return (
+    <div className="settings-row settings-row-visual">
+      <div className="shortcut-head">
+        <div className="settings-row-text">
+          <span className="settings-row-label">Send everything through a proxy</span>
+          <span className="settings-row-hint">{hint}</span>
+        </div>
+        <select
+          value={draft.mode}
+          onChange={(e) => {
+            const mode = e.target.value as ProxyMode
+            const next = { ...draft, mode }
+            setDraft(next)
+            if (mode === 'system' || mode === 'direct') void commit(next)
+          }}
+        >
+          <option value="system">Off, or the Mac’s own</option>
+          <option value="direct">Direct (no proxy)</option>
+          <option value="manual">Manual proxy…</option>
+          <option value="pac">Auto-config URL (PAC)…</option>
+        </select>
+      </div>
+
+      {draft.mode === 'manual' && (
+        <div className="privacy-proxy-panel">
+          <div className="privacy-proxy-grid">
+            <select
+              className="privacy-proxy-proto"
+              aria-label="Proxy protocol"
+              value={draft.protocol}
+              onChange={(e) => setDraft({ ...draft, protocol: e.target.value as ProxyProtocol })}
+            >
+              <option value="http">HTTP</option>
+              <option value="https">HTTPS</option>
+              <option value="socks5">SOCKS5</option>
+            </select>
+            <input
+              className="shortcut-input privacy-proxy-host"
+              value={draft.host}
+              placeholder="Host (e.g. 127.0.0.1)"
+              spellCheck={false}
+              aria-label="Proxy host"
+              onChange={(e) => setDraft({ ...draft, host: e.target.value })}
+              onKeyDown={(e) => e.key === 'Enter' && canApply && void commit(draft)}
+            />
+            <input
+              className="shortcut-input privacy-proxy-port"
+              value={draft.port}
+              placeholder="Port"
+              spellCheck={false}
+              aria-label="Proxy port"
+              onChange={(e) => setDraft({ ...draft, port: e.target.value.replace(/[^\d]/g, '') })}
+              onKeyDown={(e) => e.key === 'Enter' && canApply && void commit(draft)}
+            />
+          </div>
+          <div className="privacy-proxy-foot">
+            <input
+              className="shortcut-input privacy-proxy-bypass"
+              value={draft.bypass}
+              placeholder="Bypass for (localhost, 127.0.0.1)"
+              spellCheck={false}
+              aria-label="Proxy bypass hosts"
+              onChange={(e) => setDraft({ ...draft, bypass: e.target.value })}
+              onKeyDown={(e) => e.key === 'Enter' && canApply && void commit(draft)}
+            />
+            <button
+              className="settings-btn settings-btn-primary"
+              disabled={!canApply || !dirty}
+              onClick={() => void commit(draft)}
+            >
+              {justApplied ? 'Applied' : 'Apply'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {draft.mode === 'pac' && (
+        <div className="privacy-proxy-foot">
+          <input
+            className="shortcut-input privacy-proxy-bypass"
+            value={draft.pacUrl}
+            placeholder="https://example.com/proxy.pac"
+            spellCheck={false}
+            aria-label="PAC script URL"
+            onChange={(e) => setDraft({ ...draft, pacUrl: e.target.value })}
+            onKeyDown={(e) => e.key === 'Enter' && canApply && void commit(draft)}
+          />
+          <button
+            className="settings-btn settings-btn-primary"
+            disabled={!canApply || !dirty}
+            onClick={() => void commit(draft)}
+          >
+            {justApplied ? 'Applied' : 'Apply'}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** Stacked row: label + hint on top, visual thumbnails underneath. */
 function VisualRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   if (!useMatch(label, hint).show) return null
@@ -1526,15 +2265,722 @@ function VisualRow({ label, hint, children }: { label: string; hint?: string; ch
   )
 }
 
+const PASSWORD_EXTENSION_PATTERN =
+  /bitwarden|1password|proton\s*pass|dashlane|lastpass|keeper|roboform|icloud\s*passwords|nordpass|enpass|keepass/i
+
+const RECOMMENDED_PASSWORD_EXTENSIONS = [
+  {
+    id: 'ghmbeldphafepmbegfdlkpapadhbakde',
+    name: 'Proton Pass',
+    detail: 'End-to-end encrypted logins, 2FA, and Hide-My-Email aliases',
+    url: 'https://chromewebstore.google.com/detail/proton-pass-free-password/ghmbeldphafepmbegfdlkpapadhbakde'
+  },
+  {
+    id: 'nngceckbapebfimnlniiiahkandclblb',
+    name: 'Bitwarden',
+    detail: 'Open-source cross-platform password manager and passkeys',
+    url: 'https://chromewebstore.google.com/detail/bitwarden-password-manage/nngceckbapebfimnlniiiahkandclblb'
+  },
+  {
+    id: 'fdjamakpfbbddfjaooikfcpapjohcfmg',
+    name: 'Dashlane',
+    detail: 'Password autofill, generator, and breach alerts',
+    url: 'https://chromewebstore.google.com/detail/dashlane-password-manager/fdjamakpfbbddfjaooikfcpapjohcfmg'
+  }
+] as const
+
+function PasswordsSection({
+  s,
+  status,
+  extensions,
+  onUpdate,
+  onRefreshStatus,
+  onOpenExtensions
+}: {
+  s: Settings
+  status: PasswordVaultStatus | null
+  extensions: ExtensionInfo[]
+  onUpdate: (patch: Partial<Settings>) => Promise<Settings>
+  onRefreshStatus: () => Promise<void>
+  onOpenExtensions: () => void
+}) {
+  const passwordExtensions = extensions.filter((x) => PASSWORD_EXTENSION_PATTERN.test(x.name))
+  const installedIds = new Set(extensions.map((x) => x.id))
+  const touchIdAvailable = status?.touchIdAvailable ?? false
+  const usingExtension = s.passwordManager === 'extension'
+
+  return (
+    <>
+      <Group
+        title="Password manager"
+        keywords="manage passwords with cooper extension proton pass bitwarden dashlane chrome web store"
+        hint={
+          usingExtension
+            ? 'Extensions that require a desktop app bridge (like 1Password or iCloud Passwords) aren’t supported in Cooper.'
+            : undefined
+        }
+      >
+        <Row
+          label="Manage passwords with"
+          hint={
+            usingExtension
+              ? 'Cooper’s built-in save and autofill popups are paused so your extension handles sign-ins cleanly.'
+              : 'Cooper saves and fills passwords using your Mac’s Keychain.'
+          }
+        >
+          <div className="settings-segmented" role="radiogroup" aria-label="Manage passwords with">
+            {(
+              [
+                { id: 'cooper', label: 'Cooper' },
+                { id: 'extension', label: 'Extension' }
+              ] as { id: PasswordManagerMode; label: string }[]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                role="radio"
+                aria-checked={s.passwordManager === opt.id}
+                className="settings-seg-btn"
+                onClick={() => void onUpdate({ passwordManager: opt.id })}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </Row>
+
+        {usingExtension && (
+          <>
+            {passwordExtensions.length > 0 ? (
+              <Row
+                label={passwordExtensions.map((x) => x.name).join(', ')}
+                badge="Connected"
+                hint="Your extension’s own autofill and save prompts will appear on sign-in pages."
+              >
+                <button className="settings-btn" onClick={onOpenExtensions}>
+                  Manage
+                </button>
+              </Row>
+            ) : (
+              <Row
+                label="No password manager extension installed"
+                hint="Install one below from the Chrome Web Store, then sign in from its toolbar icon."
+                muted
+              >
+                <button className="settings-btn" onClick={() => void api.openWebStore()}>
+                  Web Store…
+                </button>
+              </Row>
+            )}
+            <RecommendedExtensionsRow installedIds={installedIds} />
+          </>
+        )}
+
+        {!usingExtension && passwordExtensions.length > 0 && (
+          <Row
+            label="Extension detected"
+            detail={passwordExtensions.map((x) => x.name).join(', ')}
+            hint="Switch to Extension above to pause Cooper’s popups so they don’t overlap."
+          >
+            <button
+              className="settings-btn"
+              onClick={() => void onUpdate({ passwordManager: 'extension' })}
+            >
+              Use extension
+            </button>
+          </Row>
+        )}
+      </Group>
+
+      <Group
+        title="Your passwords"
+        keywords="vault keychain touch id save autofill sign-in passkeys webauthn never asked import export csv generate"
+      >
+        <PasswordVaultRow
+          status={status}
+          paused={usingExtension}
+          onRefreshStatus={onRefreshStatus}
+        />
+        {!usingExtension && (
+          <>
+            <Row
+              label="Offer to save passwords"
+              hint="Asked once per site, never again for a site you refuse."
+            >
+              <Toggle
+                checked={s.offerSavePasswords}
+                onChange={(v) => void onUpdate({ offerSavePasswords: v })}
+              />
+            </Row>
+            <Row
+              label="Fill in sign-ins"
+              hint="Click a sign-in box and your saved accounts for the site appear below it."
+            >
+              <Toggle
+                checked={s.autofillPasswords}
+                onChange={(v) => void onUpdate({ autofillPasswords: v })}
+              />
+            </Row>
+            <Row
+              label="Ask for Touch ID before filling"
+              hint={
+                touchIdAvailable
+                  ? 'Requires Touch ID before a saved password goes into a page.'
+                  : 'Touch ID isn’t available on this Mac.'
+              }
+            >
+              <Toggle
+                checked={touchIdAvailable && s.requireTouchIdToFill}
+                disabled={!touchIdAvailable}
+                onChange={(v) => void onUpdate({ requireTouchIdToFill: v })}
+              />
+            </Row>
+            <Row
+              label="Clear copied passwords automatically"
+              hint="Erases a password from your clipboard 30 seconds after you copy it."
+            >
+              <Toggle
+                checked={s.autoClearCopiedPassword}
+                onChange={(v) => void onUpdate({ autoClearCopiedPassword: v })}
+              />
+            </Row>
+          </>
+        )}
+        <Row
+          label="Offer passkeys"
+          hint="Sign in with Touch ID or security keys on sites that support passkeys."
+        >
+          <Toggle checked={s.allowPasskeys} onChange={(v) => void onUpdate({ allowPasskeys: v })} />
+        </Row>
+        {!usingExtension && (
+          <NeverAskedRow
+            sites={s.passwordNeverSaveHosts}
+            onChange={(passwordNeverSaveHosts) => void onUpdate({ passwordNeverSaveHosts })}
+          />
+        )}
+        {status?.applePasswordsAvailable && (
+          <Row
+            label="Apple Passwords"
+            hint="Apple’s Passwords app is private to Safari, but you can open it directly from here."
+          >
+            <button className="settings-btn" onClick={() => void api.openApplePasswords()}>
+              Open…
+            </button>
+          </Row>
+        )}
+      </Group>
+
+      <Group
+        title="Filling in forms"
+        keywords="contact details autofill name email phone address street city postal country"
+      >
+        <ContactDetailsRow
+          enabled={s.autofillContactDetails}
+          profile={s.contactProfile}
+          onToggle={(v) => void onUpdate({ autofillContactDetails: v })}
+          onChange={(contactProfile) => void onUpdate({ contactProfile })}
+        />
+      </Group>
+    </>
+  )
+}
+
+/** Quick 1-click Chrome Web Store installers for popular cloud password manager extensions. */
+function RecommendedExtensionsRow({ installedIds }: { installedIds: ReadonlySet<string> }) {
+  const m = useMatch(
+    'Recommended extensions',
+    'Proton Pass Bitwarden Dashlane install chrome web store password manager'
+  )
+  if (!m.show) return null
+  return (
+    <div className="settings-row settings-row-visual settings-row-sub">
+      <div className="pw-ext-list">
+        {RECOMMENDED_PASSWORD_EXTENSIONS.map((ext) => {
+          const installed = installedIds.has(ext.id)
+          return (
+            <div key={ext.id} className="pw-ext-item">
+              <div className="settings-row-text">
+                <span className="pw-ext-name">{ext.name}</span>
+                <span className="settings-row-hint">{ext.detail}</span>
+              </div>
+              {installed ? (
+                <span className="settings-badge">Installed</span>
+              ) : (
+                <button className="settings-btn" onClick={() => void api.openWebStore(ext.url)}>
+                  Install…
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/** Built-in encrypted password vault drawer inside Passwords settings. */
+function PasswordVaultRow({
+  status,
+  paused,
+  onRefreshStatus
+}: {
+  status: PasswordVaultStatus | null
+  paused?: boolean
+  onRefreshStatus: () => Promise<void>
+}) {
+  const [unlocked, setUnlocked] = useState(false)
+  const [entries, setEntries] = useState<SavedPasswordSummary[]>([])
+  const [filter, setFilter] = useState('')
+  const [revealed, setRevealed] = useState<Record<string, string>>({})
+  const [editing, setEditing] = useState<{
+    id?: string
+    url: string
+    username: string
+    password: string
+    notes: string
+    showPassword: boolean
+  } | null>(null)
+
+  const m = useMatch(
+    'Your passwords',
+    'Kept encrypted on your Mac Keychain Touch ID vault open import export csv add'
+  )
+  if (!m.show) return null
+
+  const count = unlocked ? entries.length : (status?.count ?? 0)
+  const touchId = status?.touchIdAvailable ?? false
+
+  const openVault = async () => {
+    const list = await api.unlockPasswords()
+    if (!list) return
+    setEntries(list)
+    setUnlocked(true)
+    await onRefreshStatus()
+  }
+
+  const lockVault = async () => {
+    await api.lockPasswords()
+    setUnlocked(false)
+    setEntries([])
+    setRevealed({})
+    setEditing(null)
+    setFilter('')
+  }
+
+  const toggleReveal = async (id: string) => {
+    if (id in revealed) {
+      const next = { ...revealed }
+      delete next[id]
+      setRevealed(next)
+      return
+    }
+    const pw = await api.revealPassword(id)
+    if (pw !== null) setRevealed((r) => ({ ...r, [id]: pw }))
+  }
+
+  const startEdit = async (entry: SavedPasswordSummary) => {
+    const pw = revealed[entry.id] ?? (await api.revealPassword(entry.id)) ?? ''
+    setEditing({
+      id: entry.id,
+      url: entry.origin,
+      username: entry.username,
+      password: pw,
+      notes: entry.notes,
+      showPassword: false
+    })
+  }
+
+  const saveEdit = async () => {
+    if (!editing || !editing.url.trim() || !editing.password) return
+    const next = await api.savePassword({
+      id: editing.id,
+      url: editing.url,
+      username: editing.username,
+      password: editing.password,
+      notes: editing.notes
+    })
+    setEntries(next)
+    setEditing(null)
+    setRevealed({})
+    await onRefreshStatus()
+  }
+
+  const filtered = entries.filter((e) => {
+    const q = filter.trim().toLowerCase()
+    if (!q) return true
+    return e.host.toLowerCase().includes(q) || e.username.toLowerCase().includes(q) || e.notes.toLowerCase().includes(q)
+  })
+
+  return (
+    <div className="settings-row settings-row-visual">
+      <div className="shortcut-head">
+        <div className="settings-row-text">
+          <span className="settings-row-label">
+            Your passwords
+            {count > 0 && <span className="settings-badge">{count} saved</span>}
+          </span>
+          <span className="settings-row-hint">
+            {paused
+              ? 'Autofill is paused while using an extension. Open anytime to view or export your saved logins.'
+              : touchId
+                ? 'Kept safe in your Mac’s Keychain, shown with Touch ID.'
+                : 'Kept encrypted on your Mac with your Keychain.'}
+          </span>
+        </div>
+        {unlocked ? (
+          <button className="settings-btn" onClick={() => void lockVault()}>
+            Lock
+          </button>
+        ) : (
+          <button className="settings-btn" onClick={() => void openVault()}>
+            Open…
+          </button>
+        )}
+      </div>
+
+      {unlocked && (
+        <div className="pw-vault-panel">
+          <div className="pw-vault-bar">
+            <input
+              className="shortcut-input pw-vault-search"
+              value={filter}
+              placeholder="Filter sites or usernames…"
+              spellCheck={false}
+              aria-label="Filter saved passwords"
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            <button
+              className="settings-btn"
+              onClick={() =>
+                setEditing({ url: '', username: '', password: '', notes: '', showPassword: true })
+              }
+            >
+              Add
+            </button>
+            <button
+              className="settings-btn"
+              onClick={async () => {
+                const res = await api.importPasswordsCsv()
+                if (res && res.imported > 0) {
+                  const list = await api.unlockPasswords()
+                  if (list) setEntries(list)
+                  await onRefreshStatus()
+                }
+              }}
+            >
+              Import…
+            </button>
+            <button
+              className="settings-btn"
+              disabled={entries.length === 0}
+              onClick={() => void api.exportPasswordsCsv()}
+            >
+              Export…
+            </button>
+          </div>
+
+          {editing && (
+            <div className="pw-editor">
+              <div className="pw-editor-grid">
+                <input
+                  className="shortcut-input"
+                  value={editing.url}
+                  placeholder="Website (example.com)"
+                  spellCheck={false}
+                  aria-label="Website"
+                  onChange={(e) => setEditing({ ...editing, url: e.target.value })}
+                />
+                <input
+                  className="shortcut-input"
+                  value={editing.username}
+                  placeholder="Username or email"
+                  spellCheck={false}
+                  aria-label="Username or email"
+                  onChange={(e) => setEditing({ ...editing, username: e.target.value })}
+                />
+              </div>
+              <div className="pw-editor-pass-row">
+                <input
+                  className="shortcut-input"
+                  type={editing.showPassword ? 'text' : 'password'}
+                  value={editing.password}
+                  placeholder="Password"
+                  spellCheck={false}
+                  aria-label="Password"
+                  onChange={(e) => setEditing({ ...editing, password: e.target.value })}
+                  onKeyDown={(e) => e.key === 'Enter' && void saveEdit()}
+                />
+                <button
+                  className="icon-btn"
+                  title={editing.showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={editing.showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setEditing({ ...editing, showPassword: !editing.showPassword })}
+                >
+                  {editing.showPassword ? <IconEyeOff size={14} stroke={1.75} /> : <IconEye size={14} stroke={1.75} />}
+                </button>
+                <button
+                  className="settings-btn settings-btn-icon"
+                  title="Generate a strong 20-character password"
+                  onClick={async () => {
+                    const pw = await api.generatePassword(20)
+                    setEditing((cur) => (cur ? { ...cur, password: pw, showPassword: true } : cur))
+                  }}
+                >
+                  <IconRefresh size={12} stroke={2} aria-hidden />
+                  Generate
+                </button>
+              </div>
+              <div className="pw-editor-foot">
+                <input
+                  className="shortcut-input pw-editor-notes"
+                  value={editing.notes}
+                  placeholder="Notes (optional)"
+                  aria-label="Notes"
+                  onChange={(e) => setEditing({ ...editing, notes: e.target.value })}
+                  onKeyDown={(e) => e.key === 'Enter' && void saveEdit()}
+                />
+                <div className="settings-inline">
+                  <button className="settings-btn" onClick={() => setEditing(null)}>
+                    Cancel
+                  </button>
+                  <button
+                    className="settings-btn settings-btn-primary"
+                    disabled={!editing.url.trim() || !editing.password}
+                    onClick={() => void saveEdit()}
+                  >
+                    Save
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {filtered.length === 0 ? (
+            <p className="pw-empty">
+              {entries.length === 0
+                ? 'No saved passwords yet. Sign in to a website, click Add, or import a CSV.'
+                : `No saved passwords match “${filter.trim()}”.`}
+            </p>
+          ) : (
+            <div className="pw-list">
+              {filtered.map((item) => {
+                const shown = revealed[item.id]
+                return (
+                  <div key={item.id} className="pw-item">
+                    <div className="pw-item-info">
+                      <span className="pw-item-host">
+                        {item.host}
+                        {item.weak && <span className="pw-health">Weak</span>}
+                        {item.reused && <span className="pw-health">Reused</span>}
+                      </span>
+                      <span className="pw-item-user">{item.username || 'No username'}</span>
+                      {shown !== undefined && <span className="pw-item-secret">{shown}</span>}
+                    </div>
+                    <div className="pw-item-actions">
+                      <button
+                        className="icon-btn"
+                        title={shown !== undefined ? 'Hide password' : 'Show password'}
+                        aria-label={`Reveal password for ${item.host}`}
+                        onClick={() => void toggleReveal(item.id)}
+                      >
+                        {shown !== undefined ? (
+                          <IconEyeOff size={13} stroke={1.75} aria-hidden />
+                        ) : (
+                          <IconEye size={13} stroke={1.75} aria-hidden />
+                        )}
+                      </button>
+                      <button
+                        className="icon-btn"
+                        title="Copy password"
+                        aria-label={`Copy password for ${item.host}`}
+                        onClick={() => void api.copyPassword(item.id)}
+                      >
+                        <IconCopy size={13} stroke={1.75} aria-hidden />
+                      </button>
+                      <button className="settings-btn profile-space-ungroup" onClick={() => void startEdit(item)}>
+                        Edit
+                      </button>
+                      <button
+                        className="icon-btn"
+                        title="Delete saved password"
+                        aria-label={`Delete password for ${item.host}`}
+                        onClick={async () => {
+                          const next = await api.deletePassword(item.id)
+                          setEntries(next)
+                          await onRefreshStatus()
+                        }}
+                      >
+                        <IconTrashFilled size={13} aria-hidden />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Sites told never to offer saving passwords, with Forget all + individual removal. */
+function NeverAskedRow({
+  sites,
+  onChange
+}: {
+  sites: string[]
+  onChange: (next: string[]) => void
+}) {
+  const m = useMatch('Sites never asked', 'told to stop offering forget excluded passwords', sites.join(' '))
+  if (!m.show) return null
+
+  return (
+    <div className="settings-row settings-row-visual">
+      <div className="shortcut-head">
+        <div className="settings-row-text">
+          <span className="settings-row-label">Sites never asked</span>
+          <span className="settings-row-hint">
+            {sites.length === 0
+              ? 'No sites told to stop offering.'
+              : `${sites.length} ${sites.length === 1 ? 'site' : 'sites'} told to stop offering.`}
+          </span>
+        </div>
+        <button className="settings-btn" disabled={sites.length === 0} onClick={() => onChange([])}>
+          Forget
+        </button>
+      </div>
+      {sites.length > 0 && (
+        <div className="privacy-chips">
+          {sites.map((host) => (
+            <span key={host} className="privacy-chip">
+              <span>{host}</span>
+              <button
+                className="privacy-chip-remove"
+                aria-label={`Allow saving passwords on ${host} again`}
+                onClick={() => onChange(sites.filter((x) => x !== host))}
+              >
+                <IconX size={11} stroke={2} aria-hidden />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Local-only contact details autofill toggle + editable profile fields. */
+function ContactDetailsRow({
+  enabled,
+  profile,
+  onToggle,
+  onChange
+}: {
+  enabled: boolean
+  profile: ContactProfile
+  onToggle: (v: boolean) => void
+  onChange: (next: ContactProfile) => void
+}) {
+  const [draft, setDraft] = useState<ContactProfile>(profile)
+  useEffect(() => setDraft(profile), [profile])
+
+  const m = useMatch(
+    'Fill in your contact details',
+    'Your name, email, phone and address offered under matching form boxes'
+  )
+  if (!m.show) return null
+
+  const commit = () => {
+    if (JSON.stringify(draft) !== JSON.stringify(profile)) onChange(draft)
+  }
+
+  return (
+    <div className="settings-row settings-row-visual">
+      <div className="shortcut-head">
+        <div className="settings-row-text">
+          <span className="settings-row-label">Fill in your contact details</span>
+          <span className="settings-row-hint">
+            Offered under name, email, phone and address boxes. Kept only on this Mac.
+          </span>
+        </div>
+        <Toggle checked={enabled} onChange={onToggle} />
+      </div>
+      {enabled && (
+        <div className="pw-contact-grid">
+          <input
+            className="shortcut-input"
+            value={draft.fullName}
+            placeholder="Full name"
+            aria-label="Full name"
+            onChange={(e) => setDraft({ ...draft, fullName: e.target.value })}
+            onBlur={commit}
+          />
+          <input
+            className="shortcut-input"
+            value={draft.email}
+            placeholder="Email address"
+            spellCheck={false}
+            aria-label="Email address"
+            onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+            onBlur={commit}
+          />
+          <input
+            className="shortcut-input"
+            value={draft.phone}
+            placeholder="Phone number"
+            aria-label="Phone number"
+            onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+            onBlur={commit}
+          />
+          <input
+            className="shortcut-input"
+            value={draft.country}
+            placeholder="Country"
+            aria-label="Country"
+            onChange={(e) => setDraft({ ...draft, country: e.target.value })}
+            onBlur={commit}
+          />
+          <input
+            className="shortcut-input pw-contact-full"
+            value={draft.street}
+            placeholder="Street address"
+            aria-label="Street address"
+            onChange={(e) => setDraft({ ...draft, street: e.target.value })}
+            onBlur={commit}
+          />
+          <input
+            className="shortcut-input"
+            value={draft.city}
+            placeholder="City"
+            aria-label="City"
+            onChange={(e) => setDraft({ ...draft, city: e.target.value })}
+            onBlur={commit}
+          />
+          <input
+            className="shortcut-input"
+            value={draft.postalCode}
+            placeholder="Postal / ZIP code"
+            aria-label="Postal code"
+            onChange={(e) => setDraft({ ...draft, postalCode: e.target.value })}
+            onBlur={commit}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** Label (and optional detail) on the left, its control on the right. */
 function Row({
   label,
+  badge,
   detail,
   hint,
   muted,
   children
 }: {
   label: string
+  badge?: string
   detail?: string
   hint?: string
   muted?: boolean
@@ -1544,7 +2990,10 @@ function Row({
   return (
     <div className="settings-row" data-muted={muted || undefined}>
       <div className="settings-row-text">
-        <span className="settings-row-label">{label}</span>
+        <span className="settings-row-label">
+          {label}
+          {badge && <span className="settings-badge">{badge}</span>}
+        </span>
         {detail && <span className="settings-row-detail">{detail}</span>}
         {hint && <span className="settings-row-hint">{hint}</span>}
       </div>
@@ -1553,9 +3002,23 @@ function Row({
   )
 }
 
-function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+function Toggle({
+  checked,
+  disabled,
+  onChange
+}: {
+  checked: boolean
+  disabled?: boolean
+  onChange: (v: boolean) => void
+}) {
   return (
-    <button role="switch" aria-checked={checked} className="settings-toggle" onClick={() => onChange(!checked)}>
+    <button
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      className="settings-toggle"
+      onClick={() => !disabled && onChange(!checked)}
+    >
       <span />
     </button>
   )

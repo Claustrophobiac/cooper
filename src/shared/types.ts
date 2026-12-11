@@ -1,7 +1,7 @@
 /** How much a close removes: the page alone (its oldest child takes its place), or it and everything under it. */
 export type CloseMode = 'page' | 'branch'
 
-import type { SearchEngineId, Settings } from './settings'
+import type { PermissionDecision, SearchEngineId, Settings, SitePermissionKind } from './settings'
 
 /** The colors a space can take (OKLCH hues), in the order new spaces get them. */
 export const SPACE_HUES = [110, 250, 10, 190, 75, 295, 145, 35]
@@ -169,6 +169,43 @@ export interface AppInfo {
   counts: { spaces: number; sections: number; folders: number; trails: number; nodes: number }
 }
 
+export interface PrivacyStats {
+  blockedRequests: number
+  strippedLinks: number
+  upgradedHttps: number
+  customFilterCount: number
+}
+
+export type ClearDataScope = 'active' | 'all'
+
+export interface SavedPasswordSummary {
+  id: string
+  origin: string
+  host: string
+  username: string
+  notes: string
+  createdAt: number
+  updatedAt: number
+  lastUsedAt: number
+  weak?: boolean
+  reused?: boolean
+}
+
+export interface PasswordVaultStatus {
+  count: number
+  touchIdAvailable: boolean
+  encryptionAvailable: boolean
+  applePasswordsAvailable: boolean
+}
+
+export interface SavePasswordInput {
+  id?: string
+  url: string
+  username: string
+  password: string
+  notes?: string
+}
+
 export type SettingsSection =
   | 'general'
   | 'appearance'
@@ -176,6 +213,7 @@ export type SettingsSection =
   | 'browsing'
   | 'profiles'
   | 'privacy'
+  | 'passwords'
   | 'extensions'
   | 'shortcuts'
   | 'about'
@@ -444,16 +482,33 @@ export interface CooperApi {
   /** Suspends custom app menu accelerators while recording a new keyboard shortcut. */
   setRecordingShortcut(recording: boolean): Promise<void>
   getAppInfo(): Promise<AppInfo>
+  getPrivacyStats(): Promise<PrivacyStats>
   setDefaultBrowser(): Promise<boolean>
-  clearBrowsingData(kind: 'cache' | 'site-data'): Promise<void>
+  clearBrowsingData(kind: 'cache' | 'site-data', scope?: ClearDataScope): Promise<void>
+  exportHistory(format: 'json' | 'html'): Promise<boolean>
+  clearHistory(scope?: ClearDataScope): Promise<void>
+  setSitePermission(origin: string, kind: SitePermissionKind, value: PermissionDecision | null): Promise<Settings>
+  forgetSitePermissions(origin?: string): Promise<Settings>
+  // passwords
+  getPasswordVaultStatus(): Promise<PasswordVaultStatus>
+  unlockPasswords(): Promise<SavedPasswordSummary[] | null>
+  lockPasswords(): Promise<void>
+  revealPassword(id: string): Promise<string | null>
+  copyPassword(id: string): Promise<boolean>
+  savePassword(input: SavePasswordInput): Promise<SavedPasswordSummary[]>
+  deletePassword(id: string): Promise<SavedPasswordSummary[]>
+  importPasswordsCsv(): Promise<{ imported: number; skipped: number } | null>
+  exportPasswordsCsv(): Promise<boolean>
+  generatePassword(length?: number): Promise<string>
+  openApplePasswords(): Promise<void>
   openDataFolder(): Promise<void>
 
   // sidebar
   // extensions
   listExtensions(): Promise<ExtensionInfo[]>
   removeExtension(id: string): Promise<ExtensionInfo[]>
-  /** Opens the Chrome Web Store in a new trail. */
-  openWebStore(): Promise<void>
+  /** Opens the Chrome Web Store (or a specific store listing URL) in a new trail. */
+  openWebStore(url?: string): Promise<void>
 
   setSidebarWidth(width: number): Promise<void>
   /** A drag on the sidebar edge ended at this (unclamped) width. */

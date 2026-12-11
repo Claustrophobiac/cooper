@@ -20,6 +20,51 @@ export type CmdClickLinkMode = 'background' | 'foreground' | 'new-trail'
 export type SameSiteLinksMode = 'branch' | 'replace'
 export type MiddleClickRowMode = 'unload' | 'close' | 'none'
 export type SpaceSpacingMode = 'compact' | 'comfortable' | 'spacious'
+export type SitePermissionKind = 'camera' | 'microphone' | 'geolocation' | 'notifications' | 'clipboard'
+export type PermissionDecision = 'allow' | 'deny'
+export type SitePermissionsMap = Record<string, Partial<Record<SitePermissionKind, PermissionDecision>>>
+export type ClearOnQuitMode = 'off' | 'cache' | 'cookies-and-cache'
+export type ProxyMode = 'system' | 'direct' | 'manual' | 'pac'
+export type ProxyProtocol = 'http' | 'https' | 'socks5'
+export type PasswordManagerMode = 'cooper' | 'extension'
+
+export interface ProxySettings {
+  mode: ProxyMode
+  protocol: ProxyProtocol
+  host: string
+  port: string
+  bypass: string
+  pacUrl: string
+}
+
+export const DEFAULT_PROXY: ProxySettings = {
+  mode: 'system',
+  protocol: 'http',
+  host: '',
+  port: '',
+  bypass: 'localhost, 127.0.0.1',
+  pacUrl: ''
+}
+
+export interface ContactProfile {
+  fullName: string
+  email: string
+  phone: string
+  street: string
+  city: string
+  postalCode: string
+  country: string
+}
+
+export const DEFAULT_CONTACT_PROFILE: ContactProfile = {
+  fullName: '',
+  email: '',
+  phone: '',
+  street: '',
+  city: '',
+  postalCode: '',
+  country: ''
+}
 
 export const MAILTO_HANDLERS = {
   system: { name: 'Your mail app' },
@@ -85,6 +130,50 @@ export interface Settings {
   downloadsClickMode: DownloadsClickMode
   /** Built-in ad and tracker blocking. */
   adBlock: boolean
+  /** Hostnames (and their subdomains) where ad and tracker blocking is paused. */
+  adBlockAllowlist: string[]
+  /** Enable custom uBlock Origin / Adblock Plus filter rules alongside the built-in lists. */
+  adBlockCustomFiltersEnabled: boolean
+  /** Custom filter rules in uBlock Origin / Adblock Plus syntax, one per line. */
+  adBlockCustomFilters: string
+  /** Block third-party cookies across sites. */
+  blockThirdPartyCookies: boolean
+  /** Strip known click-tracking query parameters (utm_*, fbclid, gclid, etc.) from links. */
+  stripTrackingParams: boolean
+  /** Send Global Privacy Control (Sec-GPC: 1) and DNT: 1 signals, and expose navigator.globalPrivacyControl. */
+  globalPrivacyControl: boolean
+  /** Trim cross-site Referer headers to origin only. */
+  trimReferrer: boolean
+  /** Upgrade http:// navigations to https:// automatically, falling back on failure. */
+  httpsFirst: boolean
+  /** Allow websites to ask for notification permission; off silently declines all requests. */
+  allowNotifications: boolean
+  /** Remembered per-origin site permission choices (camera, mic, location, notifications, clipboard). */
+  sitePermissions: SitePermissionsMap
+  /** Automatically clear cache or cookies+cache when Cooper quits. */
+  clearOnQuit: ClearOnQuitMode
+  /** Prevent WebRTC from exposing local/non-proxied IP addresses. */
+  webrtcIpProtection: boolean
+  /** Network proxy settings applied to all browser sessions. */
+  proxy: ProxySettings
+  /** Whether Cooper manages passwords itself or steps aside for a browser extension (e.g. Proton Pass, Bitwarden). */
+  passwordManager: PasswordManagerMode
+  /** Offer to save new or updated passwords after submitting a sign-in form. */
+  offerSavePasswords: boolean
+  /** Offer saved sign-ins in a dropdown when focusing a login field. */
+  autofillPasswords: boolean
+  /** Require Touch ID (when available) before autofilling a saved password into a page. */
+  requireTouchIdToFill: boolean
+  /** Automatically clear a copied password from the clipboard after 30 seconds. */
+  autoClearCopiedPassword: boolean
+  /** Allow websites to invoke passkeys / WebAuthn prompts. */
+  allowPasskeys: boolean
+  /** Hostnames where Cooper will never offer to save passwords. */
+  passwordNeverSaveHosts: string[]
+  /** Offer local contact details when filling name, email, phone, and address fields. */
+  autofillContactDetails: boolean
+  /** Local-only contact details used for form autofill. */
+  contactProfile: ContactProfile
   /** UI color theme: follow macOS, or force light/dark. */
   theme: ThemeMode
   /** Darken web pages that don't provide a dark theme when Cooper is dark. */
@@ -170,6 +259,28 @@ export const DEFAULT_SETTINGS: Settings = {
   alwaysShowDownloadsButton: true,
   downloadsClickMode: 'popover',
   adBlock: true,
+  adBlockAllowlist: [],
+  adBlockCustomFiltersEnabled: false,
+  adBlockCustomFilters: '',
+  blockThirdPartyCookies: false,
+  stripTrackingParams: true,
+  globalPrivacyControl: true,
+  trimReferrer: true,
+  httpsFirst: true,
+  allowNotifications: true,
+  sitePermissions: {},
+  clearOnQuit: 'off',
+  webrtcIpProtection: false,
+  proxy: { ...DEFAULT_PROXY },
+  passwordManager: 'cooper',
+  offerSavePasswords: true,
+  autofillPasswords: true,
+  requireTouchIdToFill: false,
+  autoClearCopiedPassword: true,
+  allowPasskeys: true,
+  passwordNeverSaveHosts: [],
+  autofillContactDetails: false,
+  contactProfile: { ...DEFAULT_CONTACT_PROFILE },
   theme: 'system',
   forceDarkPages: false,
   pageCard: true,
@@ -250,6 +361,54 @@ export function normalizeSettings(raw: unknown): Settings {
   if (s.trailIcons !== 'favicons' && s.trailIcons !== 'letters') s.trailIcons = DEFAULT_SETTINGS.trailIcons
   if (!Array.isArray(s.signInHosts)) s.signInHosts = []
   s.signInHosts = s.signInHosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean)
+  if (!Array.isArray(s.adBlockAllowlist)) s.adBlockAllowlist = []
+  s.adBlockAllowlist = [...new Set(s.adBlockAllowlist.map((h) => String(h).trim().toLowerCase().replace(/^\.+|\.+$/g, '')).filter(Boolean))]
+  if (typeof s.adBlockCustomFilters !== 'string') s.adBlockCustomFilters = ''
+  if (s.clearOnQuit !== 'off' && s.clearOnQuit !== 'cache' && s.clearOnQuit !== 'cookies-and-cache') {
+    s.clearOnQuit = DEFAULT_SETTINGS.clearOnQuit
+  }
+  const rawPerms = r.sitePermissions && typeof r.sitePermissions === 'object' ? r.sitePermissions : {}
+  const validKinds = new Set<SitePermissionKind>(['camera', 'microphone', 'geolocation', 'notifications', 'clipboard'])
+  const cleanPerms: SitePermissionsMap = {}
+  for (const [origin, map] of Object.entries(rawPerms)) {
+    if (!origin || !map || typeof map !== 'object') continue
+    const entry: Partial<Record<SitePermissionKind, PermissionDecision>> = {}
+    for (const [k, v] of Object.entries(map)) {
+      if (validKinds.has(k as SitePermissionKind) && (v === 'allow' || v === 'deny')) {
+        entry[k as SitePermissionKind] = v
+      }
+    }
+    if (Object.keys(entry).length > 0) cleanPerms[origin] = entry
+  }
+  s.sitePermissions = cleanPerms
+  const rawProxy = r.proxy && typeof r.proxy === 'object' ? (r.proxy as Partial<ProxySettings>) : {}
+  const pMode = rawProxy.mode
+  const pProto = rawProxy.protocol
+  s.proxy = {
+    mode: pMode === 'system' || pMode === 'direct' || pMode === 'manual' || pMode === 'pac' ? pMode : DEFAULT_PROXY.mode,
+    protocol: pProto === 'http' || pProto === 'https' || pProto === 'socks5' ? pProto : DEFAULT_PROXY.protocol,
+    host: typeof rawProxy.host === 'string' ? rawProxy.host.trim() : '',
+    port: typeof rawProxy.port === 'string' ? rawProxy.port.trim() : '',
+    bypass: typeof rawProxy.bypass === 'string' ? rawProxy.bypass : DEFAULT_PROXY.bypass,
+    pacUrl: typeof rawProxy.pacUrl === 'string' ? rawProxy.pacUrl.trim() : ''
+  }
+  if (s.passwordManager !== 'cooper' && s.passwordManager !== 'extension') {
+    s.passwordManager = DEFAULT_SETTINGS.passwordManager
+  }
+  if (!Array.isArray(s.passwordNeverSaveHosts)) s.passwordNeverSaveHosts = []
+  s.passwordNeverSaveHosts = [
+    ...new Set(s.passwordNeverSaveHosts.map((h) => String(h).trim().toLowerCase().replace(/^\.+|\.+$/g, '')).filter(Boolean))
+  ]
+  const rawContact = r.contactProfile && typeof r.contactProfile === 'object' ? (r.contactProfile as Partial<ContactProfile>) : {}
+  s.contactProfile = {
+    fullName: typeof rawContact.fullName === 'string' ? rawContact.fullName : '',
+    email: typeof rawContact.email === 'string' ? rawContact.email : '',
+    phone: typeof rawContact.phone === 'string' ? rawContact.phone : '',
+    street: typeof rawContact.street === 'string' ? rawContact.street : '',
+    city: typeof rawContact.city === 'string' ? rawContact.city : '',
+    postalCode: typeof rawContact.postalCode === 'string' ? rawContact.postalCode : '',
+    country: typeof rawContact.country === 'string' ? rawContact.country : ''
+  }
   if (typeof s.sidebarWidth !== 'number' || !Number.isFinite(s.sidebarWidth)) s.sidebarWidth = 280
   s.sidebarWidth = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(s.sidebarWidth)))
   if (typeof s.warmPages !== 'number' || !Number.isFinite(s.warmPages)) s.warmPages = DEFAULT_SETTINGS.warmPages
