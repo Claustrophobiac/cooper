@@ -72,6 +72,7 @@ import {
   samePipTarget,
   shouldAutoFloatVideo,
   shouldAutoReturnOnWindowFocus,
+  snapPipToCorner,
   type PipTarget,
   type PipTrigger,
   type RememberedPipRect
@@ -725,6 +726,8 @@ function ensurePipWindow(): BaseWindow {
     fullscreenable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
+    // A click on the floating window acts on the first press, without activating Cooper first.
+    acceptFirstMouse: true,
     backgroundColor: '#000000',
     show: false
   })
@@ -746,6 +749,9 @@ function ensurePipWindow(): BaseWindow {
     } else if (i.key === 'ArrowRight' && !i.meta && !i.control && !i.alt) {
       e.preventDefault()
       void actions.pipAction('next')
+    } else if ((i.key === 'm' || i.key === 'M') && !i.meta && !i.control && !i.alt) {
+      e.preventDefault()
+      void actions.pipAction('mute')
     }
   })
   pipWin.contentView.addChildView(pipOverlay)
@@ -3858,6 +3864,38 @@ async function deleteSpace(spaceId: string): Promise<void> {
 type ActionName = keyof typeof actions
 
 // Live sidebar-edge drags: only the page view moves, no state broadcast.
+// The floating window is dragged by hand rather than with -webkit-app-region:
+// macOS swallows mouse-moves over drag regions, which kept hover from working
+// anywhere but the buttons. The overlay reports the gesture; the cursor's
+// screen position (not the renderer's) drives the window, so moving the window
+// under the pointer can't feed back into the drag.
+let pipDrag: { cx: number; cy: number; x: number; y: number } | null = null
+ipcMain.on('cooper:pip-drag', (e, phase: unknown, vx: unknown, vy: unknown) => {
+  if (!pipWin || pipWin.isDestroyed() || !pipOverlay || e.sender !== pipOverlay.webContents) return
+  const c = screen.getCursorScreenPoint()
+  if (phase === 'start') {
+    const b = pipWin.getBounds()
+    pipDrag = { cx: c.x, cy: c.y, x: b.x, y: b.y }
+  } else if (phase === 'move' && pipDrag) {
+    const b = pipWin.getBounds()
+    pipWin.setBounds({ x: pipDrag.x + c.x - pipDrag.cx, y: pipDrag.y + c.y - pipDrag.cy, width: b.width, height: b.height })
+  } else if (phase === 'end' && pipDrag) {
+    pipDrag = null
+    const b = pipWin.getBounds()
+    const wa = screen.getDisplayNearestPoint(c).workArea
+    const next = snapPipToCorner({
+      bounds: b,
+      workArea: wa,
+      velocityX: typeof vx === 'number' ? vx : 0,
+      velocityY: typeof vy === 'number' ? vy : 0
+    })
+    pipWin.setBounds(next, true)
+    pipRemembered = { x: next.x, y: next.y, width: next.width }
+  } else if (phase === 'cancel') {
+    pipDrag = null
+  }
+})
+
 ipcMain.on('cooper:resize', (e, x: number) => {
   if (e.sender !== sidebar.webContents || typeof x !== 'number' || !sidebarVisible) return
   edgeTween?.cancel()

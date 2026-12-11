@@ -12,6 +12,7 @@ import {
   samePipTarget,
   shouldAutoFloatVideo,
   shouldAutoReturnOnWindowFocus,
+  snapPipToCorner,
   type PipVideoCandidate
 } from './pip'
 
@@ -158,5 +159,34 @@ describe('PipDismissalTracker', () => {
     // Switching to a different video clears dismissal automatically.
     expect(tracker.isDismissed(b, 'url2|Video 2')).toBe(false)
     expect(tracker.isDismissed(b, 'url1|Video 1')).toBe(false)
+  })
+})
+
+describe('snapPipToCorner', () => {
+  const workArea = { x: 0, y: 25, width: 1440, height: 875 }
+  const size = { width: 400, height: 225 }
+
+  it('settles in the nearest corner when let go in place', () => {
+    expect(snapPipToCorner({ bounds: { x: 100, y: 80, ...size }, workArea })).toEqual({
+      x: PIP_MARGIN,
+      y: 25 + PIP_MARGIN,
+      ...size
+    })
+    expect(snapPipToCorner({ bounds: { x: 1000, y: 600, ...size }, workArea })).toEqual({
+      x: 1440 - 400 - PIP_MARGIN,
+      y: 25 + 875 - 225 - PIP_MARGIN,
+      ...size
+    })
+  })
+
+  it('carries a flick across to the corner it was headed for', () => {
+    const r = snapPipToCorner({ bounds: { x: 300, y: 600, ...size }, workArea, velocityX: 4, velocityY: 0 })
+    expect(r.x).toBe(1440 - 400 - PIP_MARGIN)
+    expect(r.y).toBe(25 + 875 - 225 - PIP_MARGIN)
+  })
+
+  it('ignores non-finite velocity', () => {
+    const r = snapPipToCorner({ bounds: { x: 100, y: 80, ...size }, workArea, velocityX: NaN, velocityY: Infinity })
+    expect(r).toEqual({ x: PIP_MARGIN, y: 25 + PIP_MARGIN, ...size })
   })
 })

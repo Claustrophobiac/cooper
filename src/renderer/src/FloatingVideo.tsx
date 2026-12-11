@@ -1,4 +1,5 @@
 import {
+  IconMusic,
   IconPictureInPicture,
   IconPictureInPictureOff,
   IconPlayerPauseFilled,
@@ -34,28 +35,63 @@ function estimatePosition(st: FloatingVideoState, now: number): number {
   return Math.min(st.duration, Math.max(0, st.currentTime + elapsed))
 }
 
+const IDLE_MS = 2000 // still pointer → controls (and the pointer) fade
+const LEAVE_MS = 300 // grace after the pointer leaves, so brushing the edge doesn't flicker
+const DRAG_SLOP = 4 // px before a press becomes a window drag
+const DOUBLE_MS = 320
+
 /**
- * Transparent hover-controls overlay stacked above the live video inside the
- * always-on-top floating window (`#pip`).
+ * Hover controls over the live video inside the always-on-top floating window
+ * (`#pip`): the sidebar's Playing row, docked at the bottom, with Back to tab
+ * and Close in the top corner.
+ *
+ * The whole window is the hover target. It used to be a -webkit-app-region
+ * drag surface, and macOS swallows mouse-moves over drag regions, so only the
+ * buttons ever saw the pointer. Dragging is done by hand instead (main moves
+ * the window), which also gives us double-click → back to tab and corner snap.
  */
 export function FloatingVideoOverlay() {
   const [st, setSt] = useState<FloatingVideoState | null>(null)
-  const [hovered, setHovered] = useState(false)
+  const [ui, setUi] = useState(false)
+  const [cursorHidden, setCursorHidden] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [scrubbing, setScrubbing] = useState<number | null>(null)
-  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const trackRef = useRef<HTMLDivElement | null>(null)
+  const [artBroken, setArtBroken] = useState(false)
+  const barRef = useRef<HTMLDivElement | null>(null)
+
+  // Mutable hover bookkeeping, read by timers.
+  const h = useRef({
+    hideT: 0 as ReturnType<typeof setTimeout> | 0,
+    leaveT: 0 as ReturnType<typeof setTimeout> | 0,
+    inside: false,
+    overHold: false,
+    holding: false,
+    playing: false,
+    lastXY: '',
+    lastClick: { t: 0, x: 0, y: 0 },
+    drag: null as null | {
+      id: number
+      sx: number
+      sy: number
+      moved: boolean
+      samples: [number, number, number][]
+    }
+  })
 
   useEffect(() => {
     return api.onCommand((c) => {
       if (c.type !== 'pip-state') return
+      paintRoot(c.state.hue, c.state.colorway, c.state.vivid)
       setSt(c.state)
       setNow(Date.now())
     })
   }, [])
 
+  useEffect(() => setArtBroken(false), [st?.favicon])
+
   const playing = st?.playing ?? false
   const hasDuration = !!st && st.duration > 0 && Number.isFinite(st.duration)
+  h.current.playing = playing
 
   useEffect(() => {
     if (!playing || !hasDuration) return
@@ -64,174 +100,272 @@ export function FloatingVideoOverlay() {
   }, [playing, hasDuration, st?.updatedAt])
 
   useEffect(() => {
+    const r = h.current
     return () => {
-      if (hideTimer.current) clearTimeout(hideTimer.current)
+      if (r.hideT) clearTimeout(r.hideT)
+      if (r.leaveT) clearTimeout(r.leaveT)
     }
   }, [])
 
-  const bumpHover = () => {
-    setHovered(true)
-    if (hideTimer.current) clearTimeout(hideTimer.current)
-    hideTimer.current = setTimeout(() => setHovered(false), 2400)
+  // Paused with the pointer on it, over a control, scrubbing or dragging: stay up.
+  const sticky = () => {
+    const r = h.current
+    return r.overHold || r.holding || (!r.playing && r.inside)
+  }
+  const idle = () => {
+    const r = h.current
+    if (sticky()) {
+      r.hideT = setTimeout(idle, IDLE_MS)
+      return
+    }
+    setUi(false)
+    if (r.inside) setCursorHidden(true)
+  }
+  const show = () => {
+    const r = h.current
+    if (r.hideT) clearTimeout(r.hideT)
+    if (r.leaveT) clearTimeout(r.leaveT)
+    setUi(true)
+    setCursorHidden(false)
+    r.hideT = setTimeout(idle, IDLE_MS)
+  }
+  const hideSoon = () => {
+    const r = h.current
+    if (r.leaveT) clearTimeout(r.leaveT)
+    r.leaveT = setTimeout(() => {
+      if (r.hideT) clearTimeout(r.hideT)
+      if (r.holding) return
+      setUi(false)
+      setCursorHidden(false)
+    }, LEAVE_MS)
   }
 
-  const leaveHover = () => {
-    if (hideTimer.current) clearTimeout(hideTimer.current)
-    hideTimer.current = null
-    setHovered(false)
-  }
-
-  const showControls = hovered || !playing || scrubbing !== null
   const position = scrubbing !== null ? scrubbing : st ? estimatePosition(st, now) : 0
   const progress = hasDuration && st ? Math.min(1, Math.max(0, position / st.duration)) : 0
 
-  const seekAtClientX = (clientX: number, commit: boolean) => {
-    if (!st || !hasDuration || !trackRef.current) return
-    const r = trackRef.current.getBoundingClientRect()
-    const frac = Math.min(1, Math.max(0, (clientX - r.left) / Math.max(1, r.width)))
-    const target = frac * st.duration
-    if (commit) {
-      setScrubbing(null)
-      void api.pipAction('seek', target)
-    } else {
-      setScrubbing(target)
-    }
+  const scrubAt = (clientX: number): number | null => {
+    if (!st || !hasDuration || !barRef.current) return null
+    const r = barRef.current.getBoundingClientRect()
+    return (Math.min(1, Math.max(0, (clientX - r.left) / Math.max(1, r.width)))) * st.duration
   }
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    const t = e.target as HTMLElement
+    if (t.closest('button')) return
+    if (t.closest('.pip-dock-bar')) {
+      const at = scrubAt(e.clientX)
+      if (at === null) return
+      e.currentTarget.setPointerCapture(e.pointerId)
+      h.current.holding = true
+      setScrubbing(at)
+      return
+    }
+    if (t.closest('[data-hold]')) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    h.current.drag = { id: e.pointerId, sx: e.screenX, sy: e.screenY, moved: false, samples: [[e.screenX, e.screenY, e.timeStamp]] }
+  }
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = h.current
+    const xy = `${e.screenX},${e.screenY}`
+    if (xy !== r.lastXY) {
+      // macOS re-sends the same point when nothing moved; only real movement wakes the controls.
+      r.lastXY = xy
+      show()
+    }
+    if (scrubbing !== null) {
+      const at = scrubAt(e.clientX)
+      if (at !== null) setScrubbing(at)
+      return
+    }
+    const d = r.drag
+    if (!d || e.pointerId !== d.id) return
+    if (!d.moved) {
+      if (Math.hypot(e.screenX - d.sx, e.screenY - d.sy) < DRAG_SLOP) return
+      d.moved = true
+      r.holding = true
+      api.pipDrag('start')
+    }
+    api.pipDrag('move')
+    d.samples.push([e.screenX, e.screenY, e.timeStamp])
+    if (d.samples.length > 5) d.samples.shift()
+  }
+
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = h.current
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+    if (scrubbing !== null) {
+      r.holding = false
+      const at = scrubAt(e.clientX)
+      setScrubbing(null)
+      if (at !== null) void api.pipAction('seek', at)
+      show()
+      return
+    }
+    const d = r.drag
+    if (!d || e.pointerId !== d.id) return
+    r.drag = null
+    if (d.moved) {
+      r.holding = false
+      const a = d.samples[0]
+      const b = d.samples[d.samples.length - 1]
+      const dt = Math.max(1, b[2] - a[2])
+      api.pipDrag('end', (b[0] - a[0]) / dt, (b[1] - a[1]) / dt)
+      show()
+      return
+    }
+    // pointerup carries no click count, so pair clicks by time and distance.
+    const lc = r.lastClick
+    const dbl = e.timeStamp - lc.t < DOUBLE_MS && Math.hypot(e.screenX - lc.x, e.screenY - lc.y) < 6
+    r.lastClick = dbl ? { t: 0, x: 0, y: 0 } : { t: e.timeStamp, x: e.screenX, y: e.screenY }
+    if (dbl) void api.pipAction('return')
+  }
+
+  const onPointerCancel = () => {
+    const r = h.current
+    if (r.drag?.moved) api.pipDrag('cancel')
+    r.drag = null
+    r.holding = false
+    setScrubbing(null)
+  }
+
+  const control = (action: 'toggle' | 'prev' | 'next' | 'mute' | 'return' | 'close') => (e: React.MouseEvent) => {
+    e.stopPropagation()
+    void api.pipAction(action)
+  }
+
+  const showPrev = st?.canPrevious || hasDuration
+  const showNext = st?.canNext || hasDuration
+  const visible = ui || scrubbing !== null
 
   return (
     <div
       className="pip-overlay"
-      data-visible={showControls || undefined}
-      onMouseEnter={bumpHover}
-      onMouseMove={bumpHover}
-      onMouseLeave={leaveHover}
+      data-visible={visible || undefined}
+      data-cursor-hidden={cursorHidden || undefined}
+      onPointerEnter={() => {
+        h.current.inside = true
+        show()
+      }}
+      onPointerLeave={() => {
+        h.current.inside = false
+        h.current.overHold = false
+        hideSoon()
+      }}
+      onPointerOver={(e) => {
+        h.current.overHold = !!(e.target as HTMLElement).closest('[data-hold]')
+      }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
     >
-      <div className="pip-scrim" aria-hidden />
-
-      <div className="pip-top">
-        <button
-          type="button"
-          className="pip-pill"
-          title="Back to tab"
-          aria-label="Back to tab"
-          onClick={() => void api.pipAction('return')}
-        >
-          <IconPictureInPictureOff size={14} stroke={1.9} aria-hidden />
-          <span>Back to tab</span>
+      <div className="pip-dock-corner" data-hold>
+        <button type="button" className="pip-btn" title="Back to tab" aria-label="Back to tab" onClick={control('return')}>
+          <IconPictureInPictureOff size={14} stroke={1.85} aria-hidden />
         </button>
+        <button type="button" className="pip-btn" title="Close" aria-label="Close floating video" onClick={control('close')}>
+          <IconX size={14} stroke={2} aria-hidden />
+        </button>
+      </div>
 
-        <div className="pip-top-right">
+      <div
+        ref={barRef}
+        className="pip-dock-bar"
+        data-hold
+        data-playing={playing || undefined}
+        role={hasDuration ? 'slider' : undefined}
+        aria-label={hasDuration ? 'Seek video' : undefined}
+        aria-valuemin={hasDuration ? 0 : undefined}
+        aria-valuemax={hasDuration && st ? Math.round(st.duration) : undefined}
+        aria-valuenow={hasDuration ? Math.round(position) : undefined}
+      >
+        {hasDuration && (
+          <span
+            className="pip-dock-fill"
+            aria-hidden
+            data-scrubbing={scrubbing !== null || undefined}
+            style={{ transform: `scaleX(${progress.toFixed(4)})` }}
+          />
+        )}
+        <span className="pip-dock-art" aria-hidden>
+          {st?.favicon && !artBroken ? (
+            <img src={st.favicon} alt="" onError={() => setArtBroken(true)} />
+          ) : (
+            <IconMusic size={12} stroke={1.75} />
+          )}
+          {playing && !st?.muted && (
+            <span className="pip-eq">
+              <span />
+              <span />
+              <span />
+            </span>
+          )}
+        </span>
+        <span className="pip-dock-text">
+          <span className="pip-dock-title">{st?.title}</span>
+          {st?.subtitle && <span className="pip-dock-sub">{st.subtitle}</span>}
+        </span>
+        {(hasDuration || st?.muted) && st && (
+          <span className="pip-dock-time">
+            {scrubbing !== null
+              ? formatTime(position)
+              : st.muted
+                ? 'Muted'
+                : `${formatTime(st.duration - position)} left`}
+          </span>
+        )}
+        <span className="pip-dock-ctl">
+          {showPrev && (
+            <button
+              type="button"
+              className="pip-btn"
+              title={st?.canPrevious ? 'Previous' : 'Back 10s'}
+              aria-label={st?.canPrevious ? 'Previous track' : 'Back 10 seconds'}
+              onClick={control('prev')}
+            >
+              {st?.canPrevious ? (
+                <IconPlayerTrackPrevFilled size={12} aria-hidden />
+              ) : (
+                <IconRewindBackward10 size={14} stroke={1.8} aria-hidden />
+              )}
+            </button>
+          )}
           <button
             type="button"
-            className="pip-icon-btn"
+            className="pip-btn pip-btn-strong"
+            title={playing ? 'Pause' : 'Play'}
+            aria-label={playing ? 'Pause' : 'Play'}
+            onClick={control('toggle')}
+          >
+            {playing ? <IconPlayerPauseFilled size={13} aria-hidden /> : <IconPlayerPlayFilled size={13} aria-hidden />}
+          </button>
+          {showNext && (
+            <button
+              type="button"
+              className="pip-btn"
+              title={st?.canNext ? 'Next' : 'Forward 10s'}
+              aria-label={st?.canNext ? 'Next track' : 'Forward 10 seconds'}
+              onClick={control('next')}
+            >
+              {st?.canNext ? (
+                <IconPlayerTrackNextFilled size={12} aria-hidden />
+              ) : (
+                <IconRewindForward10 size={14} stroke={1.8} aria-hidden />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            className="pip-btn"
             title={st?.muted ? 'Unmute' : 'Mute'}
             aria-label={st?.muted ? 'Unmute' : 'Mute'}
-            onClick={() => void api.pipAction('mute')}
+            onClick={control('mute')}
           >
-            {st?.muted ? (
-              <IconVolumeOff size={15} stroke={1.9} aria-hidden />
-            ) : (
-              <IconVolume size={15} stroke={1.9} aria-hidden />
-            )}
+            {st?.muted ? <IconVolumeOff size={14} stroke={1.85} aria-hidden /> : <IconVolume size={14} stroke={1.85} aria-hidden />}
           </button>
-          <button
-            type="button"
-            className="pip-icon-btn"
-            title="Close floating video"
-            aria-label="Close floating video"
-            onClick={() => void api.pipAction('close')}
-          >
-            <IconX size={15} stroke={2} aria-hidden />
-          </button>
-        </div>
-      </div>
-
-      <div className="pip-center">
-        <button
-          type="button"
-          className="pip-ctrl-btn"
-          title={st?.canPrevious ? 'Previous' : 'Back 10s'}
-          aria-label={st?.canPrevious ? 'Previous track' : 'Back 10 seconds'}
-          onClick={() => void api.pipAction('prev')}
-        >
-          {st?.canPrevious ? (
-            <IconPlayerTrackPrevFilled size={16} aria-hidden />
-          ) : (
-            <IconRewindBackward10 size={18} stroke={1.85} aria-hidden />
-          )}
-        </button>
-
-        <button
-          type="button"
-          className="pip-ctrl-btn pip-play-btn"
-          title={playing ? 'Pause' : 'Play'}
-          aria-label={playing ? 'Pause' : 'Play'}
-          onClick={() => void api.pipAction('toggle')}
-        >
-          {playing ? (
-            <IconPlayerPauseFilled size={20} aria-hidden />
-          ) : (
-            <IconPlayerPlayFilled size={20} aria-hidden />
-          )}
-        </button>
-
-        <button
-          type="button"
-          className="pip-ctrl-btn"
-          title={st?.canNext ? 'Next' : 'Forward 10s'}
-          aria-label={st?.canNext ? 'Next track' : 'Forward 10 seconds'}
-          onClick={() => void api.pipAction('next')}
-        >
-          {st?.canNext ? (
-            <IconPlayerTrackNextFilled size={16} aria-hidden />
-          ) : (
-            <IconRewindForward10 size={18} stroke={1.85} aria-hidden />
-          )}
-        </button>
-      </div>
-
-      <div className="pip-bottom">
-        {st?.title && (
-          <div className="pip-meta">
-            <span className="pip-title">{st.title}</span>
-            {hasDuration && (
-              <span className="pip-time">
-                {formatTime(position)} / {formatTime(st.duration)}
-              </span>
-            )}
-          </div>
-        )}
-        {hasDuration && (
-          <div
-            ref={trackRef}
-            className="pip-progress-hit"
-            role="slider"
-            aria-label="Seek video"
-            aria-valuemin={0}
-            aria-valuemax={Math.round(st.duration)}
-            aria-valuenow={Math.round(position)}
-            tabIndex={0}
-            onPointerDown={(e) => {
-              e.preventDefault()
-              e.currentTarget.setPointerCapture(e.pointerId)
-              seekAtClientX(e.clientX, false)
-            }}
-            onPointerMove={(e) => {
-              if (scrubbing !== null) seekAtClientX(e.clientX, false)
-            }}
-            onPointerUp={(e) => {
-              if (scrubbing !== null) {
-                e.currentTarget.releasePointerCapture(e.pointerId)
-                seekAtClientX(e.clientX, true)
-              }
-            }}
-            onPointerCancel={() => setScrubbing(null)}
-          >
-            <div className="pip-progress-track">
-              <div className="pip-progress-fill" style={{ width: `${(progress * 100).toFixed(2)}%` }} />
-            </div>
-          </div>
-        )}
+        </span>
       </div>
     </div>
   )
