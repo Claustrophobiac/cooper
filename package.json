@@ -7,9 +7,11 @@
   "private": true,
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev -w",
+    "dev": "env -u ELECTRON_RUN_AS_NODE electron-vite dev -w",
     "build": "electron-vite build",
-    "preview": "electron-vite preview",
+    "start": "npm run build && env -u ELECTRON_RUN_AS_NODE electron .",
+    "preview": "env -u ELECTRON_RUN_AS_NODE electron-vite preview",
+    "launcher": "node scripts/build-launchers.mjs",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run"
   },

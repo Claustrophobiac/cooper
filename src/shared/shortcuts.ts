@@ -24,6 +24,7 @@ export type ShortcutId =
   | 'findNext'
   | 'findPrev'
   | 'toggleSidebar'
+  | 'toggleFloatingVideo'
   | 'zoomIn'
   | 'zoomOut'
   | 'zoomReset'
@@ -57,6 +58,7 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: 'findPrev', group: 'navigation', label: 'Find previous', defaultAccelerator: 'Shift+CmdOrCtrl+G' },
 
   { id: 'toggleSidebar', group: 'view', label: 'Toggle sidebar', defaultAccelerator: 'CmdOrCtrl+S' },
+  { id: 'toggleFloatingVideo', group: 'view', label: 'Floating video', defaultAccelerator: 'Shift+CmdOrCtrl+P' },
   { id: 'zoomIn', group: 'view', label: 'Zoom in', defaultAccelerator: 'CmdOrCtrl+Plus' },
   { id: 'zoomOut', group: 'view', label: 'Zoom out', defaultAccelerator: 'CmdOrCtrl+-' },
   { id: 'zoomReset', group: 'view', label: 'Actual size', defaultAccelerator: 'CmdOrCtrl+0' },

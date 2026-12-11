@@ -146,6 +146,8 @@ const api: CooperApi = {
   linkPeekReload: call('linkPeekReload'),
   linkPeekCopy: call('linkPeekCopy'),
   mediaControl: call('mediaControl'),
+  toggleFloatingVideo: call('toggleFloatingVideo'),
+  pipAction: call('pipAction'),
   ready: call('ready') as () => Promise<Snapshot>,
   onState(cb) {
     const fn = (_: unknown, s: Snapshot) => cb(s)

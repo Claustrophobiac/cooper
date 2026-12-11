@@ -1,5 +1,7 @@
 import {
   IconMusic,
+  IconPictureInPicture,
+  IconPictureInPictureOff,
   IconPlayerPauseFilled,
   IconPlayerPlayFilled,
   IconPlayerTrackNextFilled,
@@ -117,10 +119,11 @@ const MediaRow = memo(function MediaRow({ session, hidden }: { session: MediaSes
   const progress = hasDuration ? Math.min(1, Math.max(0, position / session.duration)) : 0
   const showPrev = session.canPrevious || hasDuration
   const showNext = session.canNext || hasDuration
-  const buttons = 2 + (showPrev ? 1 : 0) + (showNext ? 1 : 0)
+  const showFloat = session.hasVideo
+  const buttons = 2 + (showPrev ? 1 : 0) + (showNext ? 1 : 0) + (showFloat ? 1 : 0)
   const label = `${session.title}${session.subtitle ? ` — ${session.subtitle}` : ''}`
 
-  const control = (action: 'toggle' | 'prev' | 'next' | 'dismiss') => (e: React.MouseEvent) => {
+  const control = (action: 'toggle' | 'prev' | 'next' | 'dismiss' | 'float') => (e: React.MouseEvent) => {
     e.stopPropagation()
     void api.mediaControl(target, action)
   }
@@ -214,6 +217,21 @@ const MediaRow = memo(function MediaRow({ session, hidden }: { session: MediaSes
               <IconPlayerTrackNextFilled size={12} aria-hidden />
             ) : (
               <IconRewindForward10 size={14} stroke={1.8} aria-hidden />
+            )}
+          </button>
+        )}
+        {showFloat && (
+          <button
+            className="media-btn"
+            data-active={session.floating || undefined}
+            aria-label={session.floating ? 'Return floating video to tab' : 'Float video'}
+            title={session.floating ? 'Back to tab' : 'Float video (⇧⌘P)'}
+            onClick={control('float')}
+          >
+            {session.floating ? (
+              <IconPictureInPictureOff size={13} stroke={1.85} aria-hidden />
+            ) : (
+              <IconPictureInPicture size={13} stroke={1.85} aria-hidden />
             )}
           </button>
         )}

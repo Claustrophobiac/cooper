@@ -239,7 +239,7 @@ export type SettingsSection =
 
 export type MediaSourceKind = 'node' | 'pin'
 
-export type MediaControlAction = 'toggle' | 'prev' | 'next' | 'mute' | 'seek' | 'focus' | 'dismiss'
+export type MediaControlAction = 'toggle' | 'prev' | 'next' | 'mute' | 'seek' | 'focus' | 'dismiss' | 'float'
 
 export interface MediaSessionInfo {
   /** Unique key: `node:<id>` or `pin:<id>`. */
@@ -249,6 +249,8 @@ export interface MediaSessionInfo {
   spaceId: string
   /** True when this media tab is the one currently shown in the window. */
   isActiveTab: boolean
+  /** True when this tab's video is currently popped out in the floating video window. */
+  floating?: boolean
   title: string
   subtitle: string
   artwork: string | null
@@ -351,6 +353,26 @@ export interface LinkPeekState {
   rect: { x: number; y: number; width: number; height: number }
 }
 
+export interface FloatingVideoState {
+  open: boolean
+  kind: MediaSourceKind
+  targetId: string
+  title: string
+  subtitle: string
+  favicon: string | null
+  playing: boolean
+  muted: boolean
+  currentTime: number
+  duration: number
+  playbackRate: number
+  updatedAt: number
+  canPrevious: boolean
+  canNext: boolean
+  hue: number
+  vivid: number
+  colorway: Colorway
+}
+
 /** Commands main asks the sidebar UI to perform. */
 export type UiCommand =
   | { type: 'edit-trail'; trailId: string }
@@ -373,6 +395,7 @@ export type UiCommand =
   | { type: 'tip-show'; kind?: 'branch' | 'peek'; hue?: number; vivid?: number; colorway?: Colorway }
   | { type: 'load-line'; progress: number | null; hue: number; vivid: number; colorway: Colorway }
   | { type: 'link-peek'; state: LinkPeekState }
+  | { type: 'pip-state'; state: FloatingVideoState }
   /** ⌘ went down or up: a link clicked now branches off the current page. */
   | { type: 'cmd-held'; held: boolean }
   /** ⇧ went down or up: a link clicked now opens in Peek. */
@@ -560,6 +583,12 @@ export interface CooperApi {
   mediaControl(
     target: { kind: MediaSourceKind; targetId: string },
     action: MediaControlAction,
+    value?: number
+  ): Promise<void>
+  // floating video (Picture-in-Picture)
+  toggleFloatingVideo(): Promise<void>
+  pipAction(
+    action: 'toggle' | 'prev' | 'next' | 'mute' | 'seek' | 'return' | 'close',
     value?: number
   ): Promise<void>
   ready(): Promise<Snapshot>
