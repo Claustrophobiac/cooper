@@ -21,8 +21,8 @@ import {
   IconWorldFilled,
   IconX
 } from '@tabler/icons-react'
-import { motion } from 'motion/react'
-import { createContext, useContext, useEffect, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import {
   DEFAULT_ZOOM_OPTIONS,
   MAILTO_HANDLERS,
@@ -105,6 +105,52 @@ const NAV_ITEMS: NavItem[] = [
  * A match on a page or group name keeps everything under it (`hit`).
  */
 const Search = createContext({ q: '', hit: false })
+
+const revealEase = [0.23, 1, 0.32, 1] as const
+
+/**
+ * Grows content in and out of a column instead of popping it. `gap` is the
+ * parent's flex gap, pulled back while closed so the space doesn't jump.
+ * `instant` skips the motion (search results should never animate).
+ */
+function Reveal({
+  show,
+  gap = 0,
+  instant,
+  className,
+  children
+}: {
+  show: boolean
+  gap?: number
+  instant?: boolean
+  className?: string
+  children: React.ReactNode
+}) {
+  const reduce = document.documentElement.hasAttribute('data-reduce-motion')
+  const closed = reduce
+    ? { opacity: 0 }
+    : { opacity: 0, height: 0, marginTop: -gap, overflow: 'hidden' as const }
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <motion.div
+          className={className}
+          initial={closed}
+          animate={{
+            opacity: 1,
+            height: 'auto',
+            marginTop: 0,
+            transitionEnd: { overflow: 'visible' }
+          }}
+          exit={closed}
+          transition={{ duration: instant ? 0 : 0.2, ease: revealEase }}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
 
 /** Every word of the query starts a word in `texts` ("cook" finds cookies; "ads" doesn't find Downloads). */
 function matches(q: string, ...texts: (string | undefined)[]): boolean {
@@ -1349,6 +1395,12 @@ function Group({
   const m = useMatch(title, hint, keywords)
   const [expanded, setExpanded] = useState(!collapsible)
   const open = !collapsible || !!m.q || expanded
+  // Opening or closing because the search changed is instant; only clicks animate.
+  const lastQ = useRef(m.q)
+  const searchChanged = lastQ.current !== m.q
+  useEffect(() => {
+    lastQ.current = m.q
+  })
   return (
     <Search.Provider value={{ q: m.q, hit: m.hit }}>
       <div className="settings-group">
@@ -1365,8 +1417,10 @@ function Group({
         ) : (
           <h2 className="settings-group-title">{title}</h2>
         )}
-        {open && <div className="settings-group-rows">{children}</div>}
-        {open && hint && <p className="settings-hint">{hint}</p>}
+        <Reveal show={open} gap={8} instant={searchChanged} className="settings-group-body">
+          <div className="settings-group-rows">{children}</div>
+          {hint && <p className="settings-hint">{hint}</p>}
+        </Reveal>
       </div>
     </Search.Provider>
   )
@@ -1506,7 +1560,7 @@ function SiteShortcutsEditor({
           {adding ? 'Done' : 'Add'}
         </button>
       </div>
-      {adding && (
+      <Reveal show={adding} gap={12}>
         <div className="shortcut-form">
           <input
             className="shortcut-input shortcut-kw"
@@ -1539,7 +1593,7 @@ function SiteShortcutsEditor({
             Save
           </button>
         </div>
-      )}
+      </Reveal>
       {shortcuts.length > 0 && (
         <div className="shortcut-list">
           {shortcuts.map((sc) => (
@@ -1667,8 +1721,7 @@ function PrivacySection({
             }}
           />
         </Row>
-        {s.adBlock && (
-          <>
+        <Reveal show={s.adBlock} gap={2} className="settings-reveal-rows">
             <AllowlistRow
               sites={s.adBlockAllowlist}
               onChange={(adBlockAllowlist) => void onUpdate({ adBlockAllowlist })}
@@ -1683,8 +1736,7 @@ function PrivacySection({
               onChange={onCustomFiltersChange}
               onCommit={onSaveCustomFilters}
             />
-          </>
-        )}
+        </Reveal>
       </Group>
 
       <Group
@@ -2006,7 +2058,7 @@ function CustomFiltersRow({
         </div>
         <Toggle checked={enabled} onChange={(v) => void onToggle(v)} />
       </div>
-      {enabled && (
+      <Reveal show={enabled} gap={12}>
         <textarea
           className="privacy-filters-box"
           rows={4}
@@ -2017,7 +2069,7 @@ function CustomFiltersRow({
           onChange={(e) => onChange(e.target.value)}
           onBlur={() => void onCommit()}
         />
-      )}
+      </Reveal>
     </div>
   )
 }
@@ -2174,7 +2226,7 @@ function ProxyRow({
         </select>
       </div>
 
-      {draft.mode === 'manual' && (
+      <Reveal show={draft.mode === 'manual'} gap={12}>
         <div className="privacy-proxy-panel">
           <div className="privacy-proxy-grid">
             <select
@@ -2225,9 +2277,9 @@ function ProxyRow({
             </button>
           </div>
         </div>
-      )}
+      </Reveal>
 
-      {draft.mode === 'pac' && (
+      <Reveal show={draft.mode === 'pac'} gap={12}>
         <div className="privacy-proxy-foot">
           <input
             className="shortcut-input privacy-proxy-bypass"
@@ -2246,7 +2298,7 @@ function ProxyRow({
             {justApplied ? 'Applied' : 'Apply'}
           </button>
         </div>
-      )}
+      </Reveal>
     </div>
   )
 }
@@ -2400,8 +2452,7 @@ function PasswordsSection({
           paused={usingExtension}
           onRefreshStatus={onRefreshStatus}
         />
-        {!usingExtension && (
-          <>
+        <Reveal show={!usingExtension} gap={2} className="settings-reveal-rows">
             <Row
               label="Offer to save passwords"
               hint="Asked once per site, never again for a site you refuse."
@@ -2443,20 +2494,19 @@ function PasswordsSection({
                 onChange={(v) => void onUpdate({ autoClearCopiedPassword: v })}
               />
             </Row>
-          </>
-        )}
+        </Reveal>
         <Row
           label="Offer passkeys"
           hint="Sign in with Touch ID or security keys on sites that support passkeys."
         >
           <Toggle checked={s.allowPasskeys} onChange={(v) => void onUpdate({ allowPasskeys: v })} />
         </Row>
-        {!usingExtension && (
+        <Reveal show={!usingExtension} gap={2}>
           <NeverAskedRow
             sites={s.passwordNeverSaveHosts}
             onChange={(passwordNeverSaveHosts) => void onUpdate({ passwordNeverSaveHosts })}
           />
-        )}
+        </Reveal>
         {status?.applePasswordsAvailable && (
           <Row
             label="Apple Passwords"
@@ -2637,7 +2687,7 @@ function PasswordVaultRow({
         )}
       </div>
 
-      {unlocked && (
+      <Reveal show={unlocked} gap={12}>
         <div className="pw-vault-panel">
           <div className="pw-vault-bar">
             <input
@@ -2678,81 +2728,83 @@ function PasswordVaultRow({
             </button>
           </div>
 
-          {editing && (
-            <div className="pw-editor">
-              <div className="pw-editor-grid">
-                <input
-                  className="shortcut-input"
-                  value={editing.url}
-                  placeholder="Website (example.com)"
-                  spellCheck={false}
-                  aria-label="Website"
-                  onChange={(e) => setEditing({ ...editing, url: e.target.value })}
-                />
-                <input
-                  className="shortcut-input"
-                  value={editing.username}
-                  placeholder="Username or email"
-                  spellCheck={false}
-                  aria-label="Username or email"
-                  onChange={(e) => setEditing({ ...editing, username: e.target.value })}
-                />
-              </div>
-              <div className="pw-editor-pass-row">
-                <input
-                  className="shortcut-input"
-                  type={editing.showPassword ? 'text' : 'password'}
-                  value={editing.password}
-                  placeholder="Password"
-                  spellCheck={false}
-                  aria-label="Password"
-                  onChange={(e) => setEditing({ ...editing, password: e.target.value })}
-                  onKeyDown={(e) => e.key === 'Enter' && void saveEdit()}
-                />
-                <button
-                  className="icon-btn"
-                  title={editing.showPassword ? 'Hide password' : 'Show password'}
-                  aria-label={editing.showPassword ? 'Hide password' : 'Show password'}
-                  onClick={() => setEditing({ ...editing, showPassword: !editing.showPassword })}
-                >
-                  {editing.showPassword ? <IconEyeOff size={14} stroke={1.75} /> : <IconEye size={14} stroke={1.75} />}
-                </button>
-                <button
-                  className="settings-btn settings-btn-icon"
-                  title="Generate a strong 20-character password"
-                  onClick={async () => {
-                    const pw = await api.generatePassword(20)
-                    setEditing((cur) => (cur ? { ...cur, password: pw, showPassword: true } : cur))
-                  }}
-                >
-                  <IconRefresh size={12} stroke={2} aria-hidden />
-                  Generate
-                </button>
-              </div>
-              <div className="pw-editor-foot">
-                <input
-                  className="shortcut-input pw-editor-notes"
-                  value={editing.notes}
-                  placeholder="Notes (optional)"
-                  aria-label="Notes"
-                  onChange={(e) => setEditing({ ...editing, notes: e.target.value })}
-                  onKeyDown={(e) => e.key === 'Enter' && void saveEdit()}
-                />
-                <div className="settings-inline">
-                  <button className="settings-btn" onClick={() => setEditing(null)}>
-                    Cancel
+          <Reveal show={!!editing} gap={8}>
+            {editing && (
+              <div className="pw-editor">
+                <div className="pw-editor-grid">
+                  <input
+                    className="shortcut-input"
+                    value={editing.url}
+                    placeholder="Website (example.com)"
+                    spellCheck={false}
+                    aria-label="Website"
+                    onChange={(e) => setEditing({ ...editing, url: e.target.value })}
+                  />
+                  <input
+                    className="shortcut-input"
+                    value={editing.username}
+                    placeholder="Username or email"
+                    spellCheck={false}
+                    aria-label="Username or email"
+                    onChange={(e) => setEditing({ ...editing, username: e.target.value })}
+                  />
+                </div>
+                <div className="pw-editor-pass-row">
+                  <input
+                    className="shortcut-input"
+                    type={editing.showPassword ? 'text' : 'password'}
+                    value={editing.password}
+                    placeholder="Password"
+                    spellCheck={false}
+                    aria-label="Password"
+                    onChange={(e) => setEditing({ ...editing, password: e.target.value })}
+                    onKeyDown={(e) => e.key === 'Enter' && void saveEdit()}
+                  />
+                  <button
+                    className="icon-btn"
+                    title={editing.showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={editing.showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setEditing({ ...editing, showPassword: !editing.showPassword })}
+                  >
+                    {editing.showPassword ? <IconEyeOff size={14} stroke={1.75} /> : <IconEye size={14} stroke={1.75} />}
                   </button>
                   <button
-                    className="settings-btn settings-btn-primary"
-                    disabled={!editing.url.trim() || !editing.password}
-                    onClick={() => void saveEdit()}
+                    className="settings-btn settings-btn-icon"
+                    title="Generate a strong 20-character password"
+                    onClick={async () => {
+                      const pw = await api.generatePassword(20)
+                      setEditing((cur) => (cur ? { ...cur, password: pw, showPassword: true } : cur))
+                    }}
                   >
-                    Save
+                    <IconRefresh size={12} stroke={2} aria-hidden />
+                    Generate
                   </button>
                 </div>
+                <div className="pw-editor-foot">
+                  <input
+                    className="shortcut-input pw-editor-notes"
+                    value={editing.notes}
+                    placeholder="Notes (optional)"
+                    aria-label="Notes"
+                    onChange={(e) => setEditing({ ...editing, notes: e.target.value })}
+                    onKeyDown={(e) => e.key === 'Enter' && void saveEdit()}
+                  />
+                  <div className="settings-inline">
+                    <button className="settings-btn" onClick={() => setEditing(null)}>
+                      Cancel
+                    </button>
+                    <button
+                      className="settings-btn settings-btn-primary"
+                      disabled={!editing.url.trim() || !editing.password}
+                      onClick={() => void saveEdit()}
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </Reveal>
 
           {filtered.length === 0 ? (
             <p className="pw-empty">
@@ -2818,7 +2870,7 @@ function PasswordVaultRow({
             </div>
           )}
         </div>
-      )}
+      </Reveal>
     </div>
   )
 }
@@ -2905,7 +2957,7 @@ function ContactDetailsRow({
         </div>
         <Toggle checked={enabled} onChange={onToggle} />
       </div>
-      {enabled && (
+      <Reveal show={enabled} gap={12}>
         <div className="pw-contact-grid">
           <input
             className="shortcut-input"
@@ -2965,7 +3017,7 @@ function ContactDetailsRow({
             onBlur={commit}
           />
         </div>
-      )}
+      </Reveal>
     </div>
   )
 }

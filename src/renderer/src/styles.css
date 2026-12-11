@@ -3689,3 +3689,21 @@ kbd {
 .media-play {
   color: var(--text);
 }
+
+/* Wrappers that grow settings content in and out (Reveal in SettingsView). */
+.settings-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.settings-reveal-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-btn {
+  transition: transform 160ms ease-out;
+}
+.settings-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
