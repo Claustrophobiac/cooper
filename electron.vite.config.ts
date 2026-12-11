@@ -18,6 +18,12 @@ export default defineConfig({
     }
   },
   renderer: {
-    plugins: [react()]
+    plugins: [react()],
+    optimizeDeps: {
+      include: ['react', 'react-dom/client', 'motion/react', '@tabler/icons-react']
+    },
+    build: {
+      minify: true
+    }
   }
 })

@@ -47,10 +47,14 @@ export function SwipeBubble() {
           delete b.dataset.leaving
           b.style.transition = ''
           Object.assign(s, { x: HIDDEN, last: 0 })
-          void api.ready().then((st) => {
-            const sp = st.spaces.find((x) => x.id === st.activeSpaceId)
-            if (sp) paintRoot(sp.hue, st.prefs.colorway, sp.vivid)
-          })
+          if (c.hue !== undefined) {
+            paintRoot(c.hue, c.colorway, c.vivid)
+          } else {
+            void api.ready().then((st) => {
+              const sp = st.spaces.find((x) => x.id === st.activeSpaceId)
+              if (sp) paintRoot(sp.hue, st.prefs.colorway, sp.vivid)
+            })
+          }
         }
         if (b) b.dataset.side = c.dir
         setDir(c.dir)

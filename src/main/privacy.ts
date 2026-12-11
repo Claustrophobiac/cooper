@@ -104,6 +104,9 @@ export class PrivacyManager {
   private httpsFailedHosts = new Set<string>()
   private pendingPrompts = new Map<string, Promise<boolean>>()
   private lastProxyJson = ''
+  private lastWebrtcIpProtection: boolean | undefined = undefined
+  private lastAdblockKey = ''
+  private lastHookMode = ''
 
   private blockedRequests = 0
   private strippedLinks = 0
@@ -114,7 +117,9 @@ export class PrivacyManager {
     private getSettings: () => Settings,
     private savePermission: (origin: string, kinds: SitePermissionKind[], decision: PermissionDecision) => void,
     private getWindow: () => BaseWindow | null
-  ) {}
+  ) {
+    this.adblock.setIgnoreCheck((wcId) => this.ignoredWebContents.has(wcId))
+  }
 
   getStats(): PrivacyStats {
     return {
@@ -128,14 +133,26 @@ export class PrivacyManager {
   /** Syncs adblock configuration, proxy rules, and live WebContents policies from current settings. */
   syncSettings(webContentsList: Iterable<WebContents>): void {
     const s = this.getSettings()
-    this.adblock.configure({
-      enabled: s.adBlock,
-      allowlist: s.adBlockAllowlist,
-      customFiltersEnabled: s.adBlockCustomFiltersEnabled,
-      customFilters: s.adBlockCustomFilters
-    })
-    for (const wc of webContentsList) {
-      if (!wc.isDestroyed()) this.applyWebRTC(wc)
+    const adblockKey = JSON.stringify([s.adBlock, s.adBlockAllowlist, s.adBlockCustomFiltersEnabled, s.adBlockCustomFilters])
+    if (adblockKey !== this.lastAdblockKey) {
+      this.lastAdblockKey = adblockKey
+      this.adblock.configure({
+        enabled: s.adBlock,
+        allowlist: s.adBlockAllowlist,
+        customFiltersEnabled: s.adBlockCustomFiltersEnabled,
+        customFilters: s.adBlockCustomFilters
+      })
+    }
+    if (s.webrtcIpProtection !== this.lastWebrtcIpProtection) {
+      this.lastWebrtcIpProtection = s.webrtcIpProtection
+      for (const wc of webContentsList) {
+        if (!wc.isDestroyed()) this.applyWebRTC(wc)
+      }
+    }
+    const hookMode = `${+s.globalPrivacyControl}${+s.blockThirdPartyCookies}${+s.trimReferrer}${+s.adBlock}`
+    if (hookMode !== this.lastHookMode) {
+      this.lastHookMode = hookMode
+      for (const ses of this.sessions) this.syncHeaderHooks(ses)
     }
     const proxyJson = JSON.stringify(s.proxy)
     if (proxyJson !== this.lastProxyJson) {
@@ -162,6 +179,7 @@ export class PrivacyManager {
       const failedHost = hostOf(validatedURL)
       if (failedHost !== upgraded.host) return
       this.httpsUpgradedHosts.delete(wcId)
+      if (this.httpsFailedHosts.size >= 1000) this.httpsFailedHosts.clear()
       this.httpsFailedHosts.add(failedHost)
       if (!wc.isDestroyed()) void wc.loadURL(upgraded.originalHttpUrl).catch(() => {})
     })
@@ -179,17 +197,19 @@ export class PrivacyManager {
     if (this.sessions.has(ses)) return
     this.sessions.add(ses)
     this.adblock.add(ses)
-    void ses.setProxy(buildProxyConfig(this.getSettings().proxy)).catch((err) => {
-      console.error('[privacy] setProxy failed', err)
-    })
+    const initialSettings = this.getSettings()
+    if (initialSettings.proxy.mode !== 'system') {
+      void ses.setProxy(buildProxyConfig(initialSettings.proxy)).catch((err) => {
+        console.error('[privacy] setProxy failed', err)
+      })
+    }
+
+    const httpUrls = ['http://*/*', 'https://*/*']
 
     // 1. onBeforeRequest: HTTPS-First, click-tracker stripping, and AdBlock
-    ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (details, callback) => {
+    ses.webRequest.onBeforeRequest({ urls: httpUrls }, (details, callback) => {
       const wcId = details.webContentsId
-      if (
-        (wcId !== undefined && this.ignoredWebContents.has(wcId)) ||
-        (!details.url.startsWith('http://') && !details.url.startsWith('https://'))
-      ) {
+      if (wcId !== undefined && this.ignoredWebContents.has(wcId)) {
         callback({})
         return
       }
@@ -248,97 +268,8 @@ export class PrivacyManager {
       }
     })
 
-    // 2. onBeforeSendHeaders: Global Privacy Control, 3P cookie blocking, cross-site Referer trimming
-    ses.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
-      if (details.webContentsId !== undefined && this.ignoredWebContents.has(details.webContentsId)) {
-        callback({})
-        return
-      }
-      const s = this.getSettings()
-      const headers = details.requestHeaders
-      let modified = false
-
-      if (s.globalPrivacyControl) {
-        headers['Sec-GPC'] = '1'
-        headers['DNT'] = '1'
-        modified = true
-      }
-
-      const pageUrl =
-        (details.webContentsId !== undefined ? this.pageUrls.get(details.webContentsId) : '') ||
-        details.referrer ||
-        ''
-
-      if (s.blockThirdPartyCookies && details.resourceType !== 'mainFrame' && isThirdPartyRequest(details.url, pageUrl)) {
-        for (const key of Object.keys(headers)) {
-          if (key.toLowerCase() === 'cookie') {
-            delete headers[key]
-            modified = true
-          }
-        }
-      }
-
-      if (s.trimReferrer) {
-        for (const key of Object.keys(headers)) {
-          if (key.toLowerCase() === 'referer') {
-            const trimmed = trimCrossSiteReferer(headers[key], details.url)
-            if (trimmed !== null) {
-              headers[key] = trimmed
-              modified = true
-            }
-          }
-        }
-      }
-
-      callback(modified ? { requestHeaders: headers } : {})
-    })
-
-    // 3. onHeadersReceived: 3P Set-Cookie blocking + AdBlock CSP injection
-    ses.webRequest.onHeadersReceived({ urls: ['*://*/*'] }, (details, callback) => {
-      if (details.webContentsId !== undefined && this.ignoredWebContents.has(details.webContentsId)) {
-        callback({})
-        return
-      }
-      const s = this.getSettings()
-      const responseHeaders = details.responseHeaders
-      if (!responseHeaders) {
-        callback({})
-        return
-      }
-
-      let modified = false
-      const pageUrl =
-        (details.webContentsId !== undefined ? this.pageUrls.get(details.webContentsId) : '') ||
-        details.referrer ||
-        ''
-
-      if (s.blockThirdPartyCookies && details.resourceType !== 'mainFrame' && isThirdPartyRequest(details.url, pageUrl)) {
-        for (const key of Object.keys(responseHeaders)) {
-          if (key.toLowerCase() === 'set-cookie') {
-            delete responseHeaders[key]
-            modified = true
-          }
-        }
-      }
-
-      const rawCsp = this.adblock.getCspDirectives(details, pageUrl)
-      if (rawCsp) {
-        const policies = rawCsp
-          .split(';')
-          .map((c) => c.trim())
-          .filter(Boolean)
-        for (const [name, values] of Object.entries(responseHeaders)) {
-          if (name.toLowerCase() === 'content-security-policy') {
-            policies.push(...values)
-            delete responseHeaders[name]
-          }
-        }
-        responseHeaders['content-security-policy'] = [policies.join(';')]
-        modified = true
-      }
-
-      callback(modified ? { responseHeaders } : {})
-    })
+    // 2 & 3. Dynamic header hooks (only registered for the resource types active settings need)
+    this.syncHeaderHooks(ses)
 
     // 4. Permission checks (synchronous query from navigator.permissions.query, etc.)
     ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) => {
@@ -424,6 +355,131 @@ export class PrivacyManager {
       this.pendingPrompts.set(key, ask)
       void ask.finally(() => this.pendingPrompts.delete(key)).then(callback)
     })
+  }
+
+  /** Registers `onBeforeSendHeaders` and `onHeadersReceived` only for the resource types enabled by settings. */
+  private syncHeaderHooks(ses: Session): void {
+    const s0 = this.getSettings()
+    const httpUrls = ['http://*/*', 'https://*/*']
+
+    // 2. onBeforeSendHeaders: Global Privacy Control, 3P cookie blocking, cross-site Referer trimming
+    if (!s0.globalPrivacyControl && !s0.blockThirdPartyCookies && !s0.trimReferrer) {
+      ses.webRequest.onBeforeSendHeaders(null)
+    } else {
+      ses.webRequest.onBeforeSendHeaders({ urls: httpUrls }, (details, callback) => {
+        if (details.webContentsId !== undefined && this.ignoredWebContents.has(details.webContentsId)) {
+          callback({})
+          return
+        }
+        const s = this.getSettings()
+        const headers = details.requestHeaders
+        let modified = false
+
+        if (s.globalPrivacyControl) {
+          headers['Sec-GPC'] = '1'
+          headers['DNT'] = '1'
+          modified = true
+        }
+
+        const checkCookies = s.blockThirdPartyCookies && details.resourceType !== 'mainFrame'
+        const checkReferer = s.trimReferrer
+        if (checkCookies || checkReferer) {
+          let cookieKeys: string[] | null = null
+          let refererKey: string | null = null
+          for (const key in headers) {
+            const lower = key.toLowerCase()
+            if (checkCookies && lower === 'cookie') {
+              ;(cookieKeys ??= []).push(key)
+            } else if (checkReferer && lower === 'referer') {
+              refererKey = key
+            }
+          }
+          if (cookieKeys) {
+            const pageUrl =
+              (details.webContentsId !== undefined ? this.pageUrls.get(details.webContentsId) : '') ||
+              details.referrer ||
+              ''
+            if (isThirdPartyRequest(details.url, pageUrl)) {
+              for (const k of cookieKeys) delete headers[k]
+              modified = true
+            }
+          }
+          if (refererKey !== null) {
+            const trimmed = trimCrossSiteReferer(headers[refererKey], details.url)
+            if (trimmed !== null) {
+              headers[refererKey] = trimmed
+              modified = true
+            }
+          }
+        }
+
+        callback(modified ? { requestHeaders: headers } : {})
+      })
+    }
+
+    // 3. onHeadersReceived: 3P Set-Cookie blocking + AdBlock CSP injection
+    if (!s0.blockThirdPartyCookies && !s0.adBlock) {
+      ses.webRequest.onHeadersReceived(null)
+    } else {
+      const filter = s0.blockThirdPartyCookies
+        ? { urls: httpUrls }
+        : { urls: httpUrls, types: ['mainFrame' as const, 'subFrame' as const] }
+      ses.webRequest.onHeadersReceived(filter, (details, callback) => {
+        if (details.webContentsId !== undefined && this.ignoredWebContents.has(details.webContentsId)) {
+          callback({})
+          return
+        }
+        const s = this.getSettings()
+        const responseHeaders = details.responseHeaders
+        if (!responseHeaders) {
+          callback({})
+          return
+        }
+
+        let modified = false
+        let pageUrl: string | null = null
+        const getPageUrl = () => {
+          if (pageUrl === null) {
+            pageUrl =
+              (details.webContentsId !== undefined ? this.pageUrls.get(details.webContentsId) : '') ||
+              details.referrer ||
+              ''
+          }
+          return pageUrl
+        }
+
+        if (s.blockThirdPartyCookies && details.resourceType !== 'mainFrame') {
+          let setCookieKeys: string[] | null = null
+          for (const key in responseHeaders) {
+            if (key.toLowerCase() === 'set-cookie') (setCookieKeys ??= []).push(key)
+          }
+          if (setCookieKeys && isThirdPartyRequest(details.url, getPageUrl())) {
+            for (const k of setCookieKeys) delete responseHeaders[k]
+            modified = true
+          }
+        }
+
+        if (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame') {
+          const rawCsp = this.adblock.getCspDirectives(details, getPageUrl())
+          if (rawCsp) {
+            const policies = rawCsp
+              .split(';')
+              .map((c) => c.trim())
+              .filter(Boolean)
+            for (const name in responseHeaders) {
+              if (name.toLowerCase() === 'content-security-policy') {
+                policies.push(...responseHeaders[name])
+                delete responseHeaders[name]
+              }
+            }
+            responseHeaders['content-security-policy'] = [policies.join(';')]
+            modified = true
+          }
+        }
+
+        callback(modified ? { responseHeaders } : {})
+      })
+    }
   }
 
   /** Applies proxy config across every tracked session. */

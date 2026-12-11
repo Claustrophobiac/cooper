@@ -72,20 +72,23 @@ export async function peekPage(session: Session, url: string): Promise<{ title: 
     const res = await session.fetch(url, { signal: ctrl.signal, headers: { Accept: 'text/html' } })
     if (!res.ok || !/html/i.test(res.headers.get('content-type') ?? '') || !res.body) return null
     const reader = res.body.getReader()
-    const chunks: Uint8Array[] = []
+    const decoder = new TextDecoder()
+    let html = ''
     let size = 0
     while (size < MAX_BYTES) {
       const { done, value } = await reader.read()
       if (done) break
-      chunks.push(value)
+      const prevLen = html.length
+      html += decoder.decode(value, { stream: true })
       size += value.length
-      // Stop once the title is in, or the head is over. (A tag can straddle
-      // two chunks, so look at the seam too.)
-      const tail = new TextDecoder().decode(Buffer.concat(chunks.slice(-2)))
+      // Stop once the title is in, or the head is over. (Look slightly before
+      // prevLen so a tag straddling two chunks is still matched.)
+      const tail = html.slice(Math.max(0, prevLen - 16))
       if (/<\/title>|<\/head>|<body/i.test(tail)) break
     }
+    html += decoder.decode()
     void reader.cancel().catch(() => {})
-    return parseHead(new TextDecoder().decode(Buffer.concat(chunks)), res.url || url)
+    return parseHead(html, res.url || url)
   } catch {
     return null
   } finally {

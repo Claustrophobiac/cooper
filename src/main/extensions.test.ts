@@ -1,0 +1,313 @@
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { EventEmitter } from 'node:events'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { extensionIdFromManifestKey, normalizeUnpackedPath } from './extensions-unpacked'
+
+const mocks = vi.hoisted(() => ({
+  showOpenDialog: vi.fn(),
+  showMessageBox: vi.fn(),
+  installChromeWebStore: vi.fn(),
+  uninstallExtension: vi.fn(),
+  handleCRXProtocol: vi.fn()
+}))
+
+vi.mock('electron', () => ({
+  BrowserWindow: class {},
+  dialog: {
+    showOpenDialog: mocks.showOpenDialog,
+    showMessageBox: mocks.showMessageBox
+  }
+}))
+
+vi.mock('electron-chrome-extensions', () => {
+  class MockECE {
+    static handleCRXProtocol = mocks.handleCRXProtocol
+    on = vi.fn()
+    addTab = vi.fn()
+    selectTab = vi.fn()
+    getContextMenuItems = vi.fn(() => [])
+  }
+  return { ElectronChromeExtensions: MockECE }
+})
+
+vi.mock('electron-chrome-web-store', () => ({
+  installChromeWebStore: mocks.installChromeWebStore,
+  uninstallExtension: mocks.uninstallExtension
+}))
+
+import { Extensions, type TabHost } from './extensions'
+
+class FakeSession {
+  private loaded = new Map<string, Electron.Extension>()
+  private emitter = new EventEmitter()
+  startWorkerForScope = vi.fn(async () => {})
+  registerPreloadScript = vi.fn()
+  loadCalls: string[] = []
+  removeCalls: string[] = []
+
+  extensions = {
+    on: (event: string, listener: (...args: unknown[]) => void) => {
+      this.emitter.on(event, listener)
+    },
+    getAllExtensions: () => [...this.loaded.values()],
+    getExtension: (id: string) => this.loaded.get(id) ?? null,
+    loadExtension: async (dirPath: string) => {
+      this.loadCalls.push(dirPath)
+      const manifestRaw = await import('node:fs/promises').then((fs) =>
+        fs.readFile(join(dirPath, 'manifest.json'), 'utf8')
+      )
+      const manifest = JSON.parse(manifestRaw.replace(/^\uFEFF/, ''))
+      const id =
+        extensionIdFromManifestKey(manifest.key) ??
+        `ext-${Buffer.from(normalizeUnpackedPath(dirPath)).toString('hex').slice(0, 16)}`
+      const ext = {
+        id,
+        name: manifest.name,
+        version: manifest.version,
+        path: dirPath,
+        url: `chrome-extension://${id}/`,
+        manifest
+      } as unknown as Electron.Extension
+      this.loaded.set(id, ext)
+      this.emitter.emit('extension-loaded', {}, ext)
+      return ext
+    },
+    removeExtension: (id: string) => {
+      this.removeCalls.push(id)
+      this.loaded.delete(id)
+    }
+  }
+
+  serviceWorkers = {
+    startWorkerForScope: this.startWorkerForScope
+  }
+
+  seedStoreExtension(id: string, name = 'Store Ext', version = '1.0.0'): void {
+    this.loaded.set(id, {
+      id,
+      name,
+      version,
+      path: `/store/${id}/${version}_0`,
+      url: `chrome-extension://${id}/`,
+      manifest: { manifest_version: 3, name, version }
+    } as unknown as Electron.Extension)
+  }
+}
+
+const tempDirs: string[] = []
+
+function makeExtDir(manifest: Record<string, unknown>, prefix = 'cooper-unpacked-'): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  tempDirs.push(dir)
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest))
+  return dir
+}
+
+const dummyHost: TabHost = {
+  window: () => ({}) as Electron.BaseWindow,
+  createTab: () => null,
+  selectTab: () => {},
+  removeTab: () => {}
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.installChromeWebStore.mockResolvedValue(undefined)
+  mocks.uninstallExtension.mockResolvedValue(undefined)
+})
+
+afterEach(() => {
+  while (tempDirs.length) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true })
+  }
+})
+
+describe('Extensions unpacked lifecycle', () => {
+  it('loads, mirrors across sessions, starts MV3 service workers, and persists', async () => {
+    const dir = makeExtDir({
+      manifest_version: 3,
+      name: 'My Dev Ext',
+      version: '0.1.0',
+      background: { service_worker: 'sw.js' }
+    })
+    const saved: string[][] = []
+    const defaultSession = new FakeSession()
+    const isolatedSession = new FakeSession()
+    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+      load: () => [],
+      save: (paths) => saved.push(paths)
+    })
+
+    await exts.init()
+    await exts.ensure(isolatedSession as unknown as Electron.Session)
+
+    const res = await exts.loadUnpacked(dir)
+    expect(res.error).toBeUndefined()
+    expect(res.loadedName).toBe('My Dev Ext')
+    expect(res.extensions).toHaveLength(1)
+    expect(res.extensions[0]).toMatchObject({
+      name: 'My Dev Ext',
+      version: '0.1.0',
+      unpacked: true,
+      path: normalizeUnpackedPath(dir)
+    })
+    expect(saved).toEqual([[normalizeUnpackedPath(dir)]])
+    expect(defaultSession.extensions.getAllExtensions()).toHaveLength(1)
+    expect(isolatedSession.extensions.getAllExtensions()).toHaveLength(1)
+    expect(defaultSession.startWorkerForScope).toHaveBeenCalledTimes(1)
+    expect(isolatedSession.startWorkerForScope).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects invalid folders without persisting them', async () => {
+    const emptyDir = mkdtempSync(join(tmpdir(), 'cooper-empty-'))
+    tempDirs.push(emptyDir)
+    const save = vi.fn()
+    const defaultSession = new FakeSession()
+    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+      load: () => [],
+      save
+    })
+    await exts.init()
+
+    const res = await exts.loadUnpacked(emptyDir)
+    expect(res.error).toContain('No manifest.json')
+    expect(res.extensions).toEqual([])
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('reloads unpacked extensions across all sessions and reflects manifest edits', async () => {
+    const dir = makeExtDir({ manifest_version: 3, name: 'Live Ext', version: '1.0.0' })
+    const defaultSession = new FakeSession()
+    const isolatedSession = new FakeSession()
+    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+      load: () => [],
+      save: () => {}
+    })
+    await exts.init()
+    await exts.ensure(isolatedSession as unknown as Electron.Session)
+
+    const loaded = await exts.loadUnpacked(dir)
+    const id = loaded.extensions[0]!.id
+
+    // Edit manifest on disk and reload.
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Live Ext', version: '1.0.1' }))
+    const reloaded = await exts.reloadUnpacked(id)
+    expect(reloaded.error).toBeUndefined()
+    expect(reloaded.reloaded).toBe(true)
+    expect(reloaded.extensions[0]?.version).toBe('1.0.1')
+    expect(defaultSession.removeCalls).toContain(id)
+    expect(isolatedSession.removeCalls).toContain(id)
+  })
+
+  it('keeps an unpacked entry with its error when reload fails and recovers after fix', async () => {
+    const dir = makeExtDir({ manifest_version: 3, name: 'Flaky Ext', version: '1.0.0' })
+    const defaultSession = new FakeSession()
+    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+      load: () => [],
+      save: () => {}
+    })
+    await exts.init()
+
+    const loaded = await exts.loadUnpacked(dir)
+    const id = loaded.extensions[0]!.id
+
+    writeFileSync(join(dir, 'manifest.json'), '{ invalid json')
+    const broken = await exts.reloadUnpacked(id)
+    expect(broken.error).toContain('Could not read manifest.json')
+    expect(broken.extensions).toHaveLength(1)
+    expect(broken.extensions[0]?.error).toContain('Could not read manifest.json')
+    const placeholderId = broken.extensions[0]!.id
+
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Flaky Ext', version: '1.0.2' }))
+    const fixed = await exts.reloadUnpacked(placeholderId)
+    expect(fixed.error).toBeUndefined()
+    expect(fixed.extensions).toHaveLength(1)
+    expect(fixed.extensions[0]?.error).toBeUndefined()
+    expect(fixed.extensions[0]?.version).toBe('1.0.2')
+  })
+
+  it('deduplicates symlinked paths to the same unpacked extension folder', async () => {
+    const dir = makeExtDir({ manifest_version: 3, name: 'Symlink Ext', version: '1.0.0' })
+    const parent = mkdtempSync(join(tmpdir(), 'cooper-link-'))
+    tempDirs.push(parent)
+    const link = join(parent, 'alias')
+    symlinkSync(dir, link)
+
+    const defaultSession = new FakeSession()
+    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+      load: () => [],
+      save: () => {}
+    })
+    await exts.init()
+
+    await exts.loadUnpacked(dir)
+    const again = await exts.loadUnpacked(link)
+    expect(again.reloaded).toBe(true)
+    expect(again.extensions).toHaveLength(1)
+  })
+
+  it('removes unpacked extensions from all sessions and persistence without deleting files on disk', async () => {
+    const dir = makeExtDir({ manifest_version: 3, name: 'Keep My Files', version: '1.0.0' })
+    let persisted: string[] = []
+    const defaultSession = new FakeSession()
+    const isolatedSession = new FakeSession()
+    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+      load: () => persisted,
+      save: (paths) => (persisted = paths)
+    })
+    await exts.init()
+    await exts.ensure(isolatedSession as unknown as Electron.Session)
+
+    const loaded = await exts.loadUnpacked(dir)
+    const id = loaded.extensions[0]!.id
+
+    await exts.remove(id)
+    expect(exts.list()).toEqual([])
+    expect(persisted).toEqual([])
+    expect(defaultSession.extensions.getAllExtensions()).toEqual([])
+    expect(isolatedSession.extensions.getAllExtensions()).toEqual([])
+    expect(mocks.uninstallExtension).not.toHaveBeenCalled()
+    expect(existsSync(join(dir, 'manifest.json'))).toBe(true)
+  })
+
+  it('rejects unpacked extensions whose manifest.key collides with an installed store extension', async () => {
+    const key = Buffer.from('same-public-key').toString('base64')
+    const collidingId = extensionIdFromManifestKey(key)!
+    const dir = makeExtDir({ manifest_version: 3, name: 'Local Copy', version: '1.0.0', key })
+
+    const defaultSession = new FakeSession()
+    defaultSession.seedStoreExtension(collidingId, 'Store Original')
+    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+      load: () => [],
+      save: () => {}
+    })
+    await exts.init()
+
+    const res = await exts.loadUnpacked(dir)
+    expect(res.error).toContain('already installed')
+    expect(res.extensions).toHaveLength(1)
+    expect(res.extensions[0]?.name).toBe('Store Original')
+  })
+
+  it('loads remembered unpacked extensions on startup and records missing folders with an error', async () => {
+    const goodDir = makeExtDir({ manifest_version: 3, name: 'Persisted Good', version: '2.0.0' })
+    const missingDir = '/tmp/cooper-missing-ext-does-not-exist'
+
+    const defaultSession = new FakeSession()
+    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+      load: () => [goodDir, missingDir],
+      save: () => {}
+    })
+    await exts.init()
+
+    const list = exts.list()
+    expect(list).toHaveLength(2)
+    const good = list.find((e) => e.name === 'Persisted Good')
+    const bad = list.find((e) => e.path === normalizeUnpackedPath(missingDir))
+    expect(good).toMatchObject({ unpacked: true, version: '2.0.0' })
+    expect(good?.error).toBeUndefined()
+    expect(bad).toMatchObject({ unpacked: true, error: 'Folder not found on disk.' })
+  })
+})

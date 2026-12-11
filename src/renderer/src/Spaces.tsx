@@ -1,6 +1,6 @@
 import { IconCheck, IconChevronDown, IconLockFilled, IconPlus, IconSettingsFilled } from '@tabler/icons-react'
-import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react'
+import { AnimatePresence, m } from 'motion/react'
+import { memo, useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react'
 import type { Space } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
 
@@ -17,7 +17,7 @@ const EASE_OUT = [0.23, 1, 0.32, 1] as const
  * the active space's name; its list drops down below it. Dragging a trail
  * onto it opens the list so the trail can be dropped on another space.
  */
-export function SpaceSwitcher({
+export const SpaceSwitcher = memo(function SpaceSwitcher({
   spaces,
   activeId,
   renamingId,
@@ -139,7 +139,7 @@ export function SpaceSwitcher({
 
         <AnimatePresence>
           {open && (
-            <motion.div
+            <m.div
               className="space-menu"
               role="listbox"
               aria-label="Profiles"
@@ -239,12 +239,12 @@ export function SpaceSwitcher({
                 <span className="space-option-name">Profile settings</span>
                 <span className="space-option-trail" />
               </button>
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>
   )
-}
+})
 
 function LockIcon() {
   return <IconLockFilled className="space-lock-icon" size={12} aria-label="Separate logins" />
@@ -317,7 +317,7 @@ export function SpaceSlide({
 }) {
   const dist = snappy ? 20 : 48
   return (
-    <motion.div
+    <m.div
       key={spaceKey}
       className="space-slide"
       custom={dir}
@@ -332,6 +332,6 @@ export function SpaceSlide({
       transition={{ duration: snappy ? 0.11 : 0.24, ease: [0.23, 1, 0.32, 1] }}
     >
       {children}
-    </motion.div>
+    </m.div>
   )
 }

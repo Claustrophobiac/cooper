@@ -151,23 +151,62 @@ export function hostMatchesAllowlist(host: string, allowlist: readonly string[])
   return false
 }
 
+const REG_DOMAIN_CACHE_MAX = 512
+const regDomainCache = new Map<string, string>()
+
+function fastHttpHost(rawUrl: string): string | null {
+  let start = 0
+  if (rawUrl.startsWith('https://')) start = 8
+  else if (rawUrl.startsWith('http://')) start = 7
+  else return null
+  let end = rawUrl.length
+  for (let i = start; i < rawUrl.length; i++) {
+    const c = rawUrl.charCodeAt(i)
+    if (c === 47 || c === 63 || c === 35) {
+      end = i
+      break
+    }
+    // Credentials, IPv6, or non-ASCII: defer to URL parser.
+    if (c === 64 || c === 91 || c > 126) return null
+  }
+  const auth = rawUrl.slice(start, end)
+  const colon = auth.indexOf(':')
+  return (colon >= 0 ? auth.slice(0, colon) : auth).toLowerCase()
+}
+
 /** Extracts the registrable domain (eTLD+1) from a hostname, or returns the hostname for IPs/localhost. */
 export function registrableDomain(hostname: string): string {
+  const cached = regDomainCache.get(hostname)
+  if (cached !== undefined) return cached
   const host = hostname.trim().toLowerCase().replace(/\.$/, '')
-  if (!host) return ''
-  if (host === 'localhost' || /^[\d.]+$/.test(host) || host.includes(':')) return host
-  const parts = host.split('.').filter(Boolean)
-  if (parts.length <= 2) return parts.join('.')
-  const lastTwo = parts.slice(-2).join('.')
-  if (MULTI_LABEL_SUFFIXES.has(lastTwo) && parts.length >= 3) {
-    return parts.slice(-3).join('.')
+  let result = ''
+  if (host) {
+    if (host === 'localhost' || /^[\d.]+$/.test(host) || host.includes(':')) {
+      result = host
+    } else {
+      const parts = host.split('.').filter(Boolean)
+      if (parts.length <= 2) {
+        result = parts.join('.')
+      } else {
+        const lastTwo = parts.slice(-2).join('.')
+        result = MULTI_LABEL_SUFFIXES.has(lastTwo) && parts.length >= 3 ? parts.slice(-3).join('.') : lastTwo
+      }
+    }
   }
-  return lastTwo
+  if (regDomainCache.size >= REG_DOMAIN_CACHE_MAX) regDomainCache.clear()
+  regDomainCache.set(hostname, result)
+  return result
 }
 
 /** True when `requestUrl` belongs to a different registrable domain than `pageUrl`. */
 export function isThirdPartyRequest(requestUrl: string, pageUrl: string): boolean {
   if (!requestUrl || !pageUrl) return false
+  const reqHost = fastHttpHost(requestUrl)
+  const pageHost = fastHttpHost(pageUrl)
+  if (reqHost !== null && pageHost !== null) {
+    if (reqHost === pageHost) return false
+    return registrableDomain(reqHost) !== registrableDomain(pageHost)
+  }
   try {
     const req = new URL(requestUrl)
     const page = new URL(pageUrl)
@@ -263,6 +302,12 @@ export function shouldUpgradeToHttps(rawUrl: string, failedHosts: ReadonlySet<st
 /** Trims a Referer header to origin-only when crossing registrable domains. Returns null if unchanged. */
 export function trimCrossSiteReferer(referer: string, targetUrl: string): string | null {
   if (!referer || !targetUrl) return null
+  // Fast exit: already origin-only (e.g. "https://example.com/") has no path/query past the single trailing slash.
+  const schemeEnd = referer.startsWith('https://') ? 8 : referer.startsWith('http://') ? 7 : -1
+  if (schemeEnd > 0) {
+    const firstSlash = referer.indexOf('/', schemeEnd)
+    if (firstSlash === referer.length - 1 && !referer.includes('?') && !referer.includes('#')) return null
+  }
   if (!isThirdPartyRequest(targetUrl, referer)) return null
   try {
     const ref = new URL(referer)

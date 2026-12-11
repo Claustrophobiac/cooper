@@ -25,15 +25,22 @@ function matches(d: DownloadInfo, q: string): boolean {
  * page does. Grouped by day, searchable; click a finished one to open it.
  */
 export function DownloadsPage() {
-  const [s, setS] = useState<Snapshot | null>(null)
+  const [downloads, setDownloads] = useState<DownloadInfo[] | null>(null)
   const [q, setQ] = useState('')
+  const qRef = useRef(q)
+  qRef.current = q
   const root = useRef<HTMLElement>(null)
+  const lastSig = useRef('')
 
   useEffect(() => {
     const take = (snap: Snapshot) => {
-      setS(snap)
       const sp = snap.spaces.find((x) => x.id === snap.activeSpaceId)
       if (sp) paintRoot(sp.hue, snap.prefs.colorway, sp.vivid)
+      const sig = snap.downloads.map((d) => `${d.id}:${d.state}:${d.received}:${d.total}:${d.missing ? 1 : 0}`).join('|')
+      if (sig !== lastSig.current) {
+        lastSig.current = sig
+        setDownloads(snap.downloads)
+      }
     }
     void api.ready().then(take)
     const offState = api.onState(take)
@@ -55,20 +62,22 @@ export function DownloadsPage() {
     // Esc clears a search first, then closes.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      if (q) setQ('')
+      if (qRef.current) setQ('')
       else void api.closeDownloads()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [q])
+  }, [])
 
-  if (!s) return null
-  const all = s.downloads
+  if (!downloads) return null
+  const all = downloads
   const shown = q.trim() ? all.filter((d) => matches(d, q.trim())) : all
   const groups = new Map<string, DownloadInfo[]>()
   for (const d of shown) {
     const label = dateBucket(d.startedAt)
-    groups.set(label, [...(groups.get(label) ?? []), d])
+    const arr = groups.get(label)
+    if (arr) arr.push(d)
+    else groups.set(label, [d])
   }
   const clearable = all.some((d) => d.state !== 'progressing')
 

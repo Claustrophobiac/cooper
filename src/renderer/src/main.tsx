@@ -1,28 +1,27 @@
 import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { App } from './App'
-import { DownloadsPage } from './DownloadsPage'
-import { FindBar } from './Find'
-import { LinkPeek } from './LinkPeek'
-import { Palette } from './Palette'
-import { LinkHint, LoadBar, ResizeTip } from './ResizeTip'
-import { SettingsView } from './SettingsView'
-import { SwipeBubble } from './SwipeBubble'
 import './styles.css'
 
-// One bundle, several views: the sidebar, or an overlay picked by the URL hash.
+// One HTML shell, code-split views: each overlay only loads its own JS chunk.
 const view = location.hash.slice(1)
-const overlays: Record<string, () => ReactNode> = {
-  palette: () => <Palette />,
-  find: () => <FindBar />,
-  settings: () => <SettingsView />,
-  downloads: () => <DownloadsPage />,
-  tip: () => <ResizeTip />,
-  swipe: () => <SwipeBubble />,
-  'link-hint': () => <LinkHint />,
-  'load-bar': () => <LoadBar />,
-  peek: () => <LinkPeek />
+const loaders: Record<string, () => Promise<ReactNode>> = {
+  palette: () => import('./Palette').then((m) => <m.Palette />),
+  find: () => import('./Find').then((m) => <m.FindBar />),
+  settings: () => import('./SettingsView').then((m) => <m.SettingsView />),
+  downloads: () => import('./DownloadsPage').then((m) => <m.DownloadsPage />),
+  tip: () => import('./ResizeTip').then((m) => <m.ResizeTip />),
+  swipe: () => import('./SwipeBubble').then((m) => <m.SwipeBubble />),
+  'link-hint': () => import('./ResizeTip').then((m) => <m.LinkHint />),
+  'load-bar': () => import('./ResizeTip').then((m) => <m.LoadBar />),
+  peek: () => import('./LinkPeek').then((m) => <m.LinkPeek />)
 }
-if (overlays[view]) document.documentElement.dataset.view = 'overlay'
+if (loaders[view]) document.documentElement.dataset.view = 'overlay'
 
-createRoot(document.getElementById('root')!).render(<StrictMode>{overlays[view]?.() ?? <App />}</StrictMode>)
+const load = loaders[view] ?? (() => import('./App').then((m) => <m.App />))
+void load()
+  .then((node) => {
+    createRoot(document.getElementById('root')!).render(<StrictMode>{node}</StrictMode>)
+  })
+  .catch((err) => {
+    console.error('[cooper] failed to load view:', view || 'sidebar', err)
+  })

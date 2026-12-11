@@ -1,6 +1,7 @@
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import type { DownloadInfo, Folder, Pin, Section, Space, Trail, TrailNode } from '../shared/types'
 import { normalizeSettings, type Settings } from '../shared/settings'
+import { parseStoredUnpackedPaths } from './extensions-unpacked'
 import type { Changes, EngineData } from './trails'
 
 const SCHEMA = `
@@ -61,12 +62,76 @@ type Row = Record<string, unknown>
 /** Local SQLite persistence. Stable ids + timestamps keep it sync-ready. */
 export class Store {
   private db: DatabaseSync
+  private lastCurrentTrailId: string | null | undefined = undefined
+  private lastActiveSpaceId: string | null | undefined = undefined
+  private stmts: {
+    upSpace: StatementSync
+    delSpace: StatementSync
+    upPin: StatementSync
+    delPin: StatementSync
+    upSection: StatementSync
+    delSection: StatementSync
+    upFolder: StatementSync
+    delFolder: StatementSync
+    upTrail: StatementSync
+    upNode: StatementSync
+    delTrail: StatementSync
+    delNode: StatementSync
+    setMeta: StatementSync
+    upDownload: StatementSync
+    delDownload: StatementSync
+    upPassword: StatementSync
+    delPassword: StatementSync
+  }
 
   constructor(path: string) {
     this.db = new DatabaseSync(path)
-    this.db.exec('PRAGMA journal_mode = WAL;')
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
     this.db.exec(SCHEMA)
     this.migrate()
+    this.stmts = {
+      upSpace: this.db.prepare(
+        `INSERT OR REPLACE INTO spaces (id, name, icon, hue, vivid, isolated, ord, current_trail_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ),
+      delSpace: this.db.prepare('DELETE FROM spaces WHERE id = ?'),
+      upPin: this.db.prepare(
+        `INSERT OR REPLACE INTO pins (id, space_id, pinned_url, url, title, custom_title, favicon, ord, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ),
+      delPin: this.db.prepare('DELETE FROM pins WHERE id = ?'),
+      upSection: this.db.prepare(
+        `INSERT OR REPLACE INTO sections (id, space_id, name, icon, collapsed, sort_order, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ),
+      delSection: this.db.prepare('DELETE FROM sections WHERE id = ?'),
+      upFolder: this.db.prepare(
+        `INSERT OR REPLACE INTO folders (id, space_id, section_id, name, icon, collapsed, sort_order, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ),
+      delFolder: this.db.prepare('DELETE FROM folders WHERE id = ?'),
+      upTrail: this.db.prepare(
+        `INSERT OR REPLACE INTO trails (id, space_id, section_id, folder_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ),
+      upNode: this.db.prepare(
+        `INSERT OR REPLACE INTO nodes (id, trail_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ),
+      delTrail: this.db.prepare('DELETE FROM trails WHERE id = ?'),
+      delNode: this.db.prepare('DELETE FROM nodes WHERE id = ?'),
+      setMeta: this.db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)'),
+      upDownload: this.db.prepare(
+        'INSERT OR REPLACE INTO downloads (id, filename, url, state, received, total, save_path, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+      ),
+      delDownload: this.db.prepare('DELETE FROM downloads WHERE id = ?'),
+      upPassword: this.db.prepare(
+        `INSERT OR REPLACE INTO passwords
+         (id, origin, host, username, password_enc, notes, created_at, updated_at, last_used_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ),
+      delPassword: this.db.prepare('DELETE FROM passwords WHERE id = ?')
+    }
   }
 
   /** Adds columns introduced after the first release of the schema. */
@@ -115,14 +180,27 @@ export class Store {
   }
 
   saveDownload(d: DownloadInfo): void {
-    this.db
-      .prepare('INSERT OR REPLACE INTO downloads (id, filename, url, state, received, total, save_path, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(d.id, d.filename, d.url, d.state, d.received, d.total, d.savePath, d.startedAt)
+    this.stmts.upDownload.run(d.id, d.filename, d.url, d.state, d.received, d.total, d.savePath, d.startedAt)
   }
 
   deleteDownloads(ids: string[] | 'all'): void {
-    if (ids === 'all') this.db.exec('DELETE FROM downloads')
-    else for (const id of ids) this.db.prepare('DELETE FROM downloads WHERE id = ?').run(id)
+    if (ids === 'all') {
+      this.db.exec('DELETE FROM downloads')
+      return
+    }
+    if (ids.length === 0) return
+    if (ids.length === 1) {
+      this.stmts.delDownload.run(ids[0])
+      return
+    }
+    this.db.exec('BEGIN')
+    try {
+      for (const id of ids) this.stmts.delDownload.run(id)
+      this.db.exec('COMMIT')
+    } catch (err) {
+      this.db.exec('ROLLBACK')
+      throw err
+    }
   }
 
   loadPasswords(): StoredPasswordRow[] {
@@ -140,21 +218,38 @@ export class Store {
   }
 
   savePassword(p: StoredPasswordRow): void {
-    this.db
-      .prepare(
-        `INSERT OR REPLACE INTO passwords
-         (id, origin, host, username, password_enc, notes, created_at, updated_at, last_used_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(p.id, p.origin, p.host, p.username, p.passwordEnc, p.notes, p.createdAt, p.updatedAt, p.lastUsedAt)
+    this.stmts.upPassword.run(p.id, p.origin, p.host, p.username, p.passwordEnc, p.notes, p.createdAt, p.updatedAt, p.lastUsedAt)
+  }
+
+  savePasswords(rows: StoredPasswordRow[]): void {
+    if (rows.length === 0) return
+    this.db.exec('BEGIN')
+    try {
+      for (const p of rows) {
+        this.stmts.upPassword.run(p.id, p.origin, p.host, p.username, p.passwordEnc, p.notes, p.createdAt, p.updatedAt, p.lastUsedAt)
+      }
+      this.db.exec('COMMIT')
+    } catch (err) {
+      this.db.exec('ROLLBACK')
+      throw err
+    }
   }
 
   deletePassword(id: string): void {
-    this.db.prepare('DELETE FROM passwords WHERE id = ?').run(id)
+    this.stmts.delPassword.run(id)
   }
 
   saveSettings(s: Settings): void {
     this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('settings', ?)").run(JSON.stringify(s))
+  }
+
+  loadUnpackedExtensions(): string[] {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'unpackedExtensions'").get() as Row | undefined
+    return parseStoredUnpackedPaths(row?.value as string | undefined)
+  }
+
+  saveUnpackedExtensions(paths: string[]): void {
+    this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('unpackedExtensions', ?)").run(JSON.stringify(paths))
   }
 
   load(): EngineData {
@@ -237,41 +332,33 @@ export class Store {
     )
     const meta = (key: string) =>
       ((this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as Row | undefined)?.value as string) ?? null
-    return { spaces, pins, sections, folders, trails, nodes, currentTrailId: meta('currentTrailId'), activeSpaceId: meta('activeSpaceId') }
+    const currentTrailId = meta('currentTrailId')
+    const activeSpaceId = meta('activeSpaceId')
+    this.lastCurrentTrailId = currentTrailId
+    this.lastActiveSpaceId = activeSpaceId
+    return { spaces, pins, sections, folders, trails, nodes, currentTrailId, activeSpaceId }
   }
 
   save(c: Changes, currentTrailId: string | null, activeSpaceId: string | null): void {
-    const upSpace = this.db.prepare(
-      `INSERT OR REPLACE INTO spaces (id, name, icon, hue, vivid, isolated, ord, current_trail_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    const delSpace = this.db.prepare('DELETE FROM spaces WHERE id = ?')
-    const upPin = this.db.prepare(
-      `INSERT OR REPLACE INTO pins (id, space_id, pinned_url, url, title, custom_title, favicon, ord, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    const delPin = this.db.prepare('DELETE FROM pins WHERE id = ?')
-    const upSection = this.db.prepare(
-      `INSERT OR REPLACE INTO sections (id, space_id, name, icon, collapsed, sort_order, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    )
-    const delSection = this.db.prepare('DELETE FROM sections WHERE id = ?')
-    const upFolder = this.db.prepare(
-      `INSERT OR REPLACE INTO folders (id, space_id, section_id, name, icon, collapsed, sort_order, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    const delFolder = this.db.prepare('DELETE FROM folders WHERE id = ?')
-    const upTrail = this.db.prepare(
-      `INSERT OR REPLACE INTO trails (id, space_id, section_id, folder_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    const upNode = this.db.prepare(
-      `INSERT OR REPLACE INTO nodes (id, trail_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    const delTrail = this.db.prepare('DELETE FROM trails WHERE id = ?')
-    const delNode = this.db.prepare('DELETE FROM nodes WHERE id = ?')
-    const setMeta = this.db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)')
+    const hasEntityChanges =
+      c.spaces.length > 0 ||
+      c.deletedSpaceIds.length > 0 ||
+      c.pins.length > 0 ||
+      c.deletedPinIds.length > 0 ||
+      c.sections.length > 0 ||
+      c.deletedSectionIds.length > 0 ||
+      c.folders.length > 0 ||
+      c.deletedFolderIds.length > 0 ||
+      c.trails.length > 0 ||
+      c.deletedTrailIds.length > 0 ||
+      c.nodes.length > 0 ||
+      c.deletedNodeIds.length > 0
+    const trailMetaChanged = currentTrailId !== this.lastCurrentTrailId
+    const spaceMetaChanged = activeSpaceId !== this.lastActiveSpaceId
+    if (!hasEntityChanges && !trailMetaChanged && !spaceMetaChanged) return
+
+    const { upSpace, delSpace, upPin, delPin, upSection, delSection, upFolder, delFolder, upTrail, upNode, delTrail, delNode, setMeta } =
+      this.stmts
 
     this.db.exec('BEGIN')
     try {
@@ -303,9 +390,11 @@ export class Store {
         upNode.run(n.id, n.trailId, n.parentId, n.url, n.title, n.favicon, n.scrollY, n.createdAt, n.lastVisitedAt)
       for (const id of c.deletedTrailIds) delTrail.run(id)
       for (const id of c.deletedNodeIds) delNode.run(id)
-      setMeta.run('currentTrailId', currentTrailId)
-      setMeta.run('activeSpaceId', activeSpaceId)
+      if (trailMetaChanged) setMeta.run('currentTrailId', currentTrailId)
+      if (spaceMetaChanged) setMeta.run('activeSpaceId', activeSpaceId)
       this.db.exec('COMMIT')
+      this.lastCurrentTrailId = currentTrailId
+      this.lastActiveSpaceId = activeSpaceId
     } catch (err) {
       this.db.exec('ROLLBACK')
       throw err

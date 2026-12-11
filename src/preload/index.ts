@@ -7,6 +7,17 @@ const call =
   (...args: unknown[]) =>
     ipcRenderer.invoke('cooper', name, ...args)
 
+const commandListeners = new Set<(c: UiCommand) => void>()
+const pendingCommands: UiCommand[] = []
+let commandFlushQueued = false
+ipcRenderer.on('command', (_: unknown, c: UiCommand) => {
+  if (commandListeners.size === 0) {
+    pendingCommands.push(c)
+    return
+  }
+  for (const cb of commandListeners) cb(c)
+})
+
 const api: CooperApi = {
   newTrail: call('newTrail'),
   submitTrail: call('submitTrail'),
@@ -114,6 +125,9 @@ const api: CooperApi = {
   openApplePasswords: call('openApplePasswords'),
   openDataFolder: call('openDataFolder'),
   listExtensions: call('listExtensions') as CooperApi['listExtensions'],
+  loadUnpackedExtension: call('loadUnpackedExtension') as CooperApi['loadUnpackedExtension'],
+  reloadExtension: call('reloadExtension') as CooperApi['reloadExtension'],
+  revealExtension: call('revealExtension'),
   removeExtension: call('removeExtension') as CooperApi['removeExtension'],
   openWebStore: call('openWebStore'),
   setSidebarWidth: call('setSidebarWidth'),
@@ -139,9 +153,21 @@ const api: CooperApi = {
     return () => ipcRenderer.off('state', fn)
   },
   onCommand(cb) {
-    const fn = (_: unknown, c: UiCommand) => cb(c)
-    ipcRenderer.on('command', fn)
-    return () => ipcRenderer.off('command', fn)
+    commandListeners.add(cb)
+    if (pendingCommands.length > 0 && !commandFlushQueued) {
+      commandFlushQueued = true
+      queueMicrotask(() => {
+        commandFlushQueued = false
+        if (commandListeners.size === 0) return
+        const queued = pendingCommands.splice(0)
+        for (const c of queued) {
+          for (const listener of commandListeners) listener(c)
+        }
+      })
+    }
+    return () => {
+      commandListeners.delete(cb)
+    }
   }
 }
 

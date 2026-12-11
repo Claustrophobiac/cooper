@@ -169,6 +169,7 @@ const PROBE_MEDIA_JS = `(() => {
     try {
       const els = root.querySelectorAll('video, audio');
       for (const el of els) out.push(el);
+      if (out.length > 0 && depth === 0) return;
       const all = root.querySelectorAll('*');
       for (const node of all) {
         if (node.shadowRoot) collectMedia(node.shadowRoot, depth + 1, out);
@@ -243,16 +244,25 @@ const PROBE_MEDIA_JS = `(() => {
 
   if (!artwork && primary && primary.tagName === 'VIDEO' && primary.videoWidth > 0 && primary.videoHeight > 0 && primary.readyState >= 2) {
     try {
-      const w = 160;
-      const h = Math.max(60, Math.min(160, Math.round((primary.videoHeight / primary.videoWidth) * w)));
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(primary, 0, 0, w, h);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
-        if (dataUrl && dataUrl.length > 200) artwork = dataUrl;
+      const thumbKey = (primary.currentSrc || primary.src || '') + '|' + primary.videoWidth + 'x' + primary.videoHeight;
+      if (primary.__cooperThumbKey === thumbKey && primary.__cooperThumbUrl) {
+        artwork = primary.__cooperThumbUrl;
+      } else {
+        const w = 160;
+        const h = Math.max(60, Math.min(160, Math.round((primary.videoHeight / primary.videoWidth) * w)));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(primary, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          if (dataUrl && dataUrl.length > 200) {
+            primary.__cooperThumbKey = thumbKey;
+            primary.__cooperThumbUrl = dataUrl;
+            artwork = dataUrl;
+          }
+        }
       }
     } catch {}
   }
@@ -459,6 +469,12 @@ export class MediaTracker {
   isActive(kind: MediaSourceKind, targetId: string): boolean {
     const s = this.sessions.get(mediaKey(kind, targetId))
     return !!s && (!s.dismissed || s.playing)
+  }
+
+  /** True only while this tab is actively playing media (not paused). */
+  isPlaying(kind: MediaSourceKind, targetId: string): boolean {
+    const s = this.sessions.get(mediaKey(kind, targetId))
+    return !!s && s.playing
   }
 
   onAudioState(kind: MediaSourceKind, targetId: string, wc: WebContents, audible: boolean): void {
@@ -809,6 +825,11 @@ export class MediaTracker {
         }
       }
 
+      const expectedTime =
+        existing && existing.playing && next.playing
+          ? existing.currentTime + Math.max(0, (now - existing.updatedAt) / 1000) * (existing.playbackRate || 1)
+          : existing?.currentTime ?? 0
+
       const meaningfulChange =
         !existing ||
         existing.playing !== next.playing ||
@@ -820,8 +841,9 @@ export class MediaTracker {
         existing.canPrevious !== next.canPrevious ||
         existing.canNext !== next.canNext ||
         existing.dismissed !== next.dismissed ||
+        existing.playbackRate !== next.playbackRate ||
         Math.abs(existing.duration - next.duration) >= 1 ||
-        Math.abs(existing.currentTime - next.currentTime) >= 1.5
+        Math.abs(expectedTime - next.currentTime) >= 1.5
 
       this.sessions.set(key, next)
       this.syncPollTimer()
@@ -843,7 +865,7 @@ export class MediaTracker {
           if (s.playing) void this.probe(s.kind, s.targetId, s.wc)
         }
         this.syncPollTimer()
-      }, 1500)
+      }, 3000)
     } else if (!anyPlaying && this.pollTimer) {
       clearInterval(this.pollTimer)
       this.pollTimer = null

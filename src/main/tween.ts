@@ -59,7 +59,7 @@ export function tween(from: number, to: number, ms: number, apply: (v: number) =
     if (stopped) return
     const t = Math.min(1, (performance.now() - start) / ms)
     apply(from + (to - from) * easeOut(t))
-    if (t < 1) timer = setTimeout(step, 8)
+    if (t < 1) timer = setTimeout(step, 16)
     else done?.()
   }
   step()

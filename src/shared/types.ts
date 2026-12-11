@@ -124,6 +124,20 @@ export interface ExtensionInfo {
   id: string
   name: string
   version: string
+  /** True when loaded from a local folder instead of the Chrome Web Store. */
+  unpacked?: boolean
+  /** Local folder path for unpacked extensions. */
+  path?: string
+  /** Set when a remembered unpacked extension failed to load. */
+  error?: string
+}
+
+export interface UnpackedExtensionResult {
+  extensions: ExtensionInfo[]
+  canceled?: boolean
+  error?: string
+  loadedName?: string
+  reloaded?: boolean
 }
 
 export interface FindResult {
@@ -355,8 +369,8 @@ export type UiCommand =
   | { type: 'settings-open'; section?: SettingsSection }
   | { type: 'downloads-open' }
   | { type: 'rename-space'; spaceId: string }
-  | { type: 'palette-open' }
-  | { type: 'tip-show'; kind?: 'branch' | 'peek' }
+  | { type: 'palette-open'; hue?: number; vivid?: number; colorway?: Colorway }
+  | { type: 'tip-show'; kind?: 'branch' | 'peek'; hue?: number; vivid?: number; colorway?: Colorway }
   | { type: 'load-line'; progress: number | null; hue: number; vivid: number; colorway: Colorway }
   | { type: 'link-peek'; state: LinkPeekState }
   /** ⌘ went down or up: a link clicked now branches off the current page. */
@@ -365,7 +379,7 @@ export type UiCommand =
   | { type: 'shift-held'; held: boolean }
   /** Swipe back/forward, for the bubble: the swipe's travel (progress 1 =
    *  letting go will go) and its end (go: it went). */
-  | { type: 'swipe'; phase: 'move'; dir: 'back' | 'forward'; progress: number }
+  | { type: 'swipe'; phase: 'move'; dir: 'back' | 'forward'; progress: number; hue?: number; vivid?: number; colorway?: Colorway }
   | { type: 'swipe'; phase: 'end'; go: boolean }
 
 export interface CooperApi {
@@ -516,6 +530,9 @@ export interface CooperApi {
   // sidebar
   // extensions
   listExtensions(): Promise<ExtensionInfo[]>
+  loadUnpackedExtension(): Promise<UnpackedExtensionResult>
+  reloadExtension(id: string): Promise<UnpackedExtensionResult>
+  revealExtension(id: string): Promise<void>
   removeExtension(id: string): Promise<ExtensionInfo[]>
   /** Opens the Chrome Web Store (or a specific store listing URL) in a new trail. */
   openWebStore(url?: string): Promise<void>

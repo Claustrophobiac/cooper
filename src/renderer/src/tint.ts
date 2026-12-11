@@ -13,7 +13,7 @@ export function paintRoot(hue: number, colorway: Colorway = 'vivid', vivid = 1):
   root.style.setProperty('--tint', String(COLORWAY_TINT[colorway] * vivid))
 }
 
-function oklchToLinearRgb(L: number, C: number, H: number): [number, number, number] {
+export function oklchToLinearRgb(L: number, C: number, H: number): [number, number, number] {
   const h = (H * Math.PI) / 180
   const a = C * Math.cos(h)
   const b = C * Math.sin(h)
@@ -25,6 +25,24 @@ function oklchToLinearRgb(L: number, C: number, H: number): [number, number, num
     -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
     -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
   ]
+}
+
+function linearToSrgb(v: number): number {
+  const c = Math.min(1, Math.max(0, v))
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055
+}
+
+/** Converts OKLCH to clamped sRGB channels in 0..1 (pure JS, no canvas/DOM). */
+export function oklchToSrgb(L: number, C: number, H: number): [number, number, number] {
+  const [r, g, b] = oklchToLinearRgb(L, C, H)
+  return [linearToSrgb(r), linearToSrgb(g), linearToSrgb(b)]
+}
+
+/** Converts OKLCH to `#rrggbb` hex without DOM probes or canvas readbacks. */
+export function oklchToHex(L: number, C: number, H: number): string {
+  const [r, g, b] = oklchToSrgb(L, C, H)
+  const h = (v: number) => Math.round(v * 255).toString(16).padStart(2, '0')
+  return `#${h(r)}${h(g)}${h(b)}`
 }
 
 function luminance(c: [number, number, number]): number {

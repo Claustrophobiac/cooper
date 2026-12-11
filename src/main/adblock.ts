@@ -20,11 +20,34 @@ function resolvePreloadPath(): string | null {
 
 function hostOf(url: string | undefined): string {
   if (!url) return ''
-  try {
-    return new URL(url).hostname.toLowerCase()
-  } catch {
-    return ''
+  let start = 0
+  if (url.startsWith('https://')) start = 8
+  else if (url.startsWith('http://')) start = 7
+  else {
+    try {
+      return new URL(url).hostname.toLowerCase()
+    } catch {
+      return ''
+    }
   }
+  let end = url.length
+  for (let i = start; i < url.length; i++) {
+    const c = url.charCodeAt(i)
+    if (c === 47 || c === 63 || c === 35) {
+      end = i
+      break
+    }
+    if (c === 64 || c === 91 || c > 126) {
+      try {
+        return new URL(url).hostname.toLowerCase()
+      } catch {
+        return ''
+      }
+    }
+  }
+  const auth = url.slice(start, end)
+  const colon = auth.indexOf(':')
+  return (colon >= 0 ? auth.slice(0, colon) : auth).toLowerCase()
 }
 
 export interface AdBlockOptions {
@@ -49,12 +72,15 @@ export interface AdBlockMatchResult {
  */
 export class AdBlock {
   private blocker: ElectronBlocker | null = null
+  private loadingBlocker: Promise<void> | null = null
   private customBlocker: ElectronBlocker | null = null
   private customFiltersSource = ''
+  private customFiltersParsed = false
   private preloadPath = resolvePreloadPath()
   private sessions = new Set<Session>()
   private preloadIds = new Map<Session, string>()
   private ipcRegistered = false
+  private isIgnoredWc: ((wcId: number) => boolean) | null = null
 
   private enabled = false
   private allowlist: string[] = []
@@ -63,20 +89,37 @@ export class AdBlock {
 
   constructor(private cachePath: string) {}
 
+  setIgnoreCheck(fn: (wcId: number) => boolean): void {
+    this.isIgnoredWc = fn
+  }
+
   async init(opts: AdBlockOptions): Promise<void> {
-    this.configure(opts)
     this.registerCosmeticIpc()
-    try {
-      this.blocker = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetch, {
-        path: this.cachePath,
-        read: readFile,
-        write: writeFile
-      })
-    } catch (err) {
-      console.error('[adblock] could not load filter lists', err)
-      return
+    this.configure(opts)
+    if (this.enabled) {
+      await this.ensureBlockerLoaded()
     }
-    this.syncPreloads()
+  }
+
+  private ensureBlockerLoaded(): Promise<void> {
+    if (this.blocker) return Promise.resolve()
+    if (this.loadingBlocker) return this.loadingBlocker
+    this.loadingBlocker = ElectronBlocker.fromPrebuiltAdsAndTracking(fetch, {
+      path: this.cachePath,
+      read: readFile,
+      write: writeFile
+    })
+      .then((b) => {
+        this.blocker = b
+        this.syncPreloads()
+      })
+      .catch((err) => {
+        console.error('[adblock] could not load filter lists', err)
+      })
+      .finally(() => {
+        this.loadingBlocker = null
+      })
+    return this.loadingBlocker
   }
 
   /** Registers a session so cosmetic preloads stay synced with adblock state. */
@@ -90,13 +133,23 @@ export class AdBlock {
   configure(opts: AdBlockOptions): void {
     this.enabled = opts.enabled
     this.allowlist = opts.allowlist
+      .map((raw) => raw.trim().toLowerCase().replace(/^\.+|\.+$/g, ''))
+      .filter(Boolean)
     this.customFiltersEnabled = opts.customFiltersEnabled
     if (opts.customFilters !== this.customFiltersSource) {
       this.customFiltersSource = opts.customFilters
       this.customFilterCount = countCustomFilterRules(opts.customFilters)
+      this.customFiltersParsed = false
+      if (this.customFilterCount === 0) {
+        this.customBlocker = null
+        this.customFiltersParsed = true
+      }
+    }
+    if (this.enabled && this.customFiltersEnabled && !this.customFiltersParsed) {
+      this.customFiltersParsed = true
       if (this.customFilterCount > 0) {
         try {
-          this.customBlocker = ElectronBlocker.parse(opts.customFilters, {
+          this.customBlocker = ElectronBlocker.parse(this.customFiltersSource, {
             enableCompression: false
           })
         } catch (err) {
@@ -107,6 +160,9 @@ export class AdBlock {
         this.customBlocker = null
       }
     }
+    if (this.enabled && !this.blocker && !this.loadingBlocker) {
+      void this.ensureBlockerLoaded()
+    }
     this.syncPreloads()
   }
 
@@ -115,13 +171,16 @@ export class AdBlock {
   }
 
   isAllowlisted(url: string | undefined): boolean {
+    if (this.allowlist.length === 0) return false
     const host = hostOf(url)
     return !!host && hostMatchesAllowlist(host, this.allowlist)
   }
 
   /** Evaluates a sub-resource request against custom + prebuilt filter lists. */
   matchRequest(details: OnBeforeRequestListenerDetails, pageUrl: string): AdBlockMatchResult {
-    if (!this.enabled) return { blocked: false }
+    if (!this.enabled || (!this.blocker && !(this.customFiltersEnabled && this.customBlocker))) {
+      return { blocked: false }
+    }
     const effectivePageUrl = pageUrl || details.referrer || ''
     if (this.isAllowlisted(effectivePageUrl)) return { blocked: false }
 
@@ -151,7 +210,7 @@ export class AdBlock {
 
   /** Returns CSP directives to inject on main/sub frames, if any. */
   getCspDirectives(details: OnHeadersReceivedListenerDetails, pageUrl: string): string | undefined {
-    if (!this.enabled) return undefined
+    if (!this.enabled || (!this.blocker && !(this.customFiltersEnabled && this.customBlocker))) return undefined
     if (details.resourceType !== 'mainFrame' && details.resourceType !== 'subFrame') return undefined
     const effectivePageUrl = pageUrl || details.url
     if (this.isAllowlisted(effectivePageUrl)) return undefined
@@ -171,8 +230,12 @@ export class AdBlock {
     ipcMain.removeHandler(CHANNELS.mutation)
     ipcMain.removeHandler(CHANNELS.inject)
 
-    ipcMain.handle(CHANNELS.mutation, async () => {
-      if (!this.enabled) return false
+    ipcMain.handle(CHANNELS.mutation, async (event) => {
+      if (!this.enabled || event.sender.isDestroyed()) return false
+      if (this.isIgnoredWc?.(event.sender.id)) return false
+      const senderUrl = event.sender.getURL()
+      if (!senderUrl.startsWith('http://') && !senderUrl.startsWith('https://')) return false
+      if (this.isAllowlisted(senderUrl)) return false
       return Boolean(
         this.blocker?.config.enableMutationObserver ||
           (this.customFiltersEnabled && this.customBlocker?.config.enableMutationObserver)
@@ -180,8 +243,10 @@ export class AdBlock {
     })
 
     ipcMain.handle(CHANNELS.inject, async (event, url: string, msg?: unknown) => {
-      if (!this.enabled) return
-      const senderUrl = !event.sender.isDestroyed() ? event.sender.getURL() : ''
+      if (!this.enabled || event.sender.isDestroyed()) return
+      if (this.isIgnoredWc?.(event.sender.id)) return
+      const senderUrl = event.sender.getURL()
+      if (!senderUrl.startsWith('http://') && !senderUrl.startsWith('https://')) return
       if (this.isAllowlisted(senderUrl) || this.isAllowlisted(url)) return
       if (this.blocker) {
         await this.blocker.onInjectCosmeticFilters(event, url, msg as never)

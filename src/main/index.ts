@@ -15,6 +15,7 @@ import {
   WebContentsView,
   type WebContents
 } from 'electron'
+import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -22,6 +23,7 @@ import {
   SEARCH_ENGINES,
   SIDEBAR_MAX,
   SIDEBAR_MIN,
+  type Colorway,
   type PermissionDecision,
   type SearchEngineId,
   type Settings,
@@ -76,24 +78,24 @@ const GESTURE_MS = 1000
 let win: BaseWindow
 let sidebar: WebContentsView
 /** ⌘K palette: a transparent view stacked above the page when open. */
-let palette: WebContentsView
+let palette: WebContentsView | null = null
 let paletteOpen = false
 /** ⌘F bar: a small transparent view over the page's top-right corner. */
-let findBar: WebContentsView
+let findBar: WebContentsView | null = null
 let findOpen = false
 /** ⌘, settings: a full-window transparent view, like the palette. */
-let settingsView: WebContentsView
-let tipView: WebContentsView
-let swipeView: WebContentsView
-let linkHintView: WebContentsView
-let loadBarView: WebContentsView
+let settingsView: WebContentsView | null = null
+let tipView: WebContentsView | null = null
+let swipeView: WebContentsView | null = null
+let linkHintView: WebContentsView | null = null
+let loadBarView: WebContentsView | null = null
 let loadBarOpen = false
 let loadBarHideTimer: ReturnType<typeof setTimeout> | null = null
 let settingsOpen = false
-let downloadsView: WebContentsView
+let downloadsView: WebContentsView | null = null
 let downloadsOpen = false
 /** Arc-style Shift+Click Peek: dimmed shell + floating rounded live page above it (scoped to pageRect). */
-let linkPeekShell: WebContentsView
+let linkPeekShell: WebContentsView | null = null
 let linkPeekPage: WebContentsView | null = null
 let linkPeekOpen = false
 let linkPeekShellAttached = false
@@ -215,9 +217,28 @@ function activeWebContents(): WebContents | undefined {
 let pendingSend = false
 let saveTimer: NodeJS.Timeout | null = null
 
-function scheduleSave(): void {
+let lastSavedTrailId: string | null | undefined = undefined
+let lastSavedSpaceId: string | null | undefined = undefined
+
+function activeTint(): { hue: number; vivid: number; colorway: Colorway } {
+  const sp = engine?.activeSpace
+  return {
+    hue: sp?.hue ?? 110,
+    vivid: sp?.vivid ?? 1,
+    colorway: settings?.colorway ?? 'soft'
+  }
+}
+
+function scheduleSave(delayMs = 250): void {
+  if (
+    !engine.hasChanges() &&
+    engine.currentTrailId === lastSavedTrailId &&
+    engine.activeSpaceId === lastSavedSpaceId
+  ) {
+    return
+  }
   if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(flush, 250)
+  saveTimer = setTimeout(flush, delayMs)
 }
 
 function changed(): void {
@@ -228,8 +249,8 @@ function changed(): void {
       const snap = snapshot()
       if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send('state', snap)
       // Settings lists the profiles; keep it in step while it's open.
-      if (settingsOpen && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('state', snap)
-      if (downloadsOpen && !downloadsView.webContents.isDestroyed()) downloadsView.webContents.send('state', snap)
+      if (settingsOpen && settingsView && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('state', snap)
+      if (downloadsOpen && downloadsView && !downloadsView.webContents.isDestroyed()) downloadsView.webContents.send('state', snap)
     })
   }
   scheduleSave()
@@ -237,7 +258,10 @@ function changed(): void {
 
 function flush(): void {
   saveTimer = null
-  store.save(engine.drainChanges(), engine.currentTrailId, engine.activeSpaceId)
+  const c = engine.drainChanges()
+  store.save(c, engine.currentTrailId, engine.activeSpaceId)
+  lastSavedTrailId = engine.currentTrailId
+  lastSavedSpaceId = engine.activeSpaceId
 }
 
 function command(c: UiCommand, focus = true): void {
@@ -336,7 +360,9 @@ function moveEdge(to: number, ms: number, done?: () => void): void {
   edgeTween?.cancel()
   const from = edgeX ?? pageRect().x
   edgeTween = tween(from, to, reducedMotion() ? 0 : ms, (v) => {
-    edgeX = Math.round(v)
+    const next = Math.round(v)
+    if (next === edgeX) return
+    edgeX = next
     layout()
   }, () => {
     edgeTween = null
@@ -346,66 +372,69 @@ function moveEdge(to: number, ms: number, done?: () => void): void {
   })
 }
 
-function pageRect() {
-  const { width, height } = win.getContentBounds()
+function pageRect(bounds?: { width: number; height: number }) {
+  const { width, height } = bounds ?? win.getContentBounds()
   const inset = pageInset()
   const x = edgeX ?? (sidebarVisible ? settings.sidebarWidth : inset)
   return { x, y: inset, width: Math.max(0, width - x - inset), height: Math.max(0, height - inset * 2) }
 }
 
 function layout(): void {
-  const { width, height } = win.getContentBounds()
+  const bounds = win.getContentBounds()
+  const { width, height } = bounds
   // While peeking, the sidebar floats above the page but must not cover it.
   // Room beside the card for its shadow.
   sidebar.setBounds(peekRaised ? { x: 0, y: 0, width: PEEK_W + PEEK_MARGIN + 32, height } : { x: 0, y: 0, width, height })
-  palette?.setBounds({ x: 0, y: 0, width, height })
-  settingsView?.setBounds({ x: 0, y: 0, width, height })
-  const r = pageRect()
+  if (paletteOpen) palette?.setBounds({ x: 0, y: 0, width, height })
+  if (settingsOpen) settingsView?.setBounds({ x: 0, y: 0, width, height })
+  const r = pageRect(bounds)
   if (linkPeekShellAttached) {
     linkPeekShell?.setBounds(r)
     if (linkPeekPage && linkPeekPhase === 'open') linkPeekPage.setBounds(linkPeekPageBounds())
     syncLinkPeek()
   }
-  findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
-  if (loadBarView) {
+  if (findOpen) findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
+  if (loadBarOpen && loadBarView) {
     const pad = settings.pageCard ? 10 : 0
     loadBarView.setBounds({ x: r.x + pad, y: r.y, width: Math.max(0, r.width - pad * 2), height: 3 })
   }
   const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
   view?.setBounds(r)
-  downloadsView?.setBounds(r)
+  if (downloadsOpen) downloadsView?.setBounds(r)
 }
 
 function syncLoadBar(): void {
-  if (!loadBarView || loadBarView.webContents.isDestroyed()) return
   const activeLoading =
     !!settings?.loadingLine && (activePinId ? pinLoading.has(activePinId) : !!attached && loading.has(attached))
   if (loadBarHideTimer) {
     clearTimeout(loadBarHideTimer)
     loadBarHideTimer = null
   }
+  if (!activeLoading && !loadBarOpen) return
+  const view = activeLoading ? ensureLoadBarView() : loadBarView
+  if (!view || view.webContents.isDestroyed()) return
   const hue = engine?.activeSpace.hue ?? 110
   const vivid = engine?.activeSpace.vivid ?? 1
   if (activeLoading) {
     if (!loadBarOpen) {
       loadBarOpen = true
-      win.contentView.addChildView(loadBarView)
+      win.contentView.addChildView(view)
       layout()
     }
-    loadBarView.webContents.send('command', {
+    sendOverlay(view, {
       type: 'load-line',
       progress: progress.get(attached!) ?? 0.12,
       hue,
       vivid,
       colorway: settings.colorway
-    } satisfies UiCommand)
+    })
   } else if (loadBarOpen) {
-    loadBarView.webContents.send('command', { type: 'load-line', progress: null, hue, vivid, colorway: settings.colorway } satisfies UiCommand)
+    sendOverlay(view, { type: 'load-line', progress: null, hue, vivid, colorway: settings.colorway })
     loadBarHideTimer = setTimeout(() => {
       loadBarHideTimer = null
       if (!loadBarOpen) return
       loadBarOpen = false
-      win.contentView.removeChildView(loadBarView)
+      if (loadBarView) win.contentView.removeChildView(loadBarView)
     }, 320)
   }
 }
@@ -463,14 +492,113 @@ function syncAllDark(): void {
   for (const view of pinViews.values()) syncPageDark(view.webContents)
 }
 
-/** Overlay views (palette, find, settings) share one transparent setup. */
-function overlayView(hash: string): WebContentsView {
+const overlayLoaded = new WeakSet<WebContents>()
+const overlayPending = new WeakMap<WebContents, UiCommand[]>()
+
+function sendOverlay(view: WebContentsView | null, cmd: UiCommand): void {
+  if (!view || view.webContents.isDestroyed()) return
+  const wc = view.webContents
+  if (overlayLoaded.has(wc)) {
+    wc.send('command', cmd)
+    return
+  }
+  let q = overlayPending.get(wc)
+  if (!q) {
+    q = []
+    overlayPending.set(wc, q)
+  }
+  q.push(cmd)
+}
+
+/** Overlay views (palette, find, settings, etc.) share one transparent setup and load lazily. */
+function overlayView(hash: string, onReload?: () => void): WebContentsView {
   const v = new WebContentsView({
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
   })
   v.setBackgroundColor('#00000000')
+  let loadedOnce = false
+  v.webContents.on('did-finish-load', () => {
+    overlayLoaded.add(v.webContents)
+    if (!loadedOnce) {
+      loadedOnce = true
+      const q = overlayPending.get(v.webContents)
+      if (q) {
+        overlayPending.delete(v.webContents)
+        for (const cmd of q) if (!v.webContents.isDestroyed()) v.webContents.send('command', cmd)
+      }
+    } else {
+      onReload?.()
+    }
+  })
   loadUi(v, hash)
   return v
+}
+
+function ensurePalette(): WebContentsView {
+  if (!palette || palette.webContents.isDestroyed()) {
+    palette = overlayView('palette', () => {
+      if (paletteOpen) closePalette()
+    })
+    palette.webContents.on('blur', closePalette)
+  }
+  return palette
+}
+
+function ensureFindBar(): WebContentsView {
+  if (!findBar || findBar.webContents.isDestroyed()) {
+    findBar = overlayView('find', () => {
+      if (findOpen) closeFind()
+    })
+  }
+  return findBar
+}
+
+function ensureSettingsView(): WebContentsView {
+  if (!settingsView || settingsView.webContents.isDestroyed()) {
+    settingsView = overlayView('settings', () => {
+      if (settingsOpen) sendOverlay(settingsView, { type: 'settings-open' })
+    })
+    settingsView.webContents.on('blur', () => setRecordingShortcut(false))
+  }
+  return settingsView
+}
+
+function ensureDownloadsView(): WebContentsView {
+  if (!downloadsView || downloadsView.webContents.isDestroyed()) {
+    downloadsView = overlayView('downloads')
+    downloadsView.setBorderRadius(pageRadius())
+  }
+  return downloadsView
+}
+
+function ensureLinkPeekShell(): WebContentsView {
+  if (!linkPeekShell || linkPeekShell.webContents.isDestroyed()) {
+    linkPeekShell = overlayView('peek', () => {
+      if (linkPeekShellAttached) syncLinkPeek()
+    })
+    linkPeekShell.setBorderRadius(pageRadius())
+  }
+  return linkPeekShell
+}
+
+function ensureTipView(): WebContentsView {
+  if (!tipView || tipView.webContents.isDestroyed()) tipView = overlayView('tip')
+  return tipView
+}
+
+function ensureSwipeView(): WebContentsView {
+  if (!swipeView || swipeView.webContents.isDestroyed()) swipeView = overlayView('swipe')
+  return swipeView
+}
+
+function ensureLinkHintView(): WebContentsView {
+  if (!linkHintView || linkHintView.webContents.isDestroyed()) linkHintView = overlayView('link-hint')
+  return linkHintView
+}
+
+function ensureLoadBarView(): WebContentsView {
+  if (!loadBarView || loadBarView.webContents.isDestroyed()) loadBarView = overlayView('load-bar')
+  return loadBarView
 }
 
 /** Isolated spaces get their own cookies and storage. */
@@ -523,7 +651,6 @@ function createPage(nodeId: string): WebContentsView {
   view.setBackgroundColor('#ffffff')
   const wc = view.webContents
   privacy.attachWebContents(wc)
-  wc.on('input-event', (_e, ev) => swipeInput(wc, ev.type))
   wc.on('before-input-event', (e, i) => {
     if (i.key === 'Meta') setCmdHeld(i.type !== 'keyUp')
     if (i.key === 'Shift') setShiftHeld(i.type !== 'keyUp')
@@ -559,10 +686,10 @@ function createPage(nodeId: string): WebContentsView {
   wc.on('did-frame-finish-load', (_e, isMainFrame) => isMainFrame && bumpProgress(meta.nodeId, 0.9))
   wc.on('found-in-page', (_e, r) => {
     if (findOpen && attached === meta.nodeId)
-      findBar.webContents.send('command', {
+      sendOverlay(findBar, {
         type: 'find-result',
         result: { active: r.activeMatchOrdinal, total: r.matches }
-      } satisfies UiCommand)
+      })
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
     // #hash and SPA route changes stay in the same node.
@@ -651,18 +778,42 @@ function createPage(nodeId: string): WebContentsView {
 /**
  * A page opened in the background isn't loaded, so fetch just its head for
  * a real title and icon. Skipped if the page loads (and names itself) first.
+ * Concurrency-limited so startup doesn't burst dozens of parallel fetches.
  */
+const MAX_PEEK_CONCURRENCY = 4
+const peekQueue: string[] = []
+const peekQueued = new Set<string>()
+let peekRunning = 0
+
+function pumpPeekQueue(): void {
+  while (peekRunning < MAX_PEEK_CONCURRENCY && peekQueue.length > 0) {
+    const nodeId = peekQueue.shift()!
+    peekQueued.delete(nodeId)
+    const node = engine.node(nodeId)
+    if (!node || node.title || pages.has(nodeId)) continue
+    const url = node.url
+    const partition = partitionFor(nodeId)
+    peekRunning++
+    void peekPage(partition ? session.fromPartition(partition) : session.defaultSession, url)
+      .then((head) => {
+        const n = engine.node(nodeId)
+        if (!head?.title || !n || n.title || n.url !== url || pages.has(nodeId)) return
+        engine.updateNode(nodeId, { title: head.title, favicon: n.favicon ?? head.icon })
+        changed()
+      })
+      .finally(() => {
+        peekRunning--
+        pumpPeekQueue()
+      })
+  }
+}
+
 function peekTitle(nodeId: string): void {
   const node = engine.node(nodeId)
-  if (!node || node.title) return
-  const url = node.url
-  const partition = partitionFor(nodeId)
-  void peekPage(partition ? session.fromPartition(partition) : session.defaultSession, url).then((head) => {
-    const n = engine.node(nodeId)
-    if (!head?.title || !n || n.title || n.url !== url || pages.has(nodeId)) return
-    engine.updateNode(nodeId, { title: head.title, favicon: n.favicon ?? head.icon })
-    changed()
-  })
+  if (!node || node.title || pages.has(nodeId) || peekQueued.has(nodeId)) return
+  peekQueued.add(nodeId)
+  peekQueue.push(nodeId)
+  pumpPeekQueue()
 }
 
 /** Every committed main-frame navigation decides where the trail goes. */
@@ -919,10 +1070,10 @@ function ensurePinView(pinId: string): WebContentsView | null {
   wc.on('did-finish-load', () => syncPageDark(wc))
   wc.on('found-in-page', (_e, r) => {
     if (findOpen && activePinId === pinId) {
-      findBar.webContents.send('command', {
+      sendOverlay(findBar, {
         type: 'find-result',
         result: { active: r.activeMatchOrdinal, total: r.matches }
-      } satisfies UiCommand)
+      })
     }
   })
   wc.setWindowOpenHandler(({ url, disposition }) => {
@@ -961,6 +1112,7 @@ function showPin(pinId: string): void {
     win.contentView.addChildView(view)
     activePinId = pinId
     extensions.selectTab(view.webContents)
+    evictWarm()
   }
   layout()
   syncLoadBar()
@@ -989,7 +1141,7 @@ function evictWarm(): void {
   let kept = 0
   for (const id of [...lru]) {
     if (id === attached) continue
-    if (settings.keepAudibleLoaded && (audible.has(id) || media.isActive('node', id))) continue
+    if (settings.keepAudibleLoaded && (audible.has(id) || media.isPlaying('node', id))) continue
     kept++
     if (kept > settings.warmPages) destroyView(id)
   }
@@ -1118,10 +1270,11 @@ function openPalette(): void {
   closeLinkPeek(false, true)
   if (paletteOpen) return
   paletteOpen = true
-  win.contentView.addChildView(palette) // re-adding puts it on top
+  const view = ensurePalette()
+  win.contentView.addChildView(view) // re-adding puts it on top
   layout()
-  palette.webContents.focus()
-  palette.webContents.send('command', { type: 'palette-open' } satisfies UiCommand)
+  view.webContents.focus()
+  sendOverlay(view, { type: 'palette-open', ...activeTint() })
 }
 
 function focusPage(): void {
@@ -1133,7 +1286,7 @@ function focusPage(): void {
 function closePalette(): void {
   if (!paletteOpen) return
   paletteOpen = false
-  win.contentView.removeChildView(palette)
+  if (palette) win.contentView.removeChildView(palette)
   focusPage()
 }
 
@@ -1143,21 +1296,21 @@ let lastFind = ''
 
 function openFind(): void {
   if (!activeWebContents()) return
+  const view = ensureFindBar()
   if (!findOpen) {
     findOpen = true
-    win.contentView.addChildView(findBar)
+    win.contentView.addChildView(view)
     layout()
   }
-  findBar.webContents.focus()
-  findBar.webContents.send('command', { type: 'find-open', text: lastFind } satisfies UiCommand)
+  view.webContents.focus()
+  sendOverlay(view, { type: 'find-open', text: lastFind })
 }
 
 function closeFind(): void {
   if (!findOpen) return
   findOpen = false
-  win.contentView.removeChildView(findBar)
-  const page = attached ? pages.get(attached) : undefined
-  page?.webContents.stopFindInPage('clearSelection')
+  if (findBar) win.contentView.removeChildView(findBar)
+  activeWebContents()?.stopFindInPage('clearSelection')
   focusPage()
 }
 
@@ -1246,13 +1399,14 @@ function setRecordingShortcut(on: boolean): void {
 
 function openSettings(section?: SettingsSection): void {
   closeLinkPeek(false, true)
+  const view = ensureSettingsView()
   if (!settingsOpen) {
     settingsOpen = true
-    win.contentView.addChildView(settingsView)
+    win.contentView.addChildView(view)
     layout()
   }
-  settingsView.webContents.focus()
-  settingsView.webContents.send('command', { type: 'settings-open', section } satisfies UiCommand)
+  view.webContents.focus()
+  sendOverlay(view, { type: 'settings-open', section })
 }
 
 function closeSettings(): void {
@@ -1260,7 +1414,7 @@ function closeSettings(): void {
   passwords?.lock()
   if (!settingsOpen) return
   settingsOpen = false
-  win.contentView.removeChildView(settingsView)
+  if (settingsView) win.contentView.removeChildView(settingsView)
   focusPage()
 }
 
@@ -1269,20 +1423,22 @@ function closeSettings(): void {
 function openDownloads(): void {
   closeSettings()
   closeLinkPeek(false, true)
+  void downloads.refreshMissing()
+  const view = ensureDownloadsView()
   if (!downloadsOpen) {
     downloadsOpen = true
-    win.contentView.addChildView(downloadsView)
+    win.contentView.addChildView(view)
     layout()
     changed()
   }
-  downloadsView.webContents.focus()
-  downloadsView.webContents.send('command', { type: 'downloads-open' } satisfies UiCommand)
+  view.webContents.focus()
+  sendOverlay(view, { type: 'downloads-open' })
 }
 
 function closeDownloads(refocus = true): void {
   if (!downloadsOpen) return
   downloadsOpen = false
-  win.contentView.removeChildView(downloadsView)
+  if (downloadsView) win.contentView.removeChildView(downloadsView)
   changed()
   if (refocus) focusPage()
 }
@@ -1338,7 +1494,7 @@ function linkPeekState(): LinkPeekState {
 
 function syncLinkPeek(): void {
   if (!linkPeekShell || linkPeekShell.webContents.isDestroyed()) return
-  linkPeekShell.webContents.send('command', { type: 'link-peek', state: linkPeekState() } satisfies UiCommand)
+  sendOverlay(linkPeekShell, { type: 'link-peek', state: linkPeekState() })
 }
 
 function syncActiveExtensionTab(): void {
@@ -1369,7 +1525,7 @@ function detachPeekShell(): void {
   linkPeekShellAttached = false
   linkPeekSnapshot = null
   syncLinkPeek()
-  win.contentView.removeChildView(linkPeekShell)
+  if (linkPeekShell) win.contentView.removeChildView(linkPeekShell)
 }
 
 function openLinkPeek(url: string, fromNodeId?: string): void {
@@ -1483,10 +1639,11 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
 
   linkPeekPage = view
   const r = pageRect()
-  linkPeekShell.setBorderRadius(pageRadius())
-  linkPeekShell.setBounds(r)
+  const shellView = ensureLinkPeekShell()
+  shellView.setBorderRadius(pageRadius())
+  shellView.setBounds(r)
   linkPeekShellAttached = true
-  win.contentView.addChildView(linkPeekShell)
+  win.contentView.addChildView(shellView)
   syncLinkPeek()
   void wc.loadURL(url)
 
@@ -1609,9 +1766,10 @@ async function expandLinkPeek(asNewTrail = false): Promise<void> {
   linkPeekShellAttached = wasAttached || true
   linkPeekSnapshot = shot
   linkPeekPhase = 'expanding'
-  linkPeekShell.setBorderRadius(pageRadius())
-  linkPeekShell.setBounds(pageRect())
-  win.contentView.addChildView(linkPeekShell)
+  const shellView = ensureLinkPeekShell()
+  shellView.setBorderRadius(pageRadius())
+  shellView.setBounds(pageRect())
+  win.contentView.addChildView(shellView)
   syncLinkPeek()
   linkPeekTimer = setTimeout(() => {
     if (seq !== linkPeekSeq) return
@@ -1704,6 +1862,7 @@ const tabHost = {
     if (active) showNode(node.id)
     else {
       ensureView(node.id)
+      evictWarm()
       changed()
     }
     return pages.get(node.id)?.webContents ?? null
@@ -1799,7 +1958,7 @@ const actions = {
     lastFind = text
     if (!text) {
       wc.stopFindInPage('clearSelection')
-      findBar.webContents.send('command', { type: 'find-result', result: { active: 0, total: 0 } } satisfies UiCommand)
+      sendOverlay(findBar, { type: 'find-result', result: { active: 0, total: 0 } })
       return
     }
     wc.findInPage(text, { forward: opts.forward, findNext: opts.newSearch })
@@ -1992,6 +2151,28 @@ const actions = {
     void shell.openPath(app.getPath('userData'))
   },
   listExtensions: () => extensions.list(),
+  async loadUnpackedExtension() {
+    const res = await extensions.pickAndLoadUnpacked()
+    if (res.loadedName) {
+      command({ type: 'toast', label: `${res.reloaded ? 'Reloaded' : 'Loaded'} “${res.loadedName}”` }, false)
+    }
+    return res
+  },
+  async reloadExtension(id: string) {
+    const res = await extensions.reloadUnpacked(id)
+    if (res.loadedName) {
+      command({ type: 'toast', label: `Reloaded “${res.loadedName}”` }, false)
+    }
+    return res
+  },
+  revealExtension(id: string) {
+    const dir = extensions.getUnpackedPath(id)
+    if (!dir || !existsSync(dir)) {
+      command({ type: 'toast', label: 'Extension folder not found on disk' }, false)
+      return
+    }
+    void shell.openPath(dir)
+  },
   async removeExtension(id: string) {
     await extensions.remove(id)
     return extensions.list()
@@ -3129,7 +3310,9 @@ ipcMain.on('cooper:resize', (e, x: number) => {
   if (e.sender !== sidebar.webContents || typeof x !== 'number' || !sidebarVisible) return
   edgeTween?.cancel()
   edgeTween = null
-  edgeX = Math.max(pageInset(), Math.round(x))
+  const next = Math.max(pageInset(), Math.round(x))
+  if (next === edgeX) return
+  edgeX = next
   layout()
 })
 
@@ -3138,22 +3321,25 @@ let tipOpen = false
 ipcMain.on('cooper:tip', (e, y: number | null) => {
   if (e.sender !== sidebar.webContents) return
   if (typeof y !== 'number' || !sidebarVisible) {
-    if (tipOpen) win.contentView.removeChildView(tipView)
+    if (tipOpen && tipView) win.contentView.removeChildView(tipView)
     tipOpen = false
     return
   }
-  tipView.setBounds({ x: pageRect().x + 6, y: Math.round(y) - 24, width: 200, height: 48 })
+  const view = ensureTipView()
+  view.setBounds({ x: pageRect().x + 6, y: Math.round(y) - 24, width: 200, height: 48 })
   if (tipOpen) return
   tipOpen = true
-  win.contentView.addChildView(tipView)
-  tipView.webContents.send('command', { type: 'tip-show' } satisfies UiCommand)
+  win.contentView.addChildView(view)
+  sendOverlay(view, { type: 'tip-show', ...activeTint() })
 })
 
 ipcMain.on('cooper:scroll', (e, y: number) => {
   const meta = metaOf.get(e.sender)
   if (!meta || typeof y !== 'number') return
+  const node = engine.node(meta.nodeId)
+  if (!node || Math.abs((node.scrollY ?? 0) - y) < 8) return
   engine.updateNode(meta.nodeId, { scrollY: y })
-  scheduleSave()
+  scheduleSave(1500)
 })
 
 // ⌘ / ⇧ held anywhere in the window: the sidebar marks where a modified link click will land.
@@ -3190,23 +3376,29 @@ function syncLinkHint(): void {
     if (linkHintFollow) {
       clearInterval(linkHintFollow)
       linkHintFollow = null
-      win.contentView.removeChildView(linkHintView)
+      if (linkHintView) win.contentView.removeChildView(linkHintView)
     }
     return
   }
+  const view = ensureLinkHintView()
+  let lastHintX = NaN
+  let lastHintY = NaN
   const place = () => {
     const c = win.getContentBounds()
     const p = screen.getCursorScreenPoint()
-    const x = Math.min(p.x - c.x + LINK_HINT.dx, c.width - LINK_HINT.width - 4)
-    const y = Math.min(p.y - c.y + LINK_HINT.dy, c.height - LINK_HINT.height - 4)
-    linkHintView.setBounds({ x: Math.round(x), y: Math.round(y), width: LINK_HINT.width, height: LINK_HINT.height })
+    const x = Math.round(Math.min(p.x - c.x + LINK_HINT.dx, c.width - LINK_HINT.width - 4))
+    const y = Math.round(Math.min(p.y - c.y + LINK_HINT.dy, c.height - LINK_HINT.height - 4))
+    if (x === lastHintX && y === lastHintY) return
+    lastHintX = x
+    lastHintY = y
+    view.setBounds({ x, y, width: LINK_HINT.width, height: LINK_HINT.height })
   }
   if (!linkHintFollow) {
     place()
     linkHintFollow = setInterval(place, 16)
-    win.contentView.addChildView(linkHintView)
+    win.contentView.addChildView(view)
   }
-  linkHintView.webContents.send('command', { type: 'tip-show', kind } satisfies UiCommand)
+  sendOverlay(view, { type: 'tip-show', kind, ...activeTint() })
 }
 
 // ── swipe back/forward ──
@@ -3221,6 +3413,8 @@ const SWIPE_GO = 160 // travel (px of wheel delta) that commits
 const SWIPE_VIEW = { width: 72, height: 72 }
 let swipe: {
   nodeId: string
+  wc: WebContents
+  onInput: (_e: Electron.Event, ev: Electron.InputEvent) => void
   dx: number
   side: 'back' | 'forward' | null
   recent: number[]
@@ -3238,36 +3432,40 @@ function canSwipe(dir: 'back' | 'forward'): boolean {
 }
 
 function swipeSend(c: Extract<UiCommand, { type: 'swipe' }>): void {
-  swipeView.webContents.send('command', c satisfies UiCommand)
-}
-
-/** Raw input, seen before any page gets it: where gestures begin and end. */
-function swipeInput(from: WebContents, type: string): void {
-  if (type === 'mouseWheel') {
-    const now = Date.now()
-    // A pause between wheel events means a new gesture.
-    if (now - lastWheelAt > 120) swipeSpent = false
-    lastWheelAt = now
-  } else if (type === 'gestureScrollEnd' && swipe && from === pages.get(swipe.nodeId)?.webContents) finishSwipe()
+  sendOverlay(swipeView, c)
 }
 
 function placeSwipeView(dir: 'back' | 'forward'): void {
+  const view = ensureSwipeView()
   const r = pageRect()
   const x = dir === 'back' ? r.x : r.x + r.width - SWIPE_VIEW.width
-  swipeView.setBounds({ x, y: Math.round(r.y + (r.height - SWIPE_VIEW.height) / 2), ...SWIPE_VIEW })
+  view.setBounds({ x, y: Math.round(r.y + (r.height - SWIPE_VIEW.height) / 2), ...SWIPE_VIEW })
   if (swipeViewClose) clearTimeout(swipeViewClose)
   swipeViewClose = null
   if (swipeViewOpen) return
   swipeViewOpen = true
-  win.contentView.addChildView(swipeView)
+  win.contentView.addChildView(view)
 }
 
 function swipeMoved(d: number): void {
-  if (!settings.swipeNavigation || swipeSpent || !attached || !d) return
+  if (!settings.swipeNavigation || !attached || !d) return
+  const now = Date.now()
+  // A pause between horizontal wheel events means a new gesture.
+  if (swipeSpent && now - lastWheelAt > 140) swipeSpent = false
+  lastWheelAt = now
+  if (swipeSpent) return
   if (!swipe) {
     // Fingers moving right scroll content right (d < 0): back.
     if (!canSwipe(d < 0 ? 'back' : 'forward')) return
-    swipe = { nodeId: attached, dx: 0, side: null, recent: [], fallback: null }
+    const wc = pages.get(attached)?.webContents
+    if (!wc || wc.isDestroyed()) return
+    // Attach `input-event` only for the duration of an active swipe so normal
+    // mousemove/typing never crosses C++→JS into the main process.
+    const onInput = (_e: Electron.Event, ev: Electron.InputEvent) => {
+      if (ev.type === 'gestureScrollEnd') finishSwipe()
+    }
+    wc.on('input-event', onInput)
+    swipe = { nodeId: attached, wc, onInput, dx: 0, side: null, recent: [], fallback: null }
   }
   swipe.dx += d
   const dir = swipe.dx < 0 ? 'back' : 'forward'
@@ -3276,7 +3474,7 @@ function swipeMoved(d: number): void {
     swipe.side = dir
     placeSwipeView(dir)
   }
-  swipeSend({ type: 'swipe', phase: 'move', dir, progress: able ? Math.abs(swipe.dx) / SWIPE_GO : 0 })
+  swipeSend({ type: 'swipe', phase: 'move', dir, progress: able ? Math.abs(swipe.dx) / SWIPE_GO : 0, ...activeTint() })
   // Nothing more for a while (fingers resting, or an end that never came): settle it.
   if (swipe.fallback) clearTimeout(swipe.fallback)
   swipe.fallback = setTimeout(finishSwipe, 600)
@@ -3298,8 +3496,10 @@ function finishSwipe(projected?: number): void {
   const s = swipe
   swipe = null
   if (!s) return
+  if (!s.wc.isDestroyed()) s.wc.off('input-event', s.onInput)
   if (s.fallback) clearTimeout(s.fallback)
   swipeSpent = true
+  lastWheelAt = Date.now()
   const dir = s.dx < 0 ? 'back' : 'forward'
   const reach = projected !== undefined && Math.sign(projected) === Math.sign(s.dx) ? projected : s.dx
   const go = Math.abs(reach) >= SWIPE_GO && canSwipe(dir)
@@ -3312,7 +3512,7 @@ function finishSwipe(projected?: number): void {
   if (swipeViewClose) clearTimeout(swipeViewClose)
   swipeViewClose = setTimeout(() => {
     swipeViewClose = null
-    if (swipeViewOpen) win.contentView.removeChildView(swipeView)
+    if (swipeViewOpen && swipeView) win.contentView.removeChildView(swipeView)
     swipeViewOpen = false
   }, 260)
 }
@@ -3645,17 +3845,18 @@ app.whenReady().then(() => {
     customFiltersEnabled: settings.adBlockCustomFiltersEnabled,
     customFilters: settings.adBlockCustomFilters
   })
-  extensions = new Extensions(tabHost, join(app.getPath('userData'), 'Extensions'), session.defaultSession)
-  // Extensions should be loaded before pages, so their content scripts run.
+  extensions = new Extensions(tabHost, join(app.getPath('userData'), 'Extensions'), session.defaultSession, {
+    load: () => store.loadUnpackedExtensions(),
+    save: (paths) => store.saveUnpackedExtensions(paths)
+  })
+  // Extensions should be loaded before the first page, so their content scripts run.
+  // Only await the active space's session at startup; inactive isolated spaces initialize
+  // lazily when first opened (via partitionFor/partitionForSpace).
+  const activeSpace = engine.activeSpace
   const extensionsReady = extensions
     .init()
-    // Isolated spaces too, so their extension buttons work before a page loads.
     .then(() =>
-      Promise.all(
-        [...engine.spaces.values()]
-          .filter((sp) => sp.isolated)
-          .map((sp) => extensions.ensure(session.fromPartition(`persist:space-${sp.id}`)))
-      )
+      activeSpace.isolated ? extensions.ensure(session.fromPartition(`persist:space-${activeSpace.id}`)) : undefined
     )
     .catch((err) => console.error('[extensions]', err))
 
@@ -3686,36 +3887,15 @@ app.whenReady().then(() => {
   })
   win.contentView.addChildView(sidebar)
 
-  loadUi(sidebar)
+  // Wait for extensions.init() before loading the sidebar on session.defaultSession:
+  // loading Chrome extensions concurrently resets Chromium's URLLoaderFactory on active
+  // renderers in that session, which can abort in-flight ES module fetches at startup.
+  void extensionsReady.finally(() => {
+    if (!sidebar.webContents.isDestroyed()) loadUi(sidebar)
+  })
 
-  // Overlays load up front so they open instantly; attached only while open.
-  // If an overlay reloads in dev (Vite full-reload), keep main's open state in sync so a
-  // transparent view never stays stacked over the window eating clicks.
-  palette = overlayView('palette')
-  palette.webContents.on('blur', closePalette)
-  palette.webContents.on('did-finish-load', () => {
-    if (paletteOpen) closePalette()
-  })
-  findBar = overlayView('find')
-  findBar.webContents.on('did-finish-load', () => {
-    if (findOpen) closeFind()
-  })
-  settingsView = overlayView('settings')
-  settingsView.webContents.on('blur', () => setRecordingShortcut(false))
-  settingsView.webContents.on('did-finish-load', () => {
-    if (settingsOpen) settingsView.webContents.send('command', { type: 'settings-open' } satisfies UiCommand)
-  })
-  downloadsView = overlayView('downloads')
-  downloadsView.setBorderRadius(pageRadius())
-  linkPeekShell = overlayView('peek')
-  linkPeekShell.setBorderRadius(pageRadius())
-  linkPeekShell.webContents.on('did-finish-load', () => {
-    if (linkPeekShellAttached) syncLinkPeek()
-  })
-  tipView = overlayView('tip')
-  swipeView = overlayView('swipe')
-  linkHintView = overlayView('link-hint')
-  loadBarView = overlayView('load-bar')
+  // Overlays are created lazily on first use so cold startup only boots the sidebar
+  // and active tab (cutting ~9 idle Chromium views from startup CPU & RAM).
   nativeTheme.on('updated', syncAllDark)
 
   win.on('resize', layout)
@@ -3732,10 +3912,20 @@ app.whenReady().then(() => {
     await extensionsReady
     if (settings.startupMode === 'new-trail') newTrail()
     else showCurrent()
-    // Rows opened in the background before titles were peeked: name them now.
+    // Rows opened in the background before titles were peeked: name them now (active space first).
+    const activeSid = engine.activeSpaceId
+    for (const t of engine.trailsInSpace(activeSid ?? '')) {
+      for (const n of engine.trailNodes(t.id)) if (!n.title) peekTitle(n.id)
+    }
     for (const n of engine.nodes.values()) if (!n.title) peekTitle(n.id)
     for (const url of pendingUrls.splice(0)) openExternal(url)
     if (!engine.currentTrail) newTrail()
+    // Refresh completed download existence asynchronously in the background.
+    void downloads.refreshMissing()
+    // Pre-warm only ⌘K palette after the initial tab starts so it stays instant.
+    setTimeout(() => {
+      if (win && !win.isDestroyed()) ensurePalette()
+    }, 800)
   })
 })
 

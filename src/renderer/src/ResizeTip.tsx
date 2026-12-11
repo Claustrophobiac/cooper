@@ -10,10 +10,14 @@ function useShow(ref: React.RefObject<HTMLDivElement | null>, origin: string): v
     () =>
       api.onCommand((c) => {
         if (c.type !== 'tip-show') return
-        void api.ready().then((s) => {
-          const sp = s.spaces.find((x) => x.id === s.activeSpaceId)
-          if (sp) paintRoot(sp.hue, s.prefs.colorway, sp.vivid)
-        })
+        if (c.hue !== undefined) {
+          paintRoot(c.hue, c.colorway, c.vivid)
+        } else {
+          void api.ready().then((s) => {
+            const sp = s.spaces.find((x) => x.id === s.activeSpaceId)
+            if (sp) paintRoot(sp.hue, s.prefs.colorway, sp.vivid)
+          })
+        }
         if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
         ref.current?.animate(
           [

@@ -1,90 +1,93 @@
+import { oklchToSrgb } from './tint'
+
 /**
  * A space's symbol: a small lit sphere in the space's hue.
  *
- * A fragment shader draws each sphere once, at 96px, into a shared WebGL
- * canvas; the result is cached as an image, so rows only ever show an <img>.
+ * Rendered once per hue into a shared 96px 2D canvas ImageData (no WebGL context
+ * overhead or GPU readback) and cached as a data URL so rows only show an <img>.
  */
 
 const SIZE = 96
-
-const VERT = `attribute vec2 pos; varying vec2 v;
-void main() { v = pos * 0.5 + 0.5; gl_Position = vec4(pos, 0.0, 1.0); }`
-
-const FRAG = `
-precision highp float;
-varying vec2 v;
-uniform vec3 base, deep, light;
-uniform float seed;
-void main() {
-  vec2 p = v * 2.0 - 1.0;
-  float r = length(p);
-  float a = smoothstep(1.0, 0.95, r);
-  if (a <= 0.0) { gl_FragColor = vec4(0.0); return; }
-  vec3 n = vec3(p, sqrt(max(0.0, 1.0 - r * r)));
-  vec3 L = normalize(vec3(-0.55, 0.65, 0.75));
-  // A slow marble swirl, different for every hue.
-  float s = sin(3.1 * p.x + 2.3 * p.y + seed) * cos(2.7 * p.y - 1.9 * p.x + seed * 1.37);
-  vec3 body = mix(base, light, 0.5 + 0.35 * s);
-  float diff = clamp(dot(n, L), 0.0, 1.0);
-  vec3 col = mix(deep, body, 0.3 + 0.7 * diff);
-  float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 28.0);
-  col += spec * 0.6;
-  col += light * pow(1.0 - n.z, 3.0) * 0.35; // rim light
-  gl_FragColor = vec4(col * a, a);
-}`
-
-/** CSS color → RGB in 0–1, resolved by a 2D canvas. */
-function rgb(css: string): [number, number, number] {
-  const c = document.createElement('canvas').getContext('2d')!
-  c.fillStyle = css
-  c.fillRect(0, 0, 1, 1)
-  const [r, g, b] = c.getImageData(0, 0, 1, 1).data
-  return [r / 255, g / 255, b / 255]
-}
-
 const cache = new Map<number, string>()
-let gl: WebGLRenderingContext | null = null
-let prog: WebGLProgram | null = null
+let canvas: HTMLCanvasElement | null = null
+let ctx2d: CanvasRenderingContext2D | null = null
+let imgData: ImageData | null = null
 
-function setup(): boolean {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = SIZE
-  gl = canvas.getContext('webgl', { premultipliedAlpha: true, preserveDrawingBuffer: true })
-  if (!gl) return false
-  const shader = (type: number, src: string): WebGLShader => {
-    const s = gl!.createShader(type)!
-    gl!.shaderSource(s, src)
-    gl!.compileShader(s)
-    return s
-  }
-  prog = gl.createProgram()!
-  gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT))
-  gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG))
-  gl.linkProgram(prog)
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false
-  gl.useProgram(prog)
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-  const loc = gl.getAttribLocation(prog, 'pos')
-  gl.enableVertexAttribArray(loc)
-  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
-  return true
+// Normalized top-left light vector matching normalize(vec3(-0.55, 0.65, 0.75)).
+const L_LEN = Math.hypot(-0.55, 0.65, 0.75)
+const LX = -0.55 / L_LEN
+const LY = 0.65 / L_LEN
+const LZ = 0.75 / L_LEN
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)))
+  return t * t * (3 - 2 * t)
 }
 
-/** The orb for a hue as an image URL, or null when WebGL isn't available. */
+/** The orb for a hue as an image URL, or null when 2D canvas isn't available. */
 function orb(hue: number): string | null {
   const hit = cache.get(hue)
   if (hit) return hit
-  if (!gl && !setup()) return null
-  const u = (name: string): WebGLUniformLocation | null => gl!.getUniformLocation(prog!, name)
-  gl!.uniform3fv(u('base'), rgb(`oklch(0.68 0.15 ${hue})`))
-  gl!.uniform3fv(u('deep'), rgb(`oklch(0.38 0.12 ${hue + 25})`))
-  gl!.uniform3fv(u('light'), rgb(`oklch(0.88 0.1 ${hue - 30})`))
-  gl!.uniform1f(u('seed'), hue * 0.37)
-  gl!.clearColor(0, 0, 0, 0)
-  gl!.clear(gl!.COLOR_BUFFER_BIT)
-  gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4)
-  const url = (gl!.canvas as HTMLCanvasElement).toDataURL()
+  if (!ctx2d) {
+    canvas = document.createElement('canvas')
+    canvas.width = canvas.height = SIZE
+    ctx2d = canvas.getContext('2d')
+    if (!ctx2d) return null
+    imgData = ctx2d.createImageData(SIZE, SIZE)
+  }
+  const data = imgData!.data
+  const base = oklchToSrgb(0.68, 0.15, hue)
+  const deep = oklchToSrgb(0.38, 0.12, hue + 25)
+  const light = oklchToSrgb(0.88, 0.1, hue - 30)
+  const seed = hue * 0.37
+  const seed2 = seed * 1.37
+
+  let ptr = 0
+  for (let iy = 0; iy < SIZE; iy++) {
+    // Flip Y so +1 is at the top (matching WebGL clip space).
+    const py = 1 - ((iy + 0.5) / SIZE) * 2
+    for (let ix = 0; ix < SIZE; ix++) {
+      const px = ((ix + 0.5) / SIZE) * 2 - 1
+      const r = Math.hypot(px, py)
+      const a = smoothstep(1.0, 0.95, r)
+      if (a <= 0) {
+        data[ptr] = 0
+        data[ptr + 1] = 0
+        data[ptr + 2] = 0
+        data[ptr + 3] = 0
+        ptr += 4
+        continue
+      }
+      const nz = Math.sqrt(Math.max(0, 1 - r * r))
+      // A slow marble swirl, different for every hue.
+      const s = Math.sin(3.1 * px + 2.3 * py + seed) * Math.cos(2.7 * py - 1.9 * px + seed2)
+      const mixBody = 0.5 + 0.35 * s
+      const br = base[0] + (light[0] - base[0]) * mixBody
+      const bg = base[1] + (light[1] - base[1]) * mixBody
+      const bb = base[2] + (light[2] - base[2]) * mixBody
+
+      const dotNL = px * LX + py * LY + nz * LZ
+      const diff = dotNL < 0 ? 0 : dotNL > 1 ? 1 : dotNL
+      const mixDiff = 0.3 + 0.7 * diff
+
+      // reflect(-L, n).z = 2 * dot(n, L) * n.z - L.z
+      const reflZ = 2 * dotNL * nz - LZ
+      const spec = reflZ > 0 ? Math.pow(reflZ, 28) * 0.6 : 0
+      const rim = Math.pow(1 - nz, 3) * 0.35
+
+      const cr = deep[0] + (br - deep[0]) * mixDiff + spec + light[0] * rim
+      const cg = deep[1] + (bg - deep[1]) * mixDiff + spec + light[1] * rim
+      const cb = deep[2] + (bb - deep[2]) * mixDiff + spec + light[2] * rim
+
+      data[ptr] = Math.round(Math.min(1, Math.max(0, cr)) * 255)
+      data[ptr + 1] = Math.round(Math.min(1, Math.max(0, cg)) * 255)
+      data[ptr + 2] = Math.round(Math.min(1, Math.max(0, cb)) * 255)
+      data[ptr + 3] = Math.round(a * 255)
+      ptr += 4
+    }
+  }
+  ctx2d.putImageData(imgData!, 0, 0)
+  const url = canvas!.toDataURL()
   cache.set(hue, url)
   return url
 }
@@ -92,6 +95,6 @@ function orb(hue: number): string | null {
 export function SpaceOrb({ hue }: { hue: number }): React.JSX.Element {
   const src = orb(hue)
   if (src) return <img className="space-orb" src={src} alt="" draggable={false} />
-  // No WebGL: a flat disc in the same hue.
+  // Fallback: a flat disc in the same hue.
   return <span className="space-orb" style={{ background: `oklch(0.62 0.12 ${hue})`, borderRadius: '50%' }} />
 }

@@ -7,8 +7,8 @@ import {
   IconFileXFilled,
   IconX
 } from '@tabler/icons-react'
-import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, m } from 'motion/react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { DownloadsClickMode } from '../../shared/settings'
 import type { DownloadInfo } from '../../shared/types'
 
@@ -104,7 +104,7 @@ export function progressOf(d: DownloadInfo): number {
  * pops up above it, opens by itself when a download starts, and closes on Esc
  * or a click anywhere else (including the page, which blurs this window).
  */
-export function DownloadsButton({
+export const DownloadsButton = memo(function DownloadsButton({
   items,
   autoOpen = true,
   alwaysShow = true,
@@ -150,9 +150,7 @@ export function DownloadsButton({
 
   return (
     <div className="downloads-anchor" ref={ref}>
-      <motion.button
-        layout
-        transition={{ duration: 0.2, ease: EASE_OUT }}
+      <button
         className="downloads-pill"
         aria-label="Downloads"
         aria-expanded={clickMode === 'popover' ? open : undefined}
@@ -176,10 +174,10 @@ export function DownloadsButton({
             <span className="downloads-pill-pct">{Math.round(pct * 100)}%</span>
           </>
         )}
-      </motion.button>
+      </button>
       <AnimatePresence>
         {open && (
-          <motion.section
+          <m.section
             className="downloads-pop"
             aria-label="Downloads"
             initial={{ opacity: 0, transform: 'scale(0.97)' }}
@@ -247,9 +245,9 @@ export function DownloadsButton({
               <span>See all downloads</span>
               <IconChevronRight size={14} stroke={2} aria-hidden />
             </button>
-          </motion.section>
+          </m.section>
         )}
       </AnimatePresence>
     </div>
   )
-}
+})

@@ -1,6 +1,6 @@
 import { IconSearch } from '@tabler/icons-react'
-import { MotionConfig, motion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
+import { LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { SearchEngineId, SiteShortcut } from '../../shared/settings'
 import type { SearchHit } from '../../shared/types'
 import { matchSiteShortcut, siteLabel } from '../../shared/url'
@@ -32,6 +32,7 @@ export function Palette() {
     () =>
       api.onCommand((c) => {
         if (c.type !== 'palette-open') return
+        if (c.hue !== undefined) paintRoot(c.hue, c.colorway, c.vivid)
         setQuery('')
         setSel(0)
         setOpen(true)
@@ -39,8 +40,10 @@ export function Palette() {
           setActiveSpace(s.activeSpaceId)
           setSiteShortcuts(s.prefs.siteShortcuts)
           setShiftEngine(s.prefs.shiftReturnEngine)
-          const sp = s.spaces.find((x) => x.id === s.activeSpaceId)
-          if (sp) paintRoot(sp.hue, s.prefs.colorway, sp.vivid)
+          if (c.hue === undefined) {
+            const sp = s.spaces.find((x) => x.id === s.activeSpaceId)
+            if (sp) paintRoot(sp.hue, s.prefs.colorway, sp.vivid)
+          }
         })
         requestAnimationFrame(() => input.current?.focus())
       }),
@@ -50,12 +53,20 @@ export function Palette() {
   useEffect(() => {
     if (!open) return
     const n = ++seq.current
-    void api.search(query).then((h) => {
-      if (n === seq.current) {
-        setHits(h)
-        setSel(0)
-      }
-    })
+    const run = () => {
+      void api.search(query).then((h) => {
+        if (n === seq.current) {
+          setHits(h)
+          setSel(0)
+        }
+      })
+    }
+    if (!query) {
+      run()
+      return
+    }
+    const timer = setTimeout(run, 60)
+    return () => clearTimeout(timer)
   }, [query, open])
 
   const q = query.trim()
@@ -84,25 +95,26 @@ export function Palette() {
   }
 
   return (
-    <MotionConfig reducedMotion="user">
-      {/* No exit animation: the view is detached the moment it closes, and a
-          hidden view never finishes animating. */}
-      {open && (
-          <motion.div
-            className="palette-backdrop"
-            onMouseDown={(e) => e.target === e.currentTarget && close()}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.12 }}
-          >
-            <motion.div
-              className="palette"
-              role="dialog"
-              aria-label="Search trails"
-              initial={{ opacity: 0, scale: 0.97, y: -6 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ duration: 0.18, ease }}
+    <LazyMotion features={domAnimation}>
+      <MotionConfig reducedMotion="user">
+        {/* No exit animation: the view is detached the moment it closes, and a
+            hidden view never finishes animating. */}
+        {open && (
+            <m.div
+              className="palette-backdrop"
+              onMouseDown={(e) => e.target === e.currentTarget && close()}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.12 }}
             >
+              <m.div
+                className="palette"
+                role="dialog"
+                aria-label="Search trails"
+                initial={{ opacity: 0, scale: 0.97, y: -6 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                transition={{ duration: 0.18, ease }}
+              >
               <div className="palette-input-row">
                 <SearchGlyph />
                 <input
@@ -150,7 +162,7 @@ export function Palette() {
                     role="option"
                     aria-selected={i === sel}
                     className="palette-row"
-                    onMouseMove={() => setSel(i)}
+                    onPointerEnter={() => setSel(i)}
                     onClick={(e) => choose(row, e.metaKey)}
                   >
                     {row.kind === 'web' ? (
@@ -185,14 +197,15 @@ export function Palette() {
                   <kbd>esc</kbd> close
                 </span>
               </div>
-            </motion.div>
-          </motion.div>
-      )}
-    </MotionConfig>
+              </m.div>
+            </m.div>
+        )}
+      </MotionConfig>
+    </LazyMotion>
   )
 }
 
-function HitRow({ hit, otherSpace, query }: { hit: SearchHit; otherSpace: boolean; query: string }) {
+const HitRow = memo(function HitRow({ hit, otherSpace, query }: { hit: SearchHit; otherSpace: boolean; query: string }) {
   const [broken, setBroken] = useState(false)
   const site = siteLabel(hit.url)
   const title = hit.title || site || hit.url
@@ -219,7 +232,7 @@ function HitRow({ hit, otherSpace, query }: { hit: SearchHit; otherSpace: boolea
       )}
     </>
   )
-}
+})
 
 /** The text with the first match of the query marked. */
 function Highlight({ text, query }: { text: string; query: string }) {

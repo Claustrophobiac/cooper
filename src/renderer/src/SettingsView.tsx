@@ -4,6 +4,7 @@ import {
   IconCopy,
   IconEye,
   IconEyeOff,
+  IconFolder,
   IconInfoCircleFilled,
   IconKeyFilled,
   IconKeyboardFilled,
@@ -21,7 +22,7 @@ import {
   IconWorldFilled,
   IconX
 } from '@tabler/icons-react'
-import { AnimatePresence, MotionConfig, motion } from 'motion/react'
+import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -78,7 +79,7 @@ import {
   type Space
 } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
-import { COLORWAY_TINT, paintRoot, sidebarTextContrast } from './tint'
+import { COLORWAY_TINT, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
 
 const api = window.cooper
 
@@ -138,7 +139,7 @@ function Reveal({
   return (
     <AnimatePresence initial={false}>
       {show && (
-        <motion.div
+        <m.div
           className={className}
           initial={closed}
           animate={{
@@ -151,7 +152,7 @@ function Reveal({
           transition={{ duration: instant ? 0 : 0.2, ease: revealEase }}
         >
           {children}
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   )
@@ -186,12 +187,17 @@ export function SettingsView() {
   const [privacyStats, setPrivacyStats] = useState<PrivacyStats | null>(null)
   const [vaultStatus, setVaultStatus] = useState<PasswordVaultStatus | null>(null)
   const [exts, setExts] = useState<ExtensionInfo[]>([])
+  const [loadingUnpacked, setLoadingUnpacked] = useState(false)
+  const [reloadingExtId, setReloadingExtId] = useState<string | null>(null)
+  const [extError, setExtError] = useState<string | null>(null)
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [page, setPage] = useState<Page>('general')
   const [q, setQ] = useState('')
   const [recordingId, setRecordingId] = useState<ShortcutId | null>(null)
   const [heldMods, setHeldMods] = useState('')
   const [shortcutNotice, setShortcutNotice] = useState<{ id: ShortcutId; text: string } | null>(null)
+
+  const lastSpaceSig = useRef('')
 
   useEffect(
     () =>
@@ -200,28 +206,49 @@ export function SettingsView() {
         setOpen(true)
         setPage(c.section ?? 'general')
         setQ('')
-        void api.getSettings().then((v) => {
+        setExtError(null)
+        void Promise.all([
+          api.getSettings(),
+          api.getPrivacyStats(),
+          api.getPasswordVaultStatus(),
+          api.listExtensions(),
+          api.listSections(),
+          api.getAppInfo(),
+          api.ready()
+        ]).then(([v, stats, vault, extList, secList, appInfo, snap]) => {
           setS(v)
           setHosts(v.signInHosts.join('\n'))
           setCustomFilters(v.adBlockCustomFilters)
-        })
-        void api.getPrivacyStats().then(setPrivacyStats)
-        void api.getPasswordVaultStatus().then(setVaultStatus)
-        void api.listExtensions().then(setExts)
-        void api.listSections().then(setSections)
-        void api.getAppInfo().then(setInfo)
-        void api.ready().then((snap) => {
+          setPrivacyStats(stats)
+          setVaultStatus(vault)
+          setExts(extList)
+          setSections(secList)
+          setInfo(appInfo)
           setSpaces(snap.spaces)
           setActiveSpaceId(snap.activeSpaceId)
+          lastSpaceSig.current =
+            snap.activeSpaceId +
+            '|' +
+            snap.spaces.map((sp) => `${sp.id}:${sp.name}:${sp.hue}:${sp.vivid}:${+sp.isolated}:${sp.order}`).join(',') +
+            '|' +
+            snap.sections.map((sec) => `${sec.id}:${sec.name}:${sec.icon}:${sec.order}`).join(',')
         })
       }),
     []
   )
 
-  // Profiles & Spaces change from here and from the sidebar; keep both lists live.
+  // Profiles & Spaces change from here and from the sidebar; only re-render when those actually change.
   useEffect(
     () =>
       api.onState((snap) => {
+        const sig =
+          snap.activeSpaceId +
+          '|' +
+          snap.spaces.map((sp) => `${sp.id}:${sp.name}:${sp.hue}:${sp.vivid}:${+sp.isolated}:${sp.order}`).join(',') +
+          '|' +
+          snap.sections.map((sec) => `${sec.id}:${sec.name}:${sec.icon}:${sec.order}`).join(',')
+        if (sig === lastSpaceSig.current) return
+        lastSpaceSig.current = sig
         setSpaces(snap.spaces)
         setActiveSpaceId(snap.activeSpaceId)
         void api.listSections().then(setSections)
@@ -293,6 +320,15 @@ export function SettingsView() {
     if (!recordingId) setHeldMods('')
   }, [open, recordingId])
 
+  const applyShortcutRef = useRef(applyShortcut)
+  applyShortcutRef.current = applyShortcut
+  const qRef = useRef(q)
+  qRef.current = q
+  const recordingIdRef = useRef(recordingId)
+  recordingIdRef.current = recordingId
+  const closeRef = useRef(close)
+  closeRef.current = close
+
   useEffect(() => {
     if (!open || !recordingId) return
     const stop = () => setRecordingId(null)
@@ -304,7 +340,7 @@ export function SettingsView() {
         return
       }
       if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-        applyShortcut(recordingId, '')
+        applyShortcutRef.current(recordingId, '')
         stop()
         return
       }
@@ -317,7 +353,7 @@ export function SettingsView() {
         setShortcutNotice({ id: recordingId, text: 'Include ⌘, ⌥, or ⌃ (or use F1–F24)' })
         return
       }
-      applyShortcut(recordingId, accel)
+      applyShortcutRef.current(recordingId, accel)
       stop()
     }
     const onKeyUp = (e: KeyboardEvent) => setHeldMods(formatHeldModifiers(e))
@@ -336,19 +372,19 @@ export function SettingsView() {
       window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('blur', stop)
     }
-  })
+  }, [open, recordingId])
 
   useEffect(() => {
     if (!open) return
     // Esc clears a search first, then closes (ignored while recording a shortcut).
     const onKey = (e: KeyboardEvent) => {
-      if (recordingId || e.key !== 'Escape') return
-      if (q) setQ('')
-      else close()
+      if (recordingIdRef.current || e.key !== 'Escape') return
+      if (qRef.current) setQ('')
+      else closeRef.current()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [open])
 
   if (!open || !s) return null
 
@@ -359,21 +395,22 @@ export function SettingsView() {
   const customZoomHosts = Object.keys(s.zoom)
 
   return (
-    <motion.div
-      className="palette-backdrop settings-backdrop"
-      onMouseDown={(e) => e.target === e.currentTarget && close()}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.12 }}
-    >
-      <motion.div
-        className="settings"
-        role="dialog"
-        aria-labelledby="settings-title"
-        initial={{ opacity: 0, scale: 0.97 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+    <LazyMotion features={domAnimation}>
+      <m.div
+        className="palette-backdrop settings-backdrop"
+        onMouseDown={(e) => e.target === e.currentTarget && close()}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.12 }}
       >
+        <m.div
+          className="settings"
+          role="dialog"
+          aria-labelledby="settings-title"
+          initial={{ opacity: 0, scale: 0.97 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+        >
         <nav className="settings-nav" aria-label="Settings">
           <label className="settings-search">
             <IconSearch size={14} stroke={2} aria-hidden />
@@ -1073,20 +1110,99 @@ export function SettingsView() {
               <SettingsPage title={label('extensions')} q={q.trim()}>
                 <Group
                   title="Installed"
-                  keywords="chrome web store bitwarden 1password passwords add-ons"
-                  hint="Install from the Chrome Web Store with “Add to Chrome”. Bitwarden works; 1Password’s extension needs its desktop app connection, which isn’t supported."
+                  keywords="chrome web store unpacked local developer folder manifest reload bitwarden 1password passwords add-ons"
+                  hint="Install from the Chrome Web Store with “Add to Chrome”, or load a local unpacked extension folder. Bitwarden works; 1Password’s extension needs its desktop app connection, which isn’t supported."
                 >
                   {exts.length === 0 && <Row label="No extensions yet" muted />}
-                  {exts.map((x) => (
-                    <Row key={x.id} label={x.name} detail={x.version}>
-                      <button className="settings-btn" onClick={async () => setExts(await api.removeExtension(x.id))}>
-                        Remove
-                      </button>
-                    </Row>
-                  ))}
-                  <Row label="Chrome Web Store">
+                  {exts.map((x) => {
+                    const shortPath = x.path?.replace(/^\/Users\/[^/]+/, '~')
+                    const detail =
+                      x.version && shortPath ? `${x.version} · ${shortPath}` : x.version || shortPath || undefined
+                    return (
+                      <Row
+                        key={x.id}
+                        label={x.name}
+                        badge={x.unpacked ? 'Unpacked' : undefined}
+                        detail={detail}
+                        hint={x.error}
+                        hintError={!!x.error}
+                      >
+                        <div className="settings-inline">
+                          {x.unpacked && (
+                            <>
+                              <button
+                                className="icon-btn"
+                                title="Open extension folder"
+                                aria-label={`Open folder for ${x.name}`}
+                                onClick={() => void api.revealExtension(x.id)}
+                              >
+                                <IconFolder size={14} stroke={1.75} aria-hidden />
+                              </button>
+                              <button
+                                className="icon-btn"
+                                title="Reload extension"
+                                aria-label={`Reload ${x.name}`}
+                                disabled={reloadingExtId === x.id}
+                                onClick={async () => {
+                                  setExtError(null)
+                                  setReloadingExtId(x.id)
+                                  try {
+                                    const res = await api.reloadExtension(x.id)
+                                    setExts(res.extensions)
+                                  } finally {
+                                    setReloadingExtId(null)
+                                  }
+                                }}
+                              >
+                                <IconRefresh size={14} stroke={1.75} aria-hidden />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            className="settings-btn"
+                            onClick={async () => {
+                              setExtError(null)
+                              setExts(await api.removeExtension(x.id))
+                            }}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </Row>
+                    )
+                  })}
+                </Group>
+
+                <Group title="Add extensions" keywords="chrome web store load unpacked local developer folder manifest">
+                  <Row label="Chrome Web Store" hint="Browse and install extensions from Google’s store.">
                     <button className="settings-btn" onClick={() => api.openWebStore()}>
                       Get extensions…
+                    </button>
+                  </Row>
+                  <Row
+                    label="Unpacked extension"
+                    hint={
+                      extError ??
+                      'Load a local folder containing a manifest.json file. Reloaded automatically on launch.'
+                    }
+                    hintError={!!extError}
+                  >
+                    <button
+                      className="settings-btn"
+                      disabled={loadingUnpacked}
+                      onClick={async () => {
+                        setExtError(null)
+                        setLoadingUnpacked(true)
+                        try {
+                          const res = await api.loadUnpackedExtension()
+                          setExts(res.extensions)
+                          if (res.error) setExtError(res.error)
+                        } finally {
+                          setLoadingUnpacked(false)
+                        }
+                      }}
+                    >
+                      Load unpacked…
                     </button>
                   </Row>
                 </Group>
@@ -1220,8 +1336,9 @@ export function SettingsView() {
             {searching && <p className="settings-empty">No settings match “{q.trim()}”.</p>}
           </div>
         </section>
-      </motion.div>
-    </motion.div>
+        </m.div>
+      </m.div>
+    </LazyMotion>
   )
 }
 
@@ -1433,7 +1550,7 @@ function Group({
   const searchChanged = lastQ.current !== m.q
   useEffect(() => {
     lastQ.current = m.q
-  })
+  }, [m.q])
   return (
     <Search.Provider value={{ q: m.q, hit: m.hit }}>
       <div className="settings-group">
@@ -1663,7 +1780,7 @@ function ColorField({
     return () => document.removeEventListener('pointerdown', outside)
   }, [anchor])
 
-  // Drawn once: one lightness, hue on x, vividness on y.
+  // Drawn once into a module-level cached ImageData canvas using pure-JS OKLCH math.
   useEffect(() => {
     const cv = canvas.current
     const g = cv?.getContext('2d')
@@ -1671,13 +1788,8 @@ function ColorField({
     const dpr = window.devicePixelRatio || 1
     cv.width = FIELD_W * dpr
     cv.height = FIELD_H * dpr
-    const step = 2 * dpr
-    for (let x = 0; x < cv.width; x += step)
-      for (let y = 0; y < cv.height; y += step) {
-        const v = SPACE_VIVID_MAX - (y / cv.height) * (SPACE_VIVID_MAX - SPACE_VIVID_MIN)
-        g.fillStyle = `oklch(0.72 ${0.12 * v} ${(x / cv.width) * 359})`
-        g.fillRect(x, y, step, step)
-      }
+    const cached = getCachedColorField()
+    if (cached) g.drawImage(cached, 0, 0, cv.width, cv.height)
   }, [])
 
   const fromPointer = (e: React.PointerEvent) => {
@@ -1699,7 +1811,7 @@ function ColorField({
   const pct = Math.round(vivid * 100)
 
   return (
-    <motion.div
+    <m.div
       ref={pop}
       className="color-pop"
       role="dialog"
@@ -1774,8 +1886,35 @@ function ColorField({
           Done
         </button>
       </div>
-    </motion.div>
+    </m.div>
   )
+}
+
+let cachedColorField: HTMLCanvasElement | null = null
+function getCachedColorField(): HTMLCanvasElement | null {
+  if (cachedColorField) return cachedColorField
+  const off = document.createElement('canvas')
+  off.width = FIELD_W
+  off.height = FIELD_H
+  const ctx = off.getContext('2d')
+  if (!ctx) return null
+  const img = ctx.createImageData(FIELD_W, FIELD_H)
+  const d = img.data
+  let ptr = 0
+  for (let y = 0; y < FIELD_H; y++) {
+    const v = SPACE_VIVID_MAX - (y / FIELD_H) * (SPACE_VIVID_MAX - SPACE_VIVID_MIN)
+    const c = 0.12 * v
+    for (let x = 0; x < FIELD_W; x++) {
+      const [r, g, b] = oklchToSrgb(0.72, c, (x / FIELD_W) * 359)
+      d[ptr++] = Math.round(r * 255)
+      d[ptr++] = Math.round(g * 255)
+      d[ptr++] = Math.round(b * 255)
+      d[ptr++] = 255
+    }
+  }
+  ctx.putImageData(img, 0, 0)
+  cachedColorField = off
+  return off
 }
 
 /** Inline − 100% + stepper for default page zoom. */
@@ -2464,10 +2603,17 @@ function ProxyRow({
 }) {
   const [draft, setDraft] = useState<ProxySettings>(proxy)
   const [justApplied, setJustApplied] = useState(false)
+  const appliedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     setDraft(proxy)
   }, [proxy])
+
+  useEffect(() => {
+    return () => {
+      if (appliedTimer.current) clearTimeout(appliedTimer.current)
+    }
+  }, [])
 
   const m = useMatch(
     'Send everything through a proxy',
@@ -2492,7 +2638,11 @@ function ProxyRow({
   const commit = async (next: ProxySettings) => {
     await onApply(next)
     setJustApplied(true)
-    setTimeout(() => setJustApplied(false), 1800)
+    if (appliedTimer.current) clearTimeout(appliedTimer.current)
+    appliedTimer.current = setTimeout(() => {
+      appliedTimer.current = null
+      setJustApplied(false)
+    }, 1800)
   }
 
   const hint =
@@ -2657,8 +2807,9 @@ function PasswordsSection({
   onRefreshStatus: () => Promise<void>
   onOpenExtensions: () => void
 }) {
-  const passwordExtensions = extensions.filter((x) => PASSWORD_EXTENSION_PATTERN.test(x.name))
-  const installedIds = new Set(extensions.map((x) => x.id))
+  const activeExtensions = extensions.filter((x) => !x.error)
+  const passwordExtensions = activeExtensions.filter((x) => PASSWORD_EXTENSION_PATTERN.test(x.name))
+  const installedIds = new Set(activeExtensions.map((x) => x.id))
   const touchIdAvailable = status?.touchIdAvailable ?? false
   const usingExtension = s.passwordManager === 'extension'
 
@@ -3329,6 +3480,7 @@ function Row({
   badge,
   detail,
   hint,
+  hintError,
   muted,
   children
 }: {
@@ -3336,6 +3488,7 @@ function Row({
   badge?: string
   detail?: string
   hint?: string
+  hintError?: boolean
   muted?: boolean
   children?: React.ReactNode
 }) {
@@ -3348,7 +3501,11 @@ function Row({
           {badge && <span className="settings-badge">{badge}</span>}
         </span>
         {detail && <span className="settings-row-detail">{detail}</span>}
-        {hint && <span className="settings-row-hint">{hint}</span>}
+        {hint && (
+          <span className="settings-row-hint" data-error={hintError || undefined}>
+            {hint}
+          </span>
+        )}
       </div>
       {children}
     </div>

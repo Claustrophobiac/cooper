@@ -1,6 +1,6 @@
 import { IconChevronRight, IconPuzzle, IconPuzzleFilled } from '@tabler/icons-react'
-import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, m } from 'motion/react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { ExtensionInfo } from '../../shared/types'
 
 const api = window.cooper
@@ -40,7 +40,7 @@ const DEFAULT_PARTITION = '_self'
  * Clicking one runs it (opens its popup by that row); closes on Esc or a click
  * anywhere else.
  */
-export function ExtensionsButton({ partition }: { partition?: string }) {
+export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { partition?: string }) {
   const [open, setOpen] = useState(false)
   const [exts, setExts] = useState<ExtensionInfo[]>([])
   const [state, setState] = useState<ActionState>({ actions: [] })
@@ -49,7 +49,7 @@ export function ExtensionsButton({ partition }: { partition?: string }) {
 
   useEffect(() => {
     if (!open) return
-    void api.listExtensions().then(setExts)
+    void api.listExtensions().then((list) => setExts(list.filter((e) => !e.error)))
     if (!browserAction) return
     const onUpdate = (s: ActionState) => setState(s)
     browserAction.addEventListener('update', onUpdate)
@@ -113,7 +113,7 @@ export function ExtensionsButton({ partition }: { partition?: string }) {
       </button>
       <AnimatePresence>
         {open && (
-          <motion.section
+          <m.section
             className="downloads-pop ext-pop"
             aria-label="Extensions"
             initial={{ opacity: 0, transform: 'scale(0.97)' }}
@@ -156,12 +156,12 @@ export function ExtensionsButton({ partition }: { partition?: string }) {
               <span>Manage extensions</span>
               <IconChevronRight size={14} stroke={2} aria-hidden />
             </button>
-          </motion.section>
+          </m.section>
         )}
       </AnimatePresence>
     </div>
   )
-}
+})
 
 /** The extension's own icon, or its first letter when it has none. */
 function ExtIcon({ src, name }: { src: string; name: string }) {

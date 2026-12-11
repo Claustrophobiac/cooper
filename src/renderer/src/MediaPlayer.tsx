@@ -8,8 +8,8 @@ import {
   IconRewindForward10,
   IconX
 } from '@tabler/icons-react'
-import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { AnimatePresence, m } from 'motion/react'
+import { memo, useEffect, useState } from 'react'
 import type { MediaSessionInfo } from '../../shared/types'
 
 const api = window.cooper
@@ -39,12 +39,18 @@ function estimatePosition(session: MediaSessionInfo, now: number): number {
  * own controls, so it isn't listed. Each row's progress is its own background
  * fill, like a page loading in a trail.
  */
-export function MediaPlayer({ sessions: all }: { sessions: MediaSessionInfo[] }) {
+export const MediaPlayer = memo(function MediaPlayer({
+  sessions: all,
+  hidden = false
+}: {
+  sessions: MediaSessionInfo[]
+  hidden?: boolean
+}) {
   const sessions = all.filter((s) => !s.isActiveTab)
   return (
     <AnimatePresence initial={false}>
       {sessions.length > 0 && (
-        <motion.section
+        <m.section
           key="media-player"
           className="media-dock"
           aria-label="Playing media"
@@ -55,7 +61,7 @@ export function MediaPlayer({ sessions: all }: { sessions: MediaSessionInfo[] })
         >
           <AnimatePresence initial={false}>
             {sessions.map((session) => (
-              <motion.div
+              <m.div
                 key={session.id}
                 className="media-row-wrap"
                 initial={{ opacity: 0, height: 0 }}
@@ -63,17 +69,17 @@ export function MediaPlayer({ sessions: all }: { sessions: MediaSessionInfo[] })
                 exit={{ opacity: 0, height: 0 }}
                 transition={fold}
               >
-                <MediaRow session={session} />
-              </motion.div>
+                <MediaRow session={session} hidden={hidden} />
+              </m.div>
             ))}
           </AnimatePresence>
-        </motion.section>
+        </m.section>
       )}
     </AnimatePresence>
   )
-}
+})
 
-function MediaRow({ session }: { session: MediaSessionInfo }) {
+const MediaRow = memo(function MediaRow({ session, hidden }: { session: MediaSessionInfo; hidden: boolean }) {
   const [now, setNow] = useState(() => Date.now())
   const [artBroken, setArtBroken] = useState(false)
   const [favBroken, setFavBroken] = useState(false)
@@ -83,13 +89,28 @@ function MediaRow({ session }: { session: MediaSessionInfo }) {
 
   const hasDuration = session.duration > 0 && Number.isFinite(session.duration)
 
-  // Advance the row's fill while playing.
+  // Advance the countdown & fill while playing and visible (paused when sidebar/window is hidden).
   useEffect(() => {
-    if (!session.playing || !hasDuration) return
-    setNow(Date.now())
-    const t = setInterval(() => setNow(Date.now()), 250)
-    return () => clearInterval(t)
-  }, [session.playing, hasDuration, session.updatedAt])
+    if (!session.playing || !hasDuration || hidden) return
+    let t: ReturnType<typeof setInterval> | null = null
+    const start = () => {
+      if (t || document.hidden) return
+      setNow(Date.now())
+      t = setInterval(() => setNow(Date.now()), 1000)
+    }
+    const stop = () => {
+      if (!t) return
+      clearInterval(t)
+      t = null
+    }
+    const onVis = () => (document.hidden ? stop() : start())
+    start()
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [session.playing, hasDuration, session.updatedAt, hidden])
 
   const target = { kind: session.kind, targetId: session.targetId }
   const position = estimatePosition(session, now)
@@ -203,4 +224,4 @@ function MediaRow({ session }: { session: MediaSessionInfo }) {
 
     </div>
   )
-}
+})

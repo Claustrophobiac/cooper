@@ -1,70 +1,69 @@
 import { ipcRenderer, webFrame } from 'electron'
 
-// Apply page-level privacy flags (Global Privacy Control + Passkeys toggle) before page scripts run.
-try {
-  const flags = ipcRenderer.sendSync('cooper:page-flags') as { gpc?: boolean; allowPasskeys?: boolean } | null
+// Apply page-level privacy flags (GPC + Passkeys toggle) and MediaSession hook in a single main-world script.
+{
+  let flags: { gpc?: boolean; allowPasskeys?: boolean } | null = null
+  try {
+    flags = ipcRenderer.sendSync('cooper:page-flags') as { gpc?: boolean; allowPasskeys?: boolean } | null
+  } catch {
+    // Ignore if main IPC is unavailable.
+  }
+  const parts: string[] = [
+    `const KEY = '__cooperMediaHandlers';
+    if (!window[KEY] && typeof MediaSession !== 'undefined') {
+      const map = Object.create(null);
+      Object.defineProperty(window, KEY, { value: map, configurable: false, enumerable: false });
+      const orig = MediaSession.prototype.setActionHandler;
+      if (typeof orig === 'function') {
+        MediaSession.prototype.setActionHandler = function(action, handler) {
+          if (typeof action === 'string') {
+            if (typeof handler === 'function') map[action] = handler;
+            else delete map[action];
+          }
+          return orig.call(this, action, handler);
+        };
+      }
+    }`
+  ]
   if (flags?.gpc) {
-    void webFrame
-      .executeJavaScript(`(() => {
-        try {
-          Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', {
-            get: () => true,
-            configurable: true,
-            enumerable: true
-          });
-        } catch {}
-      })()`)
-      .catch(() => {})
+    parts.push(`try {
+      Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', {
+        get: () => true,
+        configurable: true,
+        enumerable: true
+      });
+    } catch {}`)
   }
   if (flags?.allowPasskeys === false) {
-    void webFrame
-      .executeJavaScript(`(() => {
-        try {
-          const creds = navigator.credentials;
-          if (!creds) return;
-          const block = (orig) => function(options) {
-            if (options && 'publicKey' in options) {
-              return Promise.reject(new DOMException('Passkeys are disabled in Cooper settings.', 'NotAllowedError'));
-            }
-            return orig.apply(this, arguments);
-          };
-          if (typeof creds.get === 'function') creds.get = block(creds.get);
-          if (typeof creds.create === 'function') creds.create = block(creds.create);
-        } catch {}
-      })()`)
-      .catch(() => {})
-  }
-} catch {
-  // Ignore if main IPC is unavailable.
-}
-
-// Non-intrusive main-world hook: captures MediaSession action handlers registered by sites
-// (YouTube, Spotify, SoundCloud, Apple Music…) so Cooper's sidebar media player can control them.
-void webFrame
-  .executeJavaScript(`(() => {
-    const KEY = '__cooperMediaHandlers';
-    if (window[KEY] || typeof MediaSession === 'undefined') return;
-    const map = Object.create(null);
-    Object.defineProperty(window, KEY, { value: map, configurable: false, enumerable: false });
-    const orig = MediaSession.prototype.setActionHandler;
-    if (typeof orig !== 'function') return;
-    MediaSession.prototype.setActionHandler = function(action, handler) {
-      if (typeof action === 'string') {
-        if (typeof handler === 'function') map[action] = handler;
-        else delete map[action];
+    parts.push(`try {
+      const creds = navigator.credentials;
+      if (creds) {
+        const block = (orig) => function(options) {
+          if (options && 'publicKey' in options) {
+            return Promise.reject(new DOMException('Passkeys are disabled in Cooper settings.', 'NotAllowedError'));
+          }
+          return orig.apply(this, arguments);
+        };
+        if (typeof creds.get === 'function') creds.get = block(creds.get);
+        if (typeof creds.create === 'function') creds.create = block(creds.create);
       }
-      return orig.call(this, action, handler);
-    };
-  })()`)
-  .catch(() => {})
+    } catch {}`)
+  }
+  void webFrame.executeJavaScript(`(() => { ${parts.join('\n')} })()`).catch(() => {})
+}
 
 /**
  * Runs in every web page (isolated world). Tells Cooper when the person
  * really clicked or pressed a key, so script redirects can be told apart
  * from links they followed. Only trusted (real) events count.
  */
+let lastGestureAt = 0
 const ping = (e: Event) => {
-  if (e.isTrusted) ipcRenderer.send('cooper:gesture')
+  if (!e.isTrusted) return
+  const now = performance.now()
+  if (now - lastGestureAt < 200) return
+  lastGestureAt = now
+  ipcRenderer.send('cooper:gesture')
 }
 
 function peekableLink(target: EventTarget | null): string | null {
@@ -114,14 +113,18 @@ window.addEventListener(
   true
 )
 
-window.addEventListener('pointerdown', ping, true)
-window.addEventListener('submit', ping, true)
+window.addEventListener('pointerdown', ping, { capture: true, passive: true })
+window.addEventListener('submit', ping, { capture: true, passive: true })
 window.addEventListener(
   'keydown',
   (e) => {
-    if (e.key === 'Enter' || e.key === ' ') ping(e)
+    if (e.key === 'Enter') ping(e)
+    else if (e.key === ' ') {
+      const t = e.target as HTMLElement | null
+      if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA' && !t.isContentEditable)) ping(e)
+    }
   },
-  true
+  { capture: true, passive: true }
 )
 // Clicks inside iframes (e.g. "Sign in with Google" buttons) blur this window.
 window.addEventListener('blur', (e) => {
@@ -170,13 +173,13 @@ window.addEventListener(
  */
 let swipeOn = false
 let swipeBlocked = false
-let swipeQuiet: ReturnType<typeof setTimeout> | null = null
+let lastWheelTs = 0
 
 function canScrollX(from: EventTarget | null, dx: number): boolean {
   for (let el = from instanceof Element ? from : null; el; el = el.parentElement) {
-    const style = getComputedStyle(el)
-    const scrollable = el === document.scrollingElement || /(auto|scroll)/.test(style.overflowX)
-    if (!scrollable || el.scrollWidth <= el.clientWidth) continue
+    if (el.scrollWidth <= el.clientWidth) continue
+    const scrollable = el === document.scrollingElement || /(auto|scroll)/.test(getComputedStyle(el).overflowX)
+    if (!scrollable) continue
     if (dx < 0 ? el.scrollLeft > 0 : el.scrollLeft + el.clientWidth < el.scrollWidth - 1) return true
   }
   return false
@@ -186,11 +189,12 @@ window.addEventListener(
   'wheel',
   (e) => {
     if (!e.isTrusted || e.ctrlKey) return
-    if (swipeQuiet) clearTimeout(swipeQuiet)
-    swipeQuiet = setTimeout(() => {
+    const now = performance.now()
+    if (now - lastWheelTs > 160) {
       swipeOn = false
       swipeBlocked = false
-    }, 160)
+    }
+    lastWheelTs = now
     if (swipeBlocked) return
     if (!swipeOn) {
       const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.5
@@ -259,35 +263,32 @@ function isPasswordInput(el: HTMLInputElement): boolean {
   return el.type === 'password'
 }
 
-function isNewPasswordInput(el: HTMLInputElement): boolean {
+function isNewPasswordInput(el: HTMLInputElement, hints = fieldHints(el)): boolean {
   if (el.type !== 'password') return false
-  const h = fieldHints(el)
-  return h.includes('new-password') || h.includes('confirm') || h.includes('signup') || h.includes('register')
+  return hints.includes('new-password') || hints.includes('confirm') || hints.includes('signup') || hints.includes('register')
 }
 
-function isUsernameInput(el: HTMLInputElement): boolean {
+function isUsernameInput(el: HTMLInputElement, hints = fieldHints(el)): boolean {
   if (el.type !== 'text' && el.type !== 'email') return false
-  const h = fieldHints(el)
   return (
-    h.includes('username') ||
-    h.includes('email') ||
-    h.includes('login') ||
-    h.includes('userid') ||
-    h.includes('account')
+    hints.includes('username') ||
+    hints.includes('email') ||
+    hints.includes('login') ||
+    hints.includes('userid') ||
+    hints.includes('account')
   )
 }
 
-function contactKindOf(el: HTMLInputElement): keyof ContactProfile | null {
+function contactKindOf(el: HTMLInputElement, hints = fieldHints(el)): keyof ContactProfile | null {
   if (el.type === 'password' || el.type === 'hidden' || el.type === 'checkbox' || el.type === 'radio') return null
   const ac = (el.autocomplete || '').toLowerCase()
-  const h = fieldHints(el)
-  if (el.type === 'email' || ac.includes('email') || /\be-?mail\b/.test(h)) return 'email'
-  if (el.type === 'tel' || ac.includes('tel') || /\b(phone|mobile|tel)\b/.test(h)) return 'phone'
-  if (ac.includes('postal-code') || /\b(zip|postal|postcode)\b/.test(h)) return 'postalCode'
-  if (ac.includes('street-address') || ac.includes('address-line1') || /\b(street|address)\b/.test(h)) return 'street'
-  if (ac.includes('address-level2') || /\bcity\b/.test(h)) return 'city'
-  if (ac.includes('country') || /\bcountry\b/.test(h)) return 'country'
-  if (ac === 'name' || /\b(full.?name|your.?name)\b/.test(h)) return 'fullName'
+  if (el.type === 'email' || ac.includes('email') || /\be-?mail\b/.test(hints)) return 'email'
+  if (el.type === 'tel' || ac.includes('tel') || /\b(phone|mobile|tel)\b/.test(hints)) return 'phone'
+  if (ac.includes('postal-code') || /\b(zip|postal|postcode)\b/.test(hints)) return 'postalCode'
+  if (ac.includes('street-address') || ac.includes('address-line1') || /\b(street|address)\b/.test(hints)) return 'street'
+  if (ac.includes('address-level2') || /\bcity\b/.test(hints)) return 'city'
+  if (ac.includes('country') || /\bcountry\b/.test(hints)) return 'country'
+  if (ac === 'name' || /\b(full.?name|your.?name)\b/.test(hints)) return 'fullName'
   return null
 }
 
@@ -296,28 +297,68 @@ function findScopeInputs(el: HTMLInputElement): HTMLInputElement[] {
   return Array.from(root.querySelectorAll('input')).filter(isVisibleInput)
 }
 
-function findPairedUsername(pwInput: HTMLInputElement): HTMLInputElement | null {
-  const inputs = findScopeInputs(pwInput)
-  const idx = inputs.indexOf(pwInput)
-  for (let i = idx - 1; i >= 0; i--) {
-    const cand = inputs[i]
-    if (cand.type === 'email' || cand.type === 'text' || cand.type === 'tel') return cand
+const pairedUsernameCache = new WeakMap<HTMLInputElement, HTMLInputElement | null>()
+
+function findPairedUsername(pwInput: HTMLInputElement, useCache = false): HTMLInputElement | null {
+  if (useCache && pairedUsernameCache.has(pwInput)) {
+    const cached = pairedUsernameCache.get(pwInput) ?? null
+    if (!cached || cached.isConnected) return cached
   }
-  return inputs.find((x) => x !== pwInput && isUsernameInput(x)) ?? null
+  const root: ParentNode = pwInput.form ?? document
+  const raw = root.querySelectorAll('input')
+  let idx = -1
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === pwInput) {
+      idx = i
+      break
+    }
+  }
+  let found: HTMLInputElement | null = null
+  for (let i = idx - 1; i >= 0; i--) {
+    const cand = raw[i]
+    if ((cand.type === 'email' || cand.type === 'text' || cand.type === 'tel') && isVisibleInput(cand)) {
+      found = cand
+      break
+    }
+  }
+  if (!found) {
+    for (let i = 0; i < raw.length; i++) {
+      const x = raw[i]
+      if (x !== pwInput && isUsernameInput(x) && isVisibleInput(x)) {
+        found = x
+        break
+      }
+    }
+  }
+  pairedUsernameCache.set(pwInput, found)
+  return found
 }
 
 function findPairedPassword(userInput: HTMLInputElement): HTMLInputElement | null {
-  const inputs = findScopeInputs(userInput)
-  const idx = inputs.indexOf(userInput)
-  for (let i = idx + 1; i < inputs.length; i++) {
-    if (inputs[i].type === 'password') return inputs[i]
+  const root: ParentNode = userInput.form ?? document
+  const raw = root.querySelectorAll('input[type="password"]')
+  if (raw.length === 0) return null
+  for (let i = 0; i < raw.length; i++) {
+    const cand = raw[i] as HTMLInputElement
+    if (isVisibleInput(cand)) return cand
   }
-  return inputs.find((x) => x.type === 'password') ?? null
+  return null
 }
 
 // Shadow DOM autofill popover
 let autofillHost: HTMLDivElement | null = null
 let autofillTarget: HTMLInputElement | null = null
+let autofillDismissAttached = false
+
+const onAutofillMouseDown = (e: MouseEvent) => {
+  if (autofillHost && e.target !== autofillTarget && e.target !== autofillHost) hideAutofill()
+}
+const onAutofillKeyDown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && autofillHost) hideAutofill()
+}
+const onAutofillScroll = () => {
+  if (autofillHost) hideAutofill()
+}
 
 function hideAutofill(): void {
   if (autofillHost) {
@@ -325,6 +366,12 @@ function hideAutofill(): void {
     autofillHost = null
   }
   autofillTarget = null
+  if (autofillDismissAttached) {
+    autofillDismissAttached = false
+    window.removeEventListener('mousedown', onAutofillMouseDown, true)
+    window.removeEventListener('keydown', onAutofillKeyDown, true)
+    window.removeEventListener('scroll', onAutofillScroll, true)
+  }
 }
 
 interface MenuItem {
@@ -415,20 +462,27 @@ function showAutofillMenu(target: HTMLInputElement, items: MenuItem[]): void {
   shadow.appendChild(box)
   document.documentElement.appendChild(host)
   autofillHost = host
+  if (!autofillDismissAttached) {
+    autofillDismissAttached = true
+    window.addEventListener('mousedown', onAutofillMouseDown, true)
+    window.addEventListener('keydown', onAutofillKeyDown, true)
+    window.addEventListener('scroll', onAutofillScroll, { passive: true, capture: true })
+  }
 }
 
 async function handleFocusForAutofill(target: HTMLInputElement): Promise<void> {
   if (!isVisibleInput(target)) return
   const isPw = isPasswordInput(target)
-  const isUser = !isPw && isUsernameInput(target)
-  const contactKind = !isPw ? contactKindOf(target) : null
+  const hints = fieldHints(target)
+  const isUser = !isPw && isUsernameInput(target, hints)
+  const contactKind = !isPw ? contactKindOf(target, hints) : null
   if (!isPw && !isUser && !contactKind) return
 
   const data = (await ipcRenderer.invoke('cooper:autofill-query')) as AutofillQuery | null
   if (!data || document.activeElement !== target) return
 
   const items: MenuItem[] = []
-  const hasLoginContext = isPw || (isUser && (findPairedPassword(target) !== null || data.accounts.length > 0))
+  const hasLoginContext = isPw || (isUser && (data.accounts.length > 0 || findPairedPassword(target) !== null))
 
   if (hasLoginContext) {
     for (const acc of data.accounts.slice(0, 5)) {
@@ -498,7 +552,7 @@ let reportedCredentialKey = ''
 function trackDraftPassword(pwInput: HTMLInputElement): void {
   const password = pwInput.value
   if (!password) return
-  const userEl = findPairedUsername(pwInput)
+  const userEl = findPairedUsername(pwInput, true)
   lastDraftCredential = { username: userEl?.value.trim() ?? '', password }
 }
 
@@ -531,7 +585,7 @@ window.addEventListener(
   (e) => {
     if (e.target instanceof HTMLInputElement) void handleFocusForAutofill(e.target)
   },
-  true
+  { capture: true, passive: true }
 )
 
 window.addEventListener(
@@ -541,7 +595,7 @@ window.addEventListener(
       trackDraftPassword(e.target)
     }
   },
-  true
+  { capture: true, passive: true }
 )
 
 window.addEventListener(
@@ -550,29 +604,11 @@ window.addEventListener(
     hideAutofill()
     if (e.target instanceof HTMLFormElement) flushSubmittedCredential(e.target)
   },
-  true
+  { capture: true, passive: true }
 )
 
 window.addEventListener('pagehide', () => {
   hideAutofill()
   if (lastDraftCredential) flushSubmittedCredential(null)
 })
-
-window.addEventListener(
-  'mousedown',
-  (e) => {
-    if (autofillHost && e.target !== autofillTarget && e.target !== autofillHost) hideAutofill()
-  },
-  true
-)
-
-window.addEventListener(
-  'keydown',
-  (e) => {
-    if (e.key === 'Escape' && autofillHost) hideAutofill()
-  },
-  true
-)
-
-window.addEventListener('scroll', () => autofillHost && hideAutofill(), { passive: true, capture: true })
 

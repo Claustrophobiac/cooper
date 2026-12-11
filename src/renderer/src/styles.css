@@ -36,6 +36,16 @@
     --tint 300ms ease;
 }
 
+/* Overlays receive the active hue on open; don't spend 450ms repainting from default hue 110. */
+:root[data-view='overlay'] {
+  transition: none;
+}
+
+/* Pause decorative CSS animations (equalizer bars, loading pulses) while sidebar is collapsed. */
+.sidebar[data-contents-hidden] * {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --bg: oklch(0.255 calc(0.018 * var(--tint)) var(--h));
@@ -405,7 +415,7 @@ button {
   .new-trail-band {
     margin-top: -16px;
     padding: 16px 4px 6px;
-    background: linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%) fixed;
+    background: var(--bg-deep);
     mask-image: linear-gradient(to bottom, transparent, #000 16px);
   }
   :root[data-peek] .new-trail-band {
@@ -1995,6 +2005,17 @@ kbd {
   white-space: normal;
   line-height: 1.4;
 }
+.settings-row-hint[data-error] {
+  color: oklch(0.52 0.16 25);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .settings-row-hint[data-error] {
+    color: oklch(0.76 0.14 25);
+  }
+}
+:root[data-theme='dark'] .settings-row-hint[data-error] {
+  color: oklch(0.76 0.14 25);
+}
 .settings-hint {
   margin: 0;
   padding: 0 2px;
@@ -3258,12 +3279,12 @@ kbd {
   place-items: center;
   border-radius: 5px;
   color: var(--muted);
-  transition: right 150ms ease, background-color 100ms ease, color 100ms ease;
+  transition: translate 150ms ease, background-color 100ms ease, color 100ms ease;
 }
 .trails .row:hover > .row-sound,
 .trails .row:focus-within > .row-sound,
 .trails .row:has(> .branch-hint) > .row-sound {
-  right: 26px;
+  translate: -20px -50%;
 }
 .trails .row[data-sound] {
   --clear: 26px;
@@ -3315,6 +3336,8 @@ kbd {
   transition:
     background-color 140ms ease,
     color 140ms ease;
+}
+.swipe-bubble:not([data-leaving]) {
   will-change: transform, opacity;
 }
 .swipe-bubble[data-armed] {
@@ -3367,12 +3390,11 @@ kbd {
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  background: oklch(from var(--bg) calc(l + 0.04) c h / 0.94);
+  background: oklch(from var(--bg) calc(l + 0.04) c h / 0.96);
   color: var(--text);
   box-shadow:
     0 8px 24px -8px rgb(0 0 0 / 0.45),
     0 0 0 1px oklch(from var(--text) l c h / 0.09);
-  backdrop-filter: blur(16px);
 }
 .link-peek-info {
   min-width: 0;
@@ -3721,6 +3743,7 @@ kbd {
 }
 .media-row[data-playing] .media-row-fill {
   background: oklch(from var(--focus) l c h / 0.13);
+  transition: transform 1000ms linear;
 }
 .media-row[data-muted] .media-row-fill {
   background: oklch(from var(--text) l c h / 0.045);

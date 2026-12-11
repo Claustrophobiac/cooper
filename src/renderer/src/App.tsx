@@ -12,12 +12,11 @@ import {
   IconWorldFilled,
   IconX
 } from '@tabler/icons-react'
-import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Folder, PeekBackdrop, Pin, SearchHit, Section, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
-import { dateBucket } from '../../shared/dates'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
-import { paintRoot } from './tint'
+import { COLORWAY_TINT, oklchToHex, paintRoot } from './tint'
 import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
@@ -54,8 +53,33 @@ export function App() {
   const [renamingSpace, setRenamingSpace] = useState<string | null>(null)
   const [dropOnList, setDropOnList] = useState(false)
   const [draggingNodeActive, setDraggingNodeActive] = useState(false)
-  // The sidebar edge mid-drag: its (rubber-banded) width, and whether letting go hides it.
-  const [edgeDrag, setEdgeDrag] = useState<EdgeDrag | null>(null)
+  // Only boolean collapse state lives in React; live drag width mutates refs imperatively for 0 re-renders/frame.
+  const [edgeCollapsing, setEdgeCollapsing] = useState(false)
+  const sidebarRef = useRef<HTMLDivElement>(null)
+  const pageWellRef = useRef<HTMLDivElement>(null)
+  const handleEdgeDrag = useCallback((d: EdgeDrag | null) => {
+    const snap = snapRef.current
+    const sb = sidebarRef.current
+    const well = pageWellRef.current
+    if (d) {
+      if (sb) {
+        sb.style.width = `${d.width}px`
+        sb.style.setProperty('--sidebar-w', `${d.width}px`)
+      }
+      if (well && snap?.sidebarVisible) well.style.left = `${d.width}px`
+      setEdgeCollapsing((prev) => (prev === d.collapsing ? prev : d.collapsing))
+    } else {
+      if (sb && snap) {
+        const w = snap.peeking ? PEEK_W : snap.sidebarWidth
+        sb.style.width = `${w}px`
+        sb.style.setProperty('--sidebar-w', `${w}px`)
+      }
+      if (well && snap) {
+        well.style.left = `${snap.sidebarVisible ? snap.sidebarWidth : snap.prefs.pageCard ? 4 : 0}px`
+      }
+      setEdgeCollapsing(false)
+    }
+  }, [])
   // However a drag ends (dropped on a page, cancelled), the list hint goes.
   useEffect(() => {
     const onStart = () => {
@@ -132,24 +156,27 @@ export function App() {
   const [iconPickerFolderId, setIconPickerFolderId] = useState<string | null>(null)
   const contextMenuOpen = useRef(false)
 
-  const toggleFold = (id: string, currentlyOpen?: boolean) =>
-    setOpenOverrides((prev) => {
-      const next = new Map(prev)
-      let wasOpen = currentlyOpen
-      if (wasOpen === undefined) {
-        if (prev.has(id)) {
-          wasOpen = prev.get(id)!
-        } else {
-          const snap = snapRef.current
-          const trail = snap?.trails.find((t) => t.nodes.some((n) => n.id === id))
-          const node = trail?.nodes.find((n) => n.id === id)
-          const autoFold = !!(snap && trail && node && node.parentId === null && shouldAutoFold(trail, snap))
-          wasOpen = !autoFold
+  const toggleFold = useCallback(
+    (id: string, currentlyOpen?: boolean) =>
+      setOpenOverrides((prev) => {
+        const next = new Map(prev)
+        let wasOpen = currentlyOpen
+        if (wasOpen === undefined) {
+          if (prev.has(id)) {
+            wasOpen = prev.get(id)!
+          } else {
+            const snap = snapRef.current
+            const trail = snap?.trails.find((t) => t.nodes.some((n) => n.id === id))
+            const node = trail?.nodes.find((n) => n.id === id)
+            const autoFold = !!(snap && trail && node && node.parentId === null && shouldAutoFold(trail, snap, startOfTodayMs()))
+            wasOpen = !autoFold
+          }
         }
-      }
-      next.set(id, !wasOpen)
-      return next
-    })
+        next.set(id, !wasOpen)
+        return next
+      }),
+    []
+  )
 
   // Whenever the active page changes, ensure every ancestor above it (and the active
   // page's own trail) is expanded so you're never on a tab under a collapsed parent.
@@ -219,21 +246,17 @@ export function App() {
   // sidebar's color, for this space and the current light/dark theme.
   useEffect(() => {
     if (!activeSpace) return
+    const colorway = s?.prefs.colorway ?? 'vivid'
+    const tint = COLORWAY_TINT[colorway] * activeSpace.vivid
+    const dark = matchMedia('(prefers-color-scheme: dark)')
+    // Matches `color-mix(in oklab, var(--bg), var(--bg-deep))` in styles.css without DOM/canvas probes.
     const sync = () => {
-      const probe = document.createElement('div')
-      probe.style.color = 'color-mix(in oklab, var(--bg), var(--bg-deep))'
-      document.body.append(probe)
-      const color = getComputedStyle(probe).color
-      probe.remove()
-      const ctx = document.createElement('canvas').getContext('2d')
-      if (!ctx) return
-      ctx.fillStyle = color
-      ctx.fillRect(0, 0, 1, 1)
-      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
-      api.setWindowColor('#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join(''))
+      const hex = dark.matches
+        ? oklchToHex(0.24, 0.017 * tint, activeSpace.hue)
+        : oklchToHex(0.9, 0.0575 * tint, activeSpace.hue)
+      api.setWindowColor(hex)
     }
     sync()
-    const dark = matchMedia('(prefers-color-scheme: dark)')
     dark.addEventListener('change', sync)
     return () => dark.removeEventListener('change', sync)
   }, [activeSpace?.hue, activeSpace?.vivid, s?.prefs.colorway])
@@ -338,7 +361,80 @@ export function App() {
     return () => clearTimeout(t)
   }, [s?.sidebarVisible, s?.peeking])
 
-  if (!s || !activeSpace) return null
+  const derived = useMemo(() => {
+    if (!s) return null
+    const trailsByFolder = new Map<string, TrailWithNodes[]>()
+    for (const t of s.trails) {
+      if (!t.folderId) continue
+      const arr = trailsByFolder.get(t.folderId)
+      if (arr) arr.push(t)
+      else trailsByFolder.set(t.folderId, [t])
+    }
+    type SectionChild = { kind: 'folder'; item: Folder } | { kind: 'trail'; item: TrailWithNodes }
+    const itemsBySection = new Map<string, SectionChild[]>()
+    for (const f of s.folders) {
+      if (!f.sectionId) continue
+      const arr = itemsBySection.get(f.sectionId)
+      if (arr) arr.push({ kind: 'folder', item: f })
+      else itemsBySection.set(f.sectionId, [{ kind: 'folder', item: f }])
+    }
+    for (const t of s.trails) {
+      if (t.folderId || !t.sectionId) continue
+      const arr = itemsBySection.get(t.sectionId)
+      if (arr) arr.push({ kind: 'trail', item: t })
+      else itemsBySection.set(t.sectionId, [{ kind: 'trail', item: t }])
+    }
+    for (const arr of itemsBySection.values()) {
+      arr.sort((a, b) => a.item.order - b.item.order || b.item.createdAt - a.item.createdAt)
+    }
+    const topItems: (
+      | { kind: 'section'; item: Section }
+      | { kind: 'folder'; item: Folder }
+      | { kind: 'trail'; item: TrailWithNodes }
+    )[] = [
+      ...s.sections.map((item) => ({ kind: 'section' as const, item })),
+      ...s.folders.filter((f) => !f.sectionId).map((item) => ({ kind: 'folder' as const, item })),
+      ...s.trails.filter((t) => !t.folderId && !t.sectionId).map((item) => ({ kind: 'trail' as const, item }))
+    ].sort((a, b) => a.item.order - b.item.order || b.item.createdAt - a.item.createdAt)
+
+    const liveNodes = new Set(s.liveNodeIds)
+    const loadingNodes = new Set(s.loadingNodeIds)
+    const mutedNodes = new Set(s.mutedNodeIds)
+    const audibleNodes = new Set(s.audibleNodeIds)
+    const detourNodes = new Set(s.detourNodeIds)
+    const livePins = new Set(s.livePinIds)
+    const loadingPins = new Set(s.loadingPinIds)
+    const todayMs = startOfTodayMs()
+
+    let parkedNode: TrailNode | undefined
+    if (s.currentNodeId && !liveNodes.has(s.currentNodeId)) {
+      outer: for (const t of s.trails) {
+        for (const n of t.nodes) {
+          if (n.id === s.currentNodeId) {
+            parkedNode = n
+            break outer
+          }
+        }
+      }
+    }
+
+    return {
+      trailsByFolder,
+      itemsBySection,
+      topItems,
+      liveNodes,
+      loadingNodes,
+      mutedNodes,
+      audibleNodes,
+      detourNodes,
+      livePins,
+      loadingPins,
+      todayMs,
+      parkedNode
+    }
+  }, [s])
+
+  if (!s || !activeSpace || !derived) return null
 
   const clearPeekTimer = () => {
     if (peekTimer.current) clearTimeout(peekTimer.current)
@@ -368,7 +464,7 @@ export function App() {
 
   peekHover.current = { keep: keepPeek, end: endPeekSoon }
 
-  const sidebarW = s.peeking ? PEEK_W : (edgeDrag?.width ?? s.sidebarWidth)
+  const sidebarW = s.peeking ? PEEK_W : s.sidebarWidth
 
   const openNodeMenu = (nodeId: string, open: boolean) => {
     setMenuNodeId(nodeId)
@@ -409,42 +505,29 @@ export function App() {
     })
   }
 
-  const trailsByFolder = new Map<string, TrailWithNodes[]>()
-  for (const t of s.trails) {
-    if (!t.folderId) continue
-    const arr = trailsByFolder.get(t.folderId)
-    if (arr) arr.push(t)
-    else trailsByFolder.set(t.folderId, [t])
-  }
-  type SectionChild = { kind: 'folder'; item: Folder } | { kind: 'trail'; item: TrailWithNodes }
-  const itemsBySection = new Map<string, SectionChild[]>()
-  for (const f of s.folders) {
-    if (!f.sectionId) continue
-    const arr = itemsBySection.get(f.sectionId) ?? []
-    arr.push({ kind: 'folder', item: f })
-    itemsBySection.set(f.sectionId, arr)
-  }
-  for (const t of s.trails) {
-    if (t.folderId || !t.sectionId) continue
-    const arr = itemsBySection.get(t.sectionId) ?? []
-    arr.push({ kind: 'trail', item: t })
-    itemsBySection.set(t.sectionId, arr)
-  }
-  for (const arr of itemsBySection.values()) {
-    arr.sort((a, b) => a.item.order - b.item.order || b.item.createdAt - a.item.createdAt)
-  }
-  const topItems: (
-    | { kind: 'section'; item: Section }
-    | { kind: 'folder'; item: Folder }
-    | { kind: 'trail'; item: TrailWithNodes }
-  )[] = [
-    ...s.sections.map((item) => ({ kind: 'section' as const, item })),
-    ...s.folders.filter((f) => !f.sectionId).map((item) => ({ kind: 'folder' as const, item })),
-    ...s.trails.filter((t) => !t.folderId && !t.sectionId).map((item) => ({ kind: 'trail' as const, item }))
-  ].sort((a, b) => a.item.order - b.item.order || b.item.createdAt - a.item.createdAt)
+  const {
+    trailsByFolder,
+    itemsBySection,
+    topItems,
+    liveNodes,
+    loadingNodes,
+    mutedNodes,
+    audibleNodes,
+    detourNodes,
+    livePins,
+    loadingPins,
+    todayMs,
+    parkedNode
+  } = derived
 
   const ctx: TreeCtx = {
     s,
+    liveNodes,
+    loadingNodes,
+    mutedNodes,
+    audibleNodes,
+    detourNodes,
+    todayMs,
     cmdHeld,
     shiftHeld,
     editing,
@@ -462,58 +545,55 @@ export function App() {
     openTrailMenu
   }
 
-  // The page on screen was unloaded (middle-click): the page area is empty.
-  const parkedNode =
-    s.currentNodeId && !s.liveNodeIds.includes(s.currentNodeId)
-      ? s.trails.flatMap((t) => t.nodes).find((n) => n.id === s.currentNodeId)
-      : undefined
-
   return (
-    <MotionConfig reducedMotion={s.prefs.reduceMotion ? 'always' : 'user'}>
-      {/* Where the page sits: a slightly darker well, so the area reads as
-          empty when no page is showing. A loaded page covers it. */}
-      <div
-        className="page-well"
-        data-card={s.prefs.pageCard || undefined}
-        style={{ left: s.sidebarVisible ? (edgeDrag?.width ?? s.sidebarWidth) : s.prefs.pageCard ? 4 : 0 }}
-        aria-hidden
-      />
-      {parkedNode && (
-        <div className="parked-page" style={{ left: s.sidebarVisible ? s.sidebarWidth : 0 }}>
-          <Favicon src={parkedNode.favicon} url={parkedNode.url} loading={false} lettersOnly={s.prefs.trailIcons === 'letters'} />
-          <p className="parked-title">{pageLabel(parkedNode.title, parkedNode.url)}</p>
-          <p className="parked-note">Unloaded to save memory</p>
-          <button className="parked-reload" onClick={() => api.selectNode(parkedNode.id)}>
-            Reload page
-          </button>
-        </div>
-      )}
-      {!s.sidebarVisible && !s.peeking && (
-        <div className="peek-strip" aria-hidden onMouseEnter={startPeekSoon} onMouseLeave={clearPeekTimer} />
-      )}
-      <div
-        className="sidebar"
-style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSProperties}
-        data-collapsing={edgeDrag?.collapsing || undefined}
-        data-hidden={!s.sidebarVisible || undefined}
-        data-contents-hidden={contentsHidden || undefined}
-      >
-        {s.peeking && backdrop && (
-          // The page behind the card, blurred: positioned in window space
-          // (the card's corner sits at PEEK_MARGIN, PEEK_MARGIN).
-          <img
-            className="peek-backdrop"
-            src={backdrop.url}
-            alt=""
-            style={{
-              left: backdrop.x - PEEK_MARGIN,
-              top: backdrop.y - PEEK_MARGIN,
-              width: backdrop.width,
-              height: backdrop.height
-            }}
-          />
+    <LazyMotion features={domAnimation}>
+      <MotionConfig reducedMotion={s.prefs.reduceMotion ? 'always' : 'user'}>
+        {/* Where the page sits: a slightly darker well, so the area reads as
+            empty when no page is showing. A loaded page covers it. */}
+        <div
+          ref={pageWellRef}
+          className="page-well"
+          data-card={s.prefs.pageCard || undefined}
+          style={{ left: s.sidebarVisible ? s.sidebarWidth : s.prefs.pageCard ? 4 : 0 }}
+          aria-hidden
+        />
+        {parkedNode && (
+          <div className="parked-page" style={{ left: s.sidebarVisible ? s.sidebarWidth : 0 }}>
+            <Favicon src={parkedNode.favicon} url={parkedNode.url} loading={false} lettersOnly={s.prefs.trailIcons === 'letters'} />
+            <p className="parked-title">{pageLabel(parkedNode.title, parkedNode.url)}</p>
+            <p className="parked-note">Unloaded to save memory</p>
+            <button className="parked-reload" onClick={() => api.selectNode(parkedNode.id)}>
+              Reload page
+            </button>
+          </div>
         )}
-        {s.sidebarVisible && <ResizeHandle width={s.sidebarWidth} onDrag={setEdgeDrag} />}
+        {!s.sidebarVisible && !s.peeking && (
+          <div className="peek-strip" aria-hidden onMouseEnter={startPeekSoon} onMouseLeave={clearPeekTimer} />
+        )}
+        <div
+          ref={sidebarRef}
+          className="sidebar"
+          style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSProperties}
+          data-collapsing={edgeCollapsing || undefined}
+          data-hidden={!s.sidebarVisible || undefined}
+          data-contents-hidden={contentsHidden || undefined}
+        >
+          {s.peeking && backdrop && (
+            // The page behind the card, blurred: positioned in window space
+            // (the card's corner sits at PEEK_MARGIN, PEEK_MARGIN).
+            <img
+              className="peek-backdrop"
+              src={backdrop.url}
+              alt=""
+              style={{
+                left: backdrop.x - PEEK_MARGIN,
+                top: backdrop.y - PEEK_MARGIN,
+                width: backdrop.width,
+                height: backdrop.height
+              }}
+            />
+          )}
+          {s.sidebarVisible && <ResizeHandle width={s.sidebarWidth} onDrag={handleEdgeDrag} />}
         <header className="topbar">
           <SpaceSwitcher
             spaces={s.spaces}
@@ -538,6 +618,8 @@ style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSPropertie
             <SpaceSlide key={activeSpace.id} spaceKey={activeSpace.id} dir={dir} snappy={s.prefs.snappySpaces}>
               <PinnedBar
                 s={s}
+                livePins={livePins}
+                loadingPins={loadingPins}
                 editing={editing}
                 setEditing={setEditing}
                 menuPinId={menuPinId}
@@ -597,7 +679,7 @@ style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSPropertie
                 <AnimatePresence initial={false}>
                   {s.downloadsOpen && (
                     // The downloads page, while it's up: a trail of its own, on top.
-                    <motion.div key="downloads" {...rowMotion} className="trail-wrap">
+                    <m.div key="downloads" {...rowMotion} className="trail-wrap">
                       <div className="trail">
                         <div
                           className="row node-row"
@@ -622,37 +704,37 @@ style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSPropertie
                           <CloseButton label="Close downloads" onClose={() => api.closeDownloads()} />
                         </div>
                       </div>
-                    </motion.div>
+                    </m.div>
                   )}
                   {topItems.map((entry) =>
                     entry.kind === 'section' ? (
-                      <motion.div key={`section:${entry.item.id}`} {...rowMotion} className="trail-wrap section-wrap">
+                      <m.div key={`section:${entry.item.id}`} {...rowMotion} className="trail-wrap section-wrap">
                         <SectionRow
                           section={entry.item}
                           childrenItems={itemsBySection.get(entry.item.id) ?? []}
                           trailsByFolder={trailsByFolder}
                           ctx={ctx}
                         />
-                      </motion.div>
+                      </m.div>
                     ) : entry.kind === 'folder' ? (
-                      <motion.div key={`folder:${entry.item.id}`} {...rowMotion} className="trail-wrap">
+                      <m.div key={`folder:${entry.item.id}`} {...rowMotion} className="trail-wrap">
                         <FolderRow
                           folder={entry.item}
                           trails={trailsByFolder.get(entry.item.id) ?? []}
                           depth={0}
                           ctx={ctx}
                         />
-                      </motion.div>
+                      </m.div>
                     ) : (
-                      <motion.div key={entry.item.id} {...rowMotion} className="trail-wrap">
+                      <m.div key={entry.item.id} {...rowMotion} className="trail-wrap">
                         <TrailRow
                           trail={entry.item}
                           depth={0}
                           ctx={ctx}
                           // Trails not used today fold down to their top page.
-                          autoFold={shouldAutoFold(entry.item, s)}
+                          autoFold={shouldAutoFold(entry.item, s, ctx.todayMs)}
                         />
-                      </motion.div>
+                      </m.div>
                     )
                   )}
                 </AnimatePresence>
@@ -686,7 +768,7 @@ style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSPropertie
           </AnimatePresence>
         </div>
 
-        <MediaPlayer sessions={s.mediaSessions} />
+        <MediaPlayer sessions={s.mediaSessions} hidden={contentsHidden} />
 
         <footer className="spacebar" data-speaking={toast ? '' : undefined}>
           <DownloadsButton
@@ -719,7 +801,8 @@ style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSPropertie
         </footer>
 
       </div>
-    </MotionConfig>
+      </MotionConfig>
+    </LazyMotion>
   )
 }
 
@@ -826,20 +909,28 @@ function ResizeHandle({ width, onDrag }: { width: number; onDrag: (d: EdgeDrag |
   )
 }
 
-function usedToday(trail: TrailWithNodes): boolean {
-  return dateBucket(trail.lastUsedAt, Date.now()) === 'Today'
+function startOfTodayMs(): number {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
 }
 
-function shouldAutoFold(trail: TrailWithNodes, s: Snapshot): boolean {
+function shouldAutoFold(trail: TrailWithNodes, s: Snapshot, todayMs: number): boolean {
   if (s.prefs.autoFoldMode === 'never' || trail.id === s.currentTrailId) return false
   if (s.prefs.autoFoldMode === 'inactive') return true
-  return !usedToday(trail)
+  return trail.lastUsedAt < todayMs
 }
 
 // ── trail & node rows ─────────────────────────────────────────
 
 interface TreeCtx {
   s: Snapshot
+  liveNodes: Set<string>
+  loadingNodes: Set<string>
+  mutedNodes: Set<string>
+  audibleNodes: Set<string>
+  detourNodes: Set<string>
+  todayMs: number
   editing: Editing | null
   setEditing: (e: Editing | null) => void
   openOverrides: Map<string, boolean>
@@ -1025,28 +1116,28 @@ function SectionRow({
       </div>
       <AnimatePresence initial={false}>
         {open && (
-          <motion.div key="body" {...rowMotion} className="section-body">
+          <m.div key="body" {...rowMotion} className="section-body">
             <AnimatePresence initial={false}>
               {childrenItems.length ? (
                 childrenItems.map((entry) =>
                   entry.kind === 'folder' ? (
-                    <motion.div key={`folder:${entry.item.id}`} {...rowMotion} className="folder-trail-wrap">
+                    <m.div key={`folder:${entry.item.id}`} {...rowMotion} className="folder-trail-wrap">
                       <FolderRow
                         folder={entry.item}
                         trails={trailsByFolder.get(entry.item.id) ?? []}
                         depth={1}
                         ctx={ctx}
                       />
-                    </motion.div>
+                    </m.div>
                   ) : (
-                    <motion.div key={entry.item.id} {...rowMotion} className="folder-trail-wrap">
+                    <m.div key={entry.item.id} {...rowMotion} className="folder-trail-wrap">
                       <TrailRow
                         trail={entry.item}
                         depth={1}
                         ctx={ctx}
-                        autoFold={shouldAutoFold(entry.item, s)}
+                        autoFold={shouldAutoFold(entry.item, s, ctx.todayMs)}
                       />
-                    </motion.div>
+                    </m.div>
                   )
                 )
               ) : (
@@ -1094,7 +1185,7 @@ function SectionRow({
                 </div>
               )}
             </AnimatePresence>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>
@@ -1273,18 +1364,18 @@ function FolderRow({
       </div>
       <AnimatePresence initial={false}>
         {open && (
-          <motion.div key="body" {...rowMotion} className="folder-body">
+          <m.div key="body" {...rowMotion} className="folder-body">
             <AnimatePresence initial={false}>
               {trails.length ? (
                 trails.map((trail) => (
-                  <motion.div key={trail.id} {...rowMotion} className="folder-trail-wrap">
+                  <m.div key={trail.id} {...rowMotion} className="folder-trail-wrap">
                     <TrailRow
                       trail={trail}
                       depth={depth + 1}
                       ctx={ctx}
-                      autoFold={shouldAutoFold(trail, s)}
+                      autoFold={shouldAutoFold(trail, s, ctx.todayMs)}
                     />
-                  </motion.div>
+                  </m.div>
                 ))
               ) : (
                 <div
@@ -1323,7 +1414,7 @@ function FolderRow({
                 </div>
               )}
             </AnimatePresence>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>
@@ -1344,7 +1435,11 @@ function TrailRow({
   const { s, setEditing, openTrailMenu } = ctx
   const byParent = useMemo(() => {
     const m = new Map<string | null, TrailNode[]>()
-    for (const n of trail.nodes) m.set(n.parentId, [...(m.get(n.parentId) ?? []), n])
+    for (const n of trail.nodes) {
+      const arr = m.get(n.parentId)
+      if (arr) arr.push(n)
+      else m.set(n.parentId, [n])
+    }
     return m
   }, [trail.nodes])
   const roots = byParent.get(null) ?? []
@@ -1369,9 +1464,9 @@ function TrailRow({
     <div className="trail">
       <AnimatePresence initial={false}>
         {roots.map((n) => (
-          <motion.div key={n.id} {...rowMotion}>
+          <m.div key={n.id} {...rowMotion}>
             <NodeRow node={n} depth={depth} byParent={byParent} ctx={ctx} trail={trail} autoFold={autoFold} />
-          </motion.div>
+          </m.div>
         ))}
       </AnimatePresence>
     </div>
@@ -1512,7 +1607,7 @@ function NewTrailRow({
       </div>
       <AnimatePresence>
         {focused && items.length > 0 && (
-          <motion.div
+          <m.div
             className="suggest-list"
             role="listbox"
             id={`suggest-${trail.id}`}
@@ -1532,7 +1627,7 @@ function NewTrailRow({
               data-active={i === sel || undefined}
               // Keep the input focused: a blur would close the list first.
               onMouseDown={(e) => e.preventDefault()}
-              onMouseMove={() => setSel(i)}
+              onPointerEnter={() => setSel(i)}
               onClick={() => submit(it.input)}
             >
               <span className="chevron" aria-hidden />
@@ -1553,7 +1648,7 @@ function NewTrailRow({
               )}
             </div>
           ))}
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>
@@ -1644,6 +1739,8 @@ function usePinTip(barRef: { current: HTMLDivElement | null }) {
 /** Arc-style Pinned Favorite tiles at the top of the sidebar (per profile). */
 function PinnedBar({
   s,
+  livePins,
+  loadingPins,
   editing,
   setEditing,
   menuPinId,
@@ -1651,6 +1748,8 @@ function PinnedBar({
   showDropZone
 }: {
   s: Snapshot
+  livePins: Set<string>
+  loadingPins: Set<string>
   editing: Editing | null
   setEditing: (e: Editing | null) => void
   menuPinId: string | null
@@ -1713,8 +1812,8 @@ function PinnedBar({
         <div className="pin-grid" role="list" aria-label="Pinned tabs">
           {s.pins.map((pin, index) => {
             const active = s.activePinId === pin.id && !s.downloadsOpen
-            const live = s.livePinIds.includes(pin.id)
-            const loading = s.loadingPinIds.includes(pin.id)
+            const live = livePins.has(pin.id)
+            const loading = loadingPins.has(pin.id)
             const away = pin.url !== pin.pinnedUrl
             const label = pin.customTitle && pin.title ? pin.title : pageLabel(pin.title, pin.url || pin.pinnedUrl)
             const host = siteLabel(pin.pinnedUrl)
@@ -1843,20 +1942,20 @@ function PinnedBar({
   )
 }
 
-function PinGlyph({ pin, lettersOnly }: { pin: Pin; lettersOnly: boolean }) {
+const PinGlyph = memo(function PinGlyph({ pin, lettersOnly }: { pin: Pin; lettersOnly: boolean }) {
   const [broken, setBroken] = useState(false)
   useEffect(() => setBroken(false), [pin.favicon])
-  const letter = (siteLabel(pin.pinnedUrl || pin.url) || '?').slice(0, 1).toUpperCase()
+  const showImg = !lettersOnly && !!pin.favicon && !broken
   return (
     <span className="pin-favicon" aria-hidden>
-      {!lettersOnly && pin.favicon && !broken ? (
-        <img src={pin.favicon} alt="" onError={() => setBroken(true)} />
+      {showImg ? (
+        <img src={pin.favicon!} alt="" onError={() => setBroken(true)} />
       ) : (
-        <span>{letter}</span>
+        <span>{(siteLabel(pin.pinnedUrl || pin.url) || '?').slice(0, 1).toUpperCase()}</span>
       )}
     </span>
   )
-}
+})
 
 function branchOf(id: string, byParent: Map<string | null, TrailNode[]>): Set<string> {
   const out = new Set([id])
@@ -1880,14 +1979,14 @@ function NodeRow({
   /** Folded unless the person expands it (only for a trail's top page). */
   autoFold?: boolean
 }) {
-  const { s, editing, setEditing, openOverrides, toggleFold } = ctx
+  const { s, liveNodes, loadingNodes, mutedNodes, audibleNodes, detourNodes, editing, setEditing, openOverrides, toggleFold } = ctx
   const kids = byParent.get(node.id) ?? []
   const open = openOverrides.get(node.id) ?? !autoFold
   const active = s.currentNodeId === node.id && !s.downloadsOpen && !s.activePinId
-  const live = s.liveNodeIds.includes(node.id)
-  const loading = s.loadingNodeIds.includes(node.id)
-  const sound = s.mutedNodeIds.includes(node.id) ? 'muted' : s.audibleNodeIds.includes(node.id) ? 'playing' : null
-  const detour = s.detourNodeIds.includes(node.id)
+  const live = liveNodes.has(node.id)
+  const loading = loadingNodes.has(node.id)
+  const sound = mutedNodes.has(node.id) ? 'muted' : audibleNodes.has(node.id) ? 'playing' : null
+  const detour = detourNodes.has(node.id)
   const editingThis = editing?.kind === 'node' && editing.nodeId === node.id
   const isTop = node.parentId === null
   const renaming = isTop && editing?.kind === 'rename' && editing.trailId === trail.id
@@ -2131,14 +2230,16 @@ function NodeRow({
           />
         )}
       </div>
-      <AnimatePresence initial={false}>
-        {open &&
-          kids.map((k) => (
-            <motion.div key={k.id} {...rowMotion}>
-              <NodeRow node={k} depth={depth + 1} byParent={byParent} ctx={ctx} trail={trail} />
-            </motion.div>
-          ))}
-      </AnimatePresence>
+      {kids.length > 0 && (
+        <AnimatePresence initial={false}>
+          {open &&
+            kids.map((k) => (
+              <m.div key={k.id} {...rowMotion}>
+                <NodeRow node={k} depth={depth + 1} byParent={byParent} ctx={ctx} trail={trail} />
+              </m.div>
+            ))}
+        </AnimatePresence>
+      )}
     </>
   )
 }
@@ -2248,7 +2349,7 @@ function LoadLayer({ loading, progress }: { loading: boolean; progress: number |
   )
 }
 
-function Favicon({
+const Favicon = memo(function Favicon({
   src,
   url,
   loading,
@@ -2261,13 +2362,13 @@ function Favicon({
 }) {
   const [broken, setBroken] = useState(false)
   useEffect(() => setBroken(false), [src])
-  const letter = (siteLabel(url) || '?').slice(0, 1).toUpperCase()
+  const showImg = !lettersOnly && !!src && !broken
   return (
     <span className="favicon" data-loading={loading || undefined} aria-hidden>
-      {!lettersOnly && src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} /> : <span>{letter}</span>}
+      {showImg ? <img src={src!} alt="" onError={() => setBroken(true)} /> : <span>{(siteLabel(url) || '?').slice(0, 1).toUpperCase()}</span>}
     </span>
   )
-}
+})
 
 function IconButton({
   label,

@@ -1,10 +1,16 @@
 import { BrowserWindow, dialog } from 'electron'
 import type { BaseWindow, ContextMenuParams, MenuItem, Session, WebContents } from 'electron'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { installChromeWebStore, uninstallExtension } from 'electron-chrome-web-store'
-import type { ExtensionInfo } from '../shared/types'
+import type { ExtensionInfo, UnpackedExtensionResult } from '../shared/types'
+import {
+  formatExtensionError,
+  normalizeUnpackedPath,
+  unpackedPlaceholderId,
+  validateUnpackedExtensionDir
+} from './extensions-unpacked'
 
 /** How extensions' chrome.tabs calls reach Cooper's trails. */
 export interface TabHost {
@@ -17,25 +23,47 @@ export interface TabHost {
   removeTab(wc: WebContents): void
 }
 
+/** Persistence adapter for remembered local unpacked extension directories. */
+export interface UnpackedExtensionStore {
+  load(): string[]
+  save(paths: string[]): void
+}
+
+interface UnpackedRecord {
+  /** Normalized folder path on disk. */
+  path: string
+  /** Active Electron extension ID when loaded, or null if the last load failed. */
+  id: string | null
+  fallbackName: string
+  fallbackVersion: string
+  error?: string
+}
+
 /**
- * Chrome extension support: the chrome.* APIs (electron-chrome-extensions)
- * and installing from the Chrome Web Store (electron-chrome-web-store), in
- * every session pages use. Extensions live in one folder shared by all.
+ * Chrome extension support: the chrome.* APIs (electron-chrome-extensions),
+ * installing from the Chrome Web Store (electron-chrome-web-store), and loading
+ * local unpacked extension folders, across every session pages use.
  */
 export class Extensions {
   private bySession = new Map<Session, ElectronChromeExtensions>()
   private extensionWindows = new WeakSet<BaseWindow>()
+  private unpacked = new Map<string, UnpackedRecord>()
+  private loading = new WeakMap<Session, Map<string, Promise<Electron.Extension>>>()
+  private browserAliasChecked = false
+  private browserAliasPath: string | null = null
 
   constructor(
     private host: TabHost,
     private extensionsPath: string,
-    private defaultSession: Session
+    private defaultSession: Session,
+    private unpackedStore?: UnpackedExtensionStore
   ) {}
 
   async init(): Promise<void> {
     // The sidebar shows extension buttons, which load icons over crx://.
     ElectronChromeExtensions.handleCRXProtocol(this.defaultSession)
     await this.ensure(this.defaultSession, true)
+    await this.loadRememberedUnpacked()
   }
 
   /** Enables extensions in a session (default or an isolated space). */
@@ -60,19 +88,26 @@ export class Extensions {
     this.registerBrowserAliasPreload(session)
     this.bySession.set(session, ext)
     ext.on('browser-action-popup-created', (popup: ActionPopup) => fitPopup(popup))
-    // An install from the store lands in one session; mirror it into the rest.
-    session.extensions.on('extension-loaded', (_e, loaded) => this.mirror(session, loaded))
+    // An install or load in one session is mirrored into the rest.
+    session.extensions.on('extension-loaded', (_e, loaded) => {
+      void this.mirror(session, loaded)
+    })
     if (!primary) {
-      for (const e of this.defaultSession.extensions.getAllExtensions()) {
-        if (!session.extensions.getExtension(e.id)) {
-          await session.extensions.loadExtension(e.path).catch((err) => console.error('[extensions] load', err))
-        }
+      const toLoad = this.defaultSession.extensions
+        .getAllExtensions()
+        .filter((e) => !session.extensions.getExtension(e.id))
+      if (toLoad.length > 0) {
+        await Promise.all(
+          toLoad.map((e) => this.loadIntoSession(session, e.path).catch((err) => console.error('[extensions] load', err)))
+        )
       }
     }
     try {
       await installChromeWebStore({
         session,
         extensionsPath: this.extensionsPath,
+        // Secondary sessions already mirrored loaded extensions above; avoid re-scanning disk.
+        loadExtensions: primary,
         // One updater is enough; every session reads the same folder.
         autoUpdate: primary,
         // Chrome asks before a store page installs anything; so do we.
@@ -84,11 +119,14 @@ export class Extensions {
   }
 
   private registerBrowserAliasPreload(session: Session): void {
-    const filePath = join(__dirname, '../preload/extension-browser.js')
-    if (!existsSync(filePath)) {
-      console.error('[extensions] browser alias preload missing at', filePath)
-      return
+    if (!this.browserAliasChecked) {
+      this.browserAliasChecked = true
+      const filePath = join(__dirname, '../preload/extension-browser.js')
+      if (existsSync(filePath)) this.browserAliasPath = filePath
+      else console.error('[extensions] browser alias preload missing at', filePath)
     }
+    const filePath = this.browserAliasPath
+    if (!filePath) return
     session.registerPreloadScript({
       id: 'cooper-crx-browser-frame',
       type: 'frame',
@@ -158,11 +196,139 @@ export class Extensions {
     return response === 0
   }
 
-  private mirror(from: Session, loaded: Electron.Extension): void {
+  private async loadIntoSession(session: Session, dirPath: string): Promise<Electron.Extension> {
+    let byPath = this.loading.get(session)
+    if (!byPath) {
+      byPath = new Map()
+      this.loading.set(session, byPath)
+    }
+    const existing = byPath.get(dirPath)
+    if (existing) return existing
+
+    const promise = (async () => {
+      const ext = await session.extensions.loadExtension(dirPath)
+      if (ext.manifest?.manifest_version === 3 && ext.manifest?.background?.service_worker) {
+        const scope = `chrome-extension://${ext.id}`
+        await session.serviceWorkers.startWorkerForScope(scope).catch((err) => {
+          console.error(`[extensions] failed to start service worker for ${ext.id}`, err)
+        })
+      }
+      return ext
+    })()
+
+    byPath.set(dirPath, promise)
+    try {
+      return await promise
+    } finally {
+      byPath.delete(dirPath)
+    }
+  }
+
+  private async mirror(from: Session, loaded: Electron.Extension): Promise<void> {
+    const tasks: Promise<unknown>[] = []
     for (const session of this.bySession.keys()) {
       if (session === from || session.extensions.getExtension(loaded.id)) continue
-      session.extensions.loadExtension(loaded.path).catch((err) => console.error('[extensions] mirror', err))
+      tasks.push(this.loadIntoSession(session, loaded.path).catch((err) => console.error('[extensions] mirror', err)))
     }
+    if (tasks.length > 0) await Promise.all(tasks)
+  }
+
+  private persistUnpacked(): void {
+    this.unpackedStore?.save([...this.unpacked.keys()])
+  }
+
+  private findUnpackedById(id: string): UnpackedRecord | undefined {
+    for (const rec of this.unpacked.values()) {
+      if (rec.id === id || unpackedPlaceholderId(rec.path) === id) return rec
+    }
+    return undefined
+  }
+
+  private hasStoreIdCollision(keyId: string | null, excludePath?: string): boolean {
+    if (!keyId) return false
+    const existing = this.defaultSession.extensions.getExtension(keyId)
+    if (!existing) return false
+    for (const rec of this.unpacked.values()) {
+      if (rec.id === keyId && rec.path === excludePath) return false
+    }
+    return true
+  }
+
+  private removeFromAllSessions(id: string): void {
+    for (const session of this.bySession.keys()) {
+      try {
+        session.extensions.removeExtension(id)
+      } catch {
+        /* not loaded there */
+      }
+    }
+    try {
+      this.defaultSession.extensions.removeExtension(id)
+    } catch {
+      /* not loaded there */
+    }
+  }
+
+  private async loadRememberedUnpacked(): Promise<void> {
+    const paths = this.unpackedStore?.load() ?? []
+    const toLoad: { normalized: string; fallbackName: string; fallbackVersion: string }[] = []
+    for (const rawPath of paths) {
+      const normalized = normalizeUnpackedPath(rawPath)
+      if (this.unpacked.has(normalized)) continue
+      const check = validateUnpackedExtensionDir(normalized)
+      if (!check.ok) {
+        this.unpacked.set(normalized, {
+          path: normalized,
+          id: null,
+          fallbackName: check.fallbackName,
+          fallbackVersion: check.fallbackVersion,
+          error: check.error
+        })
+        continue
+      }
+      if (this.hasStoreIdCollision(check.keyId)) {
+        this.unpacked.set(normalized, {
+          path: normalized,
+          id: null,
+          fallbackName: check.fallbackName,
+          fallbackVersion: check.fallbackVersion,
+          error: 'An extension with this ID is already installed.'
+        })
+        continue
+      }
+      // Reserve slot so duplicate stored paths aren't queued twice.
+      this.unpacked.set(normalized, {
+        path: normalized,
+        id: null,
+        fallbackName: check.fallbackName,
+        fallbackVersion: check.fallbackVersion
+      })
+      toLoad.push({ normalized, fallbackName: check.fallbackName, fallbackVersion: check.fallbackVersion })
+    }
+    if (toLoad.length === 0) return
+    await Promise.all(
+      toLoad.map(async ({ normalized, fallbackName, fallbackVersion }) => {
+        try {
+          const loaded = await this.loadIntoSession(this.defaultSession, normalized)
+          await this.mirror(this.defaultSession, loaded)
+          this.unpacked.set(normalized, {
+            path: normalized,
+            id: loaded.id,
+            fallbackName: loaded.name,
+            fallbackVersion: loaded.version
+          })
+        } catch (err) {
+          console.error('[extensions] load unpacked failed', normalized, err)
+          this.unpacked.set(normalized, {
+            path: normalized,
+            id: null,
+            fallbackName,
+            fallbackVersion,
+            error: formatExtensionError(err)
+          })
+        }
+      })
+    )
   }
 
   private async confirmInstall(
@@ -196,13 +362,170 @@ export class Extensions {
   }
 
   list(): ExtensionInfo[] {
-    return this.defaultSession.extensions
-      .getAllExtensions()
-      .map((e) => ({ id: e.id, name: e.name, version: e.version }))
-      .sort((a, b) => a.name.localeCompare(b.name))
+    const unpackedById = new Map<string, UnpackedRecord>()
+    for (const rec of this.unpacked.values()) {
+      if (rec.id) unpackedById.set(rec.id, rec)
+    }
+    const seenPaths = new Set<string>()
+    const result: ExtensionInfo[] = []
+
+    for (const e of this.defaultSession.extensions.getAllExtensions()) {
+      const rec = unpackedById.get(e.id)
+      if (rec) {
+        seenPaths.add(rec.path)
+        result.push({
+          id: e.id,
+          name: e.name,
+          version: e.version,
+          unpacked: true,
+          path: rec.path
+        })
+      } else {
+        result.push({ id: e.id, name: e.name, version: e.version })
+      }
+    }
+
+    for (const rec of this.unpacked.values()) {
+      if (seenPaths.has(rec.path)) continue
+      result.push({
+        id: unpackedPlaceholderId(rec.path),
+        name: rec.fallbackName,
+        version: rec.fallbackVersion,
+        unpacked: true,
+        path: rec.path,
+        error: rec.error ?? 'Could not load extension.'
+      })
+    }
+
+    return result.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  async pickAndLoadUnpacked(): Promise<UnpackedExtensionResult> {
+    const res = await dialog.showOpenDialog(this.host.window(), {
+      title: 'Load Unpacked Extension',
+      buttonLabel: 'Select',
+      properties: ['openDirectory']
+    })
+    if (res.canceled || !res.filePaths[0]) {
+      return { extensions: this.list(), canceled: true }
+    }
+    return this.loadUnpacked(res.filePaths[0])
+  }
+
+  private findMatchingUnpackedPath(normalized: string): string | null {
+    if (this.unpacked.has(normalized)) return normalized
+    let realTarget: string | null = null
+    try {
+      realTarget = realpathSync(normalized)
+    } catch {
+      return null
+    }
+    for (const existingPath of this.unpacked.keys()) {
+      try {
+        if (realpathSync(existingPath) === realTarget) return existingPath
+      } catch {
+        /* ignore missing existing path */
+      }
+    }
+    return null
+  }
+
+  async loadUnpacked(dirPath: string): Promise<UnpackedExtensionResult> {
+    const normalized = normalizeUnpackedPath(dirPath)
+    const existingPath = this.findMatchingUnpackedPath(normalized)
+    if (existingPath) {
+      return this.reloadUnpackedByPath(existingPath)
+    }
+
+    const check = validateUnpackedExtensionDir(normalized)
+    if (!check.ok) {
+      return { extensions: this.list(), error: check.error }
+    }
+    if (this.hasStoreIdCollision(check.keyId)) {
+      return {
+        extensions: this.list(),
+        error: 'An extension with this ID is already installed. Remove it first to load an unpacked version.'
+      }
+    }
+
+    try {
+      const loaded = await this.loadIntoSession(this.defaultSession, normalized)
+      await this.mirror(this.defaultSession, loaded)
+      this.unpacked.set(normalized, {
+        path: normalized,
+        id: loaded.id,
+        fallbackName: loaded.name,
+        fallbackVersion: loaded.version
+      })
+      this.persistUnpacked()
+      return { extensions: this.list(), loadedName: loaded.name }
+    } catch (err) {
+      return { extensions: this.list(), error: formatExtensionError(err) }
+    }
+  }
+
+  async reloadUnpacked(id: string): Promise<UnpackedExtensionResult> {
+    const rec = this.findUnpackedById(id)
+    if (!rec) {
+      return { extensions: this.list(), error: 'Only unpacked extensions can be reloaded.' }
+    }
+    return this.reloadUnpackedByPath(rec.path)
+  }
+
+  private async reloadUnpackedByPath(path: string): Promise<UnpackedExtensionResult> {
+    const rec = this.unpacked.get(path)
+    if (!rec) {
+      return { extensions: this.list(), error: 'Unpacked extension not found.' }
+    }
+    if (rec.id) {
+      this.removeFromAllSessions(rec.id)
+      rec.id = null
+    }
+
+    const check = validateUnpackedExtensionDir(path)
+    if (!check.ok) {
+      rec.fallbackName = check.fallbackName
+      rec.fallbackVersion = check.fallbackVersion
+      rec.error = check.error
+      return { extensions: this.list(), error: check.error }
+    }
+    if (this.hasStoreIdCollision(check.keyId, path)) {
+      const error = 'An extension with this ID is already installed.'
+      rec.fallbackName = check.fallbackName
+      rec.fallbackVersion = check.fallbackVersion
+      rec.error = error
+      return { extensions: this.list(), error }
+    }
+
+    try {
+      const loaded = await this.loadIntoSession(this.defaultSession, path)
+      await this.mirror(this.defaultSession, loaded)
+      rec.id = loaded.id
+      rec.fallbackName = loaded.name
+      rec.fallbackVersion = loaded.version
+      rec.error = undefined
+      return { extensions: this.list(), loadedName: loaded.name, reloaded: true }
+    } catch (err) {
+      const error = formatExtensionError(err)
+      rec.fallbackName = check.fallbackName
+      rec.fallbackVersion = check.fallbackVersion
+      rec.error = error
+      return { extensions: this.list(), error }
+    }
+  }
+
+  getUnpackedPath(id: string): string | null {
+    return this.findUnpackedById(id)?.path ?? null
   }
 
   async remove(id: string): Promise<void> {
+    const unpacked = this.findUnpackedById(id)
+    if (unpacked) {
+      if (unpacked.id) this.removeFromAllSessions(unpacked.id)
+      this.unpacked.delete(unpacked.path)
+      this.persistUnpacked()
+      return
+    }
     for (const session of this.bySession.keys()) {
       if (session === this.defaultSession) continue
       try {

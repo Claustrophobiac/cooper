@@ -8,7 +8,7 @@ import {
   IconReload,
   IconX
 } from '@tabler/icons-react'
-import { motion } from 'motion/react'
+import { LazyMotion, domAnimation, m } from 'motion/react'
 import { useEffect, useState } from 'react'
 import type { LinkPeekState } from '../../shared/types'
 import { siteLabel } from '../../shared/url'
@@ -70,25 +70,33 @@ export function LinkPeek() {
   const leaving = phase === 'closing' || phase === 'expanding'
   const expanding = phase === 'expanding'
 
-  return (
-    <div className="link-peek-root">
-      <motion.div
-        className="link-peek-backdrop"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: leaving ? 0 : 1 }}
-        transition={{ duration: leaving ? 0.16 : 0.18, ease: EASE_OUT }}
-        onMouseDown={(e) => {
-          if (e.target === e.currentTarget && !leaving) void api.closeLinkPeek()
-        }}
-      />
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const expandX = vw / 2 - (rect.x + rect.width / 2)
+  const expandY = vh / 2 - (rect.y + rect.height / 2)
+  const expandSX = vw / Math.max(1, rect.width)
+  const expandSY = vh / Math.max(1, rect.height)
 
-      <motion.div
-        className="link-peek-bar"
-        style={{ left: rect.x, top: Math.max(10, rect.y - 40), width: rect.width }}
-        initial={{ opacity: 0, y: 8, scale: 0.985 }}
-        animate={leaving ? { opacity: 0, y: 6, scale: 0.985 } : { opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: leaving ? 0.12 : 0.2, ease: EASE_OUT }}
-      >
+  return (
+    <LazyMotion features={domAnimation}>
+      <div className="link-peek-root">
+        <m.div
+          className="link-peek-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: leaving ? 0 : 1 }}
+          transition={{ duration: leaving ? 0.16 : 0.18, ease: EASE_OUT }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !leaving) void api.closeLinkPeek()
+          }}
+        />
+
+        <m.div
+          className="link-peek-bar"
+          style={{ left: rect.x, top: Math.max(10, rect.y - 40), width: rect.width }}
+          initial={{ opacity: 0, y: 8, scale: 0.985 }}
+          animate={leaving ? { opacity: 0, y: 6, scale: 0.985 } : { opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: leaving ? 0.12 : 0.2, ease: EASE_OUT }}
+        >
         <div className="link-peek-pill link-peek-info">
           <button
             className="link-peek-btn"
@@ -167,59 +175,53 @@ export function LinkPeek() {
             <IconX size={14} stroke={2} aria-hidden />
           </button>
         </div>
-      </motion.div>
+        </m.div>
 
-      <motion.div
-        className="link-peek-frame"
-        data-phase={phase}
-        initial={{
-          left: rect.x,
-          top: rect.y,
-          width: rect.width,
-          height: rect.height,
-          borderRadius: 14,
-          opacity: 0,
-          scale: 0.94,
-          y: 14
-        }}
-        animate={
-          expanding
-            ? {
-                left: 0,
-                top: 0,
-                width: window.innerWidth,
-                height: window.innerHeight,
-                borderRadius: st.pageRadius,
-                opacity: 1,
-                scale: 1,
-                y: 0
-              }
-            : phase === 'closing'
+        <m.div
+          className="link-peek-frame"
+          data-phase={phase}
+          style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
+          initial={{
+            borderRadius: 14,
+            opacity: 0,
+            scaleX: 0.94,
+            scaleY: 0.94,
+            x: 0,
+            y: 14
+          }}
+          animate={
+            expanding
               ? {
-                  left: rect.x,
-                  top: rect.y,
-                  width: rect.width,
-                  height: rect.height,
-                  borderRadius: 14,
-                  opacity: 0,
-                  scale: 0.94,
-                  y: 14
-                }
-              : {
-                  left: rect.x,
-                  top: rect.y,
-                  width: rect.width,
-                  height: rect.height,
-                  borderRadius: 14,
+                  borderRadius: st.pageRadius,
                   opacity: 1,
-                  scale: 1,
-                  y: 0
+                  scaleX: expandSX,
+                  scaleY: expandSY,
+                  x: expandX,
+                  y: expandY
                 }
-        }
-        transition={{ duration: expanding ? 0.21 : phase === 'closing' ? 0.17 : 0.2, ease: EASE_OUT }}
-      >
-        {st.snapshot && <img className="link-peek-snap" src={st.snapshot} alt="" />}
-      </motion.div>
-    </div>
+              : phase === 'closing'
+                ? {
+                    borderRadius: 14,
+                    opacity: 0,
+                    scaleX: 0.94,
+                    scaleY: 0.94,
+                    x: 0,
+                    y: 14
+                  }
+                : {
+                    borderRadius: 14,
+                    opacity: 1,
+                    scaleX: 1,
+                    scaleY: 1,
+                    x: 0,
+                    y: 0
+                  }
+          }
+          transition={{ duration: expanding ? 0.21 : phase === 'closing' ? 0.17 : 0.2, ease: EASE_OUT }}
+        >
+          {st.snapshot && <img className="link-peek-snap" src={st.snapshot} alt="" />}
+        </m.div>
+      </div>
+    </LazyMotion>
   )
 }

@@ -13,10 +13,11 @@ import {
   normalizeCredentialOrigin,
   parsePasswordsCsv
 } from './passwords-logic'
-import { hostMatchesAllowlist } from './privacy-rules'
+import { hostMatchesAllowlist, registrableDomain } from './privacy-rules'
 import type { Store, StoredPasswordRow } from './store'
 
 const APPLE_PASSWORDS_APP = '/System/Applications/Passwords.app'
+const APPLE_PASSWORDS_AVAILABLE = process.platform === 'darwin' && existsSync(APPLE_PASSWORDS_APP)
 const CLIPBOARD_CLEAR_MS = 30_000
 
 export interface AutofillAccountCandidate {
@@ -41,6 +42,8 @@ function hasAnyContactValue(c: ContactProfile): boolean {
  */
 export class PasswordVault {
   private rows = new Map<string, StoredPasswordRow>()
+  private rowsByRegDomain = new Map<string, StoredPasswordRow[]>()
+  private summariesCache: SavedPasswordSummary[] | null = null
   private unlocked = false
   private clipboardTimer: ReturnType<typeof setTimeout> | null = null
   private lastCopiedPassword: string | null = null
@@ -55,8 +58,47 @@ export class PasswordVault {
     private toast: (label: string) => void
   ) {
     for (const row of store.loadPasswords()) {
-      this.rows.set(row.id, row)
+      this.setRow(row)
     }
+  }
+
+  private setRow(row: StoredPasswordRow): void {
+    const prev = this.rows.get(row.id)
+    if (prev) this.unindexRow(prev)
+    this.rows.set(row.id, row)
+    const key = registrableDomain(row.host) || row.host.toLowerCase()
+    let list = this.rowsByRegDomain.get(key)
+    if (!list) {
+      list = []
+      this.rowsByRegDomain.set(key, list)
+    }
+    list.push(row)
+    this.summariesCache = null
+  }
+
+  private removeRow(id: string): boolean {
+    const prev = this.rows.get(id)
+    if (!prev) return false
+    this.rows.delete(id)
+    this.unindexRow(prev)
+    this.summariesCache = null
+    return true
+  }
+
+  private unindexRow(row: StoredPasswordRow): void {
+    const key = registrableDomain(row.host) || row.host.toLowerCase()
+    const list = this.rowsByRegDomain.get(key)
+    if (!list) return
+    const idx = list.findIndex((r) => r.id === row.id)
+    if (idx >= 0) {
+      list.splice(idx, 1)
+      if (list.length === 0) this.rowsByRegDomain.delete(key)
+    }
+  }
+
+  private candidatesForHost(host: string): StoredPasswordRow[] {
+    const key = registrableDomain(host) || host.toLowerCase()
+    return this.rowsByRegDomain.get(key) ?? []
   }
 
   getStatus(): PasswordVaultStatus {
@@ -64,12 +106,13 @@ export class PasswordVault {
       count: this.rows.size,
       touchIdAvailable: this.canTouchId(),
       encryptionAvailable: safeStorage.isEncryptionAvailable(),
-      applePasswordsAvailable: process.platform === 'darwin' && existsSync(APPLE_PASSWORDS_APP)
+      applePasswordsAvailable: APPLE_PASSWORDS_AVAILABLE
     }
   }
 
   lock(): void {
     this.unlocked = false
+    this.summariesCache = null
   }
 
   dispose(): void {
@@ -78,6 +121,7 @@ export class PasswordVault {
       this.clipboardTimer = null
     }
     this.lastCopiedPassword = null
+    this.summariesCache = null
     this.unlocked = false
   }
 
@@ -113,36 +157,42 @@ export class PasswordVault {
     return true
   }
 
-  /** Creates or updates a saved credential and persists it encrypted. */
-  save(input: SavePasswordInput): SavedPasswordSummary[] {
+  private upsertRow(input: SavePasswordInput, encAvail = safeStorage.isEncryptionAvailable()): StoredPasswordRow | null {
     const parsed = normalizeCredentialOrigin(input.url)
-    if (!parsed || !input.password) return this.listSummaries()
+    if (!parsed || !input.password) return null
     const username = input.username.trim()
     const notes = (input.notes ?? '').trim()
     const now = Date.now()
+    const userLower = username.toLowerCase()
 
     const existing =
       (input.id ? this.rows.get(input.id) : undefined) ??
-      [...this.rows.values()].find((r) => r.origin === parsed.origin && r.username.toLowerCase() === username.toLowerCase())
+      this.candidatesForHost(parsed.host).find((r) => r.origin === parsed.origin && r.username.toLowerCase() === userLower)
 
     const row: StoredPasswordRow = {
       id: existing?.id ?? randomUUID(),
       origin: parsed.origin,
       host: parsed.host,
       username,
-      passwordEnc: this.encrypt(input.password),
+      passwordEnc: this.encrypt(input.password, encAvail),
       notes: notes || existing?.notes || '',
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       lastUsedAt: existing?.lastUsedAt ?? now
     }
-    this.rows.set(row.id, row)
-    this.store.savePassword(row)
+    this.setRow(row)
+    return row
+  }
+
+  /** Creates or updates a saved credential and persists it encrypted. */
+  save(input: SavePasswordInput): SavedPasswordSummary[] {
+    const row = this.upsertRow(input)
+    if (row) this.store.savePassword(row)
     return this.listSummaries()
   }
 
   delete(id: string): SavedPasswordSummary[] {
-    if (this.rows.delete(id)) {
+    if (this.removeRow(id)) {
       this.store.deletePassword(id)
     }
     return this.listSummaries()
@@ -153,7 +203,7 @@ export class PasswordVault {
   }
 
   async openApplePasswords(): Promise<void> {
-    if (process.platform === 'darwin' && existsSync(APPLE_PASSWORDS_APP)) {
+    if (APPLE_PASSWORDS_AVAILABLE) {
       await shell.openPath(APPLE_PASSWORDS_APP)
     }
   }
@@ -170,6 +220,8 @@ export class PasswordVault {
     if (res.canceled || !res.filePaths[0]) return null
     const raw = await readFile(res.filePaths[0], 'utf8')
     const entries = parsePasswordsCsv(raw)
+    const encAvail = safeStorage.isEncryptionAvailable()
+    const toPersist = new Map<string, StoredPasswordRow>()
     let imported = 0
     let skipped = 0
     for (const e of entries) {
@@ -178,9 +230,13 @@ export class PasswordVault {
         skipped++
         continue
       }
-      this.save({ url: parsed.origin, username: e.username, password: e.password, notes: e.notes })
-      imported++
+      const row = this.upsertRow({ url: parsed.origin, username: e.username, password: e.password, notes: e.notes }, encAvail)
+      if (row) {
+        toPersist.set(row.id, row)
+        imported++
+      }
     }
+    if (toPersist.size > 0) this.store.savePasswords([...toPersist.values()])
     this.toast(imported > 0 ? `Imported ${imported} ${imported === 1 ? 'password' : 'passwords'}` : 'No passwords found in CSV')
     return { imported, skipped }
   }
@@ -216,13 +272,14 @@ export class PasswordVault {
       win && !win.isDestroyed() ? await dialog.showSaveDialog(win, saveOpts) : await dialog.showSaveDialog(saveOpts)
     if (res.canceled || !res.filePath) return false
 
+    const encAvail = safeStorage.isEncryptionAvailable()
     const data = [...this.rows.values()]
       .sort((a, b) => a.host.localeCompare(b.host) || a.username.localeCompare(b.username))
       .map((r) => ({
         host: r.host,
         url: r.origin,
         username: r.username,
-        password: this.decrypt(r.passwordEnc),
+        password: this.decrypt(r.passwordEnc, encAvail),
         notes: r.notes
       }))
     await writeFile(res.filePath, formatPasswordsCsv(data), 'utf8')
@@ -238,7 +295,7 @@ export class PasswordVault {
     const builtInActive = s.passwordManager === 'cooper'
 
     if (builtInActive && s.autofillPasswords && parsed) {
-      const matched = [...this.rows.values()]
+      const matched = this.candidatesForHost(parsed.host)
         .filter((r) => matchesSiteForAutofill(r.host, parsed.host))
         .sort((a, b) => {
           const exactA = a.host === parsed.host ? 0 : 1
@@ -273,7 +330,7 @@ export class PasswordVault {
     }
 
     const updated: StoredPasswordRow = { ...row, lastUsedAt: Date.now() }
-    this.rows.set(row.id, updated)
+    this.setRow(updated)
     this.store.savePassword(updated)
     return { username: row.username, password: this.decrypt(row.passwordEnc) }
   }
@@ -287,7 +344,7 @@ export class PasswordVault {
     if (!parsed || !password || password.length > 512) return
     if (hostMatchesAllowlist(parsed.host, s.passwordNeverSaveHosts)) return
 
-    const existing = [...this.rows.values()].find(
+    const existing = this.candidatesForHost(parsed.host).find(
       (r) =>
         matchesSiteForAutofill(r.host, parsed.host) &&
         (cleanUser ? r.username.toLowerCase() === cleanUser.toLowerCase() : r.origin === parsed.origin)
@@ -297,7 +354,7 @@ export class PasswordVault {
       const currentPw = this.decrypt(existing.passwordEnc)
       if (currentPw === password) {
         const touched = { ...existing, lastUsedAt: Date.now() }
-        this.rows.set(touched.id, touched)
+        this.setRow(touched)
         this.store.savePassword(touched)
         return
       }
@@ -333,12 +390,13 @@ export class PasswordVault {
         win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
 
       if (response === 0) {
-        this.save({
+        const saved = this.upsertRow({
           id: existing?.id,
           url: parsed.origin,
           username: cleanUser || existing?.username || '',
           password
         })
+        if (saved) this.store.savePassword(saved)
         this.toast(existing ? `Updated password for ${parsed.host}` : `Saved password for ${parsed.host}`)
       } else if (!existing && response === 2) {
         this.addNeverSaveHost(parsed.host)
@@ -350,14 +408,16 @@ export class PasswordVault {
   }
 
   private listSummaries(): SavedPasswordSummary[] {
+    if (this.summariesCache) return this.summariesCache
+    const encAvail = safeStorage.isEncryptionAvailable()
     const entries = [...this.rows.values()].map((r) => ({
       row: r,
-      password: this.decrypt(r.passwordEnc)
+      password: this.decrypt(r.passwordEnc, encAvail)
     }))
     const { weakIds, reusedIds } = analyzePasswordHealth(
       entries.map((e) => ({ id: e.row.id, password: e.password }))
     )
-    return entries
+    this.summariesCache = entries
       .map(({ row }) => ({
         id: row.id,
         origin: row.origin,
@@ -371,6 +431,7 @@ export class PasswordVault {
         reused: reusedIds.has(row.id) || undefined
       }))
       .sort((a, b) => a.host.localeCompare(b.host) || a.username.localeCompare(b.username))
+    return this.summariesCache
   }
 
   private canTouchId(): boolean {
@@ -392,16 +453,16 @@ export class PasswordVault {
     }
   }
 
-  private encrypt(plain: string): Uint8Array {
-    if (safeStorage.isEncryptionAvailable()) {
+  private encrypt(plain: string, encAvail = safeStorage.isEncryptionAvailable()): Uint8Array {
+    if (encAvail) {
       return new Uint8Array(safeStorage.encryptString(plain))
     }
     return new Uint8Array(Buffer.from(plain, 'utf8'))
   }
 
-  private decrypt(enc: Uint8Array): string {
+  private decrypt(enc: Uint8Array, encAvail = safeStorage.isEncryptionAvailable()): string {
     const buf = Buffer.from(enc)
-    if (safeStorage.isEncryptionAvailable()) {
+    if (encAvail) {
       try {
         return safeStorage.decryptString(buf)
       } catch {

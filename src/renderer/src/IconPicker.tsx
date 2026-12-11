@@ -13,7 +13,7 @@ import {
   IconStarFilled,
   IconTerminal2Filled
 } from '@tabler/icons-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, m } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -93,9 +93,14 @@ export function FolderIconButton({
     setCustom('')
   }, [open])
 
+  const onOpenChangeRef = useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
+  const [everOpened, setEverOpened] = useState(open)
+  if (open && !everOpened) setEverOpened(true)
+
   useEffect(() => {
     if (!open) return
-    const close = () => onOpenChange(false)
+    const close = () => onOpenChangeRef.current(false)
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node
       if (btnRef.current?.contains(t) || popRef.current?.contains(t)) return
@@ -114,7 +119,7 @@ export function FolderIconButton({
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', close)
     }
-  }, [open, onOpenChange])
+  }, [open])
 
   const pick = (val: string) => {
     onOpenChange(false)
@@ -136,25 +141,26 @@ export function FolderIconButton({
       >
         <FolderGlyph icon={icon} open={folderOpen} />
       </button>
-      {createPortal(
-        <AnimatePresence>
-          {open && (
-            <motion.div
-              ref={popRef}
-              className="icon-picker-pop"
-              role="dialog"
-              aria-label="Choose folder icon"
-              style={{
-                top: pos.top,
-                left: pos.left,
-                transformOrigin: pos.above ? '24px bottom' : '24px top'
-              }}
-              initial={{ opacity: 0, transform: 'scale(0.97)' }}
-              animate={{ opacity: 1, transform: 'scale(1)' }}
-              exit={{ opacity: 0, transition: { duration: 0.12, ease: EASE_OUT } }}
-              transition={{ duration: 0.16, ease: EASE_OUT }}
-              onClick={(e) => e.stopPropagation()}
-            >
+      {everOpened &&
+        createPortal(
+          <AnimatePresence>
+            {open && (
+              <m.div
+                ref={popRef}
+                className="icon-picker-pop"
+                role="dialog"
+                aria-label="Choose folder icon"
+                style={{
+                  top: pos.top,
+                  left: pos.left,
+                  transformOrigin: pos.above ? '24px bottom' : '24px top'
+                }}
+                initial={{ opacity: 0, transform: 'scale(0.97)' }}
+                animate={{ opacity: 1, transform: 'scale(1)' }}
+                exit={{ opacity: 0, transition: { duration: 0.12, ease: EASE_OUT } }}
+                transition={{ duration: 0.16, ease: EASE_OUT }}
+                onClick={(e) => e.stopPropagation()}
+              >
               <div className="icon-picker-label">Icons</div>
               <div className="icon-picker-grid">
                 {ICONS.map(({ id, label, Icon }) => {
@@ -201,11 +207,11 @@ export function FolderIconButton({
                   }
                 }}
               />
-            </motion.div>
-          )}
-        </AnimatePresence>,
-        document.body
-      )}
+              </m.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </>
   )
 }
