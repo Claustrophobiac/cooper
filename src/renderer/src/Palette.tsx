@@ -108,7 +108,7 @@ export function Palette() {
                   ref={input}
                   autoFocus
                   className="palette-input"
-                  placeholder="Search your trails, or type an address"
+                  placeholder="Search trails or type an address"
                   value={query}
                   spellCheck={false}
                   autoComplete="off"
@@ -167,7 +167,7 @@ export function Palette() {
                         <span className="palette-meta">new trail</span>
                       </>
                     ) : (
-                      <HitRow hit={row.hit} otherSpace={row.hit.spaceId !== activeSpace} />
+                      <HitRow hit={row.hit} otherSpace={row.hit.spaceId !== activeSpace} query={q} />
                     )}
                   </div>
                 ))}
@@ -191,7 +191,7 @@ export function Palette() {
   )
 }
 
-function HitRow({ hit, otherSpace }: { hit: SearchHit; otherSpace: boolean }) {
+function HitRow({ hit, otherSpace, query }: { hit: SearchHit; otherSpace: boolean; query: string }) {
   const [broken, setBroken] = useState(false)
   const site = siteLabel(hit.url)
   const title = hit.title || site || hit.url
@@ -205,7 +205,9 @@ function HitRow({ hit, otherSpace }: { hit: SearchHit; otherSpace: boolean }) {
           <span>{(site || '?').slice(0, 1).toUpperCase()}</span>
         )}
       </span>
-      <span className="palette-title">{title}</span>
+      <span className="palette-title">
+        <Highlight text={title} query={query} />
+      </span>
       <span className="palette-meta">
         {trail ? `${site} · in ${trail}` : site}
       </span>
@@ -218,6 +220,19 @@ function HitRow({ hit, otherSpace }: { hit: SearchHit; otherSpace: boolean }) {
   )
 }
 
+/** The text with the first match of the query marked. */
+function Highlight({ text, query }: { text: string; query: string }) {
+  const i = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1
+  if (i < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, i)}
+      <mark>{text.slice(i, i + query.length)}</mark>
+      {text.slice(i + query.length)}
+    </>
+  )
+}
+
 function SearchGlyph({ small }: { small?: boolean }) {
-  return <IconSearch className="palette-glyph" size={small ? 13 : 17} stroke={2} aria-hidden />
+  return <IconSearch className="palette-glyph" size={small ? 13 : 15} stroke={2} aria-hidden />
 }
