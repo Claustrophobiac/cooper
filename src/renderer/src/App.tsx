@@ -68,13 +68,17 @@ export function App() {
       draggingSection = null
       draggingPin = null
     }
+    // A drop clears only after the drop target's own handler has run: window
+    // capture fires before React's handlers, so clearing here directly left
+    // every onDrop looking at an empty drag and doing nothing.
+    const offAfterDrop = () => setTimeout(off, 0)
     window.addEventListener('dragstart', onStart, false)
     window.addEventListener('dragend', off, true)
-    window.addEventListener('drop', off, true)
+    window.addEventListener('drop', offAfterDrop, true)
     return () => {
       window.removeEventListener('dragstart', onStart, false)
       window.removeEventListener('dragend', off, true)
-      window.removeEventListener('drop', off, true)
+      window.removeEventListener('drop', offAfterDrop, true)
     }
   }, [])
   const [toast, setToast] = useState<ToastMessage | null>(null)
