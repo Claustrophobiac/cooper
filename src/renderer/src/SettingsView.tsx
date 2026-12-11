@@ -1,6 +1,8 @@
 import {
+  IconArrowRight,
   IconBinaryTreeFilled,
   IconChevronDown,
+  IconChevronRight,
   IconCopy,
   IconEye,
   IconEyeOff,
@@ -112,6 +114,15 @@ const NAV_ITEMS: NavItem[] = [
  */
 const Search = createContext({ q: '', hit: false })
 
+/** Leaves a search for a page, scrolled to one of its groups when given. */
+const GoTo = createContext<(page: Page, group?: string) => void>(() => {})
+
+/** The page a group sits on, for its breadcrumb under a search. */
+const PageOf = createContext<NavItem | null>(null)
+
+/** The group a breadcrumb was clicked for, so a collapsed one arrives open. */
+let arriveAt: string | null = null
+
 const revealEase = [0.23, 1, 0.32, 1] as const
 
 /**
@@ -198,6 +209,11 @@ export function SettingsView() {
   const [shortcutNotice, setShortcutNotice] = useState<{ id: ShortcutId; text: string } | null>(null)
 
   const lastSpaceSig = useRef('')
+  const bodyRef = useRef<HTMLDivElement>(null)
+  /** Matching rows per page while searching, read off what's rendered. */
+  const [hits, setHits] = useState<Partial<Record<Page, number>>>({})
+  /** A group to scroll to once the page it's on has rendered. */
+  const pendingGroup = useRef<string | null>(null)
 
   useEffect(
     () =>
@@ -386,11 +402,55 @@ export function SettingsView() {
     return () => window.removeEventListener('keydown', onKey)
   }, [open])
 
+  const searchingNow = open && !!s && q.trim() !== ''
+  useLayoutEffect(() => {
+    const body = bodyRef.current
+    if (!searchingNow || !body) {
+      setHits((cur) => (Object.keys(cur).length ? {} : cur))
+      return
+    }
+    // Rows hide themselves as the search narrows, so count what's left in each page.
+    const count = () => {
+      const next: Partial<Record<Page, number>> = {}
+      body.querySelectorAll<HTMLElement>('.settings-page[data-page]').forEach((pageEl) => {
+        let n = 0
+        pageEl.querySelectorAll<HTMLElement>('.settings-row, .settings-row-block').forEach((row) => {
+          if (!row.parentElement?.closest('.settings-row, .settings-row-block')) n++
+        })
+        n += pageEl.querySelectorAll(':scope > div > .settings-btn').length
+        if (n) next[pageEl.dataset.page as Page] = n
+      })
+      setHits((cur) => {
+        const a = Object.entries(cur)
+        const same = a.length === Object.keys(next).length && a.every(([k, v]) => next[k as Page] === v)
+        return same ? cur : next
+      })
+    }
+    count()
+    const mo = new MutationObserver(count)
+    mo.observe(body, { childList: true, subtree: true })
+    return () => mo.disconnect()
+  }, [searchingNow])
+
+  useLayoutEffect(() => {
+    const title = pendingGroup.current
+    if (!title || q) return
+    pendingGroup.current = null
+    const el = bodyRef.current?.querySelector<HTMLElement>(`.settings-group[data-title="${CSS.escape(title)}"]`)
+    el?.scrollIntoView({ block: 'start' })
+  }, [page, q])
+
+  const goTo = (id: Page, group?: string) => {
+    pendingGroup.current = group ?? null
+    arriveAt = group ?? null
+    setQ('')
+    setPage(id)
+  }
+
   if (!open || !s) return null
 
   const searching = q.trim() !== ''
   const title = searching ? 'Results' : NAV_ITEMS.find((p) => p.id === page)!.label
-  const label = (id: Page) => NAV_ITEMS.find((p) => p.id === id)!.label
   const show = (id: Page) => searching || page === id
   const customZoomHosts = Object.keys(s.zoom)
 
@@ -422,22 +482,28 @@ export function SettingsView() {
               onChange={(e) => setQ(e.target.value)}
             />
           </label>
-          {NAV_ITEMS.map(({ id, label: navLabel, icon: Icon, divide }) => (
-            <div key={id} className="settings-nav-slot">
-              {divide && <div className="settings-nav-sep" role="separator" />}
-              <button
-                className="settings-nav-item"
-                aria-current={!searching && page === id ? 'page' : undefined}
-                onClick={() => {
-                  setQ('')
-                  setPage(id)
-                }}
-              >
-                <Icon size={16} aria-hidden />
-                {navLabel}
-              </button>
-            </div>
-          ))}
+          {NAV_ITEMS.map(({ id, label: navLabel, icon: Icon, divide }) => {
+            const n = searching ? (hits[id] ?? 0) : undefined
+            return (
+              <div key={id} className="settings-nav-slot">
+                {divide && <div className="settings-nav-sep" role="separator" />}
+                <button
+                  className="settings-nav-item"
+                  aria-current={!searching && page === id ? 'page' : undefined}
+                  data-no-hits={n === 0 || undefined}
+                  onClick={() => goTo(id)}
+                >
+                  <Icon size={16} aria-hidden />
+                  <span className="settings-nav-label">{navLabel}</span>
+                  {!!n && (
+                    <span className="settings-nav-count" aria-label={`${n} ${n === 1 ? 'match' : 'matches'}`}>
+                      {n}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )
+          })}
         </nav>
 
         <section className="settings-main">
@@ -448,9 +514,15 @@ export function SettingsView() {
             </button>
           </header>
 
-          <div className="settings-body" key={searching ? 'search' : page} data-searching={searching || undefined}>
+          <GoTo.Provider value={goTo}>
+          <div
+            className="settings-body"
+            ref={bodyRef}
+            key={searching ? 'search' : page}
+            data-searching={searching || undefined}
+          >
             {show('general') && (
-              <SettingsPage title={label('general')} q={q.trim()}>
+              <SettingsPage id="general" q={q.trim()}>
                 <Group title="Your browser" keywords="default external links mail slack email mailto gmail fastmail outlook proton hey">
                   <Row
                     label="Open links from other apps"
@@ -555,7 +627,7 @@ export function SettingsView() {
             )}
 
             {show('appearance') && (
-              <SettingsPage title={label('appearance')} q={q.trim()}>
+              <SettingsPage id="appearance" q={q.trim()}>
                 <Group title="Light and dark" keywords="theme dark light auto system color mode">
                   <VisualRow
                     label="Appearance"
@@ -721,7 +793,7 @@ export function SettingsView() {
             )}
 
             {show('trails') && (
-              <SettingsPage title={label('trails')} q={q.trim()}>
+              <SettingsPage id="trails" q={q.trim()}>
                 <Group title="Opening & branching" keywords="new trail position top bottom cmd command click link same site folder">
                   <Row label="New trails appear at" hint="Where newly opened trails are added in the sidebar or folder.">
                     <div className="settings-segmented" role="radiogroup" aria-label="New trails appear at">
@@ -841,7 +913,7 @@ export function SettingsView() {
             )}
 
             {show('browsing') && (
-              <SettingsPage title={label('browsing')} q={q.trim()}>
+              <SettingsPage id="browsing" q={q.trim()}>
                 <Group
                   title="Searching"
                   keywords={`engine autocomplete privacy suggestions bangs keyword ${Object.values(SEARCH_ENGINES).map((e) => e.name).join(' ')}`}
@@ -997,7 +1069,7 @@ export function SettingsView() {
             )}
 
             {show('profiles') && (
-              <SettingsPage title={label('profiles')} q={q.trim()}>
+              <SettingsPage id="profiles" q={q.trim()}>
                 {[...spaces]
                   .sort((a, b) => a.order - b.order)
                   .map((sp) => (
@@ -1080,7 +1152,7 @@ export function SettingsView() {
             )}
 
             {show('privacy') && (
-              <SettingsPage title={label('privacy')} q={q.trim()}>
+              <SettingsPage id="privacy" q={q.trim()}>
                 <PrivacySection
                   s={s}
                   spaces={spaces}
@@ -1097,7 +1169,7 @@ export function SettingsView() {
             )}
 
             {show('passwords') && (
-              <SettingsPage title={label('passwords')} q={q.trim()}>
+              <SettingsPage id="passwords" q={q.trim()}>
                 <PasswordsSection
                   s={s}
                   status={vaultStatus}
@@ -1113,7 +1185,7 @@ export function SettingsView() {
             )}
 
             {show('extensions') && (
-              <SettingsPage title={label('extensions')} q={q.trim()}>
+              <SettingsPage id="extensions" q={q.trim()}>
                 <Group
                   title="Installed"
                   keywords="chrome web store unpacked local developer folder manifest reload bitwarden 1password passwords add-ons"
@@ -1216,7 +1288,7 @@ export function SettingsView() {
             )}
 
             {show('shortcuts') && (
-              <SettingsPage title={label('shortcuts')} q={q.trim()}>
+              <SettingsPage id="shortcuts" q={q.trim()}>
                 <Group title="Trackpad gestures" keywords="swipe back forward mouse wheel">
                   <Row
                     label="Two-finger swipe to navigate"
@@ -1311,7 +1383,7 @@ export function SettingsView() {
             )}
 
             {show('about') && (
-              <SettingsPage title={label('about')} q={q.trim()}>
+              <SettingsPage id="about" q={q.trim()}>
                 <Group title="Cooper" keywords="version electron chromium node license">
                   <Row label="Version" detail="A browser where every click continues a trail.">
                     <span className="settings-value">{info ? `v${info.version}` : '—'}</span>
@@ -1341,6 +1413,7 @@ export function SettingsView() {
 
             {searching && <p className="settings-empty">No settings match “{q.trim()}”.</p>}
           </div>
+          </GoTo.Provider>
         </section>
         </m.div>
       </m.div>
@@ -1520,15 +1593,42 @@ function ProfileSpaceItem({
   )
 }
 
-/** One page's groups; under a search, titled by the page (and dropped by CSS when nothing in it matches). */
-function SettingsPage({ title, q, children }: { title: string; q: string; children: React.ReactNode }) {
+/**
+ * One page's groups. Under a search each group carries a "Page › Group" breadcrumb; the page's
+ * own title only shows (by CSS) when rows sit outside any group. Dropped when nothing matches.
+ */
+function SettingsPage({ id, q, children }: { id: Page; q: string; children: React.ReactNode }) {
+  const item = NAV_ITEMS.find((p) => p.id === id)!
   return (
-    <Search.Provider value={{ q, hit: !!q && matches(q, title) }}>
-      <div className="settings-page">
-        {q && <h2 className="settings-page-title">{title}</h2>}
-        {children}
-      </div>
-    </Search.Provider>
+    <PageOf.Provider value={item}>
+      <Search.Provider value={{ q, hit: !!q && matches(q, item.label) }}>
+        <div className="settings-page" data-page={id}>
+          {q && <Crumb page={item} />}
+          {children}
+        </div>
+      </Search.Provider>
+    </PageOf.Provider>
+  )
+}
+
+/** "Page › Group →" over a search result; clicking leaves the search for that spot. */
+function Crumb({ page, group }: { page: NavItem; group?: string }) {
+  const goTo = useContext(GoTo)
+  const Icon = page.icon
+  return (
+    <h2 className={group ? 'settings-crumb-wrap' : 'settings-crumb-wrap settings-page-title'}>
+      <button className="settings-crumb" onClick={() => goTo(page.id, group)}>
+        <Icon size={13} aria-hidden />
+        <span>{page.label}</span>
+        {group && (
+          <>
+            <IconChevronRight className="settings-crumb-sep" size={11} stroke={2.5} aria-hidden />
+            <span>{group}</span>
+          </>
+        )}
+        <IconArrowRight className="settings-crumb-go" size={12} stroke={2} aria-hidden />
+      </button>
+    </h2>
   )
 }
 
@@ -1549,7 +1649,8 @@ function Group({
   children: React.ReactNode
 }) {
   const m = useMatch(title, hint, keywords)
-  const [expanded, setExpanded] = useState(!collapsible)
+  const page = useContext(PageOf)
+  const [expanded, setExpanded] = useState(!collapsible || arriveAt === title)
   const open = !collapsible || !!m.q || expanded
   // Opening or closing because the search changed is instant; only clicks animate.
   const lastQ = useRef(m.q)
@@ -1559,8 +1660,10 @@ function Group({
   }, [m.q])
   return (
     <Search.Provider value={{ q: m.q, hit: m.hit }}>
-      <div className="settings-group">
-        {collapsible && !m.q ? (
+      <div className="settings-group" data-title={title}>
+        {m.q && page ? (
+          <Crumb page={page} group={title} />
+        ) : collapsible ? (
           <button
             className="settings-group-toggle"
             aria-expanded={open}
