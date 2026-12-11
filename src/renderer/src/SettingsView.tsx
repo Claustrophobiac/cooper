@@ -7,6 +7,7 @@ import {
   IconEye,
   IconEyeOff,
   IconFolder,
+  IconInfoCircle,
   IconInfoCircleFilled,
   IconKeyFilled,
   IconKeyboardFilled,
@@ -541,10 +542,11 @@ export function SettingsView() {
                 <Group title="Your browser" keywords="default external links mail slack email mailto gmail fastmail outlook proton hey">
                   <Row
                     label="Open links from other apps"
+                    info="Make Cooper the browser Mail, Slack and other apps send links to."
                     hint={
                       info?.isDefaultBrowser
                         ? 'Cooper is set as your default browser.'
-                        : 'Make Cooper the browser Mail, Slack and other apps send links to.'
+                        : 'Make Cooper your default browser.'
                     }
                   >
                     <button
@@ -560,7 +562,8 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Email links open in"
-                    hint="Write in Gmail or another webmail in a new trail, instead of your mail app."
+                    hint="Where mailto links take you."
+                    info={`Pick a webmail like Gmail to write emails in a new trail, instead of opening ${isMac() ? "your Mac’s" : "the default"} mail app.`}
                   >
                     <select
                       value={s.mailtoHandler}
@@ -588,7 +591,11 @@ export function SettingsView() {
                       </button>
                     </div>
                   </Row>
-                  <Row label="Ask where to save each file" hint="Show a save dialog before starting every download.">
+                  <Row
+                    label="Ask where to save each file"
+                    hint="Show a save dialog for every download."
+                    info="Show a save dialog before starting every download, so you can pick the name and folder each time."
+                  >
                     <Toggle checked={s.askWhereToSave} onChange={(v) => update({ askWhereToSave: v })} />
                   </Row>
                 </Group>
@@ -615,7 +622,8 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Always show the downloads button"
-                    hint="When off, the downloads button only appears once you have downloads."
+                    hint="Keep the downloads button in the sidebar."
+                    info="When off, the downloads button only appears once you have downloads."
                   >
                     <Toggle
                       checked={s.alwaysShowDownloadsButton}
@@ -624,11 +632,16 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Open downloads list automatically"
-                    hint="Pops up the downloads popover when a new download starts."
+                    hint="Open the popover when a download starts."
+                    info="Pops up the downloads popover as soon as a new download starts, so you can follow its progress."
                   >
                     <Toggle checked={s.autoOpenDownloads} onChange={(v) => update({ autoOpenDownloads: v })} />
                   </Row>
-                  <Row label="Open Downloads" hint="Choose what clicking the downloads button in the sidebar opens.">
+                  <Row
+                    label="Open Downloads"
+                    hint="What the downloads button opens."
+                    info="Choose what clicking the downloads button in the sidebar opens."
+                  >
                     <select
                       value={s.downloadsClickMode}
                       onChange={(e) => update({ downloadsClickMode: e.target.value as DownloadsClickMode })}
@@ -646,7 +659,8 @@ export function SettingsView() {
                 <Group title="Light and dark" keywords="theme dark light auto system color mode">
                   <VisualRow
                     label="Appearance"
-                    hint={`Light, dark, or whatever ${isMac() ? 'the Mac' : systemName()} is doing. Pages follow it too.`}
+                    hint={`Light, dark, or match ${isMac() ? 'the Mac' : systemName()}.`}
+                    info={`Light, dark, or whatever ${isMac() ? 'the Mac' : systemName()} is doing. Pages follow it too.`}
                   >
                     <div className="visual-choices" role="radiogroup" aria-label="Appearance">
                       {(
@@ -708,13 +722,15 @@ export function SettingsView() {
                     <SpaceColor
                       space={activeSpace}
                       label={`Color for ${activeSpace.name}`}
-                      hint="Each profile has its own. Change the others in Profiles & Spaces."
+                      hint="Each profile has its own color."
+                      info="Each profile has its own color. Change the others in Profiles & Spaces."
                       colorway={s.colorway}
                     />
                   )}
                   <Row
                     label="Darken pages that stay light"
-                    hint="Pages with no dark look of their own are darkened too."
+                    hint="Darken pages without a dark look."
+                    info="In dark mode, pages with no dark look of their own are darkened too."
                   >
                     <Toggle checked={s.forceDarkPages} onChange={(v) => update({ forceDarkPages: v })} />
                   </Row>
@@ -723,7 +739,8 @@ export function SettingsView() {
                 <Group title="Window" keywords="card rounded corners edge to edge loading line progress bar">
                   <VisualRow
                     label="The page as a card"
-                    hint="A little room around the page, with rounded corners."
+                    hint="Room around the page, rounded corners."
+                    info="Leaves a little room around the page and rounds its corners, instead of running edge to edge."
                   >
                     <div className="visual-choices" role="radiogroup" aria-label="The page as a card">
                       {(
@@ -758,13 +775,15 @@ export function SettingsView() {
                 <Group title="Trails" keywords="roomier taller rows high contrast text black white letters site icons favicons">
                   <Row
                     label="Roomier trails"
-                    hint="Taller rows and slightly larger titles in the sidebar."
+                    hint="Taller rows in the sidebar."
+                    info="Taller rows and slightly larger titles in the sidebar."
                   >
                     <Toggle checked={s.roomierTrails} onChange={(v) => update({ roomierTrails: v })} />
                   </Row>
                   <Row
                     label="High contrast text"
-                    hint="Trail titles in black or white, instead of soft tint."
+                    hint="Black or white trail titles."
+                    info="Trail titles in black or white, instead of the soft tint of the profile color."
                   >
                     <Toggle checked={s.highContrastText} onChange={(v) => update({ highContrastText: v })} />
                   </Row>
@@ -793,13 +812,15 @@ export function SettingsView() {
                 <Group title="Advanced" collapsible count={2} keywords="motion animations snappier reduce space switches">
                   <Row
                     label="Snappier profile switches"
-                    hint="Shorter, quicker slide transitions when moving between profiles."
+                    hint="Quicker slides between profiles."
+                    info="Shorter, quicker slide transitions when moving between profiles."
                   >
                     <Toggle checked={s.snappySpaces} onChange={(v) => update({ snappySpaces: v })} />
                   </Row>
                   <Row
                     label="Reduce animations"
-                    hint="Minimizes motion across the sidebar, overlays, and edge slides."
+                    hint="Less motion across Cooper."
+                    info="Minimizes motion across the sidebar, overlays, and edge slides."
                   >
                     <Toggle checked={s.reduceMotion} onChange={(v) => update({ reduceMotion: v })} />
                   </Row>
@@ -810,7 +831,11 @@ export function SettingsView() {
             {show('trails') && (
               <SettingsPage id="trails" q={q.trim()}>
                 <Group title="Opening & branching" keywords="new trail position top bottom cmd command click link same site folder">
-                  <Row label="New trails appear at" hint="Where newly opened trails are added in the sidebar or folder.">
+                  <Row
+                    label="New trails appear at"
+                    hint="Where new trails are added."
+                    info="Where newly opened trails are added in the sidebar or folder."
+                  >
                     <div className="settings-segmented" role="radiogroup" aria-label="New trails appear at">
                       {(
                         [
@@ -830,7 +855,11 @@ export function SettingsView() {
                       ))}
                     </div>
                   </Row>
-                  <Row label={`${modClickLabel()} a link`} hint="Also applies to middle-clicking links on a page.">
+                  <Row
+                    label={`${modClickLabel()} a link`}
+                    hint="Also applies to middle-clicks."
+                    info={`What ${modClickLabel()}ing a link does. Also applies to middle-clicking links on a page.`}
+                  >
                     <select
                       value={s.cmdClickLink}
                       onChange={(e) => update({ cmdClickLink: e.target.value as CmdClickLinkMode })}
@@ -842,7 +871,8 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Same-site links"
-                    hint="Choose whether clicking a link on the same site adds a child page or stays in place."
+                    hint="Add a child page or stay in place."
+                    info="Choose whether clicking a link on the same site adds a child page to your trail or stays in place."
                   >
                     <select
                       value={s.sameSiteLinks}
@@ -854,7 +884,8 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label={`${modCombo('T')} inside a folder`}
-                    hint="When you’re viewing a trail inside a folder, start new trails in that same folder."
+                    hint="Start new trails in the current folder."
+                    info="When you’re viewing a trail inside a folder, start new trails in that same folder."
                   >
                     <Toggle
                       checked={s.newTrailInActiveFolder}
@@ -866,7 +897,8 @@ export function SettingsView() {
                 <Group title="Closing & clicks" keywords="close branch promote child middle click unload sidebar">
                   <Row
                     label="Closing a page with children"
-                    hint={`Applies to ${modCombo('W')} and clicking ×. ${altClickLabel()} always does the opposite.`}
+                    hint={`For ${modCombo('W')} and ×. ${altClickLabel()} does the opposite.`}
+                    info={`Applies to ${modCombo('W')} and clicking ×. ${altClickLabel()} always does the opposite.`}
                   >
                     <select
                       value={s.defaultCloseMode}
@@ -876,7 +908,11 @@ export function SettingsView() {
                       <option value="branch">Close whole branch</option>
                     </select>
                   </Row>
-                  <Row label="Middle-click a sidebar row" hint="Action when middle-clicking a page in the trails list.">
+                  <Row
+                    label="Middle-click a sidebar row"
+                    hint="Middle-click on a page in the trails list."
+                    info="What happens when you middle-click a page in the trails list."
+                  >
                     <select
                       value={s.middleClickRow}
                       onChange={(e) => update({ middleClickRow: e.target.value as MiddleClickRowMode })}
@@ -891,7 +927,8 @@ export function SettingsView() {
                 <Group title="Folding" keywords="collapse fold today inactive accordion history">
                   <Row
                     label="Auto-collapse trails"
-                    hint="Folds trails down to their top page automatically to keep the sidebar calm."
+                    hint="Fold trails down to their top page."
+                    info="Folds trails down to their top page automatically to keep the sidebar calm."
                   >
                     <select
                       value={s.autoFoldMode}
@@ -907,7 +944,8 @@ export function SettingsView() {
                 <Group title="Memory" keywords="unload ram warm background sleep audio music sound">
                   <Row
                     label="Background pages kept loaded"
-                    hint="Pages beyond this limit unload to save memory and reload when you return."
+                    hint="Extra pages unload to save memory."
+                    info="Pages beyond this limit unload to save memory and reload when you return."
                   >
                     <select value={s.warmPages} onChange={(e) => update({ warmPages: Number(e.target.value) })}>
                       {WARM_OPTIONS.map((n) => (
@@ -919,7 +957,8 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Keep pages playing audio loaded"
-                    hint="Prevents music, podcasts and calls from unloading while you browse other trails."
+                    hint="Keep music and calls from unloading."
+                    info="Prevents music, podcasts and calls from unloading while you browse other trails."
                   >
                     <Toggle checked={s.keepAudibleLoaded} onChange={(v) => update({ keepAudibleLoaded: v })} />
                   </Row>
@@ -960,13 +999,15 @@ export function SettingsView() {
                 <Group title="Links" keywords="external mail slack profile branch command hint shift peek preview">
                   <Row
                     label="Shift-click links to peek"
-                    hint={`Opens a floating preview over the current page without leaving your trail. Press Esc to dismiss or ${modCombo('O')} to expand.`}
+                    hint="Preview a link without leaving your trail."
+                    info={`Opens a floating preview over the current page without leaving your trail. Press Esc to dismiss or ${modCombo('O')} to expand.`}
                   >
                     <Toggle checked={s.shiftClickPeek} onChange={(v) => update({ shiftClickPeek: v })} />
                   </Row>
                   <Row
                     label="Open links from other apps in"
-                    hint="Links you click in Mail, Slack and other apps start a new trail in this profile."
+                    hint="Profile for links from Mail, Slack and more."
+                    info="Links you click in Mail, Slack and other apps start a new trail in this profile."
                   >
                     <select
                       value={s.externalLinksSpaceId ?? ''}
@@ -982,7 +1023,8 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label={`Show branch hint when holding ${primaryModLabel()}`}
-                    hint={`Marks the current row and cursor when holding ${primaryModLabel()} over a link.`}
+                    hint={`Mark where a ${modClickLabel()} will branch.`}
+                    info={`Marks the current row and cursor when holding ${primaryModLabel()} over a link, so you can see where the new page will go.`}
                   >
                     <Toggle checked={s.showCmdHint} onChange={(v) => update({ showCmdHint: v })} />
                   </Row>
@@ -991,7 +1033,8 @@ export function SettingsView() {
                 <Group title="Pages" keywords="zoom scale font scroll position sso login auth hosts detour floating video pip picture in picture">
                   <Row
                     label="Page zoom"
-                    hint={`Where every site starts. ${modCombo('+')} and ${modCombo('-')} are kept per site.`}
+                    hint="Where every site starts."
+                    info={`Where every site starts. ${modCombo('+')} and ${modCombo('-')} are kept per site.`}
                   >
                     <ZoomStepper value={s.defaultZoom} onChange={(defaultZoom) => update({ defaultZoom })} />
                   </Row>
@@ -1004,7 +1047,8 @@ export function SettingsView() {
                   )}
                   <Row
                     label="Remember scroll position"
-                    hint="Returns to where you left off when an unloaded page reloads."
+                    hint="Return to where you left off."
+                    info="Returns to where you left off when an unloaded page reloads."
                   >
                     <Toggle checked={s.restoreScroll} onChange={(v) => update({ restoreScroll: v })} />
                   </Row>
@@ -1054,7 +1098,8 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Return takes the top suggestion"
-                    hint="Return goes to the place on top of the list, not a search for what you typed."
+                    hint="Return opens the top suggestion."
+                    info="Return goes to the place on top of the list, not a search for what you typed."
                   >
                     <Toggle
                       checked={s.returnTakesTopSuggestion}
@@ -1063,19 +1108,22 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Go to a trail that has the page"
-                    hint="A link from another app switches to that page instead of opening a new trail."
+                    hint="Switch to an open page instead."
+                    info="A link from another app switches to that page if it’s already open, instead of opening a new trail."
                   >
                     <Toggle checked={s.reuseExistingTrail} onChange={(v) => update({ reuseExistingTrail: v })} />
                   </Row>
                   <Row
                     label="Floating video when leaving a tab"
-                    hint={`Leave a tab playing video or switch apps and it follows in a small always-on-top window. Press ${shortcutHint('toggleFloatingVideo', s.shortcuts) || formatAccelerator(defaultAcceleratorFor('toggleFloatingVideo'))} anytime to float or return it.`}
+                    hint="Video follows you in a floating window."
+                    info={`Leave a tab playing video or switch apps and it follows in a small always-on-top window. Press ${shortcutHint('toggleFloatingVideo', s.shortcuts) || formatAccelerator(defaultAcceleratorFor('toggleFloatingVideo'))} anytime to float or return it.`}
                   >
                     <Toggle checked={s.floatingVideo} onChange={(v) => update({ floatingVideo: v })} />
                   </Row>
                   <Row
                     label="Press Esc twice to leave full screen"
-                    hint="Prevents a single Escape keypress from accidentally exiting full screen."
+                    hint="Stop Escape exiting full screen by accident."
+                    info="Prevents a single Escape keypress from accidentally exiting full screen."
                   >
                     <Toggle checked={s.doubleEscFullscreen} onChange={(v) => update({ doubleEscFullscreen: v })} />
                   </Row>
@@ -1106,7 +1154,8 @@ export function SettingsView() {
                 >
                   <Row
                     label="New trails stay in the active space"
-                    hint={`Pressing ${modCombo('T')} while viewing a page inside a space opens the new trail in that space.`}
+                    hint={`${modCombo('T')} opens in the current space.`}
+                    info={`Pressing ${modCombo('T')} while viewing a page inside a space opens the new trail in that space.`}
                   >
                     <Toggle
                       checked={s.newTrailInActiveSpace}
@@ -1115,13 +1164,15 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Keep only one space open"
-                    hint="Expanding a space automatically collapses the other spaces in that profile."
+                    hint="Opening a space collapses the others."
+                    info="Expanding a space automatically collapses the other spaces in that profile."
                   >
                     <Toggle checked={s.singleOpenSpace} onChange={(v) => update({ singleOpenSpace: v })} />
                   </Row>
                   <Row
                     label="Space separation"
-                    hint="Vertical breathing room above each space in the sidebar."
+                    hint="Room above each space in the sidebar."
+                    info="Vertical breathing room above each space in the sidebar."
                   >
                     <div className="settings-segmented" role="radiogroup" aria-label="Space separation">
                       {(
@@ -1145,13 +1196,15 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Show trail count when collapsed"
-                    hint="Displays how many trails are tucked inside a collapsed space."
+                    hint="Trail count on collapsed spaces."
+                    info="Displays how many trails are tucked inside a collapsed space."
                   >
                     <Toggle checked={s.showSpaceCounts} onChange={(v) => update({ showSpaceCounts: v })} />
                   </Row>
                   <Row
                     label="Show New Space button in sidebar"
-                    hint="Keeps the quick New Space button beside Downloads at the bottom-left."
+                    hint="New Space button beside Downloads."
+                    info="Keeps the quick New Space button beside Downloads at the bottom-left of the sidebar."
                   >
                     <Toggle checked={s.showNewSpaceButton} onChange={(v) => update({ showNewSpaceButton: v })} />
                   </Row>
@@ -1267,16 +1320,21 @@ export function SettingsView() {
                 </Group>
 
                 <Group title="Add extensions" keywords="chrome web store load unpacked local developer folder manifest">
-                  <Row label="Chrome Web Store" hint="Browse and install extensions from Google’s store.">
+                  <Row
+                    label="Chrome Web Store"
+                    hint="Browse and install extensions."
+                    info="Browse and install extensions from Google’s Chrome Web Store."
+                  >
                     <button className="settings-btn" onClick={() => api.openWebStore()}>
                       Get extensions…
                     </button>
                   </Row>
                   <Row
                     label="Unpacked extension"
+                    info="Load a local folder containing a manifest.json file. Reloaded automatically on launch."
                     hint={
                       extError ??
-                      'Load a local folder containing a manifest.json file. Reloaded automatically on launch.'
+                      'Load a local extension folder.'
                     }
                     hintError={!!extError}
                   >
@@ -1307,13 +1365,15 @@ export function SettingsView() {
                 <Group title="Trackpad gestures" keywords="swipe back forward mouse wheel">
                   <Row
                     label="Two-finger swipe to navigate"
-                    hint="Swipe left or right on a page to go back and forward along its trail."
+                    hint="Swipe to go back and forward."
+                    info="Swipe left or right on a page to go back and forward along its trail."
                   >
                     <Toggle checked={s.swipeNavigation} onChange={(v) => update({ swipeNavigation: v })} />
                   </Row>
                   <Row
                     label="Swipe sidebar to switch profiles"
-                    hint="Horizontal two-finger swipe over the sidebar moves between profiles."
+                    hint="Swipe the sidebar to switch profiles."
+                    info="Horizontal two-finger swipe over the sidebar moves between profiles."
                   >
                     <Toggle checked={s.swipeSpaces} onChange={(v) => update({ swipeSpaces: v })} />
                   </Row>
@@ -1419,7 +1479,8 @@ export function SettingsView() {
                   )}
                   <Row
                     label="Local data folder"
-                    hint={`Trails, folders, settings and extensions are stored locally on this ${deviceNoun()}.`}
+                    hint={`Everything is stored on this ${deviceNoun()}.`}
+                    info={`Trails, folders, settings and extensions are stored locally on this ${deviceNoun()}.`}
                   >
                     <button className="settings-btn" onClick={() => api.openDataFolder()}>
                       Open folder
@@ -1766,18 +1827,20 @@ function SpaceColor({
   space,
   label,
   hint,
+  info,
   colorway
 }: {
   space: Space
   label: string
   hint?: string
+  info?: string
   colorway: Colorway
 }) {
   const preset = isPresetColor(space)
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
   return (
-    <Row label={label} hint={hint}>
+    <Row label={label} hint={hint} info={info}>
       <div className="profile-colors" role="radiogroup" aria-label={label}>
         {SPACE_HUES.map((hue) => (
           <button
@@ -2278,7 +2341,8 @@ function PrivacySection({
         <Row
           label="Block ads and trackers"
           badge={blockedBadge}
-          hint="Stops tracking scripts and ads across sites, powered by Ghostery."
+          hint="Stop ads and tracking scripts."
+          info="Stops tracking scripts and ads across sites, powered by Ghostery."
         >
           <Toggle
             checked={s.adBlock}
@@ -2312,7 +2376,8 @@ function PrivacySection({
       >
         <Row
           label="Stop trackers following you between sites"
-          hint="Blocks third-party cookies across sites. Off by default, as in Chrome, to avoid breaking embedded sign-ins."
+          hint="Block cookies from other sites."
+          info="Blocks third-party cookies across sites. Off by default, as in Chrome, to avoid breaking embedded sign-ins."
         >
           <Toggle
             checked={s.blockThirdPartyCookies}
@@ -2322,7 +2387,8 @@ function PrivacySection({
         <Row
           label="Remove click trackers from links"
           badge={strippedBadge}
-          hint="Takes tracking codes (gclid, fbclid, utm_*) out of links you open and copy."
+          hint="Remove tracking codes from links."
+          info="Takes tracking codes (gclid, fbclid, utm_*) out of links you open and copy."
         >
           <Toggle
             checked={s.stripTrackingParams}
@@ -2331,7 +2397,8 @@ function PrivacySection({
         </Row>
         <Row
           label="Tell sites not to sell or share your data"
-          hint="Sends the Global Privacy Control (Sec-GPC) and Do Not Track signals to websites."
+          hint="Ask sites not to track you."
+          info="Sends the Global Privacy Control (Sec-GPC) and Do Not Track signals to websites."
         >
           <Toggle
             checked={s.globalPrivacyControl}
@@ -2340,14 +2407,16 @@ function PrivacySection({
         </Row>
         <Row
           label="Trim cross-site referrers"
-          hint="Shares only the site’s domain—not the full page address—when you follow a link to another site."
+          hint="Share only the domain with other sites."
+          info="Shares only the site’s domain—not the full page address—when you follow a link to another site."
         >
           <Toggle checked={s.trimReferrer} onChange={(v) => void onUpdate({ trimReferrer: v })} />
         </Row>
         <Row
           label="Try HTTPS first"
           badge={httpsBadge}
-          hint="Loads the encrypted HTTPS version of a page when available, falling back automatically if a site doesn’t support it."
+          hint="Use the secure version of sites."
+          info="Loads the encrypted HTTPS version of a page when available, falling back automatically if a site doesn’t support it."
         >
           <Toggle checked={s.httpsFirst} onChange={(v) => void onUpdate({ httpsFirst: v })} />
         </Row>
@@ -2359,7 +2428,8 @@ function PrivacySection({
       >
         <Row
           label="Let sites ask to send notifications"
-          hint="Only a site you allow can send notifications. Turn off to decline all requests silently."
+          hint="Let sites ask to send notifications."
+          info="Only a site you allow can send notifications. Turn off to decline all requests silently."
         >
           <Toggle
             checked={s.allowNotifications}
@@ -2477,7 +2547,8 @@ function PrivacySection({
         </Row>
         <Row
           label="Clear automatically on quit"
-          hint="Tidies up temporary browsing data whenever Cooper closes."
+          hint="Clear temporary data when Cooper closes."
+          info="Tidies up temporary browsing data whenever Cooper closes."
         >
           <select
             value={s.clearOnQuit}
@@ -2502,7 +2573,8 @@ function PrivacySection({
         />
         <Row
           label="Protect local IP from WebRTC"
-          hint="Stops websites from discovering your local or non-VPN IP address through WebRTC."
+          hint="Hide your IP address from WebRTC."
+          info="Stops websites from discovering your local or non-VPN IP address through WebRTC."
         >
           <Toggle
             checked={s.webrtcIpProtection}
@@ -2882,12 +2954,25 @@ function ProxyRow({
 }
 
 /** Stacked row: label + hint on top, visual thumbnails underneath. */
-function VisualRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  if (!useMatch(label, hint).show) return null
+function VisualRow({
+  label,
+  hint,
+  info,
+  children
+}: {
+  label: string
+  hint?: string
+  info?: string
+  children: React.ReactNode
+}) {
+  if (!useMatch(label, hint, info).show) return null
   return (
     <div className="settings-row settings-row-visual">
       <div className="settings-row-text">
-        <span className="settings-row-label">{label}</span>
+        <span className="settings-row-label">
+          {label}
+          {info && <InfoTip text={info} label={label} />}
+        </span>
         {hint && <span className="settings-row-hint">{hint}</span>}
       </div>
       {children}
@@ -2953,10 +3038,15 @@ function PasswordsSection({
       >
         <Row
           label="Manage passwords with"
-          hint={
+          info={
             usingExtension
               ? 'Cooper’s built-in save and autofill popups are paused so your extension handles sign-ins cleanly.'
-              : `Cooper saves and fills passwords using ${keychainName()}.`
+              : `Cooper saves and fills passwords using ${keychainName()}, and offers to save new ones as you sign in.`
+          }
+          hint={
+            usingExtension
+              ? 'Cooper’s own popups are paused.'
+              : `Saved in ${keychainName()}.`
           }
         >
           <div className="settings-segmented" role="radiogroup" aria-label="Manage passwords with">
@@ -2985,7 +3075,8 @@ function PasswordsSection({
               <Row
                 label={passwordExtensions.map((x) => x.name).join(', ')}
                 badge="Connected"
-                hint="Your extension’s own autofill and save prompts will appear on sign-in pages."
+                hint="Your extension handles sign-ins."
+                info="Your extension’s own autofill and save prompts will appear on sign-in pages."
               >
                 <button className="settings-btn" onClick={onOpenExtensions}>
                   Manage
@@ -2994,7 +3085,8 @@ function PasswordsSection({
             ) : (
               <Row
                 label="No password manager extension installed"
-                hint="Install one below from the Chrome Web Store, then sign in from its toolbar icon."
+                hint="Install one below, then sign in."
+                info="Install one below from the Chrome Web Store, then sign in from its toolbar icon."
                 muted
               >
                 <button className="settings-btn" onClick={() => void api.openWebStore()}>
@@ -3010,7 +3102,8 @@ function PasswordsSection({
           <Row
             label="Extension detected"
             detail={passwordExtensions.map((x) => x.name).join(', ')}
-            hint="Switch to Extension above to pause Cooper’s popups so they don’t overlap."
+            hint="Switch to Extension above to pause popups."
+            info="Switch to Extension above to pause Cooper’s popups so they don’t overlap."
           >
             <button
               className="settings-btn"
@@ -3034,7 +3127,8 @@ function PasswordsSection({
         <Reveal show={!usingExtension} gap={2} className="settings-reveal-rows">
             <Row
               label="Offer to save passwords"
-              hint="Asked once per site, never again for a site you refuse."
+              hint="Asked once per site."
+              info="Asked once per site, never again for a site you refuse."
             >
               <Toggle
                 checked={s.offerSavePasswords}
@@ -3043,7 +3137,8 @@ function PasswordsSection({
             </Row>
             <Row
               label="Fill in sign-ins"
-              hint="Click a sign-in box and your saved accounts for the site appear below it."
+              hint="Saved accounts appear under sign-in boxes."
+              info="Click a sign-in box and your saved accounts for the site appear below it."
             >
               <Toggle
                 checked={s.autofillPasswords}
@@ -3053,9 +3148,10 @@ function PasswordsSection({
             {isMac() && (
               <Row
                 label="Ask for Touch ID before filling"
+                info="Requires Touch ID before a saved password goes into a page."
                 hint={
                   touchIdAvailable
-                    ? 'Requires Touch ID before a saved password goes into a page.'
+                    ? 'Touch ID before a password is filled.'
                     : 'Touch ID isn’t available on this Mac.'
                 }
               >
@@ -3068,7 +3164,8 @@ function PasswordsSection({
             )}
             <Row
               label="Clear copied passwords automatically"
-              hint="Erases a password from your clipboard 30 seconds after you copy it."
+              hint="Clear the clipboard after 30 seconds."
+              info="Erases a password from your clipboard 30 seconds after you copy it."
             >
               <Toggle
                 checked={s.autoClearCopiedPassword}
@@ -3078,7 +3175,8 @@ function PasswordsSection({
         </Reveal>
         <Row
           label="Offer passkeys"
-          hint={`Sign in with ${isMac() ? 'Touch ID' : isWin() ? 'Windows Hello' : 'biometric'} or security keys on sites that support passkeys.`}
+          hint={`${isMac() ? 'Touch ID' : isWin() ? 'Windows Hello' : 'Biometrics'} or security keys on supported sites.`}
+          info={`Sign in with ${isMac() ? 'Touch ID' : isWin() ? 'Windows Hello' : 'biometric'} or security keys on sites that support passkeys.`}
         >
           <Toggle checked={s.allowPasskeys} onChange={(v) => void onUpdate({ allowPasskeys: v })} />
         </Row>
@@ -3091,7 +3189,8 @@ function PasswordsSection({
         {status?.applePasswordsAvailable && (
           <Row
             label="Apple Passwords"
-            hint="Apple’s Passwords app is private to Safari, but you can open it directly from here."
+            hint="Open Apple’s Passwords app."
+            info="Apple’s Passwords app is private to Safari, but you can open it directly from here."
           >
             <button className="settings-btn" onClick={() => void api.openApplePasswords()}>
               Open…
@@ -3603,12 +3702,58 @@ function ContactDetailsRow({
   )
 }
 
+/**
+ * An (i) beside a row's label: the one-line hint stays short, and this
+ * holds the fuller explanation, shown on hover or keyboard focus.
+ */
+function InfoTip({ text, label }: { text: string; label: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [pos, setPos] = useState<{ x: number; y: number; below: boolean } | null>(null)
+  const show = () => {
+    const r = ref.current?.getBoundingClientRect()
+    if (!r) return
+    // Keep the 260px bubble inside the window; flip below near the top.
+    const x = Math.min(Math.max(r.left + r.width / 2, 138), window.innerWidth - 138)
+    const below = r.top < 90
+    setPos({ x, y: below ? r.bottom + 6 : r.top - 6, below })
+  }
+  const hide = () => setPos(null)
+  return (
+    <span
+      ref={ref}
+      className="settings-info"
+      tabIndex={0}
+      role="img"
+      aria-label={`About ${label}: ${text}`}
+      onMouseEnter={show}
+      onMouseLeave={hide}
+      onFocus={show}
+      onBlur={hide}
+    >
+      <IconInfoCircle size={13} stroke={1.75} aria-hidden />
+      {pos &&
+        createPortal(
+          <span
+            className="settings-info-tip"
+            role="tooltip"
+            data-below={pos.below || undefined}
+            style={{ left: pos.x, top: pos.y }}
+          >
+            {text}
+          </span>,
+          document.body
+        )}
+    </span>
+  )
+}
+
 /** Label (and optional detail) on the left, its control on the right. */
 function Row({
   label,
   badge,
   detail,
   hint,
+  info,
   hintError,
   muted,
   children
@@ -3617,16 +3762,19 @@ function Row({
   badge?: string
   detail?: string
   hint?: string
+  /** The longer explanation, shown in a tooltip beside the label. */
+  info?: string
   hintError?: boolean
   muted?: boolean
   children?: React.ReactNode
 }) {
-  if (!useMatch(label, detail, hint).show) return null
+  if (!useMatch(label, detail, hint, info).show) return null
   return (
     <div className="settings-row" data-muted={muted || undefined}>
       <div className="settings-row-text">
         <span className="settings-row-label">
           {label}
+          {info && <InfoTip text={info} label={label} />}
           {badge && <span className="settings-badge">{badge}</span>}
         </span>
         {detail && <span className="settings-row-detail">{detail}</span>}
