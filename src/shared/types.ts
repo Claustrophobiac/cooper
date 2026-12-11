@@ -305,6 +305,7 @@ export interface Snapshot {
   /** Sidebar UI preferences synced live with Settings. */
   prefs: Pick<
     Settings,
+    | 'pictureInPicture'
     | 'autoFoldMode'
     | 'defaultCloseMode'
     | 'middleClickRow'

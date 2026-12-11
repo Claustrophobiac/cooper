@@ -770,7 +770,7 @@ export function App() {
           </AnimatePresence>
         </div>
 
-        <MediaPlayer sessions={s.mediaSessions} hidden={contentsHidden} />
+        <MediaPlayer sessions={s.mediaSessions} pictureInPicture={s.prefs.pictureInPicture} hidden={contentsHidden} />
 
         <footer className="spacebar" data-speaking={toast ? '' : undefined}>
           <DownloadsButton
