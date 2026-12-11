@@ -5,42 +5,52 @@
   inherits: true;
   initial-value: 110;
 }
+/* Colorway: scales every tint's chroma. Lightness never moves, so text
+   contrast is the same in every colorway and every space hue. */
+@property --tint {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
 
 :root {
   --h: 110;
-  --bg: oklch(0.915 0.055 var(--h));
-  --bg-deep: oklch(0.885 0.06 var(--h));
-  --text: oklch(0.27 0.025 var(--h));
-  --muted: oklch(0.6 0.045 var(--h));
-  --faint: oklch(0.76 0.045 var(--h));
-  --hover: oklch(0.35 0.06 var(--h) / 0.06);
-  --active: oklch(0.35 0.06 var(--h) / 0.11);
+  --tint: 1;
+  --bg: oklch(0.915 calc(0.055 * var(--tint)) var(--h));
+  --bg-deep: oklch(0.885 calc(0.06 * var(--tint)) var(--h));
+  --text: oklch(0.27 calc(0.025 * var(--tint)) var(--h));
+  --muted: oklch(0.6 calc(0.045 * var(--tint)) var(--h));
+  --faint: oklch(0.76 calc(0.045 * var(--tint)) var(--h));
+  --hover: oklch(0.35 calc(0.06 * var(--tint)) var(--h) / 0.06);
+  --active: oklch(0.35 calc(0.06 * var(--tint)) var(--h) / 0.11);
   --input-bg: rgb(255 255 255 / 0.55);
   /* A field being typed in: told apart by fill, never by an outline. */
   --field-focus: rgb(255 255 255 / 0.75);
-  --focus: oklch(0.52 0.13 var(--h));
-  --toast-bg: oklch(0.27 0.025 var(--h));
-  --toast-text: oklch(0.96 0.02 var(--h));
-  --toast-accent: oklch(0.87 0.13 var(--h));
+  --focus: oklch(0.52 calc(0.13 * var(--tint)) var(--h));
+  --toast-bg: oklch(0.27 calc(0.025 * var(--tint)) var(--h));
+  --toast-text: oklch(0.96 calc(0.02 * var(--tint)) var(--h));
+  --toast-accent: oklch(0.87 calc(0.13 * var(--tint)) var(--h));
   color-scheme: light;
-  transition: --h 450ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition:
+    --h 450ms cubic-bezier(0.23, 1, 0.32, 1),
+    --tint 300ms ease;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: oklch(0.255 0.018 var(--h));
-    --bg-deep: oklch(0.225 0.016 var(--h));
-    --text: oklch(0.93 0.03 var(--h));
-    --muted: oklch(0.68 0.04 var(--h));
-    --faint: oklch(0.47 0.035 var(--h));
-    --hover: oklch(0.95 0.05 var(--h) / 0.05);
-    --active: oklch(0.95 0.05 var(--h) / 0.1);
+    --bg: oklch(0.255 calc(0.018 * var(--tint)) var(--h));
+    --bg-deep: oklch(0.225 calc(0.016 * var(--tint)) var(--h));
+    --text: oklch(0.93 calc(0.03 * var(--tint)) var(--h));
+    --muted: oklch(0.68 calc(0.04 * var(--tint)) var(--h));
+    --faint: oklch(0.47 calc(0.035 * var(--tint)) var(--h));
+    --hover: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.05);
+    --active: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.1);
     --input-bg: rgb(0 0 0 / 0.25);
-    --field-focus: oklch(0.95 0.05 var(--h) / 0.14);
-    --focus: oklch(0.82 0.13 var(--h));
-    --toast-bg: oklch(0.95 0.025 var(--h));
-    --toast-text: oklch(0.25 0.02 var(--h));
-    --toast-accent: oklch(0.48 0.13 var(--h));
+    --field-focus: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.14);
+    --focus: oklch(0.82 calc(0.13 * var(--tint)) var(--h));
+    --toast-bg: oklch(0.95 calc(0.025 * var(--tint)) var(--h));
+    --toast-text: oklch(0.25 calc(0.02 * var(--tint)) var(--h));
+    --toast-accent: oklch(0.48 calc(0.13 * var(--tint)) var(--h));
     color-scheme: dark;
   }
 }
@@ -48,12 +58,12 @@
 /* ── Appearance preferences on <html> ── */
 :root[data-high-contrast] {
   --text: #111;
-  --muted: oklch(0.42 0.02 var(--h));
+  --muted: oklch(0.42 calc(0.02 * var(--tint)) var(--h));
 }
 @media (prefers-color-scheme: dark) {
   :root[data-high-contrast]:not([data-theme='light']) {
     --text: #fff;
-    --muted: oklch(0.78 0.02 var(--h));
+    --muted: oklch(0.78 calc(0.02 * var(--tint)) var(--h));
   }
 }
 :root[data-roomy] .trails .row {
@@ -1344,7 +1354,7 @@ kbd {
   background: none;
   box-shadow:
     inset 0 0 0 1px oklch(1 0 0 / 0.07),
-    0 0 0 1px oklch(0.2 0.02 var(--h) / 0.22),
+    0 0 0 1px oklch(0.2 calc(0.02 * var(--tint)) var(--h) / 0.22),
     0 18px 44px -10px rgb(0 0 0 / 0.45);
 }
 /* Tint over the blurred page; denser when there's no page to blur. */
@@ -1688,7 +1698,7 @@ kbd {
   background: var(--bg);
   color: var(--text);
   box-shadow:
-    0 0 0 1px oklch(0.3 0.03 var(--h) / 0.14),
+    0 0 0 1px oklch(0.3 calc(0.03 * var(--tint)) var(--h) / 0.14),
     0 6px 20px rgb(0 0 0 / 0.18);
   animation: peek-in 140ms cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -1728,7 +1738,7 @@ kbd {
   background: var(--bg);
   color: var(--text);
   box-shadow:
-    0 0 0 1px oklch(0.3 0.03 var(--h) / 0.12),
+    0 0 0 1px oklch(0.3 calc(0.03 * var(--tint)) var(--h) / 0.12),
     0 24px 60px rgb(0 0 0 / 0.28);
   overflow: hidden;
 }
@@ -2153,30 +2163,30 @@ kbd {
    so the sidebar takes the current space's tint. */
 .thumb-scheme-light,
 .thumb-scheme-current {
-  --t-bg: oklch(0.915 0.055 var(--h));
-  --t-deep: oklch(0.885 0.06 var(--h));
-  --t-ink: oklch(0.27 0.025 var(--h));
+  --t-bg: oklch(0.915 calc(0.055 * var(--tint)) var(--h));
+  --t-deep: oklch(0.885 calc(0.06 * var(--tint)) var(--h));
+  --t-ink: oklch(0.27 calc(0.025 * var(--tint)) var(--h));
   --t-page: #fff;
-  --t-page-ink: oklch(0.32 0.01 var(--h));
-  --t-edge: oklch(0.3 0.03 var(--h) / 0.14);
-  --t-shadow: 0 1px 2px oklch(0.3 0.05 var(--h) / 0.16);
+  --t-page-ink: oklch(0.32 calc(0.01 * var(--tint)) var(--h));
+  --t-edge: oklch(0.3 calc(0.03 * var(--tint)) var(--h) / 0.14);
+  --t-shadow: 0 1px 2px oklch(0.3 calc(0.05 * var(--tint)) var(--h) / 0.16);
 }
 .thumb-scheme-dark {
-  --t-bg: oklch(0.255 0.018 var(--h));
-  --t-deep: oklch(0.225 0.016 var(--h));
-  --t-ink: oklch(0.93 0.03 var(--h));
-  --t-page: oklch(0.175 0.006 var(--h));
-  --t-page-ink: oklch(0.88 0.01 var(--h));
+  --t-bg: oklch(0.255 calc(0.018 * var(--tint)) var(--h));
+  --t-deep: oklch(0.225 calc(0.016 * var(--tint)) var(--h));
+  --t-ink: oklch(0.93 calc(0.03 * var(--tint)) var(--h));
+  --t-page: oklch(0.175 calc(0.006 * var(--tint)) var(--h));
+  --t-page-ink: oklch(0.88 calc(0.01 * var(--tint)) var(--h));
   --t-edge: oklch(1 0 0 / 0.09);
   --t-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .thumb-scheme-current {
-    --t-bg: oklch(0.255 0.018 var(--h));
-    --t-deep: oklch(0.225 0.016 var(--h));
-    --t-ink: oklch(0.93 0.03 var(--h));
-    --t-page: oklch(0.175 0.006 var(--h));
-    --t-page-ink: oklch(0.88 0.01 var(--h));
+    --t-bg: oklch(0.255 calc(0.018 * var(--tint)) var(--h));
+    --t-deep: oklch(0.225 calc(0.016 * var(--tint)) var(--h));
+    --t-ink: oklch(0.93 calc(0.03 * var(--tint)) var(--h));
+    --t-page: oklch(0.175 calc(0.006 * var(--tint)) var(--h));
+    --t-page-ink: oklch(0.88 calc(0.01 * var(--tint)) var(--h));
     --t-edge: oklch(1 0 0 / 0.09);
     --t-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
   }
@@ -2484,6 +2494,134 @@ kbd {
 }
 .profile-color[aria-checked='true'] {
   box-shadow: 0 0 0 1.5px var(--focus);
+}
+/* The custom swatch before a custom hue is picked: the whole wheel. */
+.hue-wheel {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: conic-gradient(
+    in oklch longer hue,
+    oklch(0.68 0.13 0),
+    oklch(0.68 0.13 359.9)
+  );
+  mask: radial-gradient(circle, transparent 3.5px, #000 4px);
+}
+/* Custom profile color: a popover over Settings, pinned under the swatch. */
+.color-pop {
+  position: fixed;
+  z-index: 50;
+  width: 264px;
+  padding: 12px;
+  border-radius: 14px;
+  background: oklch(from var(--bg) calc(l + 0.045) c h);
+  box-shadow:
+    0 0 0 1px oklch(from var(--text) l c h / 0.1),
+    0 12px 32px oklch(0.2 0.04 var(--h) / 0.18),
+    0 2px 6px oklch(0.2 0.04 var(--h) / 0.1);
+  transform-origin: calc(100% - 18px) -6px;
+}
+.color-pop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.color-pop-title {
+  font-weight: 600;
+}
+.color-pop-value {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* Every pixel shares one lightness: only hue (x) and vividness (y) change. */
+.color-field {
+  position: relative;
+  width: 240px;
+  height: 132px;
+  border-radius: 9px;
+  touch-action: none;
+  cursor: crosshair;
+  box-shadow: 0 0 0 1px oklch(from var(--text) l c h / 0.1);
+}
+.color-field canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+}
+.color-field:focus-visible {
+  outline: none;
+}
+.color-field-thumb {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  pointer-events: none;
+  translate: -50% -50%;
+  box-shadow:
+    0 0 0 2.5px #fff,
+    0 1px 4px rgb(0 0 0 / 0.35);
+}
+.color-field:focus-visible .color-field-thumb {
+  box-shadow:
+    0 0 0 2.5px #fff,
+    0 0 0 4.5px var(--focus),
+    0 1px 4px rgb(0 0 0 / 0.35);
+}
+.color-field-axes {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.color-meter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: linear-gradient(var(--bg), var(--bg-deep));
+  box-shadow: inset 0 0 0 1px oklch(from var(--text) l c h / 0.08);
+}
+.color-meter-sample {
+  font-weight: 600;
+}
+.color-meter-sample small {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.color-meter-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--input-bg);
+}
+.color-pop-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+.color-pop-link {
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.color-pop-link:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover);
+}
+.color-pop-link:disabled {
+  opacity: 0.45;
 }
 .profile-spaces-row {
   gap: 8px;

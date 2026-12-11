@@ -1,5 +1,6 @@
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
+import { paintRoot } from './tint'
 
 const api = window.cooper
 
@@ -48,7 +49,7 @@ export function SwipeBubble() {
           Object.assign(s, { x: HIDDEN, last: 0 })
           void api.ready().then((st) => {
             const sp = st.spaces.find((x) => x.id === st.activeSpaceId)
-            if (sp) document.documentElement.style.setProperty('--h', String(sp.hue))
+            if (sp) paintRoot(sp.hue, st.prefs.colorway, sp.vivid)
           })
         }
         if (b) b.dataset.side = c.dir

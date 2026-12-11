@@ -69,7 +69,7 @@ const api: CooperApi = {
   trailMenu: call('trailMenu'),
   moveTrail: call('moveTrail'),
   setSpaceIsolated: call('setSpaceIsolated'),
-  setSpaceHue: call('setSpaceHue'),
+  setSpaceColor: call('setSpaceColor'),
   deleteSpace: call('deleteSpace'),
   openPalette: call('openPalette'),
   closePalette: call('closePalette'),

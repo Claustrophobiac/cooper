@@ -12,6 +12,7 @@ import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import type { LinkPeekState } from '../../shared/types'
 import { siteLabel } from '../../shared/url'
+import { paintRoot } from './tint'
 
 const api = window.cooper
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
@@ -28,7 +29,7 @@ export function LinkPeek() {
   useEffect(() => {
     return api.onCommand((c) => {
       if (c.type !== 'link-peek') return
-      document.documentElement.style.setProperty('--h', String(c.state.hue))
+      paintRoot(c.state.hue, c.state.colorway, c.state.vivid)
       setSt((prev) => {
         if (prev?.favicon !== c.state.favicon) setBrokenIcon(false)
         return c.state

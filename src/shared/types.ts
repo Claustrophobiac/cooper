@@ -1,10 +1,13 @@
 /** How much a close removes: the page alone (its oldest child takes its place), or it and everything under it. */
 export type CloseMode = 'page' | 'branch'
 
-import type { PermissionDecision, SearchEngineId, Settings, SitePermissionKind } from './settings'
+import type { Colorway, PermissionDecision, SearchEngineId, Settings, SitePermissionKind } from './settings'
 
 /** The colors a space can take (OKLCH hues), in the order new spaces get them. */
 export const SPACE_HUES = [110, 250, 10, 190, 75, 295, 145, 35]
+/** The range a profile's vividness can take: enough to choose a mood, never enough to break contrast. */
+export const SPACE_VIVID_MIN = 0.4
+export const SPACE_VIVID_MAX = 1.4
 
 export interface Space {
   id: string
@@ -13,6 +16,8 @@ export interface Space {
   icon: string
   /** Tint of the sidebar for this space (OKLCH hue, 0–360). */
   hue: number
+  /** How vivid that tint is, as a multiple of the default chroma (0.4–1.4). Lightness never changes. */
+  vivid: number
   /** Opt-in: separate cookies/storage for this space. */
   isolated: boolean
   /** The trail you were on last time you were in this space. */
@@ -304,6 +309,7 @@ export interface Snapshot {
     | 'showSpaceCounts'
     | 'showNewSpaceButton'
     | 'pageCard'
+    | 'colorway'
   >
   /** Sidebar is hidden but shown floating because the pointer is at the edge. */
   peeking: boolean
@@ -325,6 +331,8 @@ export interface LinkPeekState {
   canGoBack: boolean
   canGoForward: boolean
   hue: number
+  vivid: number
+  colorway: Colorway
   pageRadius: number
   rect: { x: number; y: number; width: number; height: number }
 }
@@ -349,7 +357,7 @@ export type UiCommand =
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-open' }
   | { type: 'tip-show'; kind?: 'branch' | 'peek' }
-  | { type: 'load-line'; progress: number | null; hue: number }
+  | { type: 'load-line'; progress: number | null; hue: number; vivid: number; colorway: Colorway }
   | { type: 'link-peek'; state: LinkPeekState }
   /** ⌘ went down or up: a link clicked now branches off the current page. */
   | { type: 'cmd-held'; held: boolean }
@@ -445,7 +453,8 @@ export interface CooperApi {
   trailMenu(target: { kind: 'empty'; trailId: string } | { kind: 'downloads' } | { kind: 'list' }): Promise<void>
   moveTrail(trailId: string, spaceId: string): Promise<void>
   setSpaceIsolated(spaceId: string, isolated: boolean): Promise<void>
-  setSpaceHue(spaceId: string, hue: number): Promise<void>
+  /** Sets a profile's color. Hue wraps round the wheel; vivid is clamped to its range. */
+  setSpaceColor(spaceId: string, hue: number, vivid: number): Promise<void>
   /** Asks to confirm, then deletes the space and its trails. */
   deleteSpace(spaceId: string): Promise<void>
   openPalette(): Promise<void>

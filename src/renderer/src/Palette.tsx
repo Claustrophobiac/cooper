@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { SearchEngineId, SiteShortcut } from '../../shared/settings'
 import type { SearchHit } from '../../shared/types'
 import { matchSiteShortcut, siteLabel } from '../../shared/url'
+import { paintRoot } from './tint'
 
 const api = window.cooper
 const ease = [0.23, 1, 0.32, 1] as const
@@ -39,7 +40,7 @@ export function Palette() {
           setSiteShortcuts(s.prefs.siteShortcuts)
           setShiftEngine(s.prefs.shiftReturnEngine)
           const sp = s.spaces.find((x) => x.id === s.activeSpaceId)
-          if (sp) document.documentElement.style.setProperty('--h', String(sp.hue))
+          if (sp) paintRoot(sp.hue, s.prefs.colorway, sp.vivid)
         })
         requestAnimationFrame(() => input.current?.focus())
       }),

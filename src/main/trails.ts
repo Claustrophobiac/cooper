@@ -471,6 +471,7 @@ export class TrailEngine {
       name,
       icon: '',
       hue: SPACE_HUES[all.length % SPACE_HUES.length],
+      vivid: 1,
       isolated: false,
       order: (all.at(-1)?.order ?? -1) + 1,
       currentTrailId: null,
@@ -481,7 +482,7 @@ export class TrailEngine {
     return space
   }
 
-  updateSpace(spaceId: string, patch: Partial<Pick<Space, 'name' | 'icon' | 'hue' | 'isolated'>>): void {
+  updateSpace(spaceId: string, patch: Partial<Pick<Space, 'name' | 'icon' | 'hue' | 'vivid' | 'isolated'>>): void {
     const space = this.spaces.get(spaceId)
     if (!space) return
     if (patch.name !== undefined) patch.name = patch.name.trim() || space.name

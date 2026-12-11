@@ -63,6 +63,7 @@ import { tween, type Tween } from './tween'
 import { searchNodes } from './search'
 import { Store } from './store'
 import { SPACE_HUES, TrailEngine, type TopRef } from './trails'
+import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
 import { chromeUserAgent } from './ua'
 
 const INSET = 4
@@ -300,7 +301,8 @@ function snapshot(): Snapshot {
       shortcuts: settings.shortcuts,
       spaceSpacing: settings.spaceSpacing,
       showSpaceCounts: settings.showSpaceCounts,
-      showNewSpaceButton: settings.showNewSpaceButton
+      showNewSpaceButton: settings.showNewSpaceButton,
+      colorway: settings.colorway
     },
     peeking,
     downloadsOpen,
@@ -383,6 +385,7 @@ function syncLoadBar(): void {
     loadBarHideTimer = null
   }
   const hue = engine?.activeSpace.hue ?? 110
+  const vivid = engine?.activeSpace.vivid ?? 1
   if (activeLoading) {
     if (!loadBarOpen) {
       loadBarOpen = true
@@ -392,10 +395,12 @@ function syncLoadBar(): void {
     loadBarView.webContents.send('command', {
       type: 'load-line',
       progress: progress.get(attached!) ?? 0.12,
-      hue
+      hue,
+      vivid,
+      colorway: settings.colorway
     } satisfies UiCommand)
   } else if (loadBarOpen) {
-    loadBarView.webContents.send('command', { type: 'load-line', progress: null, hue } satisfies UiCommand)
+    loadBarView.webContents.send('command', { type: 'load-line', progress: null, hue, vivid, colorway: settings.colorway } satisfies UiCommand)
     loadBarHideTimer = setTimeout(() => {
       loadBarHideTimer = null
       if (!loadBarOpen) return
@@ -1324,6 +1329,8 @@ function linkPeekState(): LinkPeekState {
     canGoBack: !!hist?.canGoBack(),
     canGoForward: !!hist?.canGoForward(),
     hue: engine.activeSpace.hue,
+    vivid: engine.activeSpace.vivid,
+    colorway: settings.colorway,
     pageRadius: pageRadius(),
     rect: linkPeekLocalRect()
   }
@@ -2645,8 +2652,12 @@ const actions = {
   setSpaceIsolated(spaceId: string, isolated: boolean) {
     setIsolated(spaceId, isolated)
   },
-  setSpaceHue(spaceId: string, hue: number) {
-    engine.updateSpace(spaceId, { hue })
+  setSpaceColor(spaceId: string, hue: number, vivid: number) {
+    if (!Number.isFinite(hue) || !Number.isFinite(vivid)) return
+    engine.updateSpace(spaceId, {
+      hue: ((Math.round(hue) % 360) + 360) % 360,
+      vivid: Math.round(Math.min(SPACE_VIVID_MAX, Math.max(SPACE_VIVID_MIN, vivid)) * 100) / 100
+    })
     changed()
   },
   deleteSpace(spaceId: string) {

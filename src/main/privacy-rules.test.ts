@@ -141,7 +141,7 @@ describe('countCustomFilterRules & buildProxyConfig', () => {
 })
 
 describe('history export formatters', () => {
-  const spaces = [{ id: 's1', name: 'Personal', icon: '', hue: 110, isolated: false, currentTrailId: null, order: 0, createdAt: 1 }]
+  const spaces = [{ id: 's1', name: 'Personal', icon: '', hue: 110, vivid: 1, isolated: false, currentTrailId: null, order: 0, createdAt: 1 }]
   const trails = [
     {
       id: 't1',

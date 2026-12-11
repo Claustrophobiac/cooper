@@ -18,6 +18,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { Folder, PeekBackdrop, Pin, SearchHit, Section, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
 import { dateBucket } from '../../shared/dates'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
+import { paintRoot } from './tint'
 import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
@@ -236,12 +237,12 @@ export function App() {
     const dark = matchMedia('(prefers-color-scheme: dark)')
     dark.addEventListener('change', sync)
     return () => dark.removeEventListener('change', sync)
-  }, [activeSpace?.hue])
+  }, [activeSpace?.hue, activeSpace?.vivid, s?.prefs.colorway])
 
   // The whole sidebar is tinted by the active space's hue.
   useLayoutEffect(() => {
-    if (activeSpace) document.documentElement.style.setProperty('--h', String(activeSpace.hue))
-  }, [activeSpace?.hue])
+    if (activeSpace) paintRoot(activeSpace.hue, s?.prefs.colorway, activeSpace.vivid)
+  }, [activeSpace?.hue, activeSpace?.vivid, s?.prefs.colorway])
 
   // Sync sidebar appearance toggles onto <html>.
   useLayoutEffect(() => {

@@ -2,6 +2,7 @@ import { IconFileCheckFilled, IconFileDownloadFilled, IconFileXFilled, IconFolde
 import { useEffect, useRef, useState } from 'react'
 import { dateBucket } from '../../shared/dates'
 import type { DownloadInfo, Snapshot } from '../../shared/types'
+import { paintRoot } from './tint'
 import { Fill, progressOf, status } from './Downloads'
 
 const api = window.cooper
@@ -32,7 +33,7 @@ export function DownloadsPage() {
     const take = (snap: Snapshot) => {
       setS(snap)
       const sp = snap.spaces.find((x) => x.id === snap.activeSpaceId)
-      if (sp) document.documentElement.style.setProperty('--h', String(sp.hue))
+      if (sp) paintRoot(sp.hue, snap.prefs.colorway, sp.vivid)
     }
     void api.ready().then(take)
     const offState = api.onState(take)

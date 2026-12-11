@@ -1,5 +1,6 @@
 import { IconEyeFilled, IconGitBranch } from '@tabler/icons-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { paintRoot } from './tint'
 
 const api = window.cooper
 
@@ -11,7 +12,7 @@ function useShow(ref: React.RefObject<HTMLDivElement | null>, origin: string): v
         if (c.type !== 'tip-show') return
         void api.ready().then((s) => {
           const sp = s.spaces.find((x) => x.id === s.activeSpaceId)
-          if (sp) document.documentElement.style.setProperty('--h', String(sp.hue))
+          if (sp) paintRoot(sp.hue, s.prefs.colorway, sp.vivid)
         })
         if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
         ref.current?.animate(
@@ -83,7 +84,7 @@ export function LoadBar() {
     () =>
       api.onCommand((c) => {
         if (c.type !== 'load-line') return
-        document.documentElement.style.setProperty('--h', String(c.hue))
+        paintRoot(c.hue, c.colorway, c.vivid)
         if (c.progress === null) {
           setP(1)
           setDone(true)

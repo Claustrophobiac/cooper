@@ -11,6 +11,8 @@ export const SEARCH_ENGINES = {
 
 export type SearchEngineId = keyof typeof SEARCH_ENGINES
 export type ThemeMode = 'system' | 'light' | 'dark'
+/** How strongly the space's hue tints the UI. Hue stays per space. */
+export type Colorway = 'vivid' | 'soft'
 export type StartupMode = 'restore' | 'new-trail'
 export type DownloadsClickMode = 'popover' | 'page'
 export type TrailIconMode = 'favicons' | 'letters'
@@ -176,6 +178,8 @@ export interface Settings {
   contactProfile: ContactProfile
   /** UI color theme: follow macOS, or force light/dark. */
   theme: ThemeMode
+  /** Vivid tints, or soft near-neutral ones. Lightness is fixed either way. */
+  colorway: Colorway
   /** Darken web pages that don't provide a dark theme when Cooper is dark. */
   forceDarkPages: boolean
   /** Inset the page with rounded corners as a card, or run it edge to edge. */
@@ -282,6 +286,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autofillContactDetails: false,
   contactProfile: { ...DEFAULT_CONTACT_PROFILE },
   theme: 'system',
+  colorway: 'vivid',
   forceDarkPages: false,
   pageCard: true,
   loadingLine: false,
@@ -358,6 +363,7 @@ export function normalizeSettings(raw: unknown): Settings {
     s.downloadsClickMode = DEFAULT_SETTINGS.downloadsClickMode
   }
   if (s.theme !== 'system' && s.theme !== 'light' && s.theme !== 'dark') s.theme = DEFAULT_SETTINGS.theme
+  if (s.colorway !== 'vivid' && s.colorway !== 'soft') s.colorway = DEFAULT_SETTINGS.colorway
   if (s.trailIcons !== 'favicons' && s.trailIcons !== 'letters') s.trailIcons = DEFAULT_SETTINGS.trailIcons
   if (!Array.isArray(s.signInHosts)) s.signInHosts = []
   s.signInHosts = s.signInHosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean)

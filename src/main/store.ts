@@ -74,6 +74,7 @@ export class Store {
     const cols = new Set((this.db.prepare('PRAGMA table_info(spaces)').all() as Row[]).map((r) => r.name as string))
     if (!cols.has('icon')) this.db.exec("ALTER TABLE spaces ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
     if (!cols.has('hue')) this.db.exec('ALTER TABLE spaces ADD COLUMN hue REAL NOT NULL DEFAULT 110')
+    if (!cols.has('vivid')) this.db.exec('ALTER TABLE spaces ADD COLUMN vivid REAL NOT NULL DEFAULT 1')
     if (!cols.has('current_trail_id')) this.db.exec('ALTER TABLE spaces ADD COLUMN current_trail_id TEXT')
     const nodeCols = new Set((this.db.prepare('PRAGMA table_info(nodes)').all() as Row[]).map((r) => r.name as string))
     const trailCols = new Set((this.db.prepare('PRAGMA table_info(trails)').all() as Row[]).map((r) => r.name as string))
@@ -163,6 +164,7 @@ export class Store {
         name: r.name as string,
         icon: (r.icon as string) ?? '',
         hue: (r.hue as number) ?? 110,
+        vivid: (r.vivid as number) ?? 1,
         isolated: !!r.isolated,
         currentTrailId: (r.current_trail_id as string) ?? null,
         order: r.ord as number,
@@ -240,8 +242,8 @@ export class Store {
 
   save(c: Changes, currentTrailId: string | null, activeSpaceId: string | null): void {
     const upSpace = this.db.prepare(
-      `INSERT OR REPLACE INTO spaces (id, name, icon, hue, isolated, ord, current_trail_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO spaces (id, name, icon, hue, vivid, isolated, ord, current_trail_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     const delSpace = this.db.prepare('DELETE FROM spaces WHERE id = ?')
     const upPin = this.db.prepare(
@@ -274,7 +276,7 @@ export class Store {
     this.db.exec('BEGIN')
     try {
       for (const s of c.spaces)
-        upSpace.run(s.id, s.name, s.icon, s.hue, +s.isolated, s.order, s.currentTrailId, s.createdAt)
+        upSpace.run(s.id, s.name, s.icon, s.hue, s.vivid, +s.isolated, s.order, s.currentTrailId, s.createdAt)
       for (const id of c.deletedSpaceIds) delSpace.run(id)
       for (const p of c.pins)
         upPin.run(p.id, p.spaceId, p.pinnedUrl, p.url, p.title, +p.customTitle, p.favicon, p.order, p.createdAt)

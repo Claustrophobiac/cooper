@@ -21,8 +21,9 @@ import {
   IconWorldFilled,
   IconX
 } from '@tabler/icons-react'
-import { AnimatePresence, motion } from 'motion/react'
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, MotionConfig, motion } from 'motion/react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   DEFAULT_ZOOM_OPTIONS,
   MAILTO_HANDLERS,
@@ -47,6 +48,7 @@ import {
   type SiteShortcut,
   type SpaceSpacingMode,
   type StartupMode,
+  type Colorway,
   type ThemeMode,
   type TrailIconMode
 } from '../../shared/settings'
@@ -63,6 +65,8 @@ import {
 } from '../../shared/shortcuts'
 import {
   SPACE_HUES,
+  SPACE_VIVID_MAX,
+  SPACE_VIVID_MIN,
   type AppInfo,
   type ClearDataScope,
   type ExtensionInfo,
@@ -74,6 +78,7 @@ import {
   type Space
 } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
+import { COLORWAY_TINT, paintRoot, sidebarTextContrast } from './tint'
 
 const api = window.cooper
 
@@ -208,8 +213,6 @@ export function SettingsView() {
         void api.ready().then((snap) => {
           setSpaces(snap.spaces)
           setActiveSpaceId(snap.activeSpaceId)
-          const sp = snap.spaces.find((x) => x.id === snap.activeSpaceId)
-          if (sp) document.documentElement.style.setProperty('--h', String(sp.hue))
         })
       }),
     []
@@ -225,6 +228,14 @@ export function SettingsView() {
       }),
     []
   )
+
+  // Tinted like the sidebar: the active space's hue, in the chosen colorway.
+  const activeSpace = spaces.find((x) => x.id === activeSpaceId)
+  const activeHue = activeSpace?.hue
+  const activeVivid = activeSpace?.vivid
+  useEffect(() => {
+    if (activeHue !== undefined) paintRoot(activeHue, s?.colorway, activeVivid)
+  }, [activeHue, activeVivid, s?.colorway])
 
   const update = async (patch: Partial<Settings>) => {
     const next = await api.updateSettings(patch)
@@ -543,6 +554,40 @@ export function SettingsView() {
                       ))}
                     </div>
                   </VisualRow>
+                  <VisualRow
+                    label="Colorway"
+                    hint="How strongly each profile's color tints Cooper."
+                  >
+                    <div className="visual-choices" role="radiogroup" aria-label="Colorway">
+                      {(
+                        [
+                          { id: 'vivid', label: 'Vivid', tint: 1 },
+                          { id: 'soft', label: 'Soft', tint: 0.3 }
+                        ] as { id: Colorway; label: string; tint: number }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          role="radio"
+                          aria-checked={s.colorway === opt.id}
+                          className="visual-choice"
+                          onClick={() => update({ colorway: opt.id })}
+                        >
+                          <span className="visual-thumb" aria-hidden>
+                            <ThumbDrawing scheme="current" tint={opt.tint} />
+                          </span>
+                          <span className="visual-label">{opt.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </VisualRow>
+                  {activeSpace && (
+                    <SpaceColor
+                      space={activeSpace}
+                      label={`Color for ${activeSpace.name}`}
+                      hint="Each profile has its own. Change the others in Profiles & Spaces."
+                      colorway={s.colorway}
+                    />
+                  )}
                   <Row
                     label="Darken pages that stay light"
                     hint="Pages with no dark look of their own are darkened too."
@@ -919,6 +964,7 @@ export function SettingsView() {
                       allSpaces={spaces}
                       sections={sections.filter((sec) => sec.spaceId === sp.id)}
                       canDelete={spaces.length > 1}
+                      colorway={s.colorway}
                     />
                   ))}
                 <NewProfile />
@@ -1184,12 +1230,14 @@ function Profile({
   space,
   allSpaces,
   sections,
-  canDelete
+  canDelete,
+  colorway
 }: {
   space: Space
   allSpaces: Space[]
   sections: SectionSummary[]
   canDelete: boolean
+  colorway: Colorway
 }) {
   // Its name (or "profile" / one of its space names) keeps the whole profile card visible.
   const spaceNames = sections.map((sec) => sec.name).join(' ')
@@ -1233,22 +1281,7 @@ function Profile({
             <IconTrashFilled size={14} aria-hidden />
           </button>
         </div>
-        <Row label="Color">
-          <div className="profile-colors" role="radiogroup" aria-label="Color">
-            {SPACE_HUES.map((hue) => (
-              <button
-                key={hue}
-                role="radio"
-                aria-checked={Math.round(space.hue) === hue}
-                aria-label={`Hue ${hue}`}
-                className="profile-color"
-                onClick={() => api.setSpaceHue(space.id, hue)}
-              >
-                <SpaceOrb hue={hue} />
-              </button>
-            ))}
-          </div>
-        </Row>
+        <SpaceColor space={space} label="Color" colorway={colorway} />
         <Row label="Separate cookies and logins">
           <Toggle checked={space.isolated} onChange={(v) => api.setSpaceIsolated(space.id, v)} />
         </Row>
@@ -1452,15 +1485,19 @@ function NewProfile() {
 function ThumbDrawing({
   scheme,
   half,
-  flush
+  flush,
+  tint
 }: {
   scheme: 'light' | 'dark' | 'current'
   half?: boolean
   flush?: boolean
+  /** Draw it in this colorway instead of the current one. */
+  tint?: number
 }) {
   return (
     <span
       className={`thumb-drawing thumb-scheme-${scheme}`}
+      style={tint === undefined ? undefined : ({ '--tint': tint } as React.CSSProperties)}
       data-half={half || undefined}
       data-flush={flush || undefined}
     >
@@ -1474,6 +1511,270 @@ function ThumbDrawing({
         <span />
       </span>
     </span>
+  )
+}
+
+const isPresetColor = (space: Space) =>
+  space.vivid === 1 && (SPACE_HUES as readonly number[]).includes(Math.round(space.hue))
+
+/** A profile's color: the presets, or a custom one from the color field. */
+function SpaceColor({
+  space,
+  label,
+  hint,
+  colorway
+}: {
+  space: Space
+  label: string
+  hint?: string
+  colorway: Colorway
+}) {
+  const preset = isPresetColor(space)
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
+  return (
+    <Row label={label} hint={hint}>
+      <div className="profile-colors" role="radiogroup" aria-label={label}>
+        {SPACE_HUES.map((hue) => (
+          <button
+            key={hue}
+            role="radio"
+            aria-checked={preset && Math.round(space.hue) === hue}
+            aria-label={`Hue ${hue}`}
+            className="profile-color"
+            onClick={() => {
+              setOpen(false)
+              void api.setSpaceColor(space.id, hue, 1)
+            }}
+          >
+            <SpaceOrb hue={hue} />
+          </button>
+        ))}
+        <button
+          ref={anchor}
+          role="radio"
+          aria-checked={!preset}
+          aria-label="Custom color"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          className="profile-color"
+          onClick={() => {
+            // Step off the preset so the field opens on something custom.
+            if (!open && preset) void api.setSpaceColor(space.id, space.hue + 18, 1)
+            setOpen((o) => !o)
+          }}
+        >
+          {preset ? <span className="hue-wheel" /> : <SpaceOrb hue={Math.round(space.hue)} />}
+        </button>
+      </div>
+      {createPortal(
+        <MotionConfig reducedMotion="user">
+          <AnimatePresence>
+            {open && (
+              <ColorField
+                space={space}
+                colorway={colorway}
+                anchor={anchor}
+                onClose={(focus) => {
+                  setOpen(false)
+                  if (focus) anchor.current?.focus()
+                }}
+              />
+            )}
+          </AnimatePresence>
+        </MotionConfig>,
+        document.body
+      )}
+    </Row>
+  )
+}
+
+const FIELD_W = 240
+const FIELD_H = 132
+const POP_W = 264
+// Lands on a preset hue when within this many degrees of it.
+const DETENT = 4
+const snapHue = (h: number) =>
+  SPACE_HUES.find((p) => Math.abs(((h - p + 540) % 360) - 180) <= DETENT) ?? ((Math.round(h) % 360) + 360) % 360
+
+/**
+ * Hue across, vividness up; lightness never moves, so whatever is picked,
+ * text on the sidebar keeps its contrast. The badge shows it, measured.
+ */
+function ColorField({
+  space,
+  colorway,
+  anchor,
+  onClose
+}: {
+  space: Space
+  colorway: Colorway
+  anchor: React.RefObject<HTMLButtonElement | null>
+  onClose: (focus: boolean) => void
+}) {
+  const [hue, setHue] = useState(Math.round(space.hue))
+  const [vivid, setVivid] = useState(space.vivid)
+  const [pos, setPos] = useState<{ top: number; left: number; above: boolean } | null>(null)
+  const pop = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLDivElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches
+  const contrast = sidebarTextContrast(hue, COLORWAY_TINT[colorway] * vivid, dark)
+
+  // Re-tinting every window on each pixel of drag is wasteful; settle first.
+  const commit = (h: number, v: number) => {
+    setHue(h)
+    setVivid(v)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => void api.setSpaceColor(space.id, h, v), 40)
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
+
+  // Pinned under the swatch, kept on screen, following scroll.
+  useLayoutEffect(() => {
+    const place = () => {
+      const r = anchor.current?.getBoundingClientRect()
+      if (!r) return
+      const left = Math.min(window.innerWidth - POP_W - 8, Math.max(8, r.right + 6 - POP_W))
+      // Opens upward when there isn't room below the swatch.
+      const h = pop.current?.offsetHeight ?? 0
+      const above = r.bottom + 10 + h > window.innerHeight - 8 && r.top - 10 - h >= 8
+      setPos({ top: above ? r.top - 10 - h : r.bottom + 10, left, above })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [anchor])
+
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  useEffect(() => {
+    field.current?.focus({ preventScroll: true })
+    const outside = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (!pop.current?.contains(t) && !anchor.current?.contains(t)) closeRef.current(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [anchor])
+
+  // Drawn once: one lightness, hue on x, vividness on y.
+  useEffect(() => {
+    const cv = canvas.current
+    const g = cv?.getContext('2d')
+    if (!cv || !g) return
+    const dpr = window.devicePixelRatio || 1
+    cv.width = FIELD_W * dpr
+    cv.height = FIELD_H * dpr
+    const step = 2 * dpr
+    for (let x = 0; x < cv.width; x += step)
+      for (let y = 0; y < cv.height; y += step) {
+        const v = SPACE_VIVID_MAX - (y / cv.height) * (SPACE_VIVID_MAX - SPACE_VIVID_MIN)
+        g.fillStyle = `oklch(0.72 ${0.12 * v} ${(x / cv.width) * 359})`
+        g.fillRect(x, y, step, step)
+      }
+  }, [])
+
+  const fromPointer = (e: React.PointerEvent) => {
+    const r = field.current!.getBoundingClientRect()
+    const fx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))
+    const fy = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))
+    commit(snapHue(fx * 359), +(SPACE_VIVID_MAX - fy * (SPACE_VIVID_MAX - SPACE_VIVID_MIN)).toFixed(2))
+  }
+  const onKey = (e: React.KeyboardEvent) => {
+    const step = e.shiftKey ? 10 : 1
+    const clampV = (v: number) => +Math.min(SPACE_VIVID_MAX, Math.max(SPACE_VIVID_MIN, v)).toFixed(2)
+    if (e.key === 'ArrowRight') commit((hue + step) % 360, vivid)
+    else if (e.key === 'ArrowLeft') commit((hue - step + 360) % 360, vivid)
+    else if (e.key === 'ArrowUp') commit(hue, clampV(vivid + step * 0.01))
+    else if (e.key === 'ArrowDown') commit(hue, clampV(vivid - step * 0.01))
+    else return
+    e.preventDefault()
+  }
+  const pct = Math.round(vivid * 100)
+
+  return (
+    <motion.div
+      ref={pop}
+      className="color-pop"
+      role="dialog"
+      aria-label="Custom color"
+      style={{
+        top: pos?.top ?? -9999,
+        left: pos?.left ?? 0,
+        transformOrigin: pos?.above ? 'calc(100% - 18px) calc(100% + 6px)' : undefined
+      }}
+      initial={{ opacity: 0, scale: 0.96, y: -4 }}
+      animate={{ opacity: 1, scale: 1, y: 0, transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } }}
+      exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.12, ease: 'easeOut' } }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return
+        // Esc closes this, not Settings.
+        e.stopPropagation()
+        onClose(true)
+      }}
+    >
+      <div className="color-pop-head">
+        <span className="color-pop-title">Custom color</span>
+        <span className="color-pop-value">
+          {hue}° · {pct}%
+        </span>
+      </div>
+      <div
+        ref={field}
+        className="color-field"
+        tabIndex={0}
+        role="slider"
+        aria-label="Hue and vividness"
+        aria-valuemin={0}
+        aria-valuemax={359}
+        aria-valuenow={hue}
+        aria-valuetext={`Hue ${hue} degrees, vividness ${pct} percent`}
+        onKeyDown={onKey}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId)
+          fromPointer(e)
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) fromPointer(e)
+        }}
+      >
+        <canvas ref={canvas} />
+        <span
+          className="color-field-thumb"
+          style={{
+            left: `${(hue / 359) * 100}%`,
+            top: `${((SPACE_VIVID_MAX - vivid) / (SPACE_VIVID_MAX - SPACE_VIVID_MIN)) * 100}%`,
+            background: `oklch(0.72 ${0.12 * vivid} ${hue})`
+          }}
+        />
+      </div>
+      <div className="color-field-axes" aria-hidden>
+        <span>Hue →</span>
+        <span>↑ More vivid</span>
+      </div>
+      <div className="color-meter">
+        <span className="color-meter-sample">
+          Aa<small>Sidebar text</small>
+        </span>
+        <span className="color-meter-badge">
+          {contrast.toFixed(1)}:1 · {contrast >= 7 ? 'AAA' : contrast >= 4.5 ? 'AA' : 'Low'}
+        </span>
+      </div>
+      <div className="color-pop-foot">
+        <button className="color-pop-link" disabled={vivid === 1} onClick={() => commit(hue, 1)}>
+          Reset vividness
+        </button>
+        <button className="color-pop-link" onClick={() => onClose(true)}>
+          Done
+        </button>
+      </div>
+    </motion.div>
   )
 }
 
