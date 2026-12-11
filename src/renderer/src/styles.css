@@ -3957,184 +3957,201 @@ kbd {
 }
 
 /* ── floating video (Picture-in-Picture) overlay & tab placeholder ── */
+/* Over video the chrome is always the dark palette of the space's hue. */
 .pip-overlay {
+  --pip-text: oklch(0.96 calc(0.02 * var(--tint)) var(--h));
+  --pip-muted: oklch(0.96 calc(0.02 * var(--tint)) var(--h) / 0.68);
+  --pip-hover: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.14);
+  --pip-surface: oklch(0.24 calc(0.02 * var(--tint)) var(--h) / 0.72);
+  --pip-hairline: oklch(1 0 0 / 0.09);
+  --pip-accent: oklch(0.82 calc(0.13 * var(--tint)) var(--h));
   position: fixed;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 10px;
   border-radius: 12px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-  -webkit-app-region: drag;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
   user-select: none;
-  color: #fff;
+  color: var(--pip-text);
+  touch-action: none;
 }
-.pip-scrim {
+/* Held still over the video: the pointer goes with the controls. */
+.pip-overlay[data-cursor-hidden] {
+  cursor: none;
+}
+/* Show fast, hide gently: arriving is intent, leaving can linger a beat. */
+.pip-dock-corner,
+.pip-dock-bar {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  background: var(--pip-surface);
+  backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow: inset 0 0 0 1px var(--pip-hairline);
+  transition:
+    opacity 220ms ease,
+    transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.pip-overlay[data-visible] .pip-dock-corner,
+.pip-overlay[data-visible] .pip-dock-bar {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition-duration: 140ms;
+}
+.pip-dock-corner {
+  top: 6px;
+  right: 6px;
+  display: flex;
+  padding: 2px;
+  border-radius: 999px;
+  transform: translateY(-4px);
+}
+/* The sidebar's Playing row, docked: progress is the row's own fill. */
+.pip-dock-bar {
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 3px 0 8px;
+  border-radius: 8px;
+  overflow: hidden;
+  isolation: isolate;
+  transform: translateY(4px);
+}
+.pip-dock-fill {
   position: absolute;
   inset: 0;
-  border-radius: 12px;
+  z-index: -1;
+  background: oklch(from var(--pip-accent) l c h / 0.12);
+  transform-origin: left center;
+  transition: transform 500ms linear;
   pointer-events: none;
-  background:
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0) 36%, rgba(0, 0, 0, 0) 58%, rgba(0, 0, 0, 0.72) 100%);
-  opacity: 0;
-  transition: opacity 180ms ease;
 }
-.pip-overlay[data-visible] .pip-scrim {
-  opacity: 1;
+.pip-dock-bar[data-playing] .pip-dock-fill {
+  background: oklch(from var(--pip-accent) l c h / 0.2);
 }
-.pip-top,
-.pip-center,
-.pip-bottom {
+.pip-dock-fill[data-scrubbing] {
+  transition: none;
+}
+.pip-dock-art {
   position: relative;
-  z-index: 1;
-  opacity: 0;
-  transition: opacity 180ms ease, transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-.pip-overlay[data-visible] .pip-top,
-.pip-overlay[data-visible] .pip-center,
-.pip-overlay[data-visible] .pip-bottom {
-  opacity: 1;
-}
-.pip-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.pip-top-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.pip-pill,
-.pip-icon-btn,
-.pip-ctrl-btn,
-.pip-progress-hit {
-  -webkit-app-region: no-drag;
-}
-.pip-pill {
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  font-weight: 550;
-  letter-spacing: -0.01em;
-  color: rgba(255, 255, 255, 0.94);
-  background: rgba(18, 18, 20, 0.62);
-  backdrop-filter: blur(14px) saturate(1.4);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-  transition: background-color 120ms ease, transform 100ms ease;
-}
-.pip-pill:hover {
-  background: rgba(34, 34, 38, 0.82);
-}
-.pip-pill:active {
-  transform: scale(0.95);
-}
-.pip-icon-btn {
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
   display: grid;
   place-items: center;
-  color: rgba(255, 255, 255, 0.92);
-  background: rgba(18, 18, 20, 0.62);
-  backdrop-filter: blur(14px) saturate(1.4);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-  transition: background-color 120ms ease, transform 100ms ease;
+  border-radius: 4px;
+  overflow: hidden;
+  color: var(--pip-muted);
 }
-.pip-icon-btn:hover {
-  background: rgba(34, 34, 38, 0.82);
+.pip-dock-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
-.pip-icon-btn:active {
-  transform: scale(0.92);
-}
-.pip-center {
+.pip-eq {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 1px;
+  background: rgb(0 0 0 / 0.45);
 }
-.pip-ctrl-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
-  color: rgba(255, 255, 255, 0.95);
-  background: rgba(18, 18, 20, 0.54);
-  backdrop-filter: blur(14px) saturate(1.4);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-  transition: background-color 120ms ease, transform 110ms ease;
+.pip-eq span {
+  width: 1.5px;
+  height: 8px;
+  border-radius: 1px;
+  background: #fff;
+  animation: media-eq-bar 900ms ease-in-out infinite;
 }
-.pip-ctrl-btn:hover {
-  background: rgba(36, 36, 40, 0.78);
-  transform: scale(1.06);
+.pip-eq span:nth-child(2) {
+  animation-delay: -300ms;
+  animation-duration: 740ms;
 }
-.pip-ctrl-btn:active {
-  transform: scale(0.94);
+.pip-eq span:nth-child(3) {
+  animation-delay: -600ms;
+  animation-duration: 820ms;
 }
-.pip-play-btn {
-  width: 44px;
-  height: 44px;
-  background: rgba(18, 18, 20, 0.68);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 4px 16px rgba(0, 0, 0, 0.35);
-}
-.pip-bottom {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.pip-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 2px;
-}
-.pip-title {
+.pip-dock-text {
   flex: 1;
   min-width: 0;
-  font-size: 11.5px;
-  font-weight: 550;
-  color: rgba(255, 255, 255, 0.94);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
 }
-.pip-time {
+.pip-dock-title {
+  font-weight: 500;
+}
+.pip-dock-sub {
+  font-size: 12px;
+  color: var(--pip-muted);
+}
+.pip-dock-time {
   flex-shrink: 0;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.76);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  color: var(--pip-muted);
 }
-.pip-progress-hit {
-  height: 12px;
+.pip-dock-ctl {
   display: flex;
-  align-items: center;
-  cursor: pointer;
+  flex-shrink: 0;
 }
-.pip-progress-track {
-  width: 100%;
-  height: 3.5px;
+/* Cooper's media-btn over video: bare glyph at rest, a tinted disc on hover. */
+.pip-btn {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.26);
-  overflow: hidden;
-  transition: height 120ms ease;
+  color: var(--pip-muted);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    transform 100ms ease;
 }
-.pip-progress-hit:hover .pip-progress-track {
-  height: 5px;
+.pip-btn:hover {
+  background: var(--pip-hover);
+  color: var(--pip-text);
 }
-.pip-progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: #ffffff;
+.pip-btn:active {
+  transform: scale(0.92);
+}
+.pip-btn-strong {
+  color: var(--pip-text);
+}
+.pip-btn:focus-visible {
+  outline: 1.5px solid var(--pip-accent);
+  outline-offset: -1.5px;
+}
+/* A narrow window keeps the title and the buttons; the extras go first. */
+@media (max-width: 300px) {
+  .pip-dock-sub,
+  .pip-dock-time {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pip-dock-corner,
+  .pip-dock-bar {
+    transform: none;
+    transition: opacity 150ms ease;
+  }
+  .pip-eq span {
+    animation: none;
+    transform: scaleY(0.7);
+  }
+}
+:root[data-reduce-motion] .pip-eq span {
+  animation: none;
+  transform: scaleY(0.7);
 }
 
 .pip-placeholder {

@@ -148,6 +148,8 @@ const api: CooperApi = {
   mediaControl: call('mediaControl'),
   toggleFloatingVideo: call('toggleFloatingVideo'),
   pipAction: call('pipAction'),
+  pipDrag: (phase: 'start' | 'move' | 'end' | 'cancel', vx?: number, vy?: number) =>
+    ipcRenderer.send('cooper:pip-drag', phase, vx, vy),
   ready: call('ready') as () => Promise<Snapshot>,
   onState(cb) {
     const fn = (_: unknown, s: Snapshot) => cb(s)

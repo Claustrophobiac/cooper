@@ -55,6 +55,35 @@ export const PIP_MAX_HEIGHT = 560
 export const PIP_DEFAULT_WIDTH = 400
 export const PIP_MARGIN = 24
 
+/**
+ * Where a dragged floating window settles: the work-area corner nearest to
+ * where it was headed. Velocity (px/ms, screen space) projects the release
+ * point forward, so a flick carries the window across the screen.
+ */
+export function snapPipToCorner(opts: {
+  bounds: PipBounds
+  workArea: WorkArea
+  velocityX?: number
+  velocityY?: number
+  margin?: number
+}): PipBounds {
+  const { bounds: b, workArea: wa } = opts
+  const m = opts.margin ?? PIP_MARGIN
+  const lead = 160 // ms of travel to project
+  const vx = Number.isFinite(opts.velocityX) ? (opts.velocityX as number) : 0
+  const vy = Number.isFinite(opts.velocityY) ? (opts.velocityY as number) : 0
+  const cx = b.x + b.width / 2 + vx * lead
+  const cy = b.y + b.height / 2 + vy * lead
+  const left = cx < wa.x + wa.width / 2
+  const top = cy < wa.y + wa.height / 2
+  return {
+    x: Math.round(left ? wa.x + m : wa.x + wa.width - b.width - m),
+    y: Math.round(top ? wa.y + m : wa.y + wa.height - b.height - m),
+    width: b.width,
+    height: b.height
+  }
+}
+
 export function samePipTarget(a: PipTarget | null | undefined, b: PipTarget | null | undefined): boolean {
   return !!a && !!b && a.kind === b.kind && a.targetId === b.targetId
 }
