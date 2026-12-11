@@ -1117,8 +1117,6 @@ function createPage(nodeId: string): WebContentsView {
   const wc = view.webContents
   privacy.attachWebContents(wc)
   wc.on('before-input-event', (e, i) => {
-    if (i.key === PRIMARY_MOD_KEY) setCmdHeld(i.type !== 'keyUp')
-    if (i.key === 'Shift') setShiftHeld(i.type !== 'keyUp')
     if (handleFullscreenEsc(i)) e.preventDefault()
   })
   wc.on('update-target-url', (_e, url) => {
@@ -1474,8 +1472,6 @@ function ensurePinView(pinId: string): WebContentsView | null {
   pinViews.set(pinId, view)
 
   wc.on('before-input-event', (e, i) => {
-    if (i.key === PRIMARY_MOD_KEY) setCmdHeld(i.type !== 'keyUp')
-    if (i.key === 'Shift') setShiftHeld(i.type !== 'keyUp')
     if (handleFullscreenEsc(i)) e.preventDefault()
   })
   wc.on('update-target-url', (_e, url) => {
@@ -4010,6 +4006,17 @@ ipcMain.on('cooper:scroll', (e, y: number) => {
 
 // ⌘ / ⇧ held anywhere in the window: the sidebar marks where a modified link click will land.
 let cmdHeld = false
+// Tracked for every webContents in the window (pages, pins, sidebar, palette,
+// settings, Peek…): a shortcut like ⌘T or ⌘W moves focus mid-press, so the
+// key-up lands somewhere else. Every key event carries the modifier flags too,
+// so any key pressed or released afterwards also corrects a missed one.
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('before-input-event', (_ev, i) => {
+    if (!win || win.isDestroyed() || BaseWindow.getFocusedWindow() !== win) return
+    setCmdHeld(i.key === PRIMARY_MOD_KEY ? i.type !== 'keyUp' : IS_MAC ? i.meta : i.control)
+    setShiftHeld(i.key === 'Shift' ? i.type !== 'keyUp' : i.shift)
+  })
+})
 function setCmdHeld(held: boolean): void {
   const next = held && settings.showCmdHint
   if (next === cmdHeld) return
@@ -4594,8 +4601,6 @@ app.whenReady().then(() => {
   })
   sidebar.setBackgroundColor('#00000000')
   sidebar.webContents.on('before-input-event', (e, i) => {
-    if (i.key === PRIMARY_MOD_KEY) setCmdHeld(i.type !== 'keyUp')
-    if (i.key === 'Shift') setShiftHeld(i.type !== 'keyUp')
     if (handleFullscreenEsc(i)) e.preventDefault()
   })
   win.on('enter-full-screen', layout)
