@@ -431,6 +431,14 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion={s.prefs.reduceMotion ? 'always' : 'user'}>
+      {/* Where the page sits: a slightly darker well, so the area reads as
+          empty when no page is showing. A loaded page covers it. */}
+      <div
+        className="page-well"
+        data-card={s.prefs.pageCard || undefined}
+        style={{ left: s.sidebarVisible ? (edgeDrag?.width ?? s.sidebarWidth) : s.prefs.pageCard ? 4 : 0 }}
+        aria-hidden
+      />
       {parkedNode && (
         <div className="parked-page" style={{ left: s.sidebarVisible ? s.sidebarWidth : 0 }}>
           <Favicon src={parkedNode.favicon} url={parkedNode.url} loading={false} lettersOnly={s.prefs.trailIcons === 'letters'} />

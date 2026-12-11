@@ -289,6 +289,7 @@ function snapshot(): Snapshot {
       downloadsClickMode: settings.downloadsClickMode,
       swipeSpaces: settings.swipeSpaces,
       roomierTrails: settings.roomierTrails,
+      pageCard: settings.pageCard,
       highContrastText: settings.highContrastText,
       trailIcons: settings.trailIcons,
       snappySpaces: settings.snappySpaces,

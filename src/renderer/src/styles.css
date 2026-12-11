@@ -2747,6 +2747,22 @@ kbd {
   background-color: var(--hover);
 }
 /* The page area while the page on screen is unloaded (middle-clicked). */
+/* The page's spot, a touch darker than the sidebar so an empty page area
+   still reads as its own surface. Lines up with the page view's bounds. */
+.page-well {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: oklch(from var(--bg-deep) calc(l - 0.02) c h);
+  pointer-events: none;
+}
+.page-well[data-card] {
+  top: 4px;
+  right: 4px;
+  bottom: 4px;
+  border-radius: 10px;
+}
 .parked-page {
   position: fixed;
   top: 0;

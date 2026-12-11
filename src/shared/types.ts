@@ -303,6 +303,7 @@ export interface Snapshot {
     | 'spaceSpacing'
     | 'showSpaceCounts'
     | 'showNewSpaceButton'
+    | 'pageCard'
   >
   /** Sidebar is hidden but shown floating because the pointer is at the edge. */
   peeking: boolean
