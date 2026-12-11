@@ -91,6 +91,8 @@ import { chromeUserAgent } from './ua'
 const IS_MAC = process.platform === 'darwin'
 const IS_WIN = process.platform === 'win32'
 const WIN_TITLEBAR_H = 32
+/** Width of the three native caption buttons (46px each). */
+const WIN_CONTROLS_W = 138
 const PRIMARY_MOD_KEY = IS_MAC ? 'Meta' : 'Control'
 const INSET = 4
 const TRAFFIC_LIGHTS = { x: 16, y: 16 }
@@ -416,9 +418,8 @@ function moveEdge(to: number, ms: number, done?: () => void): void {
 function pageRect(bounds?: { width: number; height: number }) {
   const { width, height } = bounds ?? win.getContentBounds()
   const inset = pageInset()
-  const topInset = IS_WIN && !win.isFullScreen() ? WIN_TITLEBAR_H : inset
   const x = edgeX ?? (sidebarVisible ? settings.sidebarWidth : inset)
-  return { x, y: topInset, width: Math.max(0, width - x - inset), height: Math.max(0, height - topInset - inset) }
+  return { x, y: inset, width: Math.max(0, width - x - inset), height: Math.max(0, height - inset * 2) }
 }
 
 function layout(): void {
@@ -2409,6 +2410,50 @@ const tabHost = {
   }
 }
 
+// ── Windows caption buttons ──
+// No title bar: the native min/max/close buttons float over the page's
+// top-right corner, invisible until the cursor reaches them.
+
+let winChrome = { color: '#e3e5c2', symbolColor: '#2a2d24' }
+let winControlsShown = false
+let winControlsHideAt = 0
+
+function applyWinControls(): void {
+  if (!IS_WIN || !win || win.isDestroyed()) return
+  try {
+    win.setTitleBarOverlay(
+      winControlsShown
+        ? { ...winChrome, height: WIN_TITLEBAR_H }
+        : { color: '#00000000', symbolColor: '#00000000', height: WIN_TITLEBAR_H }
+    )
+  } catch {
+    // Ignore if titleBarOverlay is unavailable.
+  }
+}
+
+function watchWinControls(): void {
+  const timer = setInterval(() => {
+    if (!win || win.isDestroyed()) return clearInterval(timer)
+    const b = win.getContentBounds()
+    const p = screen.getCursorScreenPoint()
+    const over =
+      win.isVisible() &&
+      !win.isMinimized() &&
+      !win.isFullScreen() &&
+      p.x >= b.x + b.width - WIN_CONTROLS_W - 8 &&
+      p.x <= b.x + b.width &&
+      p.y >= b.y &&
+      p.y <= b.y + WIN_TITLEBAR_H + 8
+    const now = Date.now()
+    if (over) winControlsHideAt = now + 350
+    const show = over || now < winControlsHideAt
+    if (show !== winControlsShown) {
+      winControlsShown = show
+      applyWinControls()
+    }
+  }, 60)
+}
+
 // ── sidebar peek ──
 
 /** The traffic lights live in the sidebar's top bar; with no sidebar they'd float over the page. */
@@ -2744,15 +2789,8 @@ const actions = {
       const g = parseInt(hex.slice(3, 5), 16)
       const b = parseInt(hex.slice(5, 7), 16)
       const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-      try {
-        win.setTitleBarOverlay({
-          color: '#00000000',
-          symbolColor: lum < 0.5 ? '#eceee6' : '#2a2d24',
-          height: WIN_TITLEBAR_H
-        })
-      } catch {
-        // Ignore if titleBarOverlay is unavailable.
-      }
+      winChrome = { color: hex, symbolColor: lum < 0.5 ? '#eceee6' : '#2a2d24' }
+      applyWinControls()
     }
   },
   /**
@@ -4370,7 +4408,13 @@ function buildMenu(): void {
           { label: 'Forward', accelerator: acc('forward'), click: actions.forward }
         ]
       },
-      { role: 'windowMenu' }
+      // Windows/Linux `windowMenu` adds Close on Ctrl+W, which would beat "Close page".
+      IS_MAC
+        ? { role: 'windowMenu' }
+        : {
+            label: 'Window',
+            submenu: [{ role: 'minimize' }, { label: 'Close Window', click: () => win?.close() }]
+          }
     ])
   )
 }
@@ -4520,13 +4564,14 @@ app.whenReady().then(() => {
       : IS_WIN
         ? {
             titleBarStyle: 'hidden' as const,
-            titleBarOverlay: { color: '#00000000', symbolColor: '#2a2d24', height: WIN_TITLEBAR_H },
+            titleBarOverlay: { color: '#00000000', symbolColor: '#00000000', height: WIN_TITLEBAR_H },
             autoHideMenuBar: true
           }
         : { autoHideMenuBar: true }),
     backgroundColor: '#e3e5c2'
   })
   if (!IS_MAC) win.setMenuBarVisibility(false)
+  if (IS_WIN) watchWinControls()
   sidebar = new WebContentsView({
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
   })
