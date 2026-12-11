@@ -309,6 +309,30 @@ export class TrailEngine {
     ].sort((a, b) => a.item.order - b.item.order || b.item.createdAt - a.item.createdAt)
   }
 
+  /**
+   * Everything a ⌘-number shortcut can jump to, top to bottom as the sidebar shows it:
+   * pins first, then trails (walking into Spaces and folders). Empty trails are skipped.
+   */
+  tabOrder(spaceId: string): ({ kind: 'pin'; id: string } | { kind: 'trail'; id: string })[] {
+    const out: ({ kind: 'pin'; id: string } | { kind: 'trail'; id: string })[] = this.pinsInSpace(spaceId).map(
+      (p) => ({ kind: 'pin' as const, id: p.id })
+    )
+    const addTrail = (t: Trail): void => {
+      if (this.trailNodes(t.id).length) out.push({ kind: 'trail', id: t.id })
+    }
+    const addFolder = (f: Folder): void => this.trailsInFolder(f.id).forEach(addTrail)
+    for (const top of this.topItems(spaceId)) {
+      if (top.kind === 'trail') addTrail(top.item)
+      else if (top.kind === 'folder') addFolder(top.item)
+      else
+        for (const x of this.sectionItems(top.item.id)) {
+          if (x.kind === 'trail') addTrail(x.item)
+          else addFolder(x.item)
+        }
+    }
+    return out
+  }
+
   /** An order value that puts an item above every other top-level item in the space. */
   private topOrder(spaceId: string, except?: string): number {
     let min = Infinity
