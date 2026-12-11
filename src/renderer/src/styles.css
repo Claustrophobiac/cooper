@@ -3180,6 +3180,13 @@ kbd {
   bottom: 4px;
   border-radius: 10px;
 }
+/* Once the floating card is lifted over the page, this view is just the card
+   and its margins: the well (and a parked page's placeholder) would paint an
+   opaque slab over the live page around it. */
+:root[data-peek] .page-well,
+:root:is([data-peek='open'], [data-peek='closing']) .parked-page {
+  display: none;
+}
 .parked-page {
   position: fixed;
   top: 0;
