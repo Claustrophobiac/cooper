@@ -1863,7 +1863,7 @@ kbd {
      The fade grows in over the first 28px of scroll, so nothing is dimmed at rest. */
   mask-image: linear-gradient(to bottom, transparent 0, #000 var(--top-fade));
   animation: settings-top-fade linear both;
-  animation-timeline: scroll(nearest);
+  animation-timeline: scroll(self);
   animation-range: 0 28px;
 }
 @property --top-fade {
