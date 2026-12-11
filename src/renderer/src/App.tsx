@@ -7,6 +7,7 @@ import {
   IconPlus,
   IconReload,
   IconSearch,
+  IconSettingsFilled,
   IconVolume,
   IconVolumeOff,
   IconWorldFilled,
@@ -17,7 +18,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import type { Folder, PeekBackdrop, Pin, SearchHit, Section, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
 import { COLORWAY_TINT, oklchToHex, paintRoot } from './tint'
-import { altClickLabel, modClickLabel } from '../../shared/platform'
+import { altClickLabel, isWin, modClickLabel } from '../../shared/platform'
 import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
@@ -790,6 +791,18 @@ export function App() {
             </IconButton>
           )}
           <ExtensionsButton partition={actionPartition} />
+          {/* No menu bar on Windows, so Settings needs a way in from the sidebar. */}
+          {isWin() && (
+            <IconButton
+              label={(() => {
+                const k = shortcutHint('settings', s.prefs.shortcuts)
+                return k ? `Settings (${k})` : 'Settings'
+              })()}
+              onClick={() => void api.openSettings()}
+            >
+              <IconSettingsFilled size={16} aria-hidden />
+            </IconButton>
+          )}
           <SpacebarToast
             toast={toast}
             undoHint={shortcutHint('reopenClosed', s.prefs.shortcuts)}
