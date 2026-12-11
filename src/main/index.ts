@@ -86,7 +86,6 @@ import { searchNodes } from './search'
 import { Store } from './store'
 import { SPACE_HUES, TrailEngine, type TopRef } from './trails'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
-import { chromeUserAgent } from './ua'
 import cooperIcon from './assets/cooper.png?asset'
 
 const IS_MAC = process.platform === 'darwin'
@@ -4445,8 +4444,6 @@ function buildMenu(): void {
 }
 
 // ── app lifecycle ────────────────────────────────────────────
-
-app.userAgentFallback = chromeUserAgent(app.userAgentFallback)
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
 if (!gotSingleInstanceLock) {
