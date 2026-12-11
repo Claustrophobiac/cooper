@@ -2810,6 +2810,14 @@ kbd {
   align-items: center;
   gap: 5px;
   margin: 4px;
+  /* A raised pill, like the other popovers; the shadow stays small enough to
+     fit the hint's little view. */
+  padding: 5px 11px 5px 9px;
+  border-radius: 999px;
+  background: oklch(from var(--bg) calc(l + 0.045) c h);
+  box-shadow:
+    0 6px 14px -6px rgb(0 0 0 / 0.45),
+    0 1px 3px rgb(0 0 0 / 0.18);
 }
 .link-hint-view svg {
   color: var(--muted);
