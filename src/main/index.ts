@@ -5,7 +5,7 @@ import {
   dialog,
   ipcMain,
   Menu,
-  MenuItem,
+  type MenuItem,
   nativeTheme,
   net,
   shell,
@@ -49,6 +49,8 @@ import type {
   SettingsSection,
   Snapshot,
   Suggestions,
+  TrailMenuIcon,
+  TrailMenuItem,
   UiCommand
 } from '../shared/types'
 import { searchSuggestions } from './suggest'
@@ -429,6 +431,7 @@ function layout(): void {
   // While peeking, the sidebar floats above the page but must not cover it.
   // Room beside the card for its shadow.
   sidebar.setBounds(peekRaised ? { x: 0, y: 0, width: PEEK_W + PEEK_MARGIN + 32, height } : { x: 0, y: 0, width, height })
+  if (pendingTrailMenu) trailMenuView?.setBounds({ x: 0, y: 0, width, height })
   if (paletteOpen) palette?.setBounds({ x: 0, y: 0, width, height })
   if (settingsOpen) settingsView?.setBounds({ x: 0, y: 0, width, height })
   const r = pageRect(bounds)
@@ -2321,13 +2324,14 @@ function nodeIdOf(wc: WebContents): string | undefined {
 }
 
 function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
-  const items: Electron.MenuItemConstructorOptions[] = []
+  const items: ContextCommand[] = []
   const sep = () => items.length && items.at(-1)?.type !== 'separator' && items.push({ type: 'separator' })
   if (p.linkURL) {
     const parentId = nodeIdOf(wc)
     items.push(
-      { label: 'Peek Link', click: () => openLinkPeek(p.linkURL, parentId) },
+      { icon: 'peek', label: 'Peek Link', click: () => openLinkPeek(p.linkURL, parentId) },
       {
+        icon: 'branch',
         label: 'Open Link in Background Branch',
         click: () => {
           const parent = parentId && engine.node(parentId)
@@ -2337,49 +2341,74 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
           }
         }
       },
-      { label: 'Open Link in New Trail', click: () => openInNewTrail(p.linkURL) },
-      { label: 'Copy Link', click: () => clipboard.writeText(privacy.cleanLinkForCopy(p.linkURL)) }
+      { icon: 'add', label: 'Open Link in New Trail', click: () => openInNewTrail(p.linkURL) },
+      { icon: 'copy', label: 'Copy Link', click: () => clipboard.writeText(privacy.cleanLinkForCopy(p.linkURL)) }
     )
     sep()
   }
   if ((p.hasImageContents || p.mediaType === 'image') && p.srcURL) {
     items.push(
-      { label: 'Open Image in New Trail', click: () => openInNewTrail(p.srcURL) },
-      { label: 'Download Image', click: () => downloads.downloadURL(wc, p.srcURL) },
-      { label: 'Save Image As…', click: () => downloads.downloadURL(wc, p.srcURL, { ask: true }) },
-      ...(p.hasImageContents ? [{ label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) }] : []),
-      { label: 'Copy Image Address', click: () => clipboard.writeText(p.srcURL) }
+      { icon: 'image', label: 'Open Image in New Trail', click: () => openInNewTrail(p.srcURL) },
+      { icon: 'download', label: 'Download Image', click: () => downloads.downloadURL(wc, p.srcURL) },
+      { icon: 'save', label: 'Save Image As…', click: () => downloads.downloadURL(wc, p.srcURL, { ask: true }) },
+      ...(p.hasImageContents ? [{ icon: 'duplicate' as const, label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) }] : []),
+      { icon: 'copy', label: 'Copy Image Address', click: () => clipboard.writeText(p.srcURL) }
     )
     sep()
   }
   if (p.isEditable) {
-    items.push({ role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy }, { role: 'paste', enabled: p.editFlags.canPaste }, { role: 'selectAll' })
+    items.push(
+      { icon: 'cut', label: 'Cut', enabled: p.editFlags.canCut, click: () => wc.cut() },
+      { icon: 'duplicate', label: 'Copy', enabled: p.editFlags.canCopy, click: () => wc.copy() },
+      { icon: 'paste', label: 'Paste', enabled: p.editFlags.canPaste, click: () => wc.paste() },
+      { icon: 'select', label: 'Select All', enabled: p.editFlags.canSelectAll, click: () => wc.selectAll() }
+    )
     sep()
   } else if (p.selectionText.trim()) {
     const text = p.selectionText.trim()
     items.push(
-      { role: 'copy' },
-      { label: `Search for “${text.length > 24 ? text.slice(0, 24) + '…' : text}”`, click: () => openInNewTrail(text) }
+      { icon: 'duplicate', label: 'Copy', click: () => wc.copy() },
+      { icon: 'search', label: `Search for “${text.length > 24 ? text.slice(0, 24) + '…' : text}”`, click: () => openInNewTrail(text) }
     )
     sep()
   }
   if (!p.linkURL && !p.isEditable && !p.selectionText.trim() && !p.hasImageContents) {
     items.push(
-      { label: 'Back', enabled: !!engine.backTarget(), click: actions.back },
-      { label: 'Forward', enabled: !!engine.forwardTarget(), click: actions.forward },
-      { label: 'Reload', click: () => wc.reload() }
+      { icon: 'back', label: 'Back', enabled: !!engine.backTarget(), click: actions.back },
+      { icon: 'forward', label: 'Forward', enabled: !!engine.forwardTarget(), click: actions.forward },
+      { icon: 'reload', label: 'Reload', click: () => wc.reload() }
     )
     sep()
   }
-  const ext = extensions.contextMenuItems(wc, p)
+  const ext = extensionCommands(extensions.contextMenuItems(wc, p), wc)
   if (ext.length) {
-    for (const item of ext) items.push(item as unknown as Electron.MenuItemConstructorOptions)
+    items.push(...ext)
     sep()
   }
-  items.push({ label: 'Inspect Element', click: () => wc.inspectElement(p.x, p.y) })
-  const menu = Menu.buildFromTemplate([])
-  for (const it of items) menu.append(it instanceof MenuItem ? it : new MenuItem(it))
-  menu.popup({ window: win })
+  items.push({ icon: 'inspect', label: 'Inspect Element', click: () => wc.inspectElement(p.x, p.y) })
+  void popupMenu(items, wc)
+}
+
+// Extension menu callbacks and their original page stay in the main process.
+function extensionCommands(items: MenuItem[], wc: WebContents): ContextCommand[] {
+  const result: ContextCommand[] = []
+  for (const item of items) {
+    if (!item.visible) continue
+    if (item.type === 'separator') {
+      if (result.length && result.at(-1)?.type !== 'separator') result.push({ type: 'separator' })
+      continue
+    }
+    const base = { icon: 'extension' as const, label: item.label, enabled: item.enabled }
+    if (item.submenu) {
+      const submenu = extensionCommands(item.submenu.items, wc)
+      if (submenu.length) result.push({ ...base, submenu })
+    } else {
+      const type = item.type === 'checkbox' || item.type === 'radio' ? item.type : 'item'
+      result.push({ ...base, type, checked: item.checked, click: () => item.click({}, win, wc) })
+    }
+  }
+  if (result.at(-1)?.type === 'separator') result.pop()
+  return result
 }
 
 /** Extensions' chrome.tabs calls, mapped onto trails. */
@@ -3230,23 +3259,25 @@ const actions = {
     const awayFromHome = pin.url !== pin.pinnedUrl
     const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== pin.spaceId)
 
-    const items: Electron.MenuItemConstructorOptions[] = [
+    const items: ContextCommand[] = [
       {
+        icon: 'reset',
         label: 'Go Back to Pinned URL',
         enabled: awayFromHome || live,
         click: () => actions.resetPin(pinId)
       },
-      { label: 'Reload', click: () => actions.reloadPin(pinId) }
+      { icon: 'reload', label: 'Reload', click: () => actions.reloadPin(pinId) }
     ]
     if (live) {
       items.push(
-        { label: isMuted ? 'Unmute Tab' : 'Mute Tab', click: () => actions.toggleMutePin(pinId) },
-        { label: 'Unload Tab', click: () => actions.unloadPin(pinId) }
+        { icon: isMuted ? 'unmute' : 'mute', label: isMuted ? 'Unmute Tab' : 'Mute Tab', click: () => actions.toggleMutePin(pinId) },
+        { icon: 'unload', label: 'Unload Tab', click: () => actions.unloadPin(pinId) }
       )
     }
     items.push(
       { type: 'separator' },
       {
+        icon: 'copy',
         label: 'Copy Link',
         click: () => {
           clipboard.writeText(privacy.cleanLinkForCopy(pin.url || pin.pinnedUrl))
@@ -3256,6 +3287,7 @@ const actions = {
       ...(awayFromHome
         ? [
             {
+              icon: 'copy' as const,
               label: 'Copy Pinned URL',
               click: () => {
                 clipboard.writeText(pin.pinnedUrl)
@@ -3264,11 +3296,12 @@ const actions = {
             }
           ]
         : []),
-      { label: 'Edit Pinned URL…', click: () => command({ type: 'edit-pin-url', pinId }) },
-      { label: 'Rename…', click: () => command({ type: 'rename-pin', pinId }) },
+      { icon: 'edit', label: 'Edit Pinned URL…', click: () => command({ type: 'edit-pin-url', pinId }) },
+      { icon: 'rename', label: 'Rename…', click: () => command({ type: 'rename-pin', pinId }) },
       ...(awayFromHome
         ? [
             {
+              icon: 'pin' as const,
               label: 'Set Current Page as Pinned URL',
               click: () => {
                 engine.updatePin(pinId, { pinnedUrl: pin.url })
@@ -3279,20 +3312,22 @@ const actions = {
           ]
         : []),
       { type: 'separator' },
-      { label: 'Open in New Trail', click: () => openInNewTrail(pin.url || pin.pinnedUrl) },
+      { icon: 'add', label: 'Open in New Trail', click: () => openInNewTrail(pin.url || pin.pinnedUrl) },
       ...(otherSpaces.length
         ? [
             {
+              icon: 'profile' as const,
               label: 'Move to Profile',
               submenu: otherSpaces.map((sp) => ({
+                icon: 'profile' as const, profileHue: sp.hue,
                 label: sp.name,
                 click: () => actions.movePin(pinId, sp.id)
               }))
             }
           ]
         : []),
-      { label: 'Unpin to Trails', click: () => actions.unpin(pinId, true) },
-      { label: 'Remove Pin', click: () => actions.unpin(pinId, false) }
+      { icon: 'branch', label: 'Unpin to Trails', click: () => actions.unpin(pinId, true) },
+      { icon: 'close', label: 'Remove Pin', click: () => actions.unpin(pinId, false) }
     )
     return popupMenu(items)
   },
@@ -3486,10 +3521,12 @@ const actions = {
     const space = engine.spaces.get(spaceId)
     if (!space) return Promise.resolve()
     return popupMenu([
-      { label: 'Rename…', click: () => command({ type: 'rename-space', spaceId }) },
+      { icon: 'rename', label: 'Rename…', click: () => command({ type: 'rename-space', spaceId }) },
       {
+        icon: 'profile' as const, profileHue: space.hue,
         label: 'Color',
         submenu: SPACE_HUES.map((hue, i) => ({
+          icon: 'profile' as const, profileHue: hue,
           label: HUE_NAMES[i],
           type: 'radio' as const,
           checked: Math.round(space.hue) === hue,
@@ -3500,15 +3537,17 @@ const actions = {
         }))
       },
       {
+        icon: 'cookies',
         label: 'Separate Cookies & Logins',
         type: 'checkbox',
         checked: space.isolated,
         click: () => setIsolated(spaceId, !space.isolated)
       },
       { type: 'separator' },
-      { label: 'New Profile', click: () => actions.createSpace() },
-      { label: 'Profile Settings…', click: () => openSettings('profiles') },
+      { icon: 'add', label: 'New Profile', click: () => actions.createSpace() },
+      { icon: 'settings', label: 'Profile Settings…', click: () => openSettings('profiles') },
       {
+        icon: 'close',
         label: 'Delete Profile…',
         enabled: engine.spaces.size > 1,
         click: () => void deleteSpace(spaceId)
@@ -3532,13 +3571,14 @@ const actions = {
     const sectionsInSpace = engine.sectionsInSpace(trail.spaceId)
     const trailSectionId = engine.sectionOfTrail(trail)
 
-    const items: Electron.MenuItemConstructorOptions[] = []
+    const items: ContextCommand[] = []
     const sep = () => items.length && items.at(-1)?.type !== 'separator' && items.push({ type: 'separator' })
 
     items.push(
-      { label: 'Pin to Top', click: () => actions.pinNode(nodeId) },
-      { label: 'Reload', click: () => actions.reloadNode(nodeId) },
+      { icon: 'pin', label: 'Pin to Top', click: () => actions.pinNode(nodeId) },
+      { icon: 'reload', label: 'Reload', click: () => actions.reloadNode(nodeId) },
       {
+        icon: 'duplicate',
         label: 'Duplicate',
         click: () => {
           const copy = engine.duplicateNode(nodeId)
@@ -3548,17 +3588,20 @@ const actions = {
     )
     if (live) {
       items.push({
+        icon: isMuted ? 'unmute' : 'mute',
         label: isMuted ? 'Unmute Page' : 'Mute Page',
         click: () => actions.toggleMute(nodeId)
       })
     }
     items.push({
+      icon: 'unload',
       label: 'Unload Page',
       enabled: live,
       click: () => actions.unloadNode(nodeId)
     })
     if (trailLiveIds.length > 1 || (!live && trailLiveIds.length > 0)) {
       items.push({
+        icon: 'unload',
         label: 'Unload Trail',
         click: () => trailLiveIds.forEach((id) => actions.unloadNode(id))
       })
@@ -3567,6 +3610,7 @@ const actions = {
     sep()
     items.push(
       {
+        icon: 'copy',
         label: 'Copy Link',
         click: () => {
           clipboard.writeText(privacy.cleanLinkForCopy(node.url))
@@ -3574,6 +3618,7 @@ const actions = {
         }
       },
       {
+        icon: 'edit',
         label: 'Edit Address…',
         click: () => command({ type: 'edit-node', nodeId })
       }
@@ -3582,12 +3627,14 @@ const actions = {
     sep()
     if (hasChildren) {
       items.push({
+        icon: opts.open ? 'collapse' : 'expand',
         label: isTop ? (opts.open ? 'Collapse Trail' : 'Expand Trail') : opts.open ? 'Collapse Branch' : 'Expand Branch',
         click: () => command({ type: 'toggle-fold', nodeId }, false)
       })
     }
     if (!isTop) {
       items.push({
+        icon: 'branch',
         label: 'Move to New Trail',
         click: () => {
           const slot = engine.afterTrailTarget(trail.id)
@@ -3601,25 +3648,29 @@ const actions = {
       })
     }
     items.push({
+      icon: 'rename',
       label: 'Rename Trail…',
       click: () => command({ type: 'rename-trail', trailId: trail.id })
     })
     if (trail.customTitle) {
       items.push({
+        icon: 'reset',
         label: 'Reset Trail Name',
         click: () => actions.renameTrail(trail.id, '')
       })
     }
     if (foldersInSpace.length === 0) {
       items.push({
+        icon: 'folderPlus',
         label: isTop ? 'Move to New Folder…' : 'Move Trail to New Folder…',
         click: () => actions.createFolder(trail.id)
       })
     } else {
-      const folderSubmenu: Electron.MenuItemConstructorOptions[] = []
+      const folderSubmenu: ContextCommand[] = []
       const otherFolders = foldersInSpace.filter((f) => f.id !== trail.folderId)
       if (trail.folderId) {
         folderSubmenu.push({
+          icon: 'folderMinus',
           label: 'Remove from Folder',
           click: () => {
             const folder = engine.folders.get(trail.folderId!)
@@ -3636,30 +3687,35 @@ const actions = {
       }
       for (const f of otherFolders) {
         folderSubmenu.push({
+          icon: 'folder',
           label: f.name,
           click: () => actions.placeTrail(trail.id, { folderId: f.id, ref: null })
         })
       }
       if (folderSubmenu.length) folderSubmenu.push({ type: 'separator' })
       folderSubmenu.push({
+        icon: 'folderPlus',
         label: 'New Folder with Trail…',
         click: () => actions.createFolder(trail.id)
       })
       items.push({
+        icon: 'folder',
         label: isTop ? 'Move to Folder' : 'Move Trail to Folder',
         submenu: folderSubmenu
       })
     }
     if (sectionsInSpace.length === 0) {
       items.push({
+        icon: 'spacePlus',
         label: isTop ? 'Move to New Space…' : 'Move Trail to New Space…',
         click: () => actions.createSection({ trailId: trail.id })
       })
     } else {
-      const sectionSubmenu: Electron.MenuItemConstructorOptions[] = []
+      const sectionSubmenu: ContextCommand[] = []
       const otherSections = sectionsInSpace.filter((sec) => sec.id !== trailSectionId || trail.folderId !== null)
       if (trailSectionId) {
         sectionSubmenu.push({
+          icon: 'spaceMinus',
           label: 'Remove from Space',
           click: () =>
             actions.placeTrail(trail.id, {
@@ -3673,24 +3729,30 @@ const actions = {
       }
       for (const sec of otherSections) {
         sectionSubmenu.push({
+          icon: 'space',
           label: sec.name,
           click: () => actions.placeTrail(trail.id, { folderId: null, sectionId: sec.id, ref: null })
         })
       }
       if (sectionSubmenu.length) sectionSubmenu.push({ type: 'separator' })
       sectionSubmenu.push({
+        icon: 'spacePlus',
         label: 'New Space with Trail…',
         click: () => actions.createSection({ trailId: trail.id })
       })
       items.push({
+        icon: 'space',
         label: isTop ? 'Move to Space' : 'Move Trail to Space',
         submenu: sectionSubmenu
       })
     }
     if (otherSpaces.length) {
       items.push({
+        icon: 'profile',
         label: isTop ? 'Move to Profile' : 'Move Trail to Profile',
         submenu: otherSpaces.map((sp) => ({
+          icon: 'profile',
+          profileHue: sp.hue,
           label: sp.name,
           click: () => {
             actions.moveTrail(trail.id, sp.id)
@@ -3703,17 +3765,20 @@ const actions = {
     sep()
     if (trailNodes.length > 1) {
       items.push({
+        icon: 'close',
         label: 'Close Page',
         click: () => actions.closeNode(nodeId, 'page')
       })
     }
     if (hasChildren && !isWholeTrail) {
       items.push({
+        icon: 'close',
         label: 'Close Branch',
         click: () => actions.closeNode(nodeId, 'branch')
       })
     }
     items.push({
+      icon: 'close',
       label: 'Close Trail',
       click: () => actions.closeTrail(trail.id)
     })
@@ -3728,26 +3793,29 @@ const actions = {
     const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== folder.spaceId)
     const sectionsInSpace = engine.sectionsInSpace(folder.spaceId)
 
-    const items: Electron.MenuItemConstructorOptions[] = [
-      { label: 'New Trail', click: () => actions.newTrailInFolder(folderId) },
+    const items: ContextCommand[] = [
+      { icon: 'add', label: 'New Trail', click: () => actions.newTrailInFolder(folderId) },
       {
+        icon: folder.collapsed ? 'expand' : 'collapse',
         label: folder.collapsed ? 'Expand Folder' : 'Collapse Folder',
         click: () => actions.toggleFolder(folderId)
       },
       { type: 'separator' },
-      { label: 'Rename Folder…', click: () => command({ type: 'rename-folder', folderId }) },
-      { label: 'Choose Icon…', click: () => command({ type: 'pick-folder-icon', folderId }) }
+      { icon: 'rename', label: 'Rename Folder…', click: () => command({ type: 'rename-folder', folderId }) },
+      { icon: 'icons', label: 'Choose Icon…', click: () => command({ type: 'pick-folder-icon', folderId }) }
     ]
     if (sectionsInSpace.length === 0) {
       items.push({
+        icon: 'spacePlus',
         label: 'Move to New Space…',
         click: () => actions.createSection({ folderId })
       })
     } else {
-      const sub: Electron.MenuItemConstructorOptions[] = []
+      const sub: ContextCommand[] = []
       const otherSections = sectionsInSpace.filter((sec) => sec.id !== folder.sectionId)
       if (folder.sectionId) {
         sub.push({
+          icon: 'spaceMinus',
           label: 'Remove from Space',
           click: () =>
             actions.placeFolder(folderId, {
@@ -3760,21 +3828,25 @@ const actions = {
       }
       for (const sec of otherSections) {
         sub.push({
+          icon: 'space',
           label: sec.name,
           click: () => actions.placeFolder(folderId, { sectionId: sec.id, ref: null })
         })
       }
       if (sub.length) sub.push({ type: 'separator' })
       sub.push({
+        icon: 'spacePlus',
         label: 'New Space with Folder…',
         click: () => actions.createSection({ folderId })
       })
-      items.push({ label: 'Move to Space', submenu: sub })
+      items.push({ icon: 'space', label: 'Move to Space', submenu: sub })
     }
     if (otherSpaces.length) {
       items.push({
+        icon: 'profile' as const,
         label: 'Move to Profile',
         submenu: otherSpaces.map((sp) => ({
+          icon: 'profile' as const, profileHue: sp.hue,
           label: sp.name,
           click: () => {
             actions.moveFolder(folderId, sp.id)
@@ -3786,12 +3858,14 @@ const actions = {
     items.push({ type: 'separator' })
     if (liveIds.length) {
       items.push({
+        icon: 'unload',
         label: 'Unload Trails',
         click: () => liveIds.forEach((id) => actions.unloadNode(id))
       })
     }
     if (trails.length) {
       items.push({
+        icon: 'ungroup',
         label: 'Ungroup Folder',
         click: () => {
           engine.ungroupFolder(folderId)
@@ -3800,6 +3874,7 @@ const actions = {
       })
     }
     items.push({
+      icon: 'close',
       label: trails.length ? 'Close Folder & Trails' : 'Delete Folder',
       click: () => {
         const hadPages = trails.some((t) => engine.trailNodes(t.id).length > 0)
@@ -3820,20 +3895,23 @@ const actions = {
     const liveIds = trails.flatMap((t) => engine.trailNodes(t.id)).filter((n) => pages.has(n.id)).map((n) => n.id)
     const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== sec.spaceId)
 
-    const items: Electron.MenuItemConstructorOptions[] = [
-      { label: 'New Trail', click: () => actions.newTrailInSection(sectionId) },
-      { label: 'New Folder', click: () => actions.createFolder(undefined, sectionId) },
+    const items: ContextCommand[] = [
+      { icon: 'add', label: 'New Trail', click: () => actions.newTrailInSection(sectionId) },
+      { icon: 'folderPlus', label: 'New Folder', click: () => actions.createFolder(undefined, sectionId) },
       {
+        icon: sec.collapsed ? 'expand' : 'collapse',
         label: sec.collapsed ? 'Expand Space' : 'Collapse Space',
         click: () => actions.toggleSection(sectionId)
       },
       { type: 'separator' },
-      { label: 'Rename Space…', click: () => command({ type: 'rename-section', sectionId }) }
+      { icon: 'rename', label: 'Rename Space…', click: () => command({ type: 'rename-section', sectionId }) }
     ]
     if (otherSpaces.length) {
       items.push({
+        icon: 'profile' as const,
         label: 'Move to Profile',
         submenu: otherSpaces.map((sp) => ({
+          icon: 'profile' as const, profileHue: sp.hue,
           label: sp.name,
           click: () => {
             actions.moveSection(sectionId, sp.id)
@@ -3845,12 +3923,14 @@ const actions = {
     items.push({ type: 'separator' })
     if (liveIds.length) {
       items.push({
+        icon: 'unload',
         label: 'Unload Trails',
         click: () => liveIds.forEach((id) => actions.unloadNode(id))
       })
     }
     if (hasItems) {
       items.push({
+        icon: 'ungroup',
         label: 'Ungroup Space',
         click: () => {
           engine.ungroupSection(sectionId)
@@ -3859,6 +3939,7 @@ const actions = {
       })
     }
     items.push({
+      icon: 'close',
       label: trails.length ? 'Close Space & Trails' : 'Delete Space',
       click: () => {
         const hadPages = trails.some((t) => engine.trailNodes(t.id).length > 0)
@@ -3873,29 +3954,105 @@ const actions = {
   trailMenu(target: { kind: 'empty'; trailId: string } | { kind: 'downloads' } | { kind: 'list' }) {
     if (target.kind === 'empty') {
       if (!engine.trails.has(target.trailId)) return Promise.resolve()
-      return popupMenu([{ label: 'Close Trail', click: () => actions.closeTrail(target.trailId) }])
+      return popupMenu([{ icon: 'close', label: 'Close Trail', click: () => actions.closeTrail(target.trailId) }])
     }
     if (target.kind === 'downloads') {
       return popupMenu([
-        { label: 'Open Downloads Folder', click: () => actions.openDownloadsFolder() },
+        { icon: 'folder', label: 'Open Downloads Folder', click: () => actions.openDownloadsFolder() },
         { type: 'separator' },
-        { label: 'Close Downloads', click: () => actions.closeDownloads() }
+        { icon: 'close', label: 'Close Downloads', click: () => actions.closeDownloads() }
       ])
     }
     return popupMenu([
-      { label: 'New Trail', click: () => actions.newTrail() },
-      { label: 'New Folder', click: () => actions.createFolder() },
-      { label: 'New Space', click: () => actions.createSection() },
-      { label: 'Reopen Closed', enabled: engine.canUndoClose, click: () => actions.undoClose() },
+      { icon: 'add', label: 'New Trail', click: () => actions.newTrail() },
+      { icon: 'folderPlus', label: 'New Folder', click: () => actions.createFolder() },
+      { icon: 'spacePlus', label: 'New Space', click: () => actions.createSection() },
+      { icon: 'reset', label: 'Reopen Closed', enabled: engine.canUndoClose, click: () => actions.undoClose() },
       { type: 'separator' },
-      { label: 'Search Trails…', click: () => actions.openPalette() }
+      { icon: 'search', label: 'Search Trails…', click: () => actions.openPalette() }
     ])
   }
 }
 
-function popupMenu(template: Electron.MenuItemConstructorOptions[]): Promise<void> {
+type ContextCommand =
+  | { type: 'separator' }
+  | { type?: 'item' | 'checkbox' | 'radio'; checked?: boolean; icon: TrailMenuIcon; profileHue?: number; label: string; enabled?: boolean } &
+      ({ click: () => void } | { submenu: ContextCommand[] })
+
+let trailMenuView: WebContentsView | null = null
+let trailMenuRequest = 0
+let pendingTrailMenu: { source: WebContents; request: number; callbacks: Map<number, () => void>; resolve: () => void } | null = null
+
+function dismissTrailMenu(): void {
+  const pending = pendingTrailMenu
+  if (!pending) return
+  pendingTrailMenu = null
+  if (trailMenuView && !win.isDestroyed()) {
+    sendOverlay(trailMenuView, { type: 'trail-menu-dismiss' })
+    const restore = win.isFocused() && trailMenuView.webContents.isFocused()
+    win.contentView.removeChildView(trailMenuView)
+    if (restore && !pending.source.isDestroyed()) pending.source.focus()
+  }
+  pending.source.off('destroyed', dismissTrailMenu)
+  pending.source.off('did-navigate', dismissTrailMenu)
+  pending.resolve()
+}
+
+// Only the current overlay can invoke a command. Closures stay in main, including
+// the right-clicked node and destination IDs captured when the menu opened.
+ipcMain.on('trail-menu-choice', (event, request: number, id?: number) => {
+  const pending = pendingTrailMenu
+  if (!pending || pending.request !== request || event.sender !== trailMenuView?.webContents) return
+  const run = id === undefined ? undefined : pending.callbacks.get(id)
+  dismissTrailMenu()
+  run?.()
+})
+
+function popupMenu(template: ContextCommand[], source = sidebar.webContents): Promise<void> {
+  dismissTrailMenu()
+  if (!trailMenuView || trailMenuView.webContents.isDestroyed()) {
+    trailMenuView = overlayView('trail-menu', dismissTrailMenu)
+    const wc = trailMenuView.webContents
+    const discard = () => {
+      if (trailMenuView?.webContents !== wc) return
+      dismissTrailMenu()
+      trailMenuView = null
+      if (!wc.isDestroyed()) wc.close()
+    }
+    wc.on('did-fail-load', discard)
+    wc.on('render-process-gone', discard)
+  }
+  const view = trailMenuView
+  const callbacks = new Map<number, () => void>()
+  let nextId = 0
+  function serialize(commands: ContextCommand[]): TrailMenuItem[] {
+    return commands.map((item): TrailMenuItem => {
+      if (item.type === 'separator') return item
+      const id = nextId++
+      if ('click' in item && item.enabled !== false) callbacks.set(id, item.click)
+      return {
+        type: 'item', id, label: item.label, icon: item.icon, profileHue: item.profileHue, disabled: item.enabled === false,
+        check: item.type === 'radio' || item.type === 'checkbox' ? item.type : undefined,
+        checked: item.checked,
+        submenu: 'submenu' in item ? serialize(item.submenu) : undefined
+      }
+    })
+  }
+  const request = ++trailMenuRequest
+  const bounds = win.getContentBounds()
+  const cursor = screen.getCursorScreenPoint()
   return new Promise((resolve) => {
-    Menu.buildFromTemplate(template).popup({ window: win, callback: resolve })
+    pendingTrailMenu = { source, request, callbacks, resolve }
+    source.once('destroyed', dismissTrailMenu)
+    source.once('did-navigate', dismissTrailMenu)
+    view.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height })
+    win.contentView.addChildView(view)
+    view.webContents.focus()
+    sendOverlay(view, {
+      type: 'trail-menu', request, items: serialize(template),
+      x: cursor.x - bounds.x, y: cursor.y - bounds.y, ...activeTint(),
+      highContrast: settings.highContrastText, reduceMotion: settings.reduceMotion
+    })
   })
 }
 
@@ -4618,6 +4775,7 @@ app.whenReady().then(() => {
   })
   // A ⌘/⇧ let go of elsewhere never comes back up here.
   win.on('blur', () => {
+    dismissTrailMenu()
     setCmdHeld(false)
     setShiftHeld(false)
     setRecordingShortcut(false)

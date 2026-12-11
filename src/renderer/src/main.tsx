@@ -5,6 +5,7 @@ import './styles.css'
 // One HTML shell, code-split views: each overlay only loads its own JS chunk.
 const view = location.hash.slice(1)
 const loaders: Record<string, () => Promise<ReactNode>> = {
+  'trail-menu': () => import('./TrailMenu').then((m) => <m.TrailMenu />),
   palette: () => import('./Palette').then((m) => <m.Palette />),
   find: () => import('./Find').then((m) => <m.FindBar />),
   settings: () => import('./SettingsView').then((m) => <m.SettingsView />),

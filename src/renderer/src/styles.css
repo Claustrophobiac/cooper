@@ -4399,3 +4399,72 @@ kbd {
   background: var(--hover);
 }
 
+
+/* Trail commands share the space popover's surface and row geometry. */
+.trail-menu-layer {
+  position: fixed;
+  inset: 0;
+}
+.trail-menu {
+  width: max-content;
+  min-width: min(216px, calc(100vw - 16px));
+  max-width: min(340px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  outline: none;
+}
+.trail-menu .space-option {
+  gap: 10px;
+  padding: 0 9px;
+  text-align: left;
+}
+.trail-menu .space-option span:not(.space-orb) {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.trail-menu button > svg {
+  flex: none;
+  opacity: 0.8;
+}
+.trail-menu .space-menu-sep {
+  display: grid;
+  align-items: center;
+  margin-inline: 9px;
+}
+.trail-menu .space-menu-sep::before {
+  content: '';
+  height: 1px;
+  background: var(--text);
+  opacity: 0.12;
+}
+.trail-menu button:disabled {
+  opacity: 0.42;
+}
+.trail-menu .space-orb {
+  width: 17px;
+  height: 17px;
+}
+.trail-menu button {
+  outline: none;
+}
+.trail-menu-layer:not([data-keyboard]) .trail-menu:not(:has(button:hover)) button[aria-expanded='true'],
+.trail-menu-layer[data-keyboard] .trail-menu:not(:focus-within) button[aria-expanded='true'],
+.trail-menu-layer:not([data-keyboard]) button:enabled:hover,
+.trail-menu-layer[data-keyboard] button:focus {
+  background: var(--active);
+}
+.trail-menu-layer:not([data-keyboard]) button[data-icon='close']:enabled:hover,
+.trail-menu-layer[data-keyboard] button[data-icon='close']:focus {
+  color: light-dark(#a33321, #ffad96);
+  background: #db533515;
+}
+@keyframes trail-menu-in {
+  from { opacity: 0; transform: scale(0.96); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trail-menu {
+    animation: trail-menu-in 140ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
