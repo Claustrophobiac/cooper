@@ -901,7 +901,7 @@ export function SettingsView() {
                   </Row>
                 </Group>
 
-                <Group title="Pages" keywords="zoom scale font scroll position sso login auth hosts detour">
+                <Group title="Pages" keywords="zoom scale font scroll position sso login auth hosts detour floating video pip picture in picture">
                   <Row
                     label="Page zoom"
                     hint="Where every site starts. ⌘+ and ⌘- are kept per site."
@@ -979,6 +979,12 @@ export function SettingsView() {
                     hint="A link from another app switches to that page instead of opening a new trail."
                   >
                     <Toggle checked={s.reuseExistingTrail} onChange={(v) => update({ reuseExistingTrail: v })} />
+                  </Row>
+                  <Row
+                    label="Floating video when leaving a tab"
+                    hint="Leave a tab playing video or switch apps and it follows in a small always-on-top window. Press ⇧⌘P anytime to float or return it."
+                  >
+                    <Toggle checked={s.floatingVideo} onChange={(v) => update({ floatingVideo: v })} />
                   </Row>
                   <Row
                     label="Press Esc twice to leave full screen"

@@ -34,6 +34,7 @@ import type {
   AppInfo,
   ClearDataScope,
   CloseMode,
+  FloatingVideoState,
   ItemRef,
   LinkPeekState,
   MediaControlAction,
@@ -57,6 +58,24 @@ import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
 import { Extensions } from './extensions'
 import { MediaTracker, type MediaTabContext } from './media'
+import {
+  PIP_MAX_HEIGHT,
+  PIP_MAX_WIDTH,
+  PIP_MIN_HEIGHT,
+  PIP_MIN_WIDTH,
+  PipDismissalTracker,
+  clampAspectRatio,
+  computePipBounds,
+  decideOnTabChange,
+  enterPipInWebContents,
+  exitPipInWebContents,
+  samePipTarget,
+  shouldAutoFloatVideo,
+  shouldAutoReturnOnWindowFocus,
+  type PipTarget,
+  type PipTrigger,
+  type RememberedPipRect
+} from './pip'
 import { peekPage } from './peek'
 import { PasswordVault } from './passwords'
 import { PrivacyManager } from './privacy'
@@ -109,6 +128,20 @@ let linkPeekFavicon: string | null = null
 let linkPeekLoading = false
 let linkPeekParentNodeId: string | null = null
 let shiftHeld = false
+/** Floating video (Picture-in-Picture): always-on-top window hosting the live video tab + hover controls. */
+let pipWin: BaseWindow | null = null
+let pipOverlay: WebContentsView | null = null
+let pipPlaceholderView: WebContentsView | null = null
+let pipPlaceholderAttached = false
+let pipTarget: PipTarget | null = null
+let pipTrigger: PipTrigger | null = null
+let pipFrameId: number | null = null
+let pipAspect = 16 / 9
+let pipRemembered: RememberedPipRect | null = null
+let pipSeq = 0
+let pipBlurTimer: ReturnType<typeof setTimeout> | null = null
+let appQuitting = false
+const pipDismissals = new PipDismissalTracker()
 let engine: TrailEngine
 let store: Store
 let settings: Settings
@@ -177,7 +210,10 @@ const pinLoading = new Set<string>()
 const pinAudible = new Set<string>()
 const pinMuted = new Set<string>()
 
-const media = new MediaTracker(changed)
+const media = new MediaTracker(() => {
+  changed()
+  syncPipUi()
+})
 
 function resolveMediaTab(kind: MediaSourceKind, targetId: string): MediaTabContext | null {
   if (kind === 'pin') {
@@ -331,7 +367,7 @@ function snapshot(): Snapshot {
     peeking,
     downloadsOpen,
     downloads: downloads.list(),
-    mediaSessions: media.list(resolveMediaTab)
+    mediaSessions: media.list(resolveMediaTab, isFloatingTarget)
   }
 }
 
@@ -399,7 +435,11 @@ function layout(): void {
     loadBarView.setBounds({ x: r.x + pad, y: r.y, width: Math.max(0, r.width - pad * 2), height: 3 })
   }
   const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
-  view?.setBounds(r)
+  if (pipPlaceholderAttached && pipPlaceholderView) {
+    pipPlaceholderView.setBounds(r)
+  } else {
+    view?.setBounds(r)
+  }
   if (downloadsOpen) downloadsView?.setBounds(r)
 }
 
@@ -601,6 +641,417 @@ function ensureLoadBarView(): WebContentsView {
   return loadBarView
 }
 
+function ensurePipPlaceholder(): WebContentsView {
+  if (!pipPlaceholderView || pipPlaceholderView.webContents.isDestroyed()) {
+    pipPlaceholderView = overlayView('pip-placeholder', () => {
+      if (pipPlaceholderAttached) syncPipUi()
+    })
+    pipPlaceholderView.setBorderRadius(pageRadius())
+  }
+  return pipPlaceholderView
+}
+
+function activeTabTarget(): PipTarget | null {
+  if (downloadsOpen) return null
+  if (activePinId) return { kind: 'pin', targetId: activePinId }
+  if (attached) return { kind: 'node', targetId: attached }
+  return null
+}
+
+function viewOfTarget(target: PipTarget): WebContentsView | undefined {
+  return target.kind === 'pin' ? pinViews.get(target.targetId) : pages.get(target.targetId)
+}
+
+function isFloatingTarget(kind: MediaSourceKind, targetId: string): boolean {
+  return !!pipTarget && pipTarget.kind === kind && pipTarget.targetId === targetId
+}
+
+function pipTrackSignature(target: PipTarget): string {
+  const s = media.getSession(target.kind, target.targetId)
+  const tab = resolveMediaTab(target.kind, target.targetId)
+  return `${tab?.url ?? ''}|${s?.title ?? ''}|${s?.artist ?? ''}|${s?.artwork ?? ''}`
+}
+
+function removePipPlaceholder(): number {
+  if (!pipPlaceholderAttached || !pipPlaceholderView || !win || win.isDestroyed()) {
+    pipPlaceholderAttached = false
+    return -1
+  }
+  const idx = win.contentView.children.indexOf(pipPlaceholderView)
+  if (idx >= 0) win.contentView.removeChildView(pipPlaceholderView)
+  pipPlaceholderAttached = false
+  return idx
+}
+
+function layoutPip(): void {
+  if (!pipWin || pipWin.isDestroyed()) return
+  const { width, height } = pipWin.getContentBounds()
+  if (pipTarget) {
+    const view = viewOfTarget(pipTarget)
+    if (view && !view.webContents.isDestroyed()) {
+      view.setBounds({ x: 0, y: 0, width, height })
+    }
+  }
+  if (pipOverlay && !pipOverlay.webContents.isDestroyed()) {
+    pipOverlay.setBounds({ x: 0, y: 0, width, height })
+  }
+}
+
+function rememberPipPosition(): void {
+  if (!pipWin || pipWin.isDestroyed() || !pipWin.isVisible()) return
+  const b = pipWin.getBounds()
+  if (b.width >= PIP_MIN_WIDTH && b.height >= PIP_MIN_HEIGHT) {
+    pipRemembered = { x: b.x, y: b.y, width: b.width }
+  }
+}
+
+function ensurePipWindow(): BaseWindow {
+  if (pipWin && !pipWin.isDestroyed()) return pipWin
+  const wa = screen.getDisplayMatching(win.getBounds()).workArea
+  const initBounds = computePipBounds({ aspectRatio: pipAspect, workArea: wa, remembered: pipRemembered })
+  pipWin = new BaseWindow({
+    ...initBounds,
+    minWidth: PIP_MIN_WIDTH,
+    minHeight: PIP_MIN_HEIGHT,
+    maxWidth: PIP_MAX_WIDTH,
+    maxHeight: PIP_MAX_HEIGHT,
+    frame: false,
+    hasShadow: true,
+    roundedCorners: true,
+    resizable: true,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    backgroundColor: '#000000',
+    show: false
+  })
+  pipWin.setAlwaysOnTop(true, 'floating')
+  pipWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+  pipOverlay = overlayView('pip', () => syncPipUi())
+  pipOverlay.setBorderRadius(12)
+  pipOverlay.webContents.on('before-input-event', (e, i) => {
+    if (i.type !== 'keyDown') return
+    if (i.key === 'Escape') {
+      e.preventDefault()
+      closeFloatingVideo({ pause: true, dismiss: true })
+    } else if (i.key === ' ' && !i.meta && !i.control && !i.alt) {
+      e.preventDefault()
+      void actions.pipAction('toggle')
+    } else if (i.key === 'ArrowLeft' && !i.meta && !i.control && !i.alt) {
+      e.preventDefault()
+      void actions.pipAction('prev')
+    } else if (i.key === 'ArrowRight' && !i.meta && !i.control && !i.alt) {
+      e.preventDefault()
+      void actions.pipAction('next')
+    }
+  })
+  pipWin.contentView.addChildView(pipOverlay)
+  pipWin.on('resize', layoutPip)
+  pipWin.on('moved', rememberPipPosition)
+  pipWin.on('resized', rememberPipPosition)
+  pipWin.on('close', (e) => {
+    if (appQuitting) return
+    e.preventDefault()
+    closeFloatingVideo({ pause: true, dismiss: true })
+  })
+  pipWin.on('closed', () => {
+    pipWin = null
+    pipOverlay = null
+  })
+  return pipWin
+}
+
+function buildFloatingVideoState(): FloatingVideoState {
+  const tint = activeTint()
+  if (!pipTarget) {
+    return {
+      open: false,
+      kind: 'node',
+      targetId: '',
+      title: '',
+      subtitle: '',
+      favicon: null,
+      playing: false,
+      muted: false,
+      currentTime: 0,
+      duration: 0,
+      playbackRate: 1,
+      updatedAt: Date.now(),
+      canPrevious: false,
+      canNext: false,
+      ...tint
+    }
+  }
+  const tab = resolveMediaTab(pipTarget.kind, pipTarget.targetId)
+  const s = media.getSession(pipTarget.kind, pipTarget.targetId)
+  const mutedTab = pipTarget.kind === 'pin' ? pinMuted.has(pipTarget.targetId) : muted.has(pipTarget.targetId)
+  return {
+    open: true,
+    kind: pipTarget.kind,
+    targetId: pipTarget.targetId,
+    title: s?.title || tab?.title || 'Floating video',
+    subtitle: s?.artist || s?.album || (tab?.url ? hostOf(tab.url).replace(/^www\./, '') : ''),
+    favicon: tab?.favicon ?? null,
+    playing: s?.playing ?? (pipTarget.kind === 'pin' ? pinAudible.has(pipTarget.targetId) : audible.has(pipTarget.targetId)),
+    muted: mutedTab,
+    currentTime: s?.currentTime ?? 0,
+    duration: s?.duration ?? 0,
+    playbackRate: s?.playbackRate ?? 1,
+    updatedAt: s?.updatedAt ?? Date.now(),
+    canPrevious: s?.canPrevious ?? false,
+    canNext: s?.canNext ?? false,
+    ...tint
+  }
+}
+
+function syncPipUi(): void {
+  if (pipTarget) {
+    const s = media.getSession(pipTarget.kind, pipTarget.targetId)
+    if (s && s.videoWidth >= 80 && s.videoHeight >= 60 && pipWin && !pipWin.isDestroyed()) {
+      const nextAspect = clampAspectRatio(s.videoWidth, s.videoHeight)
+      if (Math.abs(nextAspect - pipAspect) > 0.08) {
+        pipAspect = nextAspect
+        pipWin.setAspectRatio(pipAspect)
+        const b = pipWin.getBounds()
+        const nextH = Math.min(PIP_MAX_HEIGHT, Math.max(PIP_MIN_HEIGHT, Math.round(b.width / pipAspect)))
+        pipWin.setBounds({ x: b.x, y: b.y + (b.height - nextH), width: b.width, height: nextH })
+        layoutPip()
+      }
+    }
+  }
+  const state = buildFloatingVideoState()
+  if (pipOverlay && !pipOverlay.webContents.isDestroyed()) {
+    sendOverlay(pipOverlay, { type: 'pip-state', state })
+  }
+  if (pipPlaceholderAttached && pipPlaceholderView && !pipPlaceholderView.webContents.isDestroyed()) {
+    sendOverlay(pipPlaceholderView, { type: 'pip-state', state })
+  }
+}
+
+async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promise<boolean> {
+  const view = viewOfTarget(target)
+  if (!view || view.webContents.isDestroyed()) return false
+  if (samePipTarget(pipTarget, target)) {
+    if (trigger === 'manual') pipTrigger = 'manual'
+    syncPipUi()
+    if (pipWin && !pipWin.isDestroyed() && !pipWin.isVisible()) pipWin.showInactive()
+    return true
+  }
+
+  const seq = ++pipSeq
+  const session = media.getSession(target.kind, target.targetId)
+  const entered = await enterPipInWebContents(view.webContents, {
+    preferredFrameId: session?.frameTreeNodeId ?? null,
+    requirePlaying: trigger !== 'manual'
+  })
+  if (seq !== pipSeq || view.webContents.isDestroyed() || !entered.ok) return false
+
+  // Re-verify auto-trigger conditions in case focus/tab changed while probing.
+  if (trigger === 'tab-switch' && samePipTarget(target, activeTabTarget())) {
+    void exitPipInWebContents(view.webContents, entered.frameTreeNodeId)
+    return false
+  }
+  if (trigger === 'blur' && win && !win.isDestroyed() && win.isFocused()) {
+    void exitPipInWebContents(view.webContents, entered.frameTreeNodeId)
+    return false
+  }
+
+  if (pipTarget) {
+    closeFloatingVideo({ pause: false, dismiss: false, keepWindow: true })
+  }
+
+  pipTarget = target
+  pipTrigger = trigger
+  pipFrameId = entered.frameTreeNodeId
+  pipAspect = entered.aspectRatio
+  pipDismissals.clear(target)
+
+  const w = ensurePipWindow()
+  const wa = screen.getDisplayMatching(win.getBounds()).workArea
+  const bounds = computePipBounds({ aspectRatio: pipAspect, workArea: wa, remembered: pipRemembered })
+
+  // If this tab is currently shown inside Cooper's main window, swap in the sleek placeholder card.
+  if (win && !win.isDestroyed()) {
+    const idx = win.contentView.children.indexOf(view)
+    if (idx >= 0) {
+      const placeholder = ensurePipPlaceholder()
+      win.contentView.addChildView(placeholder, idx)
+      win.contentView.removeChildView(view)
+      pipPlaceholderAttached = true
+      placeholder.setBounds(pageRect())
+    }
+  }
+
+  view.setBorderRadius(12)
+  if (!w.contentView.children.includes(view)) {
+    w.contentView.addChildView(view, 0)
+  }
+  w.setAspectRatio(pipAspect)
+  w.setBounds(bounds)
+  layoutPip()
+  syncPipUi()
+  w.showInactive()
+  changed()
+  return true
+}
+
+function closeFloatingVideo(
+  opts: { pause?: boolean; dismiss?: boolean; returnToTab?: boolean; keepWindow?: boolean; skipReattach?: boolean } = {}
+): void {
+  pipSeq++
+  if (!pipTarget) {
+    removePipPlaceholder()
+    if (!opts.keepWindow && pipWin && !pipWin.isDestroyed() && pipWin.isVisible()) pipWin.hide()
+    return
+  }
+
+  const target = pipTarget
+  const frameId = pipFrameId
+  const view = viewOfTarget(target)
+
+  if (opts.dismiss) {
+    pipDismissals.mark(target, pipTrackSignature(target))
+  }
+
+  pipTarget = null
+  pipTrigger = null
+  pipFrameId = null
+
+  if (opts.pause && view && !view.webContents.isDestroyed()) {
+    void media.control(target.kind, target.targetId, view.webContents, 'pause')
+  }
+
+  if (pipWin && !pipWin.isDestroyed() && view && pipWin.contentView.children.includes(view)) {
+    pipWin.contentView.removeChildView(view)
+  }
+  if (view && !view.webContents.isDestroyed()) {
+    view.setBorderRadius(pageRadius())
+    void exitPipInWebContents(view.webContents, frameId)
+  }
+
+  const placeholderIdx = removePipPlaceholder()
+
+  if (!opts.keepWindow && pipWin && !pipWin.isDestroyed() && pipWin.isVisible()) {
+    pipWin.hide()
+  }
+
+  if (opts.returnToTab) {
+    if (samePipTarget(target, activeTabTarget()) && view && !view.webContents.isDestroyed() && win && !win.isDestroyed()) {
+      if (!win.contentView.children.includes(view)) {
+        if (placeholderIdx >= 0) win.contentView.addChildView(view, placeholderIdx)
+        else win.contentView.addChildView(view)
+      }
+      layout()
+    } else if (target.kind === 'pin') {
+      showPin(target.targetId)
+    } else {
+      actions.openResult(target.targetId, false)
+    }
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    }
+  } else if (!opts.skipReattach && samePipTarget(target, activeTabTarget()) && view && !view.webContents.isDestroyed() && win && !win.isDestroyed()) {
+    if (!win.contentView.children.includes(view)) {
+      if (placeholderIdx >= 0) win.contentView.addChildView(view, placeholderIdx)
+      else win.contentView.addChildView(view)
+    }
+    layout()
+  }
+
+  syncPipUi()
+  changed()
+}
+
+function isTargetAutoFloatable(target: PipTarget): boolean {
+  const s = media.getSession(target.kind, target.targetId)
+  if (!s) return false
+  const tabMuted = target.kind === 'pin' ? pinMuted.has(target.targetId) : muted.has(target.targetId)
+  const tabAudible = target.kind === 'pin' ? pinAudible.has(target.targetId) : audible.has(target.targetId)
+  return shouldAutoFloatVideo(
+    {
+      hasVideo: s.hasVideo,
+      playing: s.playing,
+      unmutedVideoPlaying: s.unmutedVideoPlaying,
+      isShortVideo: s.isShortVideo,
+      videoWidth: s.videoWidth,
+      videoHeight: s.videoHeight,
+      tabMuted,
+      audible: tabAudible
+    },
+    {
+      enabled: settings.floatingVideo,
+      dismissed: pipDismissals.isDismissed(target, pipTrackSignature(target))
+    }
+  )
+}
+
+function maybeAutoFloatTarget(target: PipTarget | null, trigger: Exclude<PipTrigger, 'manual'>): void {
+  if (!target || !settings.floatingVideo || samePipTarget(target, pipTarget)) return
+  if (trigger === 'tab-switch' && samePipTarget(target, activeTabTarget())) return
+  const view = viewOfTarget(target)
+  if (!view || view.webContents.isDestroyed()) return
+  const tabMuted = target.kind === 'pin' ? pinMuted.has(target.targetId) : muted.has(target.targetId)
+  if (tabMuted) return
+
+  if (isTargetAutoFloatable(target)) {
+    void openFloatingVideo(target, trigger)
+    return
+  }
+
+  // If audio just started and the initial video probe hasn't settled yet, probe once immediately.
+  const tabAudible =
+    target.kind === 'pin'
+      ? pinAudible.has(target.targetId) || view.webContents.isCurrentlyAudible()
+      : audible.has(target.targetId) || view.webContents.isCurrentlyAudible()
+  if (!tabAudible) return
+  void media.probe(target.kind, target.targetId, view.webContents, 'playing').then(() => {
+    if (trigger === 'tab-switch' && samePipTarget(target, activeTabTarget())) return
+    if (trigger === 'blur' && win && !win.isDestroyed() && win.isFocused()) return
+    if (isTargetAutoFloatable(target)) void openFloatingVideo(target, trigger)
+  })
+}
+
+function handleTabTransitionBeforeAttach(nextActive: PipTarget | null): void {
+  const decision = decideOnTabChange({ currentTarget: pipTarget, currentTrigger: pipTrigger, nextActive })
+  if (decision === 'return-inline') {
+    closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true })
+  } else if (decision === 'upgrade-to-tab-switch') {
+    pipTrigger = 'tab-switch'
+  }
+}
+
+async function toggleFloatingVideo(): Promise<void> {
+  const active = activeTabTarget()
+  if (pipTarget) {
+    if (samePipTarget(pipTarget, active)) {
+      closeFloatingVideo({ pause: false, dismiss: false })
+      return
+    }
+    // On another tab while something is floating: if the active tab itself has a video, float it instead.
+    if (active) {
+      const ok = await openFloatingVideo(active, 'manual')
+      if (ok) return
+    }
+    closeFloatingVideo({ pause: false, dismiss: true })
+    return
+  }
+  if (active) {
+    const ok = await openFloatingVideo(active, 'manual')
+    if (ok) return
+  }
+  const best = media.findBestVideoSession()
+  if (best) {
+    const ok = await openFloatingVideo({ kind: best.kind, targetId: best.targetId }, 'manual')
+    if (ok) return
+  }
+  command({ type: 'toast', label: 'No video found to float' }, false)
+}
+
 /** Isolated spaces get their own cookies and storage. */
 function partitionFor(nodeId: string): string | undefined {
   const trail = engine.trails.get(engine.node(nodeId)?.trailId ?? '')
@@ -673,6 +1124,8 @@ function createPage(nodeId: string): WebContentsView {
     if (isMainFrame && !isSameDocument) meta.pendingGesture = Date.now() - meta.lastGesture < GESTURE_MS
   })
   wc.on('did-navigate', (_e, url) => {
+    if (isFloatingTarget('node', meta.nodeId)) closeFloatingVideo({ pause: false, dismiss: false })
+    pipDismissals.clear({ kind: 'node', targetId: meta.nodeId })
     media.onNavigated('node', meta.nodeId)
     applyZoom(wc, url)
     onNavigate(meta, url)
@@ -704,6 +1157,13 @@ function createPage(nodeId: string): WebContentsView {
     if (media.isActive('node', meta.nodeId)) {
       setTimeout(() => !wc.isDestroyed() && void media.probe('node', meta.nodeId, wc), 350)
     }
+    if (isFloatingTarget('node', meta.nodeId)) {
+      setTimeout(() => {
+        if (!wc.isDestroyed() && isFloatingTarget('node', meta.nodeId)) {
+          void enterPipInWebContents(wc, { preferredFrameId: pipFrameId, requirePlaying: false })
+        }
+      }, 400)
+    }
     changed()
   })
   wc.on('page-title-updated', (_e, title) => {
@@ -724,6 +1184,7 @@ function createPage(nodeId: string): WebContentsView {
     changed()
   })
   wc.on('media-started-playing', () => {
+    pipDismissals.clear({ kind: 'node', targetId: meta.nodeId })
     media.onMediaStarted('node', meta.nodeId, wc)
   })
   wc.on('media-paused', () => {
@@ -898,6 +1359,10 @@ function rekey(from: string, to: string): void {
   if (audible.delete(from)) audible.add(to)
   if (muted.delete(from)) muted.add(to)
   media.rekeyNode(from, to)
+  pipDismissals.rekeyNode(from, to)
+  if (pipTarget?.kind === 'node' && pipTarget.targetId === from) {
+    pipTarget = { kind: 'node', targetId: to }
+  }
   const p = progress.get(from)
   if (p !== undefined) {
     progress.delete(from)
@@ -911,6 +1376,8 @@ const closing = new WeakSet<WebContents>()
 function destroyView(nodeId: string): void {
   const view = pages.get(nodeId)
   if (!view) return
+  if (isFloatingTarget('node', nodeId)) closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true })
+  pipDismissals.clear({ kind: 'node', targetId: nodeId })
   closing.add(view.webContents)
   pages.delete(nodeId)
   lru = lru.filter((id) => id !== nodeId)
@@ -920,7 +1387,8 @@ function destroyView(nodeId: string): void {
   muted.delete(nodeId)
   media.remove('node', nodeId)
   if (attached === nodeId) {
-    win.contentView.removeChildView(view)
+    if (win.contentView.children.includes(view)) win.contentView.removeChildView(view)
+    removePipPlaceholder()
     attached = null
   }
   view.webContents.close()
@@ -928,17 +1396,20 @@ function destroyView(nodeId: string): void {
 
 function detach(): void {
   abandonDetour(attached)
+  removePipPlaceholder()
   const view = attached ? pages.get(attached) : undefined
-  if (view) win.contentView.removeChildView(view)
+  if (view && win.contentView.children.includes(view)) win.contentView.removeChildView(view)
   attached = null
   const pview = activePinId ? pinViews.get(activePinId) : undefined
-  if (pview) win.contentView.removeChildView(pview)
+  if (pview && win.contentView.children.includes(pview)) win.contentView.removeChildView(pview)
   activePinId = null
 }
 
 function destroyPinView(pinId: string): void {
   const view = pinViews.get(pinId)
   if (!view) return
+  if (isFloatingTarget('pin', pinId)) closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true })
+  pipDismissals.clear({ kind: 'pin', targetId: pinId })
   closing.add(view.webContents)
   pinViews.delete(pinId)
   pinLoading.delete(pinId)
@@ -946,7 +1417,8 @@ function destroyPinView(pinId: string): void {
   pinMuted.delete(pinId)
   media.remove('pin', pinId)
   if (activePinId === pinId) {
-    win.contentView.removeChildView(view)
+    if (win.contentView.children.includes(view)) win.contentView.removeChildView(view)
+    removePipPlaceholder()
     activePinId = null
   }
   if (!view.webContents.isDestroyed()) view.webContents.close()
@@ -1027,6 +1499,8 @@ function ensurePinView(pinId: string): WebContentsView | null {
     changed()
   })
   wc.on('did-navigate', (_e, url) => {
+    if (isFloatingTarget('pin', pinId)) closeFloatingVideo({ pause: false, dismiss: false })
+    pipDismissals.clear({ kind: 'pin', targetId: pinId })
     media.onNavigated('pin', pinId)
     applyZoom(wc, url)
     engine.updatePin(pinId, { url })
@@ -1037,6 +1511,13 @@ function ensurePinView(pinId: string): WebContentsView | null {
     engine.updatePin(pinId, { url })
     if (media.isActive('pin', pinId)) {
       setTimeout(() => !wc.isDestroyed() && void media.probe('pin', pinId, wc), 350)
+    }
+    if (isFloatingTarget('pin', pinId)) {
+      setTimeout(() => {
+        if (!wc.isDestroyed() && isFloatingTarget('pin', pinId)) {
+          void enterPipInWebContents(wc, { preferredFrameId: pipFrameId, requirePlaying: false })
+        }
+      }, 400)
     }
     changed()
   })
@@ -1058,6 +1539,7 @@ function ensurePinView(pinId: string): WebContentsView | null {
   })
   wc.on('media-started-playing', () => {
     pinAudible.add(pinId)
+    pipDismissals.clear({ kind: 'pin', targetId: pinId })
     media.onMediaStarted('pin', pinId, wc)
     changed()
   })
@@ -1101,6 +1583,9 @@ function ensurePinView(pinId: string): WebContentsView | null {
 function showPin(pinId: string): void {
   const pin = engine.pins.get(pinId)
   if (!pin) return
+  const leaving = activeTabTarget()
+  const nextTarget: PipTarget = { kind: 'pin', targetId: pinId }
+  handleTabTransitionBeforeAttach(nextTarget)
   closeLinkPeek(false, true)
   closeDownloads(false)
   if (engine.activeSpaceId !== pin.spaceId) engine.switchSpace(pin.spaceId)
@@ -1118,6 +1603,7 @@ function showPin(pinId: string): void {
   syncLoadBar()
   changed()
   view.webContents.focus()
+  maybeAutoFloatTarget(leaving, 'tab-switch')
 }
 
 /** The node's live page, creating and loading it if it was unloaded. */
@@ -1141,6 +1627,7 @@ function evictWarm(): void {
   let kept = 0
   for (const id of [...lru]) {
     if (id === attached) continue
+    if (isFloatingTarget('node', id)) continue
     if (settings.keepAudibleLoaded && (audible.has(id) || media.isPlaying('node', id))) continue
     kept++
     if (kept > settings.warmPages) destroyView(id)
@@ -1148,6 +1635,9 @@ function evictWarm(): void {
 }
 
 function showNode(nodeId: string): void {
+  const leaving = activeTabTarget()
+  const nextTarget: PipTarget = { kind: 'node', targetId: nodeId }
+  handleTabTransitionBeforeAttach(nextTarget)
   closeLinkPeek(false, true)
   const node = engine.select(nodeId)
   if (!node) return
@@ -1172,6 +1662,7 @@ function showNode(nodeId: string): void {
   evictWarm()
   syncLoadBar()
   changed()
+  maybeAutoFloatTarget(leaving, 'tab-switch')
 }
 
 /**
@@ -1206,12 +1697,18 @@ function restoreScroll(wc: WebContents, y: number): void {
 function showCurrent(): void {
   const node = engine.currentNode
   if (node && node.id === parked) {
+    const leaving = activeTabTarget()
+    handleTabTransitionBeforeAttach(null)
     detach()
     changed()
+    maybeAutoFloatTarget(leaving, 'tab-switch')
   } else if (node) showNode(node.id)
   else {
+    const leaving = activeTabTarget()
+    handleTabTransitionBeforeAttach(null)
     detach()
     changed()
+    maybeAutoFloatTarget(leaving, 'tab-switch')
   }
 }
 
@@ -1248,9 +1745,12 @@ function newTrail(folderId?: string | null, sectionId?: string | null): void {
     const activeSec = engine.sectionOfTrail(trail)
     if (activeSec) engine.collapseOtherSections(space.id, activeSec)
   }
+  const leaving = activeTabTarget()
+  handleTabTransitionBeforeAttach(null)
   detach()
   changed()
   command({ type: 'edit-trail', trailId: trail.id })
+  maybeAutoFloatTarget(leaving, 'tab-switch')
 }
 
 function openInNewTrail(input: string, engineId?: SearchEngineId): void {
@@ -1353,10 +1853,11 @@ function saveSettings(patch: Partial<Settings>): Settings {
   store.saveSettings(settings)
   if (settings.pageCard !== prevPageCard) {
     const r = pageRadius()
-    for (const view of pages.values()) view.setBorderRadius(r)
-    for (const view of pinViews.values()) view.setBorderRadius(r)
+    for (const [id, view] of pages.entries()) if (!isFloatingTarget('node', id)) view.setBorderRadius(r)
+    for (const [id, view] of pinViews.entries()) if (!isFloatingTarget('pin', id)) view.setBorderRadius(r)
     downloadsView?.setBorderRadius(r)
     linkPeekShell?.setBorderRadius(r)
+    pipPlaceholderView?.setBorderRadius(r)
     layout()
   } else if (settings.sidebarWidth !== prevWidth) {
     layout()
@@ -1421,15 +1922,18 @@ function closeSettings(): void {
 // The downloads page stands where the page does, over it, until closed or
 // another page is picked.
 function openDownloads(): void {
+  const leaving = activeTabTarget()
   closeSettings()
   closeLinkPeek(false, true)
   void downloads.refreshMissing()
   const view = ensureDownloadsView()
   if (!downloadsOpen) {
     downloadsOpen = true
+    handleTabTransitionBeforeAttach(null)
     win.contentView.addChildView(view)
     layout()
     changed()
+    maybeAutoFloatTarget(leaving, 'tab-switch')
   }
   view.webContents.focus()
   sendOverlay(view, { type: 'downloads-open' })
@@ -1439,6 +1943,9 @@ function closeDownloads(refocus = true): void {
   if (!downloadsOpen) return
   downloadsOpen = false
   if (downloadsView) win.contentView.removeChildView(downloadsView)
+  if (pipTarget && pipTrigger === 'tab-switch' && samePipTarget(pipTarget, activeTabTarget())) {
+    closeFloatingVideo({ pause: false, dismiss: false })
+  }
   changed()
   if (refocus) focusPage()
 }
@@ -2291,12 +2798,55 @@ const actions = {
       evictWarm()
       return
     }
+    if (action === 'float') {
+      if (isFloatingTarget(target.kind, target.targetId)) {
+        closeFloatingVideo({ pause: false, dismiss: true })
+      } else {
+        await openFloatingVideo(target, 'manual')
+      }
+      return
+    }
     const wc =
       target.kind === 'pin'
         ? pinViews.get(target.targetId)?.webContents
         : pages.get(target.targetId)?.webContents
     if (!wc || wc.isDestroyed()) return
     await media.control(target.kind, target.targetId, wc, action, value)
+  },
+  async toggleFloatingVideo() {
+    await toggleFloatingVideo()
+  },
+  async pipAction(
+    action: 'toggle' | 'prev' | 'next' | 'mute' | 'seek' | 'return' | 'close',
+    value?: number
+  ) {
+    if (!pipTarget) return
+    if (action === 'return') {
+      closeFloatingVideo({ pause: false, dismiss: false, returnToTab: true })
+      return
+    }
+    if (action === 'close') {
+      closeFloatingVideo({ pause: true, dismiss: true })
+      return
+    }
+    const target = pipTarget
+    if (action === 'mute') {
+      if (target.kind === 'pin') actions.toggleMutePin(target.targetId)
+      else actions.toggleMute(target.targetId)
+      syncPipUi()
+      return
+    }
+    const wc = viewOfTarget(target)?.webContents
+    if (!wc || wc.isDestroyed()) return
+    await media.control(target.kind, target.targetId, wc, action, value)
+    if (action === 'prev' || action === 'next') {
+      setTimeout(() => {
+        if (!wc.isDestroyed() && isFloatingTarget(target.kind, target.targetId)) {
+          void enterPipInWebContents(wc, { preferredFrameId: pipFrameId, requirePlaying: false })
+        }
+      }, 450)
+    }
+    syncPipUi()
   },
   submitTrail(trailId: string, input: string, engineId?: SearchEngineId) {
     const url = resolveInput(input, engineId)
@@ -2804,11 +3354,13 @@ const actions = {
   // ── spaces ──
   switchSpace(spaceId: string) {
     if (spaceId === engine.activeSpaceId || !engine.spaces.has(spaceId)) return
+    const leaving = activeTabTarget()
     closeLinkPeek(false, true)
     detach()
     engine.switchSpace(spaceId)
     if (engine.currentTrail) showCurrent()
     else newTrail()
+    maybeAutoFloatTarget(leaving, 'tab-switch')
   },
   /** From Settings (`stay`), the new profile is just added; elsewhere you go to it and name it. */
   createSpace(stay?: boolean) {
@@ -3564,11 +4116,15 @@ ipcMain.on('cooper:media-event', (e, eventType: unknown) => {
   const ev = typeof eventType === 'string' ? eventType : undefined
   const meta = metaOf.get(e.sender)
   if (meta) {
+    if (ev === 'play') pipDismissals.clear({ kind: 'node', targetId: meta.nodeId })
     media.onMediaEvent('node', meta.nodeId, e.sender, ev)
     return
   }
   const pmeta = pinMeta.get(e.sender)
-  if (pmeta) media.onMediaEvent('pin', pmeta.pinId, e.sender, ev)
+  if (pmeta) {
+    if (ev === 'play') pipDismissals.clear({ kind: 'pin', targetId: pmeta.pinId })
+    media.onMediaEvent('pin', pmeta.pinId, e.sender, ev)
+  }
 })
 
 ipcMain.on('cooper:peek-link', (e, url: unknown) => {
@@ -3696,6 +4252,7 @@ function buildMenu(): void {
         label: 'View',
         submenu: [
           { label: 'Toggle Sidebar', accelerator: acc('toggleSidebar'), click: () => actions.toggleSidebar() },
+          { label: 'Floating Video', accelerator: acc('toggleFloatingVideo'), click: () => void toggleFloatingVideo() },
           { label: 'Reload', accelerator: acc('reload'), click: actions.reload },
           { label: 'Downloads', accelerator: acc('downloads'), click: () => openDownloads() },
           { type: 'separator' },
@@ -3884,7 +4441,39 @@ app.whenReady().then(() => {
     setCmdHeld(false)
     setShiftHeld(false)
     setRecordingShortcut(false)
+    if (pipBlurTimer) clearTimeout(pipBlurTimer)
+    pipBlurTimer = setTimeout(() => {
+      pipBlurTimer = null
+      if (!settings?.floatingVideo || !win || win.isDestroyed() || win.isFocused()) return
+      if (pipWin && !pipWin.isDestroyed() && pipWin.isFocused()) return
+      if (BaseWindow.getFocusedWindow()) return
+      if (paletteOpen || settingsOpen || downloadsOpen || linkPeekOpen) return
+      const active = activeTabTarget()
+      maybeAutoFloatTarget(active, 'blur')
+    }, 80)
   })
+  win.on('minimize', () => {
+    if (!settings?.floatingVideo) return
+    const active = activeTabTarget()
+    maybeAutoFloatTarget(active, 'blur')
+  })
+  const onWinReturnFocus = () => {
+    if (pipBlurTimer) {
+      clearTimeout(pipBlurTimer)
+      pipBlurTimer = null
+    }
+    if (
+      shouldAutoReturnOnWindowFocus({
+        currentTarget: pipTarget,
+        currentTrigger: pipTrigger,
+        activeTarget: activeTabTarget()
+      })
+    ) {
+      closeFloatingVideo({ pause: false, dismiss: false })
+    }
+  }
+  win.on('focus', onWinReturnFocus)
+  win.on('restore', onWinReturnFocus)
   win.contentView.addChildView(sidebar)
 
   // Wait for extensions.init() before loading the sidebar on session.defaultSession:
@@ -3904,7 +4493,12 @@ app.whenReady().then(() => {
     if (dir === 'right') actions.back()
     else if (dir === 'left') actions.forward()
   })
-  win.on('closed', () => app.quit())
+  win.on('closed', () => {
+    appQuitting = true
+    if (pipWin && !pipWin.isDestroyed()) pipWin.destroy()
+    pipWin = null
+    app.quit()
+  })
   layout()
   buildMenu()
 
@@ -3979,6 +4573,13 @@ app.on('before-quit', (e) => {
     return
   }
   if (!engine || storeClosed) return
+  appQuitting = true
+  if (pipBlurTimer) clearTimeout(pipBlurTimer)
+  if (pipWin && !pipWin.isDestroyed()) {
+    closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true })
+    pipWin.destroy()
+    pipWin = null
+  }
   media.dispose()
   passwords?.dispose()
   if (saveTimer) clearTimeout(saveTimer)

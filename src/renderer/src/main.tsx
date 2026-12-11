@@ -13,7 +13,9 @@ const loaders: Record<string, () => Promise<ReactNode>> = {
   swipe: () => import('./SwipeBubble').then((m) => <m.SwipeBubble />),
   'link-hint': () => import('./ResizeTip').then((m) => <m.LinkHint />),
   'load-bar': () => import('./ResizeTip').then((m) => <m.LoadBar />),
-  peek: () => import('./LinkPeek').then((m) => <m.LinkPeek />)
+  peek: () => import('./LinkPeek').then((m) => <m.LinkPeek />),
+  pip: () => import('./FloatingVideo').then((m) => <m.FloatingVideoOverlay />),
+  'pip-placeholder': () => import('./FloatingVideo').then((m) => <m.FloatingVideoPlaceholder />)
 }
 if (loaders[view]) document.documentElement.dataset.view = 'overlay'
 

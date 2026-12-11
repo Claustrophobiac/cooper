@@ -30,6 +30,14 @@ export interface RawProbeResult {
   hasMediaSession: boolean
   /** True when the detected media element is just a tiny short SFX (< 3s). */
   isShortClip: boolean
+  /** Intrinsic pixel width of the primary video element (0 if audio-only). */
+  videoWidth?: number
+  /** Intrinsic pixel height of the primary video element (0 if audio-only). */
+  videoHeight?: number
+  /** True when a real non-tiny <video> is actively playing unmuted. */
+  unmutedVideoPlaying?: boolean
+  /** True when the primary video is a tiny looping clip (< 5s, e.g. hero/GIF). */
+  isShortVideo?: boolean
 }
 
 export interface TrackedMedia {
@@ -45,6 +53,10 @@ export interface TrackedMedia {
   artwork: string | null
   playing: boolean
   hasVideo: boolean
+  videoWidth: number
+  videoHeight: number
+  unmutedVideoPlaying: boolean
+  isShortVideo: boolean
   currentTime: number
   duration: number
   playbackRate: number
@@ -240,7 +252,24 @@ const PROBE_MEDIA_JS = `(() => {
   };
 
   let artwork = md ? pickArt(md.artwork) : null;
-  const hasVideo = !!(primary && primary.tagName === 'VIDEO' && primary.videoWidth > 0 && primary.videoHeight > 0);
+  let bestVideo = null;
+  let bestVideoScore = -1;
+  for (const el of mediaEls) {
+    if (el.tagName !== 'VIDEO' || el.videoWidth <= 0 || el.videoHeight <= 0) continue;
+    const sc = scoreEl(el);
+    if (sc > bestVideoScore) {
+      bestVideoScore = sc;
+      bestVideo = el;
+    }
+  }
+  const hasVideo = !!bestVideo;
+  const videoWidth = bestVideo ? bestVideo.videoWidth : 0;
+  const videoHeight = bestVideo ? bestVideo.videoHeight : 0;
+  const vDur = bestVideo ? bestVideo.duration : 0;
+  const vPlaying = !!(bestVideo && !bestVideo.paused && !bestVideo.ended && bestVideo.readyState >= 2);
+  const vUnmuted = !!(bestVideo && !bestVideo.muted && bestVideo.volume > 0);
+  const isShortVideo = !!(bestVideo && Number.isFinite(vDur) && vDur > 0 && vDur < 5 && bestVideo.loop);
+  const unmutedVideoPlaying = !!(vPlaying && vUnmuted && videoWidth >= 160 && videoHeight >= 90 && !isShortVideo);
 
   if (!artwork && primary && primary.tagName === 'VIDEO' && primary.videoWidth > 0 && primary.videoHeight > 0 && primary.readyState >= 2) {
     try {
@@ -304,11 +333,15 @@ const PROBE_MEDIA_JS = `(() => {
     canPrevious: typeof handlers.previoustrack === 'function' || hasVisibleControl(PREV_SELS),
     canNext: typeof handlers.nexttrack === 'function' || hasVisibleControl(NEXT_SELS),
     hasMediaSession: !!(md && md.title),
-    isShortClip
+    isShortClip,
+    videoWidth,
+    videoHeight,
+    unmutedVideoPlaying,
+    isShortVideo
   };
 })()`
 
-function buildControlJs(action: 'toggle' | 'prev' | 'next' | 'seek', value?: number): string {
+function buildControlJs(action: 'toggle' | 'pause' | 'prev' | 'next' | 'seek', value?: number): string {
   const arg = JSON.stringify({ action, value: typeof value === 'number' && Number.isFinite(value) ? value : null })
   return `((cmd) => {
     const PREV_SELS = [
@@ -357,6 +390,24 @@ function buildControlJs(action: 'toggle' | 'prev' | 'next' | 'seek', value?: num
     const primary = playingEls[0] || mediaEls.find((el) => el.readyState >= 1 && (el.currentTime > 0 || el.duration > 0)) || mediaEls[0] || null;
     const handlers = window.__cooperMediaHandlers || Object.create(null);
     const ms = navigator.mediaSession;
+
+    if (cmd.action === 'pause') {
+      const isPlaying = playingEls.length > 0 || (ms && ms.playbackState === 'playing');
+      if (!isPlaying) return true;
+      if (typeof handlers.pause === 'function') {
+        try { handlers.pause({ action: 'pause' }); } catch {}
+      }
+      for (const el of playingEls) {
+        if (!el.paused) {
+          try { el.pause(); } catch {}
+        }
+      }
+      if (playingEls.length === 0 && typeof handlers.pause !== 'function') {
+        const btn = findVisible(PLAY_SELS);
+        if (btn) btn.click();
+      }
+      return true;
+    }
 
     if (cmd.action === 'toggle') {
       const isPlaying = playingEls.length > 0 || (ms && ms.playbackState === 'playing');
@@ -477,6 +528,30 @@ export class MediaTracker {
     return !!s && s.playing
   }
 
+  getSession(kind: MediaSourceKind, targetId: string): TrackedMedia | undefined {
+    const s = this.sessions.get(mediaKey(kind, targetId))
+    if (!s || s.wc.isDestroyed()) return undefined
+    return s
+  }
+
+  /** Returns the most recently played video session (preferring actively playing ones). */
+  findBestVideoSession(): TrackedMedia | null {
+    let best: TrackedMedia | null = null
+    for (const s of this.sessions.values()) {
+      if (s.wc.isDestroyed() || !s.hasVideo) continue
+      if (!best) {
+        best = s
+        continue
+      }
+      if (s.playing !== best.playing) {
+        if (s.playing) best = s
+      } else if (s.lastPlayedAt > best.lastPlayedAt) {
+        best = s
+      }
+    }
+    return best
+  }
+
   onAudioState(kind: MediaSourceKind, targetId: string, wc: WebContents, audible: boolean): void {
     const key = mediaKey(kind, targetId)
     const existing = this.sessions.get(key)
@@ -496,6 +571,10 @@ export class MediaTracker {
           artwork: null,
           playing: true,
           hasVideo: false,
+          videoWidth: 0,
+          videoHeight: 0,
+          unmutedVideoPlaying: false,
+          isShortVideo: false,
           currentTime: 0,
           duration: 0,
           playbackRate: 1,
@@ -593,7 +672,7 @@ export class MediaTracker {
     kind: MediaSourceKind,
     targetId: string,
     wc: WebContents,
-    action: Exclude<MediaControlAction, 'mute' | 'focus' | 'dismiss'>,
+    action: Exclude<MediaControlAction, 'mute' | 'focus' | 'dismiss' | 'float'> | 'pause',
     value?: number
   ): Promise<void> {
     if (wc.isDestroyed()) return
@@ -619,9 +698,16 @@ export class MediaTracker {
     } catch {
       /* page navigating or destroyed */
     }
-    // Optimistically update seek / toggle so controls feel instantaneous, then re-probe.
+    // Optimistically update seek / toggle / pause so controls feel instantaneous, then re-probe.
     if (entry) {
-      if (action === 'toggle') {
+      if (action === 'pause') {
+        if (entry.playing) {
+          entry.playing = false
+          entry.updatedAt = Date.now()
+          this.syncPollTimer()
+          this.onChanged()
+        }
+      } else if (action === 'toggle') {
         entry.playing = !entry.playing
         entry.updatedAt = Date.now()
         if (entry.playing) entry.lastPlayedAt = entry.updatedAt
@@ -637,7 +723,10 @@ export class MediaTracker {
     setTimeout(() => !wc.isDestroyed() && void this.probe(kind, targetId, wc), 500)
   }
 
-  list(resolve: (kind: MediaSourceKind, targetId: string) => MediaTabContext | null): MediaSessionInfo[] {
+  list(
+    resolve: (kind: MediaSourceKind, targetId: string) => MediaTabContext | null,
+    isFloating?: (kind: MediaSourceKind, targetId: string) => boolean
+  ): MediaSessionInfo[] {
     const out: MediaSessionInfo[] = []
     for (const entry of this.sessions.values()) {
       if (entry.dismissed) continue
@@ -659,6 +748,7 @@ export class MediaTracker {
         targetId: entry.targetId,
         spaceId: tab.spaceId,
         isActiveTab: tab.isActiveTab,
+        floating: isFloating ? isFloating(entry.kind, entry.targetId) : false,
         title,
         subtitle,
         artwork,
@@ -805,6 +895,10 @@ export class MediaTracker {
         artwork: result.artwork,
         playing,
         hasVideo: result.hasVideo,
+        videoWidth: result.videoWidth ?? 0,
+        videoHeight: result.videoHeight ?? 0,
+        unmutedVideoPlaying: result.unmutedVideoPlaying ?? (result.hasVideo && result.unmutedPlaying),
+        isShortVideo: result.isShortVideo ?? false,
         currentTime: result.currentTime,
         duration: result.duration,
         playbackRate: result.playbackRate,

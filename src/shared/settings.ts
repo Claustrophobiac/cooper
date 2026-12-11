@@ -113,6 +113,8 @@ export interface Settings {
   doubleEscFullscreen: boolean
   /** Shift-clicking a link opens a floating Peek preview over the current page. */
   shiftClickPeek: boolean
+  /** Automatically float a playing video when leaving its tab or switching apps. */
+  floatingVideo: boolean
   /** Where mailto: links open: the system mail app or a webmail compose page. */
   mailtoHandler: MailtoHandlerId
   /** Ask for confirmation before ⌘Q / Quit closes Cooper. */
@@ -253,6 +255,7 @@ export const DEFAULT_SETTINGS: Settings = {
   reuseExistingTrail: false,
   doubleEscFullscreen: false,
   shiftClickPeek: true,
+  floatingVideo: true,
   mailtoHandler: 'system',
   confirmQuit: false,
   startupMode: 'restore',
