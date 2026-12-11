@@ -72,11 +72,45 @@ export function App() {
     // capture fires before React's handlers, so clearing here directly left
     // every onDrop looking at an empty drag and doing nothing.
     const offAfterDrop = () => setTimeout(off, 0)
+
+    // The dragged item dims while it's carried; once dropped here, it settles
+    // into its new place with a brief highlight. Marked a frame late so the
+    // drag image is captured undimmed. Reordering keeps the element (keyed),
+    // so the highlight plays wherever it lands.
+    let source: HTMLElement | null = null
+    let dropped = false
+    const markSource = (e: DragEvent) => {
+      const el = (e.target as Element | null)?.closest<HTMLElement>('.sidebar [draggable="true"]') ?? null
+      source = el
+      dropped = false
+      if (el) requestAnimationFrame(() => source === el && el.setAttribute('data-drag-source', ''))
+    }
+    const noteDrop = () => {
+      dropped = true
+    }
+    const releaseSource = () => {
+      const el = source
+      source = null
+      if (!el) return
+      el.removeAttribute('data-drag-source')
+      if (!dropped) return
+      el.removeAttribute('data-dropped')
+      void el.offsetWidth // restart the settle if it's still playing
+      el.setAttribute('data-dropped', '')
+      el.addEventListener('animationend', () => el.removeAttribute('data-dropped'), { once: true })
+    }
+
+    window.addEventListener('dragstart', markSource, true)
     window.addEventListener('dragstart', onStart, false)
+    window.addEventListener('drop', noteDrop, true)
+    window.addEventListener('dragend', releaseSource, true)
     window.addEventListener('dragend', off, true)
     window.addEventListener('drop', offAfterDrop, true)
     return () => {
+      window.removeEventListener('dragstart', markSource, true)
       window.removeEventListener('dragstart', onStart, false)
+      window.removeEventListener('drop', noteDrop, true)
+      window.removeEventListener('dragend', releaseSource, true)
       window.removeEventListener('dragend', off, true)
       window.removeEventListener('drop', offAfterDrop, true)
     }

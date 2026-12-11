@@ -616,6 +616,78 @@ button {
   display: none;
 }
 
+/* ── Drag motion: subtle, and only ever on opacity / transform ── */
+/* What's being carried steps back. */
+.sidebar [data-drag-source] {
+  opacity: 0.4;
+  transition: opacity 150ms ease-out;
+}
+/* Drop lines grow in from their middle; targets and zones fade in. */
+.node-row[data-drop='before']::before,
+.folder-row[data-drop='before']::before,
+.section-row[data-drop='before']::before,
+.node-row[data-drop='after']::after,
+.folder-row[data-drop='after']::after,
+.section-row[data-drop='after']::after {
+  animation: drop-line-in 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.pin-tile[data-drop='before']::before {
+  animation: drop-line-in-v 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.node-row[data-drop='into'],
+.folder-row[data-drop='into'],
+.section-row[data-drop='into'],
+.folder-empty[data-drop='into'],
+.trails[data-drop]::after {
+  animation: drop-zone-in 140ms ease-out;
+}
+@keyframes drop-line-in {
+  from {
+    opacity: 0;
+    transform: scaleX(0.6);
+  }
+}
+@keyframes drop-line-in-v {
+  from {
+    opacity: 0;
+    transform: scaleY(0.6);
+  }
+}
+@keyframes drop-zone-in {
+  from {
+    outline-color: transparent;
+    border-color: transparent;
+  }
+}
+/* Where it landed: a soft highlight that fades as it settles. */
+.sidebar [data-dropped] {
+  animation: drop-settle 300ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes drop-settle {
+  from {
+    background-color: var(--active);
+    transform: scale(0.98);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Keep the fades, drop the growing and settling movement. */
+  @keyframes drop-line-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes drop-line-in-v {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes drop-settle {
+    from {
+      background-color: var(--active);
+    }
+  }
+}
+
 .trails .trail > div {
   overflow: hidden;
 }
