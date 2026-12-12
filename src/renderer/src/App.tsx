@@ -773,24 +773,6 @@ export function App() {
         <MediaPlayer sessions={s.mediaSessions} pictureInPicture={s.prefs.pictureInPicture} hidden={contentsHidden} />
 
         <footer className="spacebar" data-speaking={toast ? '' : undefined}>
-          <DownloadsButton
-            items={s.downloads}
-            autoOpen={s.prefs.autoOpenDownloads}
-            alwaysShow={s.prefs.alwaysShowDownloadsButton}
-            clickMode={s.prefs.downloadsClickMode}
-          />
-          {s.prefs.showNewSpaceButton && (
-            <IconButton
-              label={(() => {
-                const k = shortcutHint('newSpace', s.prefs.shortcuts)
-                return k ? `New space (${k})` : 'New space'
-              })()}
-              onClick={() => api.createSection()}
-            >
-              <NewSpaceIcon />
-            </IconButton>
-          )}
-          <ExtensionsButton partition={actionPartition} />
           {/* No menu bar on Windows, so Settings needs a way in from the sidebar. */}
           {isWin() && (
             <IconButton
@@ -803,6 +785,24 @@ export function App() {
               <IconSettingsFilled size={16} aria-hidden />
             </IconButton>
           )}
+          <ExtensionsButton partition={actionPartition} />
+          {s.prefs.showNewSpaceButton && (
+            <IconButton
+              label={(() => {
+                const k = shortcutHint('newSpace', s.prefs.shortcuts)
+                return k ? `New space (${k})` : 'New space'
+              })()}
+              onClick={() => api.createSection()}
+            >
+              <NewSpaceIcon />
+            </IconButton>
+          )}
+          <DownloadsButton
+            items={s.downloads}
+            autoOpen={s.prefs.autoOpenDownloads}
+            alwaysShow={s.prefs.alwaysShowDownloadsButton}
+            clickMode={s.prefs.downloadsClickMode}
+          />
           <SpacebarToast
             toast={toast}
             undoHint={shortcutHint('reopenClosed', s.prefs.shortcuts)}
