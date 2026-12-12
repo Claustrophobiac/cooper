@@ -86,6 +86,7 @@ import {
   type AppInfo,
   type ClearDataScope,
   type ExtensionInfo,
+  type ImportRecord,
   type PasswordVaultStatus,
   type PrivacyStats,
   type SavedPasswordSummary,
@@ -215,6 +216,7 @@ export function SettingsView() {
   const [reloadingExtId, setReloadingExtId] = useState<string | null>(null)
   const [extError, setExtError] = useState<string | null>(null)
   const [info, setInfo] = useState<AppInfo | null>(null)
+  const [lastImport, setLastImport] = useState<ImportRecord | null>(null)
   const [page, setPage] = useState<Page>('general')
   const [q, setQ] = useState('')
   const [recordingId, setRecordingId] = useState<ShortcutId | null>(null)
@@ -243,8 +245,10 @@ export function SettingsView() {
           api.listExtensions(),
           api.listSections(),
           api.getAppInfo(),
-          api.ready()
-        ]).then(([v, stats, vault, extList, secList, appInfo, snap]) => {
+          api.ready(),
+          api.lastImport()
+        ]).then(([v, stats, vault, extList, secList, appInfo, snap, recentImport]) => {
+          setLastImport(recentImport)
           setS(v)
           setHosts(v.signInHosts.join('\n'))
           setCustomFilters(v.adBlockCustomFilters)
@@ -539,7 +543,7 @@ export function SettingsView() {
           >
             {show('general') && (
               <SettingsPage id="general" q={q.trim()}>
-                <Group title="Your browser" keywords="default external links mail slack email mailto gmail fastmail outlook proton hey">
+                <Group title="Your browser" keywords="default external links mail slack email mailto gmail fastmail outlook proton hey import chrome arc safari firefox bookmarks history migrate">
                   <Row
                     label="Open links from other apps"
                     info="Make Cooper the browser Mail, Slack and other apps send links to."
@@ -575,6 +579,28 @@ export function SettingsView() {
                         </option>
                       ))}
                     </select>
+                  </Row>
+                  <Row
+                    label="Bring things over"
+                    hint="Bookmarks, pins, and history from another browser."
+                    info="Reads locally from Chrome, Arc, Brave, Edge, Firefox, Zen, or exported HTML, CSV, JSON, and Safari files. Nothing in the other browser changes."
+                  >
+                    <div className="settings-inline">
+                      {lastImport && (
+                        <button
+                          className="settings-btn"
+                          title={`Undo the import from ${lastImport.label}`}
+                          onClick={async () => {
+                            if (await api.undoLastImport()) setLastImport(await api.lastImport())
+                          }}
+                        >
+                          Undo Last Import
+                        </button>
+                      )}
+                      <button className="settings-btn" onClick={() => void api.openWelcome('import')}>
+                        Import…
+                      </button>
+                    </div>
                   </Row>
                 </Group>
                 <Group title="Downloads" keywords="saving folder location file">
@@ -1476,6 +1502,11 @@ export function SettingsView() {
                   )}
                   <Row label="License">
                     <span className="settings-value">MIT</span>
+                  </Row>
+                  <Row label="Welcome guide" hint="Revisit the quick start, browser import, and shortcuts.">
+                    <button className="settings-btn" onClick={() => void api.openWelcome('welcome')}>
+                      Show…
+                    </button>
                   </Row>
                 </Group>
                 <Group title="Data & storage" keywords="sqlite database folder stats">

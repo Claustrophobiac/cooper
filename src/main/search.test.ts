@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { dateBucket } from '../shared/dates'
-import { searchNodes } from './search'
+import { historyUrlFromHitId, searchNodes } from './search'
 import { TrailEngine } from './trails'
 
 const DAY = 86_400_000
@@ -50,6 +50,22 @@ describe('searchNodes', () => {
     const hits = searchNodes(e, '', { now: NOW })
     expect(hits).toHaveLength(3)
     expect(hits[0].nodeId).toBe(d.id)
+  })
+
+  it('blends imported browser history without duplicating live trail URLs', () => {
+    const { e, m } = fixture()
+    const history = [
+      { url: 'https://en.wikipedia.org/wiki/Matcha', title: 'Matcha old', visitCount: 20, lastVisitedAt: NOW, source: 'Chrome' },
+      { url: 'https://figma.com/files/recent', title: 'Figma Design System', visitCount: 15, lastVisitedAt: NOW - DAY, source: 'Arc' }
+    ]
+    const matchaHits = searchNodes(e, 'matcha', { now: NOW, history })
+    expect(matchaHits).toHaveLength(1)
+    expect(matchaHits[0].nodeId).toBe(m.id)
+
+    const figmaHits = searchNodes(e, 'figma', { now: NOW, history })
+    expect(figmaHits).toHaveLength(1)
+    expect(figmaHits[0].source).toBe('history')
+    expect(historyUrlFromHitId(figmaHits[0].nodeId)).toBe('https://figma.com/files/recent')
   })
 })
 

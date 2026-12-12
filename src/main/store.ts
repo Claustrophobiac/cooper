@@ -1,5 +1,5 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
-import type { DownloadInfo, Folder, Pin, Section, Space, Trail, TrailNode } from '../shared/types'
+import type { DownloadInfo, Folder, ImportedHistoryItem, Pin, Section, Space, Trail, TrailNode } from '../shared/types'
 import { normalizeSettings, type Settings } from '../shared/settings'
 import { parseStoredUnpackedPaths } from './extensions-unpacked'
 import type { Changes, EngineData } from './trails'
@@ -43,6 +43,15 @@ CREATE TABLE IF NOT EXISTS passwords (
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS passwords_host ON passwords(host);
+CREATE TABLE IF NOT EXISTS imported_history (
+  url TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  visit_count INTEGER NOT NULL DEFAULT 1,
+  last_visited_at INTEGER NOT NULL,
+  source TEXT NOT NULL DEFAULT '',
+  batch_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS imported_history_visited ON imported_history(last_visited_at DESC);
 `
 
 export interface StoredPasswordRow {
@@ -82,6 +91,9 @@ export class Store {
     delDownload: StatementSync
     upPassword: StatementSync
     delPassword: StatementSync
+    upImportedHistory: StatementSync
+    delImportedHistoryBatch: StatementSync
+    hasImportedHistory: StatementSync
   }
 
   constructor(path: string) {
@@ -130,7 +142,18 @@ export class Store {
          (id, origin, host, username, password_enc, notes, created_at, updated_at, last_used_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ),
-      delPassword: this.db.prepare('DELETE FROM passwords WHERE id = ?')
+      delPassword: this.db.prepare('DELETE FROM passwords WHERE id = ?'),
+      upImportedHistory: this.db.prepare(
+        `INSERT INTO imported_history (url, title, visit_count, last_visited_at, source, batch_id)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(url) DO UPDATE SET
+           title = CASE WHEN length(excluded.title) > 0 THEN excluded.title ELSE imported_history.title END,
+           visit_count = MAX(imported_history.visit_count, excluded.visit_count),
+           last_visited_at = MAX(imported_history.last_visited_at, excluded.last_visited_at),
+           source = CASE WHEN length(excluded.source) > 0 THEN excluded.source ELSE imported_history.source END`
+      ),
+      delImportedHistoryBatch: this.db.prepare('DELETE FROM imported_history WHERE batch_id = ?'),
+      hasImportedHistory: this.db.prepare('SELECT 1 FROM imported_history WHERE url = ?')
     }
   }
 
@@ -250,6 +273,68 @@ export class Store {
 
   saveUnpackedExtensions(paths: string[]): void {
     this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('unpackedExtensions', ?)").run(JSON.stringify(paths))
+  }
+
+  getMeta(key: string): string | null {
+    const row = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as Row | undefined
+    return (row?.value as string) ?? null
+  }
+
+  setMeta(key: string, value: string): void {
+    this.stmts.setMeta.run(key, value)
+  }
+
+  loadImportedHistory(limit = 5000): ImportedHistoryItem[] {
+    return (
+      this.db
+        .prepare('SELECT url, title, visit_count, last_visited_at, source, batch_id FROM imported_history ORDER BY last_visited_at DESC LIMIT ?')
+        .all(limit) as Row[]
+    ).map((r) => ({
+      url: r.url as string,
+      title: (r.title as string) ?? '',
+      visitCount: (r.visit_count as number) ?? 1,
+      lastVisitedAt: (r.last_visited_at as number) ?? 0,
+      source: (r.source as string) ?? '',
+      batchId: (r.batch_id as string) ?? ''
+    }))
+  }
+
+  /**
+   * Upserts imported history and returns how many URLs were new. A URL already
+   * on file keeps its original batch, so undoing a repeat import never removes
+   * history that an earlier import brought in.
+   */
+  saveImportedHistory(items: readonly ImportedHistoryItem[]): number {
+    if (items.length === 0) return 0
+    let added = 0
+    this.db.exec('BEGIN')
+    try {
+      for (const item of items) {
+        if (!this.stmts.hasImportedHistory.get(item.url)) added++
+        this.stmts.upImportedHistory.run(
+          item.url,
+          item.title,
+          item.visitCount,
+          item.lastVisitedAt,
+          item.source,
+          item.batchId ?? ''
+        )
+      }
+      this.db.exec('COMMIT')
+      return added
+    } catch (err) {
+      this.db.exec('ROLLBACK')
+      throw err
+    }
+  }
+
+  deleteImportedHistoryByBatch(batchId: string): void {
+    if (!batchId) return
+    this.stmts.delImportedHistoryBatch.run(batchId)
+  }
+
+  clearImportedHistory(): void {
+    this.db.exec('DELETE FROM imported_history')
   }
 
   load(): EngineData {

@@ -181,7 +181,11 @@ export function Palette() {
                         <span className="palette-meta">new trail</span>
                       </>
                     ) : (
-                      <HitRow hit={row.hit} otherSpace={row.hit.spaceId !== activeSpace} query={q} />
+                      <HitRow
+                        hit={row.hit}
+                        otherSpace={Boolean(row.hit.spaceName && row.hit.spaceId !== activeSpace)}
+                        query={q}
+                      />
                     )}
                   </div>
                 ))}
@@ -224,7 +228,11 @@ const HitRow = memo(function HitRow({ hit, otherSpace, query }: { hit: SearchHit
         <Highlight text={title} query={query} />
       </span>
       <span className="palette-meta">
-        {trail ? `${site} · in ${trail}` : site}
+        {hit.source === 'history'
+          ? `${site} · ${hit.trailTitle || 'History'}`
+          : trail
+            ? `${site} · in ${trail}`
+            : site}
       </span>
       {otherSpace && (
         <span className="palette-space" style={{ '--space-h': hit.spaceHue } as React.CSSProperties}>

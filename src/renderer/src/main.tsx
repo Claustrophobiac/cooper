@@ -9,6 +9,7 @@ const loaders: Record<string, () => Promise<ReactNode>> = {
   palette: () => import('./Palette').then((m) => <m.Palette />),
   find: () => import('./Find').then((m) => <m.FindBar />),
   settings: () => import('./SettingsView').then((m) => <m.SettingsView />),
+  welcome: () => import('./WelcomeView').then((m) => <m.WelcomeView />),
   downloads: () => import('./DownloadsPage').then((m) => <m.DownloadsPage />),
   tip: () => import('./ResizeTip').then((m) => <m.ResizeTip />),
   swipe: () => import('./SwipeBubble').then((m) => <m.SwipeBubble />),

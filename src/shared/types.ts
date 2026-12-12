@@ -157,6 +157,78 @@ export interface SearchHit {
   spaceHue: number
   lastSeen: number
   score: number
+  /** 'history' when matched from imported browser history rather than a sidebar trail node. */
+  source?: 'trail' | 'history'
+}
+
+export interface ImportedHistoryItem {
+  url: string
+  title: string
+  visitCount: number
+  lastVisitedAt: number
+  source: string
+  batchId?: string
+}
+
+export type WelcomeMode = 'welcome' | 'import'
+
+export interface DetectedBrowserProfile {
+  id: string
+  browserId: string
+  browserName: string
+  profileName: string
+  profilePath: string
+  kind: 'chromium' | 'arc' | 'firefox'
+  capabilities: {
+    bookmarks: boolean
+    pins: boolean
+    history: boolean
+    searchShortcuts: boolean
+    extensions: boolean
+  }
+}
+
+export interface DetectedExtension {
+  id: string
+  name: string
+  version: string
+  storeUrl: string
+  installed: boolean
+  passwordManager?: boolean
+  unsupportedReason?: string
+}
+
+export interface ImportRequest {
+  profileId: string
+  bookmarks: boolean
+  pins: boolean
+  history: boolean
+  searchShortcuts: boolean
+  targetSpaceId?: string | 'new'
+  newSpaceName?: string
+}
+
+/** The most recent browser import that can still be undone. */
+export interface ImportRecord {
+  batchId: string
+  /** e.g. "Dia · Personal" */
+  label: string
+  createdAt: number
+}
+
+export interface ImportResult {
+  browserName: string
+  profileName: string
+  pinsAdded: number
+  foldersAdded: number
+  trailsAdded: number
+  historyAdded: number
+  shortcutsAdded: number
+  searchEngineUpdated: boolean
+  passwordsAdded: number
+  detectedExtensions: DetectedExtension[]
+  batchId: string | null
+  error?: string
 }
 
 /** Below a new trail's address row: query completions, then known pages. */
@@ -414,6 +486,7 @@ export type UiCommand =
   | { type: 'find-open'; text: string }
   | { type: 'find-result'; result: FindResult }
   | { type: 'settings-open'; section?: SettingsSection }
+  | { type: 'welcome-open'; mode: WelcomeMode; hue: number; vivid: number; colorway: Colorway }
   | { type: 'downloads-open' }
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-open'; hue?: number; vivid?: number; colorway?: Colorway }
@@ -554,6 +627,18 @@ export interface CooperApi {
   chooseDownloadsDir(): Promise<Settings>
   openSettings(section?: SettingsSection): Promise<void>
   closeSettings(): Promise<void>
+  // welcome & browser import
+  openWelcome(mode?: WelcomeMode): Promise<void>
+  closeWelcome(markDone?: boolean): Promise<void>
+  detectBrowsers(): Promise<DetectedBrowserProfile[]>
+  importFromBrowser(req: ImportRequest): Promise<ImportResult>
+  importFromFile(targetSpaceId?: string): Promise<ImportResult | null>
+  undoImport(batchId: string): Promise<boolean>
+  /** The latest import that can still be undone, kept across restarts. */
+  lastImport(): Promise<ImportRecord | null>
+  /** Asks first, then undoes the latest import. */
+  undoLastImport(): Promise<boolean>
+  openExtensionStoreUrls(urls: string[]): Promise<void>
   /** Suspends custom app menu accelerators while recording a new keyboard shortcut. */
   setRecordingShortcut(recording: boolean): Promise<void>
   getAppInfo(): Promise<AppInfo>
