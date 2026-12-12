@@ -16,7 +16,7 @@ import {
   type WebContents
 } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import {
@@ -104,7 +104,23 @@ import { historyUrlFromHitId, searchNodes } from './search'
 import { Store } from './store'
 import { SPACE_HUES, TrailEngine, type TopRef } from './trails'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
-import cooperIcon from './assets/cooper.png?asset'
+import stableIcon from './assets/cooper.png?asset'
+import devIcon from './assets/cooper-dev.png?asset'
+
+// Set both paths before the single-instance lock or any Chromium session starts.
+const cooperIcon = app.isPackaged ? stableIcon : devIcon
+if (!app.isPackaged) {
+  app.setName('Cooper Dev')
+  if (!app.commandLine.hasSwitch('user-data-dir')) {
+    const profile = join(app.getPath('appData'), app.name)
+    mkdirSync(profile, { recursive: true })
+    app.setPath('userData', profile)
+    app.setPath('sessionData', profile)
+  }
+}
+if (process.platform === 'win32') {
+  app.setAppUserModelId(app.isPackaged ? 'com.cooper.browser' : 'com.cooper.browser.dev')
+}
 
 const IS_MAC = process.platform === 'darwin'
 const IS_WIN = process.platform === 'win32'

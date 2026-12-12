@@ -1,0 +1,24 @@
+appId: com.cooper.browser
+productName: Cooper
+directories:
+  output: release
+files:
+  - package.json
+  - from: out-release
+    to: out
+mac:
+  target: dmg
+  icon: src/main/assets/cooper.png
+  identity: "-"
+  category: public.app-category.productivity
+  artifactName: Cooper-${version}-${arch}.${ext}
+  extendInfo:
+    CFBundleURLTypes:
+      - CFBundleURLName: Web URLs
+        CFBundleURLSchemes: [http, https]
+win:
+  target: nsis
+  icon: build/icon.ico
+  artifactName: Cooper-Setup-${version}-${arch}.${ext}
+toolsets:
+  nsis: "1.2.1"
