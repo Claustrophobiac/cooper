@@ -2,6 +2,7 @@
 export type CloseMode = 'page' | 'branch'
 
 import type { Colorway, PermissionDecision, SearchEngineId, Settings, SitePermissionKind } from './settings'
+import type { SyncCategories, SyncStatus } from './sync'
 
 /** The colors a space can take (OKLCH hues), in the order new spaces get them. */
 export const SPACE_HUES = [110, 250, 10, 190, 75, 295, 145, 35]
@@ -299,6 +300,7 @@ export interface SavePasswordInput {
 
 export type SettingsSection =
   | 'general'
+  | 'account'
   | 'appearance'
   | 'trails'
   | 'browsing'
@@ -486,6 +488,7 @@ export type UiCommand =
   | { type: 'find-open'; text: string }
   | { type: 'find-result'; result: FindResult }
   | { type: 'settings-open'; section?: SettingsSection }
+  | { type: 'sync-status'; status: SyncStatus }
   | { type: 'welcome-open'; mode: WelcomeMode; hue: number; vivid: number; colorway: Colorway }
   | { type: 'downloads-open' }
   | { type: 'rename-space'; spaceId: string }
@@ -662,6 +665,19 @@ export interface CooperApi {
   generatePassword(length?: number): Promise<string>
   openApplePasswords(): Promise<void>
   openDataFolder(): Promise<void>
+  // account & cloud sync
+  getSyncStatus(): Promise<SyncStatus>
+  syncSetServerUrl(url: string): Promise<SyncStatus>
+  syncRequestMagicLink(email: string): Promise<SyncStatus>
+  syncCompleteAuth(input: string): Promise<SyncStatus>
+  syncCreateVault(): Promise<{ status: SyncStatus; recoveryKey: string }>
+  syncUnlockVault(recoveryKey: string): Promise<SyncStatus>
+  syncResetVault(): Promise<{ status: SyncStatus; recoveryKey: string }>
+  syncRevealRecoveryKey(): Promise<string | null>
+  syncNow(): Promise<SyncStatus>
+  syncSetCategories(patch: Partial<SyncCategories>): Promise<SyncStatus>
+  syncRevokeDevice(deviceId: string): Promise<SyncStatus>
+  syncSignOut(): Promise<SyncStatus>
 
   // sidebar
   // extensions

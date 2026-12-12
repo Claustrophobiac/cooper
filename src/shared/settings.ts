@@ -432,3 +432,34 @@ export function normalizeSettings(raw: unknown): Settings {
   s.shortcuts = normalizeShortcuts(r.shortcuts)
   return s
 }
+
+/** Settings that stay machine-local and are never overwritten by cross-device sync. */
+export const LOCAL_ONLY_SETTINGS_KEYS = new Set<keyof Settings>([
+  'downloadsDir',
+  'askWhereToSave',
+  'sidebarWidth',
+  'proxy',
+  'clearOnQuit'
+])
+
+/** Returns the subset of Settings safe to sync across machines. */
+export function extractSyncedSettings(s: Settings): Partial<Settings> {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(s)) {
+    if (!LOCAL_ONLY_SETTINGS_KEYS.has(k as keyof Settings)) {
+      out[k] = v
+    }
+  }
+  return out as Partial<Settings>
+}
+
+/** Merges synced remote settings onto local settings while preserving local-only keys. */
+export function mergeSyncedSettings(local: Settings, remote: Partial<Settings>): Settings {
+  const merged: Record<string, unknown> = { ...local }
+  for (const [k, v] of Object.entries(remote)) {
+    if (!LOCAL_ONLY_SETTINGS_KEYS.has(k as keyof Settings)) {
+      merged[k] = v
+    }
+  }
+  return normalizeSettings(merged)
+}
