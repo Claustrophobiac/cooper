@@ -21,6 +21,37 @@ npm test           # trail engine unit tests
 npm run typecheck
 ```
 
+## Desktop versions
+
+Use **Cooper** for everyday browsing. Install the DMG for your Mac (arm64 for Apple
+Silicon, x64 for Intel) or run the x64 Windows setup executable. Quit Cooper before
+replacing it with a new version. Updates are manual. Local Mac builds use an ad hoc
+signature without notarization. Windows installers are unsigned.
+
+Use **Cooper Dev** for live changes. Run `npm run dev` or run `npm run launcher`
+once and open the generated `dist/Cooper Dev.app` or `dist/Cooper Dev.lnk`.
+The launcher needs this checkout and Node. Regenerate it if you move the checkout.
+Source runs including `npm start` and `npm run preview` use the Dev profile.
+
+The two apps can run together. Each stores its database, extensions and browsing
+sessions in its own folder named `Cooper` or `Cooper Dev` under
+`~/Library/Application Support` on macOS or `%APPDATA%` on Windows.
+The original Cooper profile stays with the installed app. Dev starts empty.
+
+### Build an installer
+
+After `npm ci`, run `npm run typecheck` and `npm test`. Set the version in
+package.json and the lockfile before a new release. Build on the target OS.
+
+```sh
+npm run dist:mac   # Apple Silicon and Intel DMGs
+npm run dist:win   # Windows x64 NSIS installer
+```
+
+Release builds use `out-release/` separately from the dev server's `out/`.
+Installers land in `release/`. Test a fresh install, relaunch and profile
+persistence on each platform before distributing.
+
 ## How trails behave
 
 | Action | Result |
@@ -72,6 +103,6 @@ The window is an Electron `BaseWindow`. The sidebar is one `WebContentsView`, an
 - [x] ⌘K search across every trail, auto-collapse inactive trails
 - [x] Find in page, downloads, zoom, settings, sidebar resize + peek, scroll restore
 - [x] Ad and tracker blocking (Ghostery), Chrome Web Store extensions in every space (Bitwarden works; 1Password needs native messaging, not supported)
-- Later: split view, auto-update, Windows/Linux builds, sync
+- Later: split view, auto-update, Linux builds, sync
 
 MIT licensed.

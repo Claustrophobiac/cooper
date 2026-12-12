@@ -1,11 +1,5 @@
 #!/usr/bin/env node
-/**
- * Builds double-clickable macOS launcher apps in `dist/`:
- *  - `dist/Cooper.app`      — compiles the latest changes (~0.5s) and opens Cooper.
- *  - `dist/Cooper Dev.app`  — starts the live hot-reloading dev build.
- *
- * Drag either app into your Dock or Applications folder, or open from Finder / Spotlight.
- */
+// Development launchers point at this checkout. Installed releases are self-contained.
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -15,7 +9,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const PROJECT_DIR = resolve(__dirname, '..')
 const DIST_DIR = join(PROJECT_DIR, 'dist')
 
-const APP_ICON = join(PROJECT_DIR, 'src', 'main', 'assets', 'cooper.png')
+const APP_ICON = join(PROJECT_DIR, 'src', 'main', 'assets', 'cooper-dev.png')
 
 function buildIcns(destIcns) {
   const iconset = `${destIcns}.iconset`
@@ -43,7 +37,7 @@ function buildIcns(destIcns) {
   rmSync(iconset, { recursive: true, force: true })
 }
 
-function buildLauncherApp({ name, bundleId, mode }) {
+function buildLauncherApp({ name, bundleId }) {
   const appDir = join(DIST_DIR, `${name}.app`)
   const contents = join(appDir, 'Contents')
   const macos = join(contents, 'MacOS')
@@ -85,16 +79,6 @@ function buildLauncherApp({ name, bundleId, mode }) {
 `
   writeFileSync(join(contents, 'Info.plist'), infoPlist)
 
-  const logFile = mode === 'dev' ? '/tmp/cooper-dev.log' : '/tmp/cooper.log'
-  const runBody =
-    mode === 'dev'
-      ? `exec "$PROJECT_DIR/node_modules/.bin/electron-vite" dev -w >>"$LOG_FILE" 2>&1`
-      : `if ! "$PROJECT_DIR/node_modules/.bin/electron-vite" build >>"$LOG_FILE" 2>&1; then
-  /usr/bin/osascript -e 'display alert "Cooper build failed" message "Check /tmp/cooper.log for details." as critical'
-  exit 1
-fi
-exec "$PROJECT_DIR/node_modules/.bin/electron" "$PROJECT_DIR" >>"$LOG_FILE" 2>&1`
-
   const launchScript = `#!/bin/zsh
 set -u
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.nodenv/shims:$PATH"
@@ -105,7 +89,7 @@ fi
 unset ELECTRON_RUN_AS_NODE
 
 PROJECT_DIR=${JSON.stringify(PROJECT_DIR)}
-LOG_FILE=${JSON.stringify(logFile)}
+LOG_FILE="$HOME/Library/Logs/Cooper Dev.log"
 : > "$LOG_FILE"
 
 if [ ! -d "$PROJECT_DIR" ]; then
@@ -114,7 +98,7 @@ if [ ! -d "$PROJECT_DIR" ]; then
 fi
 
 cd "$PROJECT_DIR" || exit 1
-${runBody}
+exec "$PROJECT_DIR/node_modules/.bin/electron-vite" dev -w >>"$LOG_FILE" 2>&1
 `
   const launchPath = join(macos, 'launch')
   writeFileSync(launchPath, launchScript)
@@ -122,11 +106,25 @@ ${runBody}
   console.log(`Created ${appDir}`)
 }
 
-if (process.platform !== 'darwin') {
-  console.error('`npm run launcher` builds macOS .app bundles only. On Windows, run `npm start` or `npm run dev`.')
+mkdirSync(DIST_DIR, { recursive: true })
+if (process.platform === 'darwin') {
+  buildLauncherApp({ name: 'Cooper Dev', bundleId: 'com.cooper.browser.devlauncher' })
+} else if (process.platform === 'win32') {
+  const shortcut = join(DIST_DIR, 'Cooper Dev.lnk')
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference = 'Stop'
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:COOPER_SHORTCUT)
+    $link.TargetPath = $env:COOPER_NODE
+    $link.WorkingDirectory = $env:COOPER_PROJECT
+    $link.Arguments = 'scripts/run-electron.mjs electron-vite dev -w'
+    $link.IconLocation = (Join-Path $env:COOPER_PROJECT 'build/dev.ico')
+    $link.WindowStyle = 7
+    $link.Save()
+  `], {
+    env: { ...process.env, COOPER_SHORTCUT: shortcut, COOPER_NODE: process.execPath, COOPER_PROJECT: PROJECT_DIR }
+  })
+  console.log(`Created ${shortcut}`)
+} else {
+  console.error('Launchers support macOS and Windows. Run npm run dev on this platform.')
   process.exit(1)
 }
-
-mkdirSync(DIST_DIR, { recursive: true })
-buildLauncherApp({ name: 'Cooper', bundleId: 'com.cooper.browser.launcher', mode: 'build' })
-buildLauncherApp({ name: 'Cooper Dev', bundleId: 'com.cooper.browser.devlauncher', mode: 'dev' })

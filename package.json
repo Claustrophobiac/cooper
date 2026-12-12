@@ -13,7 +13,10 @@
     "preview": "node scripts/run-electron.mjs electron-vite preview",
     "launcher": "node scripts/build-launchers.mjs",
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dist:mac": "npm run build:release && electron-builder --mac --arm64 --x64",
+    "dist:win": "npm run build:release && electron-builder --win --x64",
+    "build:release": "electron-vite build --outDir out-release"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
@@ -21,6 +24,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.2",
