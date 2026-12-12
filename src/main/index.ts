@@ -102,7 +102,9 @@ import {
 } from './importer'
 import { historyUrlFromHitId, searchNodes } from './search'
 import { Store } from './store'
+import { SyncEngine } from './sync'
 import { SPACE_HUES, TrailEngine, type TopRef } from './trails'
+import type { SyncCategories } from '../shared/sync'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
 import stableIcon from './assets/cooper.png?asset'
 import devIcon from './assets/cooper-dev.png?asset'
@@ -234,6 +236,7 @@ let extensions: Extensions
 let adblock: AdBlock
 let privacy: PrivacyManager
 let passwords: PasswordVault
+let sync: SyncEngine | null = null
 let sidebarVisible = true
 /** Hidden sidebar shown floating over the page while the pointer is on it. */
 let peeking = false
@@ -380,9 +383,11 @@ function changed(): void {
 function flush(): void {
   saveTimer = null
   const c = engine.drainChanges()
-  store.save(c, engine.currentTrailId, engine.activeSpaceId)
+  const recordOutbox = sync?.shouldRecordOutbox() ?? false
+  store.save(c, engine.currentTrailId, engine.activeSpaceId, { recordOutbox })
   lastSavedTrailId = engine.currentTrailId
   lastSavedSpaceId = engine.activeSpaceId
+  if (recordOutbox) sync?.notifyLocalDataChanged()
 }
 
 function command(c: UiCommand, focus = true): void {
@@ -1964,7 +1969,7 @@ function zoom(dir: 1 | -1 | 0): void {
 
 // ── settings ──
 
-function saveSettings(patch: Partial<Settings>): Settings {
+function saveSettings(patch: Partial<Settings>, opts?: { fromSync?: boolean }): Settings {
   const prevPip = settings.pictureInPicture
   const prevWidth = settings.sidebarWidth
   const prevTheme = settings.theme
@@ -1975,6 +1980,7 @@ function saveSettings(patch: Partial<Settings>): Settings {
   const prevZoom = settings.zoom
   settings = normalizeSettings({ ...settings, ...patch })
   store.saveSettings(settings)
+  if (!opts?.fromSync) sync?.notifySettingsChanged()
   if (pipTarget && (!settings.pictureInPicture || (!settings.floatingVideo && pipTrigger !== 'manual'))) {
     closeFloatingVideo({ pause: false })
   }
@@ -3264,6 +3270,18 @@ const actions = {
   openDataFolder() {
     void shell.openPath(app.getPath('userData'))
   },
+  getSyncStatus: async () => sync!.getStatus(),
+  syncSetServerUrl: async (url: string) => sync!.setServerUrl(url),
+  syncRequestMagicLink: async (email: string) => sync!.requestMagicLink(email),
+  syncCompleteAuth: async (input: string) => sync!.completeAuth(input),
+  syncCreateVault: async () => sync!.createVault(),
+  syncUnlockVault: async (recoveryKey: string) => sync!.unlockVault(recoveryKey),
+  syncResetVault: async () => sync!.resetVault(),
+  syncRevealRecoveryKey: async () => sync!.revealRecoveryKey(),
+  syncNow: async () => sync!.syncNow(),
+  syncSetCategories: async (patch: Partial<SyncCategories>) => sync!.setCategories(patch),
+  syncRevokeDevice: async (deviceId: string) => sync!.revokeDevice(deviceId),
+  syncSignOut: async () => sync!.signOut(),
   listExtensions: () => extensions.list(),
   async loadUnpackedExtension() {
     const res = await extensions.pickAndLoadUnpacked()
@@ -5121,9 +5139,31 @@ if (!gotSingleInstanceLock) {
 }
 
 const pendingUrls: string[] = extractExternalUrls(process.argv)
+const pendingAuthUrls: string[] = process.argv.filter((a) => /^cooper:\/\/auth/i.test(a.trim()))
+
+function handleCooperAuthUrl(url: string): void {
+  if (!sync) {
+    pendingAuthUrls.push(url)
+    return
+  }
+  void sync.completeAuth(url).then((st) => {
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore()
+      win.focus()
+      openSettings('account')
+    }
+    if (st.email) command({ type: 'toast', label: `Signed in as ${st.email}` }, false)
+  })
+}
+
 app.on('open-url', (e, url) => {
-  // Links from outside (Slack, Mail…) always start a new trail.
+  // Links from outside (Slack, Mail…) always start a new trail, except cooper://auth magic link callbacks.
   e.preventDefault()
+  if (/^cooper:\/\/auth/i.test(url)) {
+    if (app.isReady() && win && sync) handleCooperAuthUrl(url)
+    else pendingAuthUrls.push(url)
+    return
+  }
   if (app.isReady() && win) openExternal(url)
   else pendingUrls.push(url)
 })
@@ -5131,6 +5171,12 @@ app.on('second-instance', (_e, argv) => {
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore()
     win.focus()
+  }
+  for (const arg of argv) {
+    if (/^cooper:\/\/auth/i.test(arg.trim())) {
+      if (app.isReady() && win && sync) handleCooperAuthUrl(arg.trim())
+      else pendingAuthUrls.push(arg.trim())
+    }
   }
   for (const url of extractExternalUrls(argv)) {
     if (app.isReady() && win) openExternal(url)
@@ -5180,6 +5226,11 @@ function openExternal(url: string): void {
 
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return
+  try {
+    app.setAsDefaultProtocolClient('cooper')
+  } catch {
+    // Non-fatal in unpackaged dev launches on some OSes.
+  }
   app.dock?.setIcon(cooperIcon)
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
   importedHistoryCache = store.loadImportedHistory()
@@ -5222,8 +5273,32 @@ app.whenReady().then(() => {
     },
     () => win ?? null,
     () => settings.downloadsDir || app.getPath('downloads'),
-    (label) => command({ type: 'toast', label }, false)
+    (label) => command({ type: 'toast', label }, false),
+    (ev) => sync?.notifyPasswordsChanged(ev)
   )
+  sync = new SyncEngine({
+    store,
+    engine,
+    getSettings: () => settings,
+    applyRemoteSettings: (next) => {
+      saveSettings(next, { fromSync: true })
+    },
+    passwords,
+    onRemoteEngineApplied: (res) => {
+      for (const id of res.removedNodeIds) destroyView(id)
+      for (const id of res.removedPinIds) destroyPinView(id)
+      if (res.activeChanged && !activePinId) {
+        showCurrent()
+      }
+      changed()
+    },
+    onStatusChanged: (status) => {
+      if (settingsOpen && settingsView && !settingsView.webContents.isDestroyed()) {
+        settingsView.webContents.send('command', { type: 'sync-status', status } satisfies UiCommand)
+      }
+    },
+    toast: (label) => command({ type: 'toast', label }, false)
+  })
   privacy.hookSession(session.defaultSession)
   for (const sp of engine.spaces.values()) {
     if (sp.isolated) privacy.hookSession(session.fromPartition(`persist:space-${sp.id}`))
@@ -5358,6 +5433,8 @@ app.whenReady().then(() => {
     }
     for (const n of engine.nodes.values()) if (!n.title) peekTitle(n.id)
     for (const url of pendingUrls.splice(0)) openExternal(url)
+    for (const authUrl of pendingAuthUrls.splice(0)) handleCooperAuthUrl(authUrl)
+    void sync?.start()
     if (!engine.currentTrail) newTrail()
     // Show the calm 3-step Welcome flow once on a brand-new install (never interrupts existing users or E2E).
     if (store.getMeta('onboardingDone') !== '1') {
@@ -5434,6 +5511,7 @@ app.on('before-quit', (e) => {
     pipWin = null
   }
   media.dispose()
+  sync?.dispose()
   passwords?.dispose()
   if (saveTimer) clearTimeout(saveTimer)
   engine.revertAllDetours()

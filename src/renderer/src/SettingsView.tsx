@@ -1,9 +1,16 @@
 import {
+  IconAlertCircle,
   IconArrowRight,
   IconBinaryTreeFilled,
+  IconCheck,
   IconChevronDown,
+  IconChevronLeft,
   IconChevronRight,
+  IconCloudFilled,
   IconCopy,
+  IconDeviceDesktop,
+  IconDeviceLaptop,
+  IconDownload,
   IconEye,
   IconEyeOff,
   IconFolder,
@@ -11,6 +18,8 @@ import {
   IconInfoCircleFilled,
   IconKeyFilled,
   IconKeyboardFilled,
+  IconLockFilled,
+  IconMail,
   IconMinus,
   IconPaletteFilled,
   IconPlus,
@@ -79,6 +88,7 @@ import {
   type ShortcutId,
   type ShortcutOverrides
 } from '../../shared/shortcuts'
+import type { SyncStatus } from '../../shared/sync'
 import {
   SPACE_HUES,
   SPACE_VIVID_MAX,
@@ -111,6 +121,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'general', label: 'General', icon: IconSettingsFilled },
+  { id: 'account', label: 'Account & Sync', icon: IconCloudFilled },
   { id: 'appearance', label: 'Appearance', icon: IconPaletteFilled },
   { id: 'trails', label: 'Trails', icon: IconBinaryTreeFilled },
   { id: 'browsing', label: 'Browsing', icon: IconWorldFilled },
@@ -217,6 +228,7 @@ export function SettingsView() {
   const [extError, setExtError] = useState<string | null>(null)
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [lastImport, setLastImport] = useState<ImportRecord | null>(null)
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
   const [page, setPage] = useState<Page>('general')
   const [q, setQ] = useState('')
   const [recordingId, setRecordingId] = useState<ShortcutId | null>(null)
@@ -233,6 +245,10 @@ export function SettingsView() {
   useEffect(
     () =>
       api.onCommand((c) => {
+        if (c.type === 'sync-status') {
+          setSyncStatus(c.status)
+          return
+        }
         if (c.type !== 'settings-open') return
         setOpen(true)
         setPage(c.section ?? 'general')
@@ -246,9 +262,11 @@ export function SettingsView() {
           api.listSections(),
           api.getAppInfo(),
           api.ready(),
-          api.lastImport()
-        ]).then(([v, stats, vault, extList, secList, appInfo, snap, recentImport]) => {
+          api.lastImport(),
+          api.getSyncStatus()
+        ]).then(([v, stats, vault, extList, secList, appInfo, snap, recentImport, syncSt]) => {
           setLastImport(recentImport)
+          setSyncStatus(syncSt)
           setS(v)
           setHosts(v.signInHosts.join('\n'))
           setCustomFilters(v.adBlockCustomFilters)
@@ -677,6 +695,12 @@ export function SettingsView() {
                     </select>
                   </Row>
                 </Group>
+              </SettingsPage>
+            )}
+
+            {show('account') && (
+              <SettingsPage id="account" q={q.trim()}>
+                <AccountSyncSection status={syncStatus} onChange={setSyncStatus} />
               </SettingsPage>
             )}
 
@@ -3847,5 +3871,942 @@ function Toggle({
     >
       <span />
     </button>
+  )
+}
+
+function formatRelativeSyncTime(ts: number | null): string {
+  if (!ts) return 'Never synced yet'
+  const sec = Math.max(0, Math.round((Date.now() - ts) / 1000))
+  if (sec < 10) return 'Synced just now'
+  if (sec < 60) return `Synced ${sec}s ago`
+  const min = Math.round(sec / 60)
+  if (min < 60) return `Synced ${min}m ago`
+  const hr = Math.round(min / 60)
+  if (hr < 24) return `Synced ${hr}h ago`
+  return `Synced on ${new Date(ts).toLocaleDateString()}`
+}
+
+function platformLabel(p: string): string {
+  if (p === 'darwin') return 'macOS'
+  if (p === 'win32') return 'Windows'
+  if (p === 'linux') return 'Linux'
+  return p
+}
+
+type SyncStep = 'email' | 'sent' | 'intro' | 'key' | 'confirm' | 'unlock' | 'reset' | 'syncing' | 'done'
+
+const SYNC_EASE = [0.23, 1, 0.32, 1] as const
+const KEY_GROUPS = 6
+const RESEND_SECONDS = 30
+
+/** Upper-cased key characters without the COOPER prefix or separators. */
+function recoveryKeyChars(v: string): string {
+  return v
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .replace(/^COOPER/, '')
+    .slice(0, KEY_GROUPS * 4)
+}
+
+/** Matches main's normalization (O → 0, I/L → 1) so a typed-back group compares fairly. */
+function looseKeyChars(v: string): string {
+  return recoveryKeyChars(v).replace(/O/g, '0').replace(/[IL]/g, '1')
+}
+
+function isSyncActive(state: SyncStatus['state']): boolean {
+  return state === 'synced' || state === 'syncing' || state === 'offline' || state === 'error'
+}
+
+/** A short horizontal shake on a wrong answer; skipped under reduced motion. */
+function shake(el: HTMLElement | null) {
+  if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  el.animate(
+    [
+      { transform: 'translateX(0)' },
+      { transform: 'translateX(-5px)' },
+      { transform: 'translateX(4px)' },
+      { transform: 'translateX(-2px)' },
+      { transform: 'translateX(0)' }
+    ],
+    { duration: 280, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
+  )
+}
+
+function AccountSyncSection({
+  status,
+  onChange
+}: {
+  status: SyncStatus | null
+  onChange: (next: SyncStatus) => void
+}) {
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const match = useMatch('Sync', 'Turn on sync', 'account sync email sign in magic link encrypted e2ee recovery key')
+
+  if (!status) {
+    return (
+      <Group title="Sync" keywords="sync account">
+        <Row label="Loading sync status…" muted />
+      </Group>
+    )
+  }
+
+  const active = isSyncActive(status.state)
+
+  return (
+    <>
+      {active ? (
+        <SyncDashboard status={status} onChange={onChange} />
+      ) : (
+        match.show && (
+          <div className="settings-group" data-title="Sync">
+            <div className="settings-row-block sync-hero">
+              {status.state === 'signed-out' ? (
+                <>
+                  <div className="sync-hero-art" aria-hidden>
+                    <IconDeviceLaptop size={34} stroke={1.5} />
+                    <IconCloudFilled size={38} className="sync-hero-cloud" />
+                    <IconDeviceDesktop size={34} stroke={1.5} />
+                  </div>
+                  <h3 className="sync-hero-title">Your Cooper, on every computer</h3>
+                  <p className="sync-hero-copy">
+                    Pick up a trail on your desktop exactly where you left it on your laptop.
+                  </p>
+                  <ul className="sync-benefits">
+                    <li>
+                      <IconBinaryTreeFilled size={15} aria-hidden /> Spaces, trails and pins
+                    </li>
+                    <li>
+                      <IconSettingsFilled size={15} aria-hidden /> Settings and shortcuts
+                    </li>
+                    <li>
+                      <IconLockFilled size={15} aria-hidden /> Passwords, end-to-end encrypted
+                    </li>
+                  </ul>
+                  <button className="settings-btn settings-btn-primary sync-btn-lg" onClick={() => setSheetOpen(true)}>
+                    Turn on sync
+                  </button>
+                  <span className="sync-hero-note">Only you can read what you sync.</span>
+                </>
+              ) : (
+                <>
+                  <h3 className="sync-hero-title">Finish turning on sync</h3>
+                  <p className="sync-hero-copy">
+                    Signed in as <strong>{status.email}</strong>.{' '}
+                    {status.state === 'locked'
+                      ? 'Enter your recovery key to unlock your synced data on this computer.'
+                      : 'Create a recovery key to start syncing.'}
+                  </p>
+                  {status.lastError && <p className="sync-error">{status.lastError}</p>}
+                  <div className="settings-row-actions">
+                    <button
+                      className="settings-btn"
+                      onClick={async () => onChange(await api.syncSignOut())}
+                    >
+                      Sign out
+                    </button>
+                    <button className="settings-btn settings-btn-primary" onClick={() => setSheetOpen(true)}>
+                      Continue
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )
+      )}
+
+      <SyncServerGroup status={status} onChange={onChange} />
+
+      {createPortal(
+        <MotionConfig reducedMotion="user">
+          <AnimatePresence>
+            {sheetOpen && (
+              <SyncSetupSheet status={status} onChange={onChange} onClose={() => setSheetOpen(false)} />
+            )}
+          </AnimatePresence>
+        </MotionConfig>,
+        document.body
+      )}
+    </>
+  )
+}
+
+function stepFor(status: SyncStatus): SyncStep {
+  if (status.state === 'signed-out') return status.magicLinkPendingEmail ? 'sent' : 'email'
+  if (status.state === 'needs-vault') return 'intro'
+  if (status.state === 'locked') return 'unlock'
+  return 'syncing'
+}
+
+/** One decision per screen: email → check inbox → recovery key (create or enter) → done. */
+function SyncSetupSheet({
+  status,
+  onChange,
+  onClose
+}: {
+  status: SyncStatus
+  onChange: (next: SyncStatus) => void
+  onClose: () => void
+}) {
+  const [step, setStep] = useState<SyncStep>(() => stepFor(status))
+  const [email, setEmail] = useState(status.magicLinkPendingEmail ?? status.email ?? '')
+  const [busy, setBusy] = useState(false)
+  // A vault reset on another computer arrives as a locked state with an explanation.
+  const [error, setError] = useState<string | null>(status.state === 'locked' ? status.lastError : null)
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [last4, setLast4] = useState('')
+  const [groups, setGroups] = useState<string[]>(() => Array(KEY_GROUPS).fill(''))
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const [paste, setPaste] = useState('')
+  const [resendIn, setResendIn] = useState(0)
+  /** Set when a fresh vault was made here (first computer or reset), so "done" can say what's next. */
+  const [createdHere, setCreatedHere] = useState(false)
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const shakeRef = useRef<HTMLDivElement>(null)
+  const segRefs = useRef<(HTMLInputElement | null)[]>([])
+
+  const go = (next: SyncStep) => {
+    setError(null)
+    setStep(next)
+  }
+
+  // The magic link opens Cooper by deep link; move on as soon as main reports the sign-in.
+  useEffect(() => {
+    if ((step === 'email' || step === 'sent') && status.state !== 'signed-out') go(stepFor(status))
+    if (step === 'syncing' && status.state === 'synced') go('done')
+  }, [status.state, step])
+
+  useEffect(() => {
+    if (resendIn <= 0) return
+    const t = setTimeout(() => setResendIn((n) => n - 1), 1000)
+    return () => clearTimeout(t)
+  }, [resendIn])
+
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(false), 1600)
+    return () => clearTimeout(t)
+  }, [copied])
+
+  // Focus the first field of each screen, or the sheet itself.
+  useEffect(() => {
+    const el = sheetRef.current?.querySelector<HTMLElement>('[data-autofocus]') ?? sheetRef.current
+    el?.focus({ preventScroll: true })
+  }, [step])
+
+  // While the key is on screen or data is moving, only the close button dismisses.
+  const guarded = step === 'key' || step === 'confirm' || step === 'syncing' || busy
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await fn()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      shake(shakeRef.current)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const sendLink = () =>
+    run(async () => {
+      const next = await api.syncRequestMagicLink(email.trim())
+      onChange(next)
+      if (next.lastError) throw new Error(next.lastError)
+      setResendIn(RESEND_SECONDS)
+      go('sent')
+    })
+
+  const completeSignIn = (value: string) =>
+    run(async () => {
+      const next = await api.syncCompleteAuth(value)
+      onChange(next)
+      if (next.lastError) throw new Error(next.lastError)
+    })
+
+  const createVault = () =>
+    run(async () => {
+      try {
+        const res = await api.syncCreateVault()
+        onChange(res.status)
+        setRecoveryKey(res.recoveryKey)
+        setCreatedHere(true)
+        go('key')
+      } catch (e) {
+        // Another computer made a vault in the meantime: switch to entering its key.
+        const next = await api.getSyncStatus()
+        onChange(next)
+        if (next.state === 'locked') {
+          go('unlock')
+          setError(next.lastError)
+          return
+        }
+        throw e
+      }
+    })
+
+  const unlock = () =>
+    run(async () => {
+      const next = await api.syncUnlockVault(`COOPER-${groups.join('-')}`)
+      onChange(next)
+      if (next.lastError) throw new Error('That key doesn’t match this account. Check each group for typos.')
+      go(next.state === 'synced' ? 'done' : 'syncing')
+    })
+
+  const resetVault = () =>
+    run(async () => {
+      const res = await api.syncResetVault()
+      onChange(res.status)
+      setRecoveryKey(res.recoveryKey)
+      setCreatedHere(true)
+      setGroups(Array(KEY_GROUPS).fill(''))
+      go('key')
+    })
+
+  const checkLast4 = () => {
+    const want = looseKeyChars(recoveryKey ?? '').slice(-4)
+    if (looseKeyChars(last4) === want) go(status.state === 'synced' ? 'done' : 'syncing')
+    else {
+      setError('That’s not it. Check the key you saved, or go back to see it again.')
+      shake(shakeRef.current)
+    }
+  }
+
+  const saveKeyFile = () => {
+    if (!recoveryKey) return
+    const text =
+      `Cooper Recovery Key\n\n${recoveryKey}\n\n` +
+      `Account: ${status.email ?? ''}\nCreated: ${new Date().toLocaleDateString()}\n\n` +
+      `You need this key to unlock your synced data on a new computer.\n` +
+      `Cooper cannot recover it for you. Keep it in a password manager or somewhere safe.\n`
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
+    a.download = 'Cooper Recovery Key.txt'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+
+  const onSegInput = (i: number, raw: string) => {
+    const chars = recoveryKeyChars(raw)
+    setError(null)
+    if (chars.length > 4) {
+      // A pasted key fills every box.
+      const parts = chars.match(/.{1,4}/g) ?? []
+      setGroups(Array.from({ length: KEY_GROUPS }, (_, j) => parts[j] ?? ''))
+      segRefs.current[Math.min(KEY_GROUPS - 1, parts.length - 1)]?.focus()
+      return
+    }
+    setGroups((g) => g.map((v, j) => (j === i ? chars : v)))
+    if (chars.length === 4 && i < KEY_GROUPS - 1) segRefs.current[i + 1]?.focus()
+  }
+
+  const flow: SyncStep[] =
+    step === 'unlock' || step === 'reset' ? ['email', 'sent', 'unlock'] : ['email', 'sent', 'intro', 'key', 'confirm']
+  const at = step === 'reset' ? flow.length - 1 : flow.indexOf(step)
+  const back: SyncStep | null =
+    step === 'sent' ? 'email' : step === 'confirm' ? 'key' : step === 'reset' ? 'unlock' : null
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())
+  const keyGroups = recoveryKey ? recoveryKey.replace(/^COOPER-/, '').split('-') : []
+
+  let body: React.ReactNode = null
+  if (step === 'email')
+    body = (
+      <>
+        <span className="sync-sheet-icon"><IconMail size={22} stroke={1.75} /></span>
+        <h2>What’s your email?</h2>
+        <p>We’ll send a link to sign in. No password to remember.</p>
+        <div ref={shakeRef} className="sync-sheet-stack">
+          <input
+            data-autofocus
+            type="email"
+            className="sync-field"
+            placeholder="you@example.com"
+            autoComplete="email"
+            value={email}
+            aria-invalid={!!error || undefined}
+            onChange={(e) => {
+              setEmail(e.target.value)
+              setError(null)
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && emailOk && !busy && void sendLink()}
+          />
+          {error && <p className="sync-error">{error}</p>}
+        </div>
+        <div className="sync-sheet-foot">
+          <button className="settings-btn settings-btn-primary sync-btn-lg" disabled={!emailOk || busy} onClick={() => void sendLink()}>
+            {busy ? 'Sending…' : 'Send link'}
+          </button>
+        </div>
+      </>
+    )
+  else if (step === 'sent')
+    body = (
+      <>
+        <span className="sync-sheet-icon"><IconMail size={22} stroke={1.75} /></span>
+        <h2>Check your email</h2>
+        <p>
+          Open the link we sent to <strong>{status.magicLinkPendingEmail ?? email}</strong> on this computer. This
+          window moves on by itself.
+        </p>
+        <span className="sync-waiting">
+          <span className="sync-pulse" aria-hidden /> Waiting for you to open the link…
+        </span>
+        {status.devMagicLinkUrl && (
+          <button
+            className="settings-btn"
+            disabled={busy}
+            onClick={() => void completeSignIn(status.devMagicLinkUrl!)}
+          >
+            Complete local dev sign-in
+          </button>
+        )}
+        {error && !pasteOpen && <p className="sync-error">{error}</p>}
+        {pasteOpen ? (
+          <div ref={shakeRef} className="sync-sheet-stack">
+            <div className="sync-input-row">
+              <input
+                data-autofocus
+                className="sync-field sync-mono"
+                placeholder="Paste the link from the email"
+                value={paste}
+                spellCheck={false}
+                aria-invalid={!!error || undefined}
+                onChange={(e) => {
+                  setPaste(e.target.value)
+                  setError(null)
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && paste.trim() && !busy && void completeSignIn(paste)}
+              />
+              <button className="settings-btn settings-btn-primary" disabled={!paste.trim() || busy} onClick={() => void completeSignIn(paste)}>
+                Sign in
+              </button>
+            </div>
+            {error && <p className="sync-error">{error}</p>}
+          </div>
+        ) : (
+          <span className="sync-hint">
+            Opened the email on your phone?{' '}
+            <button className="sync-link" onClick={() => setPasteOpen(true)}>
+              Paste the link instead
+            </button>
+          </span>
+        )}
+        <div className="sync-sheet-foot">
+          <button className="settings-btn sync-btn-quiet" disabled={resendIn > 0 || busy} onClick={() => void sendLink()}>
+            {resendIn > 0 ? `Resend in 0:${String(resendIn).padStart(2, '0')}` : 'Resend link'}
+          </button>
+        </div>
+      </>
+    )
+  else if (step === 'intro')
+    body = (
+      <>
+        <span className="sync-sheet-icon"><IconKeyFilled size={22} /></span>
+        <h2>Create your recovery key</h2>
+        <p>
+          Cooper encrypts everything on this {deviceNoun()} before it syncs. The only way to unlock it somewhere else
+          is a recovery key that <strong>only you</strong> have.
+        </p>
+        <p>If you lose it, Cooper can’t get your data back. That’s the point.</p>
+        <div ref={shakeRef}>{error && <p className="sync-error">{error}</p>}</div>
+        <div className="sync-sheet-foot">
+          <button data-autofocus className="settings-btn settings-btn-primary sync-btn-lg" disabled={busy} onClick={() => void createVault()}>
+            {busy ? 'Creating your key…' : 'Create key'}
+          </button>
+        </div>
+      </>
+    )
+  else if (step === 'key')
+    body = (
+      <>
+        <h2>Save your recovery key</h2>
+        <p>Put it in your password manager, or save the file somewhere you’ll find it.</p>
+        <div className="sync-keybox" aria-label={`Recovery key ${recoveryKey ?? ''}`}>
+          <span className="sync-keybox-label">Cooper recovery key</span>
+          {keyGroups.map((g, i) => (
+            <span key={i}>{g}</span>
+          ))}
+        </div>
+        <div className="sync-key-actions">
+          <button
+            className="settings-btn settings-btn-icon"
+            onClick={() => {
+              void navigator.clipboard.writeText(recoveryKey ?? '')
+              setCopied(true)
+            }}
+          >
+            {copied ? <IconCheck size={13} stroke={2} aria-hidden /> : <IconCopy size={13} stroke={1.75} aria-hidden />}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+          <button className="settings-btn settings-btn-icon" onClick={saveKeyFile}>
+            <IconDownload size={13} stroke={1.75} aria-hidden /> Save as file
+          </button>
+        </div>
+        <div className="sync-sheet-foot">
+          <button data-autofocus className="settings-btn settings-btn-primary sync-btn-lg" onClick={() => go('confirm')}>
+            I’ve saved it
+          </button>
+        </div>
+      </>
+    )
+  else if (step === 'confirm')
+    body = (
+      <>
+        <h2>Check you saved it</h2>
+        <p>
+          Type the <strong>last four characters</strong> of your recovery key.
+        </p>
+        <div ref={shakeRef} className="sync-sheet-stack sync-center">
+          <input
+            data-autofocus
+            className="sync-field sync-mono sync-last4"
+            maxLength={4}
+            spellCheck={false}
+            autoComplete="off"
+            aria-label="Last four characters of your recovery key"
+            aria-invalid={!!error || undefined}
+            value={last4}
+            onChange={(e) => {
+              setLast4(recoveryKeyChars(e.target.value).slice(0, 4))
+              setError(null)
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && last4.length === 4 && checkLast4()}
+          />
+          {error ? (
+            <p className="sync-error">{error}</p>
+          ) : (
+            <span className="sync-hint sync-mono">COOPER-····-····-····-····-····-????</span>
+          )}
+        </div>
+        <div className="sync-sheet-foot">
+          <button className="settings-btn sync-btn-quiet" onClick={() => go('key')}>
+            Show key again
+          </button>
+          <button className="settings-btn settings-btn-primary sync-btn-lg" disabled={last4.length !== 4} onClick={checkLast4}>
+            Finish
+          </button>
+        </div>
+      </>
+    )
+  else if (step === 'unlock')
+    body = (
+      <>
+        <span className="sync-sheet-icon"><IconLockFilled size={22} /></span>
+        <h2>Enter your recovery key</h2>
+        <p>
+          You saved it when you first turned on sync{status.email ? <> for <strong>{status.email}</strong></> : null}.
+          Paste it into the first box.
+        </p>
+        <div ref={shakeRef} className="sync-sheet-stack">
+          <div className="sync-seg">
+            {groups.map((g, i) => (
+              <input
+                key={i}
+                ref={(el) => {
+                  segRefs.current[i] = el
+                }}
+                data-autofocus={i === 0 || undefined}
+                className="sync-field sync-mono"
+                spellCheck={false}
+                autoComplete="off"
+                aria-label={`Recovery key, group ${i + 1} of ${KEY_GROUPS}`}
+                aria-invalid={!!error || undefined}
+                value={g}
+                onChange={(e) => onSegInput(i, e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Backspace' && !g && i > 0) segRefs.current[i - 1]?.focus()
+                  if (e.key === 'Enter' && groups.join('').length === KEY_GROUPS * 4 && !busy) void unlock()
+                }}
+              />
+            ))}
+          </div>
+          {error && <p className="sync-error">{error}</p>}
+        </div>
+        <div className="sync-sheet-foot">
+          <button className="settings-btn sync-btn-quiet" onClick={() => go('reset')}>
+            Lost your key?
+          </button>
+          <button
+            className="settings-btn settings-btn-primary sync-btn-lg"
+            disabled={busy || groups.join('').length !== KEY_GROUPS * 4}
+            onClick={() => void unlock()}
+          >
+            {busy ? 'Unlocking…' : 'Unlock'}
+          </button>
+        </div>
+      </>
+    )
+  else if (step === 'reset')
+    body = (
+      <>
+        <h2>Start over without your key?</h2>
+        <div className="sync-danger">
+          <ul>
+            <li>The encrypted copy in the cloud is erased</li>
+            <li>This {deviceNoun()}’s data becomes the new copy</li>
+            <li>Your other computers need the new key to keep syncing</li>
+          </ul>
+        </div>
+        <p>If another computer is still signed in, you can find your current key there in Settings › Account &amp; Sync.</p>
+        <div ref={shakeRef}>{error && <p className="sync-error">{error}</p>}</div>
+        <div className="sync-sheet-foot">
+          <button data-autofocus className="settings-btn sync-btn-quiet" onClick={() => go('unlock')}>
+            Back
+          </button>
+          <button className="settings-btn sync-btn-danger sync-btn-lg" disabled={busy} onClick={() => void resetVault()}>
+            {busy ? 'Starting over…' : 'Erase and start over'}
+          </button>
+        </div>
+      </>
+    )
+  else if (step === 'syncing')
+    body = (
+      <>
+        <span className="sync-sheet-icon">
+          <IconRefresh size={22} stroke={1.75} className={status.state === 'syncing' ? 'sync-spin' : undefined} />
+        </span>
+        <h2>{status.state === 'offline' ? 'Waiting for a connection' : status.state === 'error' ? 'Sync hit a problem' : 'Syncing…'}</h2>
+        <p>
+          {status.state === 'offline'
+            ? 'You’re set up. Cooper will sync as soon as you’re back online.'
+            : status.state === 'error'
+              ? status.lastError
+              : 'You can close this. Sync keeps going in the background.'}
+        </p>
+        {status.state === 'syncing' && <div className="sync-progress" aria-hidden><i /></div>}
+        <div className="sync-sheet-foot">
+          {status.state === 'error' && (
+            <button className="settings-btn" disabled={busy} onClick={() => void run(async () => onChange(await api.syncNow()))}>
+              Try again
+            </button>
+          )}
+          <button className="settings-btn settings-btn-primary sync-btn-lg" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </>
+    )
+  else if (step === 'done')
+    body = (
+      <>
+        <div className="sync-done">
+          <svg className="sync-done-check" viewBox="0 0 56 56" aria-hidden>
+            <circle cx="28" cy="28" r="28" />
+            <path d="m18 29 7 7 13-14" />
+          </svg>
+          <h2>You’re all set</h2>
+          <p>
+            {createdHere
+              ? 'Sign in on your other computers with the same email. They’ll ask for your recovery key once.'
+              : 'Everything from your other computers is here now.'}
+          </p>
+        </div>
+        <div className="sync-sheet-foot">
+          <button data-autofocus className="settings-btn settings-btn-primary sync-btn-lg" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      </>
+    )
+
+  return (
+    <m.div
+      className="sync-scrim"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1, transition: { duration: 0.18, ease: 'easeOut' } }}
+      exit={{ opacity: 0, transition: { duration: 0.15, ease: 'easeOut' } }}
+      onMouseDown={(e) => e.target === e.currentTarget && !guarded && onClose()}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return
+        // Esc closes this sheet, not Settings.
+        e.stopPropagation()
+        if (!busy) onClose()
+      }}
+    >
+      <m.div
+        ref={sheetRef}
+        className="sync-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Turn on sync"
+        tabIndex={-1}
+        initial={{ opacity: 0, scale: 0.96 }}
+        animate={{ opacity: 1, scale: 1, transition: { duration: 0.22, ease: SYNC_EASE } }}
+        exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.15, ease: 'easeOut' } }}
+      >
+        <div className="sync-sheet-head">
+          {back ? (
+            <button className="sync-icon-btn" aria-label="Back" onClick={() => go(back)}>
+              <IconChevronLeft size={16} stroke={1.75} />
+            </button>
+          ) : (
+            <span className="sync-icon-btn" aria-hidden />
+          )}
+          {at >= 0 && (
+            <div className="sync-dots" aria-hidden>
+              {flow.map((f, i) => (
+                <i key={f} data-on={i <= at || undefined} />
+              ))}
+            </div>
+          )}
+          <button className="sync-icon-btn" aria-label="Close" onClick={onClose}>
+            <IconX size={16} stroke={1.75} />
+          </button>
+        </div>
+        <m.div
+          key={step}
+          className="sync-sheet-body"
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0, transition: { duration: 0.22, ease: SYNC_EASE } }}
+        >
+          {body}
+        </m.div>
+      </m.div>
+    </m.div>
+  )
+}
+
+function SyncDashboard({ status, onChange }: { status: SyncStatus; onChange: (next: SyncStatus) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
+  const [shownKey, setShownKey] = useState<string | null>(null)
+  const [keyMissing, setKeyMissing] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(false), 1600)
+    return () => clearTimeout(t)
+  }, [copied])
+
+  const act = async (fn: () => Promise<SyncStatus>) => {
+    setBusy(true)
+    try {
+      onChange(await fn())
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const syncing = status.state === 'syncing'
+  const headline =
+    status.state === 'offline' ? 'Offline' : status.state === 'error' ? 'Sync needs attention' : 'Sync is on'
+  const detail = syncing
+    ? 'Syncing…'
+    : status.state === 'offline'
+      ? 'Changes will sync when you’re back online'
+      : `${formatRelativeSyncTime(status.lastSyncedAt)}${status.pendingCount > 0 ? ` · ${status.pendingCount} waiting` : ''}`
+  const others = status.devices.filter((d) => !d.current)
+  const computers = Math.max(1, status.devices.length)
+
+  return (
+    <>
+      <Group title="Sync" keywords="account sync email status sign out encrypted">
+        <div className="settings-row-block sync-dash" data-state={status.state}>
+          <span className="sync-status-icon" aria-hidden>
+            {syncing ? (
+              <IconRefresh size={18} stroke={2} className="sync-spin" />
+            ) : status.state === 'error' || status.state === 'offline' ? (
+              <IconAlertCircle size={18} stroke={2} />
+            ) : (
+              <IconCheck size={18} stroke={2.25} />
+            )}
+          </span>
+          <div className="settings-row-text">
+            <span className="sync-dash-title">{headline}</span>
+            <span className="settings-row-hint">
+              {status.email} · {detail}
+            </span>
+            <span className="sync-chips">
+              <span className="settings-badge">
+                <IconShieldFilled size={10} aria-hidden /> End-to-end encrypted
+              </span>
+              <span className="settings-badge">
+                {computers} {computers === 1 ? 'computer' : 'computers'}
+              </span>
+            </span>
+          </div>
+          <div className="settings-row-actions sync-dash-actions">
+            <button className="settings-btn settings-btn-icon" disabled={busy || syncing} onClick={() => void act(api.syncNow)}>
+              <IconRefresh size={13} stroke={1.75} aria-hidden /> Sync now
+            </button>
+            <button className="settings-btn" disabled={busy} onClick={() => setConfirmSignOut(true)}>
+              Sign out…
+            </button>
+          </div>
+        </div>
+        {status.state === 'error' && status.lastError && (
+          <div className="settings-row-block sync-note">
+            <p className="sync-error">{status.lastError}</p>
+          </div>
+        )}
+        {confirmSignOut && (
+          <div className="settings-row-block sync-note">
+            <span className="settings-row-label">Sign out of sync on this {deviceNoun()}?</span>
+            <span className="settings-row-hint">
+              Your trails, pins and passwords stay here. Changes stop syncing until you sign in again.
+            </span>
+            <div className="settings-row-actions">
+              <button className="settings-btn" onClick={() => setConfirmSignOut(false)}>
+                Cancel
+              </button>
+              <button
+                className="settings-btn sync-btn-danger"
+                disabled={busy}
+                onClick={() => void act(api.syncSignOut).then(() => setConfirmSignOut(false))}
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        )}
+      </Group>
+
+      <Group title="What Syncs" keywords="trails spaces pins folders settings passwords sync">
+        <Row label="Spaces, pins & trails" hint="Trail trees, folders, sections and pinned tabs.">
+          <Toggle
+            checked={status.categories.trails}
+            onChange={async (v) => onChange(await api.syncSetCategories({ trails: v }))}
+          />
+        </Row>
+        <Row
+          label="Settings & shortcuts"
+          hint="Appearance, search engine and keybindings."
+          info="Your downloads folder and proxy stay on this computer."
+        >
+          <Toggle
+            checked={status.categories.settings}
+            onChange={async (v) => onChange(await api.syncSetCategories({ settings: v }))}
+          />
+        </Row>
+        <Row label="Passwords" hint="Only readable on computers you’ve unlocked.">
+          <Toggle
+            checked={status.categories.passwords}
+            onChange={async (v) => onChange(await api.syncSetCategories({ passwords: v }))}
+          />
+        </Row>
+      </Group>
+
+      <Group title="Computers" keywords="devices machines revoke remove">
+        <Row label={status.deviceName} badge="This computer" hint={`${platformLabel(api.platform)} · ${detail}`} />
+        {others.map((d) => (
+          <Row
+            key={d.id}
+            label={d.name}
+            hint={`${platformLabel(d.platform)} · Last active ${new Date(d.lastSeenAt).toLocaleString()}`}
+          >
+            {confirmRemove === d.id ? (
+              <div className="settings-row-actions">
+                <button className="settings-btn" onClick={() => setConfirmRemove(null)}>
+                  Cancel
+                </button>
+                <button
+                  className="settings-btn sync-btn-danger"
+                  disabled={busy}
+                  onClick={() => void act(() => api.syncRevokeDevice(d.id)).then(() => setConfirmRemove(null))}
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <button className="settings-btn" disabled={busy} onClick={() => setConfirmRemove(d.id)}>
+                Remove…
+              </button>
+            )}
+          </Row>
+        ))}
+        {confirmRemove && (
+          <div className="settings-row-block sync-note">
+            <span className="settings-row-hint">
+              It stops syncing right away and needs the recovery key to rejoin. Data already on it stays there.
+            </span>
+          </div>
+        )}
+      </Group>
+
+      <Group title="Recovery Key" keywords="recovery key backup e2ee encryption">
+        <Row
+          label="Recovery key"
+          hint={keyMissing ? 'Not stored on this computer.' : 'Unlocks your data on a new computer. Cooper can’t reset it.'}
+          hintError={keyMissing}
+          info={`Your vault key is kept on this ${deviceNoun()} in ${keychainName()}.`}
+        >
+          {shownKey ? (
+            <button className="settings-btn" onClick={() => setShownKey(null)}>
+              Hide
+            </button>
+          ) : (
+            <button
+              className="settings-btn"
+              onClick={async () => {
+                const key = await api.syncRevealRecoveryKey()
+                setKeyMissing(!key)
+                setShownKey(key)
+              }}
+            >
+              Show…
+            </button>
+          )}
+        </Row>
+        {shownKey && (
+          <div className="settings-row-block sync-note sync-note-row">
+            <code className="sync-mono sync-key-inline">{shownKey}</code>
+            <button
+              className="settings-btn settings-btn-icon"
+              onClick={() => {
+                void navigator.clipboard.writeText(shownKey)
+                setCopied(true)
+              }}
+            >
+              {copied ? <IconCheck size={13} stroke={2} aria-hidden /> : <IconCopy size={13} stroke={1.75} aria-hidden />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        )}
+      </Group>
+    </>
+  )
+}
+
+function SyncServerGroup({ status, onChange }: { status: SyncStatus; onChange: (next: SyncStatus) => void }) {
+  const [draft, setDraft] = useState(status.serverUrl)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => setDraft(status.serverUrl), [status.serverUrl])
+  const changed = draft.trim() !== '' && draft.trim() !== status.serverUrl
+  const save = async () => {
+    setError(null)
+    try {
+      onChange(await api.syncSetServerUrl(draft))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Invalid server URL.')
+    }
+  }
+  return (
+    <Group title="Advanced" collapsible keywords="sync server cloudflare worker url self host custom">
+      <Row
+        label="Sync server"
+        hint={error ?? 'Self-hosting? Point Cooper at your own Cloudflare Worker.'}
+        hintError={!!error}
+      >
+        <input
+          type="url"
+          className="shortcut-input sync-mono sync-server-input"
+          value={draft}
+          spellCheck={false}
+          placeholder="https://cooper-sync.example.workers.dev"
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && changed && void save()}
+        />
+        {changed && (
+          <button className="settings-btn" onClick={() => void save()}>
+            Save
+          </button>
+        )}
+      </Row>
+    </Group>
   )
 }

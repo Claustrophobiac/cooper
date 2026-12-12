@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cooper-sync-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-05-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "BETTER_AUTH_URL": "http://127.0.0.1:8787",
+    "APP_PROTOCOL": "cooper",
+    "EMAIL_FROM": "Cooper Sync <sync@cooper.local>",
+    "ALLOW_DEV_MAGIC_LINK": "true"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cooper-sync",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "USER_SYNC",
+        "class_name": "UserSyncDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["UserSyncDO"]
+    }
+  ]
+}
