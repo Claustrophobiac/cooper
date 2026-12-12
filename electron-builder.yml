@@ -20,5 +20,3 @@ win:
   target: nsis
   icon: build/icon.ico
   artifactName: Cooper-Setup-${version}-${arch}.${ext}
-toolsets:
-  nsis: "1.2.1"
