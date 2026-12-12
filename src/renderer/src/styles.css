@@ -21,6 +21,8 @@
   --text: oklch(0.27 calc(0.025 * var(--tint)) var(--h));
   --muted: oklch(0.6 calc(0.045 * var(--tint)) var(--h));
   --faint: oklch(0.76 calc(0.045 * var(--tint)) var(--h));
+  /* Resting chrome icons (sidebar toggle, footer buttons): quieter than --muted. */
+  --icon: oklch(0.72 calc(0.03 * var(--tint)) var(--h));
   --hover: oklch(0.35 calc(0.06 * var(--tint)) var(--h) / 0.06);
   --active: oklch(0.35 calc(0.06 * var(--tint)) var(--h) / 0.11);
   --input-bg: rgb(255 255 255 / 0.55);
@@ -53,6 +55,7 @@
     --text: oklch(0.93 calc(0.03 * var(--tint)) var(--h));
     --muted: oklch(0.68 calc(0.04 * var(--tint)) var(--h));
     --faint: oklch(0.47 calc(0.035 * var(--tint)) var(--h));
+    --icon: oklch(0.53 calc(0.025 * var(--tint)) var(--h));
     --hover: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.05);
     --active: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.1);
     --input-bg: rgb(0 0 0 / 0.25);
@@ -69,11 +72,13 @@
 :root[data-high-contrast] {
   --text: #111;
   --muted: oklch(0.42 calc(0.02 * var(--tint)) var(--h));
+  --icon: var(--muted);
 }
 @media (prefers-color-scheme: dark) {
   :root[data-high-contrast]:not([data-theme='light']) {
     --text: #fff;
     --muted: oklch(0.78 calc(0.02 * var(--tint)) var(--h));
+    --icon: var(--muted);
   }
 }
 :root[data-roomy] .trails .row {
@@ -200,7 +205,7 @@ button {
   display: grid;
   place-items: center;
   border-radius: 999px;
-  color: var(--muted);
+  color: var(--icon);
   transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
 }
 .icon-btn:hover:not(:disabled) {
@@ -1452,6 +1457,10 @@ kbd {
   position: relative;
   flex-shrink: 0;
 }
+/* Downloads sits at the far right of the footer. */
+.spacebar .downloads-anchor {
+  margin-left: auto;
+}
 /* At rest just the icon, evenly padded; while something downloads it names
    it and shows the percentage, and fills like a loading row. */
 .downloads-pill {
@@ -1467,7 +1476,7 @@ kbd {
   gap: 6px;
   padding: 0 6px;
   border-radius: 999px;
-  color: var(--muted);
+  color: var(--icon);
   font-weight: 500;
   transition: background-color 120ms ease-out, color 120ms ease-out;
 }
@@ -1498,7 +1507,7 @@ kbd {
 /* Raised: lighter than the sidebar, lifted by a soft shadow, no border. */
 .downloads-pop {
   position: absolute;
-  left: 0;
+  right: 0;
   bottom: calc(100% + 6px);
   z-index: 20;
   /* Fits inside even the narrowest sidebar. */
@@ -1509,7 +1518,7 @@ kbd {
   box-shadow:
     0 16px 40px -12px rgb(0 0 0 / 0.55),
     0 4px 10px -4px rgb(0 0 0 / 0.25);
-  transform-origin: bottom left;
+  transform-origin: bottom right;
 }
 .downloads-head {
   display: flex;
@@ -1855,6 +1864,15 @@ kbd {
   text-align: left;
   white-space: nowrap;
 }
+.settings-nav-item > svg {
+  flex-shrink: 0;
+  color: var(--icon);
+  transition: color 120ms ease;
+}
+.settings-nav-item:hover > svg,
+.settings-nav-item[aria-current='page'] > svg {
+  color: var(--muted);
+}
 .settings-nav-item:hover {
   background: var(--hover);
   color: var(--text);
@@ -1976,6 +1994,9 @@ kbd {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.settings-crumb > svg:first-child {
+  color: var(--icon);
 }
 .settings-crumb-sep {
   flex-shrink: 0;
@@ -4423,6 +4444,8 @@ kbd {
   gap: 10px;
   padding: 0 9px;
   text-align: left;
+  /* Same weight as the space menu, settings nav and trail rows. */
+  font-weight: 500;
 }
 .trail-menu .space-option span:not(.space-orb) {
   flex: 1;
@@ -4432,7 +4455,12 @@ kbd {
 }
 .trail-menu button > svg {
   flex: none;
-  opacity: 0.8;
+  color: var(--icon);
+}
+/* Close's red hover tints its icon too. */
+.trail-menu-layer:not([data-keyboard]) button[data-icon='close']:enabled:hover > svg,
+.trail-menu-layer[data-keyboard] button[data-icon='close']:focus > svg {
+  color: inherit;
 }
 .trail-menu .space-menu-sep {
   display: grid;
