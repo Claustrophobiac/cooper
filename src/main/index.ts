@@ -15,9 +15,10 @@ import {
   WebContentsView,
   type WebContents
 } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readFile, writeFile } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
 import {
   normalizeSettings,
   SEARCH_ENGINES,
@@ -34,7 +35,12 @@ import type {
   AppInfo,
   ClearDataScope,
   CloseMode,
+  DetectedBrowserProfile,
   FloatingVideoState,
+  ImportedHistoryItem,
+  ImportRecord,
+  ImportRequest,
+  ImportResult,
   ItemRef,
   LinkPeekState,
   MediaControlAction,
@@ -51,7 +57,8 @@ import type {
   Suggestions,
   TrailMenuIcon,
   TrailMenuItem,
-  UiCommand
+  UiCommand,
+  WelcomeMode
 } from '../shared/types'
 import { searchSuggestions } from './suggest'
 import { extractExternalUrls, resolveInput as resolveRaw, resolveMailto } from '../shared/url'
@@ -84,7 +91,16 @@ import { PasswordVault } from './passwords'
 import { PrivacyManager } from './privacy'
 import { formatHistoryHtml, formatHistoryJson } from './privacy-rules'
 import { tween, type Tween } from './tween'
-import { searchNodes } from './search'
+import {
+  detectInstalledBrowsers,
+  extractBrowserProfile,
+  MAX_TOTAL_BOOKMARK_TRAILS,
+  parseCooperHistoryJson,
+  parseNetscapeBookmarksHtml,
+  readSafariBookmarksPlist,
+  type BrowserImportPayload
+} from './importer'
+import { historyUrlFromHitId, searchNodes } from './search'
 import { Store } from './store'
 import { SPACE_HUES, TrailEngine, type TopRef } from './trails'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
@@ -120,6 +136,49 @@ let loadBarView: WebContentsView | null = null
 let loadBarOpen = false
 let loadBarHideTimer: ReturnType<typeof setTimeout> | null = null
 let settingsOpen = false
+let welcomeView: WebContentsView | null = null
+let welcomeOpen = false
+let welcomeMode: WelcomeMode = 'welcome'
+let importedHistoryCache: ImportedHistoryItem[] = []
+let detectedBrowsersCache: DetectedBrowserProfile[] = []
+interface ImportBatchUndo {
+  label: string
+  createdAt: number
+  createdSpaceId: string | null
+  sectionId: string | null
+  pinIds: string[]
+  historyBatchId: string
+  addedShortcutKeywords: string[]
+  prevSearchEngine: SearchEngineId | null
+}
+const importBatches = new Map<string, ImportBatchUndo>()
+/** How many past imports stay undoable; older ones are forgotten. */
+const MAX_IMPORT_BATCHES = 10
+
+/** Undo records live in the database, so an import stays undoable after a restart. */
+function loadImportBatches(): void {
+  importBatches.clear()
+  try {
+    const raw = JSON.parse(store.getMeta('importBatches') ?? '[]') as Array<ImportBatchUndo & { batchId: string }>
+    for (const { batchId, ...batch } of raw) {
+      if (typeof batchId === 'string' && Array.isArray(batch.pinIds)) importBatches.set(batchId, batch)
+    }
+  } catch {
+    // A damaged record only costs the ability to undo old imports.
+  }
+}
+
+function saveImportBatches(): void {
+  const entries = [...importBatches.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt)
+  while (entries.length > MAX_IMPORT_BATCHES) importBatches.delete(entries.shift()![0])
+  store.setMeta('importBatches', JSON.stringify(entries.map(([batchId, batch]) => ({ batchId, ...batch }))))
+}
+
+function latestImportBatch(): [string, ImportBatchUndo] | null {
+  let latest: [string, ImportBatchUndo] | null = null
+  for (const entry of importBatches) if (!latest || entry[1].createdAt > latest[1].createdAt) latest = entry
+  return latest
+}
 let downloadsView: WebContentsView | null = null
 let downloadsOpen = false
 /** Arc-style Shift+Click Peek: dimmed shell + floating rounded live page above it (scoped to pageRect). */
@@ -295,6 +354,7 @@ function changed(): void {
       if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send('state', snap)
       // Settings lists the profiles; keep it in step while it's open.
       if (settingsOpen && settingsView && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('state', snap)
+      if (welcomeOpen && welcomeView && !welcomeView.webContents.isDestroyed()) welcomeView.webContents.send('state', snap)
       if (downloadsOpen && downloadsView && !downloadsView.webContents.isDestroyed()) downloadsView.webContents.send('state', snap)
     })
   }
@@ -434,6 +494,7 @@ function layout(): void {
   if (pendingTrailMenu) trailMenuView?.setBounds({ x: 0, y: 0, width, height })
   if (paletteOpen) palette?.setBounds({ x: 0, y: 0, width, height })
   if (settingsOpen) settingsView?.setBounds({ x: 0, y: 0, width, height })
+  if (welcomeOpen) welcomeView?.setBounds({ x: 0, y: 0, width, height })
   const r = pageRect(bounds)
   if (linkPeekShellAttached) {
     linkPeekShell?.setBounds(r)
@@ -612,6 +673,24 @@ function ensureSettingsView(): WebContentsView {
     settingsView.webContents.on('blur', () => setRecordingShortcut(false))
   }
   return settingsView
+}
+
+function ensureWelcomeView(): WebContentsView {
+  if (!welcomeView || welcomeView.webContents.isDestroyed()) {
+    welcomeView = overlayView('welcome', () => {
+      if (welcomeOpen) {
+        const sp = engine.activeSpace
+        sendOverlay(welcomeView, {
+          type: 'welcome-open',
+          mode: welcomeMode,
+          hue: sp.hue,
+          vivid: sp.vivid,
+          colorway: settings.colorway
+        })
+      }
+    })
+  }
+  return welcomeView
 }
 
 function ensureDownloadsView(): WebContentsView {
@@ -1931,6 +2010,7 @@ function setRecordingShortcut(on: boolean): void {
 }
 
 function openSettings(section?: SettingsSection): void {
+  closeWelcome(false)
   closeLinkPeek(false, true)
   const view = ensureSettingsView()
   if (!settingsOpen) {
@@ -1949,6 +2029,190 @@ function closeSettings(): void {
   settingsOpen = false
   if (settingsView) win.contentView.removeChildView(settingsView)
   focusPage()
+}
+
+function openWelcome(mode: WelcomeMode = 'welcome'): void {
+  closeSettings()
+  closePalette()
+  closeLinkPeek(false, true)
+  welcomeMode = mode
+  const view = ensureWelcomeView()
+  if (!welcomeOpen) {
+    welcomeOpen = true
+    win.contentView.addChildView(view)
+    layout()
+  }
+  view.webContents.focus()
+  const sp = engine.activeSpace
+  sendOverlay(view, {
+    type: 'welcome-open',
+    mode,
+    hue: sp.hue,
+    vivid: sp.vivid,
+    colorway: settings.colorway
+  })
+}
+
+function closeWelcome(markDone = true): void {
+  if (markDone) store.setMeta('onboardingDone', '1')
+  if (!welcomeOpen) return
+  welcomeOpen = false
+  if (welcomeView) win.contentView.removeChildView(welcomeView)
+  focusPage()
+}
+
+function applyImportPayload(
+  payload: BrowserImportPayload,
+  opts: {
+    bookmarks: boolean
+    pins: boolean
+    history: boolean
+    searchShortcuts: boolean
+    targetSpaceId?: string | 'new'
+    newSpaceName?: string
+  }
+): ImportResult {
+  const prevTrailId = engine.currentTrailId
+  const prevSpaceId = engine.activeSpaceId
+  const batchId = randomUUID()
+
+  let createdSpaceId: string | null = null
+  let targetSpaceId =
+    opts.targetSpaceId && opts.targetSpaceId !== 'new' && engine.spaces.has(opts.targetSpaceId)
+      ? opts.targetSpaceId
+      : engine.activeSpace.id
+
+  if (opts.targetSpaceId === 'new') {
+    const label = (opts.newSpaceName || payload.profileName || payload.browserName).trim() || 'Imported'
+    const sp = engine.createSpace(label)
+    targetSpaceId = sp.id
+    createdSpaceId = sp.id
+  }
+
+  const createdPinIds: string[] = []
+  let pinsAdded = 0
+  if (opts.pins && payload.bookmarks.pins.length > 0) {
+    const existingPinUrls = new Set(engine.pinsInSpace(targetSpaceId).map((p) => p.pinnedUrl))
+    for (const item of payload.bookmarks.pins) {
+      if (existingPinUrls.has(item.url)) continue
+      const pin = engine.createPin(targetSpaceId, item.url, { title: item.title })
+      existingPinUrls.add(item.url)
+      createdPinIds.push(pin.id)
+      pinsAdded++
+    }
+  }
+
+  let sectionId: string | null = null
+  let foldersAdded = 0
+  let trailsAdded = 0
+  if (opts.bookmarks && payload.bookmarks.folders.length > 0) {
+    const existingUrls = new Set<string>()
+    for (const tr of engine.trailsInSpace(targetSpaceId)) {
+      for (const n of engine.trailNodes(tr.id)) existingUrls.add(n.url)
+    }
+    const section = engine.createSection(targetSpaceId, `Imported from ${payload.browserName}`, 'icon:bookmark')
+    sectionId = section.id
+    const createdFolderIds: string[] = []
+
+    for (const folder of payload.bookmarks.folders) {
+      if (trailsAdded >= MAX_TOTAL_BOOKMARK_TRAILS) break
+      const uniqueLinks = folder.links.filter((l) => !existingUrls.has(l.url))
+      if (uniqueLinks.length === 0) continue
+      const f = engine.createFolder(targetSpaceId, folder.name, section.id)
+      createdFolderIds.push(f.id)
+      foldersAdded++
+      for (const link of uniqueLinks) {
+        if (trailsAdded >= MAX_TOTAL_BOOKMARK_TRAILS) break
+        const tr = engine.createTrail(targetSpaceId, f.id, { position: 'bottom' })
+        const node = engine.addNode(tr.id, null, link.url, { focus: false })
+        if (link.title) engine.updateNode(node.id, { title: link.title })
+        existingUrls.add(link.url)
+        trailsAdded++
+      }
+      engine.setFolderCollapsed(f.id, true)
+    }
+
+    if (foldersAdded === 0) {
+      engine.closeSection(section.id)
+      sectionId = null
+    } else {
+      for (const fid of createdFolderIds) engine.setFolderCollapsed(fid, true)
+      engine.setSectionCollapsed(section.id, true)
+    }
+  }
+
+  // Keep the user's current trail and space untouched by background bookmark creation.
+  if (prevSpaceId && engine.spaces.has(prevSpaceId) && engine.activeSpaceId !== prevSpaceId) {
+    engine.switchSpace(prevSpaceId)
+  }
+  if (prevTrailId && engine.trails.has(prevTrailId)) {
+    engine.selectTrail(prevTrailId)
+  }
+
+  let historyAdded = 0
+  if (opts.history && payload.history.length > 0) {
+    const tagged = payload.history.map((h) => ({ ...h, batchId }))
+    historyAdded = store.saveImportedHistory(tagged)
+    importedHistoryCache = store.loadImportedHistory()
+  }
+
+  let shortcutsAdded = 0
+  let searchEngineUpdated = false
+  const addedShortcutKeywords: string[] = []
+  let prevSearchEngine: SearchEngineId | null = null
+  if (opts.searchShortcuts) {
+    const existingKws = new Set(settings.siteShortcuts.map((s) => s.keyword.toLowerCase()))
+    const nextShortcuts = [...settings.siteShortcuts]
+    for (const sc of payload.search.shortcuts) {
+      if (existingKws.has(sc.keyword.toLowerCase())) continue
+      existingKws.add(sc.keyword.toLowerCase())
+      nextShortcuts.push(sc)
+      addedShortcutKeywords.push(sc.keyword.toLowerCase())
+      shortcutsAdded++
+    }
+    const patch: Partial<Settings> = {}
+    if (shortcutsAdded > 0) patch.siteShortcuts = nextShortcuts
+    if (payload.search.searchEngine && payload.search.searchEngine !== settings.searchEngine) {
+      prevSearchEngine = settings.searchEngine
+      patch.searchEngine = payload.search.searchEngine
+      searchEngineUpdated = true
+    }
+    if (Object.keys(patch).length > 0) saveSettings(patch)
+  }
+
+  const changedAnything =
+    pinsAdded > 0 || foldersAdded > 0 || trailsAdded > 0 || historyAdded > 0 || shortcutsAdded > 0 || searchEngineUpdated
+  if (changedAnything) {
+    importBatches.set(batchId, {
+      label:
+        payload.profileName && payload.profileName !== 'Default'
+          ? `${payload.browserName} · ${payload.profileName}`
+          : payload.browserName,
+      createdAt: Date.now(),
+      createdSpaceId,
+      sectionId,
+      pinIds: createdPinIds,
+      historyBatchId: batchId,
+      addedShortcutKeywords,
+      prevSearchEngine
+    })
+    saveImportBatches()
+    changed()
+  }
+
+  return {
+    browserName: payload.browserName,
+    profileName: payload.profileName,
+    pinsAdded,
+    foldersAdded,
+    trailsAdded,
+    historyAdded,
+    shortcutsAdded,
+    searchEngineUpdated,
+    passwordsAdded: 0,
+    detectedExtensions: payload.extensions,
+    batchId: changedAnything ? batchId : null
+  }
 }
 
 // The downloads page stands where the page does, over it, until closed or
@@ -2532,12 +2796,12 @@ const actions = {
   openPalette,
   closePalette,
   search(query: string) {
-    return searchNodes(engine, query)
+    return searchNodes(engine, query, { history: importedHistoryCache })
   },
   /** What a new trail's address row offers below it as you type. */
   async suggest(query: string): Promise<Suggestions> {
     const seen = new Set<string>()
-    const pages = searchNodes(engine, query, { limit: 20 })
+    const pages = searchNodes(engine, query, { limit: 20, history: importedHistoryCache })
       .filter((h) => !seen.has(h.url) && seen.add(h.url))
       .slice(0, query.trim() ? 4 : 6)
     const searches = settings.searchSuggestions
@@ -2546,6 +2810,12 @@ const actions = {
     return { searches, pages }
   },
   openResult(nodeId: string, newTrail: boolean) {
+    const histUrl = historyUrlFromHitId(nodeId)
+    if (histUrl) {
+      closePalette()
+      openInNewTrail(histUrl)
+      return
+    }
     const node = engine.node(nodeId)
     if (!node) return
     closePalette()
@@ -2593,6 +2863,212 @@ const actions = {
   },
   openSettings,
   closeSettings,
+  openWelcome,
+  closeWelcome,
+  detectBrowsers(): DetectedBrowserProfile[] {
+    detectedBrowsersCache = detectInstalledBrowsers()
+    return detectedBrowsersCache
+  },
+  importFromBrowser(req: ImportRequest): ImportResult {
+    if (detectedBrowsersCache.length === 0) detectedBrowsersCache = detectInstalledBrowsers()
+    const profile = detectedBrowsersCache.find((p) => p.id === req.profileId)
+    if (!profile) {
+      return {
+        browserName: '',
+        profileName: '',
+        pinsAdded: 0,
+        foldersAdded: 0,
+        trailsAdded: 0,
+        historyAdded: 0,
+        shortcutsAdded: 0,
+        searchEngineUpdated: false,
+        passwordsAdded: 0,
+        detectedExtensions: [],
+        batchId: null,
+        error: 'Could not find that browser profile on disk.'
+      }
+    }
+    const installedIds = new Set(extensions.list().map((e) => e.id))
+    const payload = extractBrowserProfile(profile, {
+      bookmarks: req.bookmarks,
+      pins: req.pins,
+      history: req.history,
+      searchShortcuts: req.searchShortcuts,
+      installedExtensionIds: installedIds
+    })
+    return applyImportPayload(payload, {
+      bookmarks: req.bookmarks,
+      pins: req.pins,
+      history: req.history,
+      searchShortcuts: req.searchShortcuts,
+      targetSpaceId: req.targetSpaceId,
+      newSpaceName: req.newSpaceName
+    })
+  },
+  async importFromFile(targetSpaceId?: string): Promise<ImportResult | null> {
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Import from a Browser Export File',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Browser Exports', extensions: IS_MAC ? ['html', 'htm', 'json', 'csv', 'plist'] : ['html', 'htm', 'json', 'csv'] },
+        { name: 'Bookmarks HTML', extensions: ['html', 'htm'] },
+        { name: 'Passwords CSV', extensions: ['csv'] },
+        { name: 'Cooper JSON Archive', extensions: ['json'] },
+        ...(IS_MAC ? [{ name: 'Safari Bookmarks', extensions: ['plist'] }] : [])
+      ]
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    const filePath = res.filePaths[0]
+    const ext = extname(filePath).toLowerCase()
+    const label = basename(filePath, ext) || 'File'
+
+    if (ext === '.csv') {
+      const pw = await passwords.importCsvFromFile(filePath)
+      return {
+        browserName: label,
+        profileName: 'CSV',
+        pinsAdded: 0,
+        foldersAdded: 0,
+        trailsAdded: 0,
+        historyAdded: 0,
+        shortcutsAdded: 0,
+        searchEngineUpdated: false,
+        passwordsAdded: pw.imported,
+        detectedExtensions: [],
+        batchId: null,
+        error: pw.imported === 0 ? 'No passwords found in that CSV file.' : undefined
+      }
+    }
+
+    if (ext === '.plist') {
+      const bookmarks = readSafariBookmarksPlist(filePath)
+      return applyImportPayload(
+        {
+          browserName: 'Safari',
+          profileName: label,
+          bookmarks,
+          history: [],
+          search: { searchEngine: null, shortcuts: [] },
+          extensions: []
+        },
+        { bookmarks: true, pins: true, history: false, searchShortcuts: false, targetSpaceId }
+      )
+    }
+
+    const rawText = await readFile(filePath, 'utf8')
+    if (ext === '.json') {
+      let parsedJson: unknown = null
+      try {
+        parsedJson = JSON.parse(rawText)
+      } catch {
+        return {
+          browserName: label,
+          profileName: 'JSON',
+          pinsAdded: 0,
+          foldersAdded: 0,
+          trailsAdded: 0,
+          historyAdded: 0,
+          shortcutsAdded: 0,
+          searchEngineUpdated: false,
+          passwordsAdded: 0,
+          detectedExtensions: [],
+          batchId: null,
+          error: 'That file is not valid JSON.'
+        }
+      }
+      const cooperArchive = parseCooperHistoryJson(parsedJson)
+      return applyImportPayload(
+        {
+          browserName: 'Cooper Archive',
+          profileName: label,
+          bookmarks: cooperArchive.bookmarks,
+          history: cooperArchive.history,
+          search: { searchEngine: null, shortcuts: [] },
+          extensions: []
+        },
+        { bookmarks: true, pins: false, history: true, searchShortcuts: false, targetSpaceId }
+      )
+    }
+
+    const bookmarks = parseNetscapeBookmarksHtml(rawText)
+    return applyImportPayload(
+      {
+        browserName: 'Bookmarks File',
+        profileName: label,
+        bookmarks,
+        history: [],
+        search: { searchEngine: null, shortcuts: [] },
+        extensions: []
+      },
+      { bookmarks: true, pins: true, history: false, searchShortcuts: false, targetSpaceId }
+    )
+  },
+  undoImport(batchId: string): boolean {
+    const batch = importBatches.get(batchId)
+    if (!batch) return false
+    importBatches.delete(batchId)
+    saveImportBatches()
+    for (const pid of batch.pinIds) {
+      destroyPinView(pid)
+      engine.removePin(pid)
+    }
+    if (batch.sectionId && engine.sections.has(batch.sectionId)) {
+      const removedNodes = engine.closeSection(batch.sectionId)
+      for (const nid of removedNodes) destroyView(nid)
+    }
+    if (batch.createdSpaceId && engine.spaces.has(batch.createdSpaceId) && engine.spaces.size > 1) {
+      const removedNodes = engine.deleteSpace(batch.createdSpaceId)
+      for (const nid of removedNodes) destroyView(nid)
+    }
+    store.deleteImportedHistoryByBatch(batch.historyBatchId)
+    importedHistoryCache = store.loadImportedHistory()
+
+    const patch: Partial<Settings> = {}
+    if (batch.addedShortcutKeywords.length > 0) {
+      const drop = new Set(batch.addedShortcutKeywords)
+      patch.siteShortcuts = settings.siteShortcuts.filter((s) => !drop.has(s.keyword.toLowerCase()))
+    }
+    if (batch.prevSearchEngine) {
+      patch.searchEngine = batch.prevSearchEngine
+    }
+    if (Object.keys(patch).length > 0) saveSettings(patch)
+    changed()
+    command({ type: 'toast', label: 'Undid browser import' }, false)
+    return true
+  },
+  lastImport(): ImportRecord | null {
+    const latest = latestImportBatch()
+    return latest ? { batchId: latest[0], label: latest[1].label, createdAt: latest[1].createdAt } : null
+  },
+  async undoLastImport(): Promise<boolean> {
+    const latest = latestImportBatch()
+    if (!latest) return false
+    const [batchId, batch] = latest
+    const parts: string[] = []
+    if (batch.pinIds.length > 0) parts.push(`${batch.pinIds.length} ${batch.pinIds.length === 1 ? 'pin' : 'pins'}`)
+    if (batch.sectionId && engine.sections.has(batch.sectionId)) {
+      parts.push(`the “${engine.sections.get(batch.sectionId)!.name}” space, including anything you've added to it since`)
+    }
+    if (batch.createdSpaceId && engine.spaces.has(batch.createdSpaceId)) parts.push('the profile it created')
+    parts.push('its imported history')
+    const last = parts.pop()
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      message: `Undo the import from ${batch.label}?`,
+      detail: `This removes ${parts.length ? `${parts.join(', ')}, and ${last}` : last}. ${batch.label} itself isn't changed.`,
+      buttons: ['Undo Import', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (response !== 0) return false
+    return actions.undoImport(batchId)
+  },
+  openExtensionStoreUrls(urls: string[]): void {
+    const clean = urls.filter((u) => typeof u === 'string' && u.startsWith('https://chromewebstore.google.com/')).slice(0, 10)
+    if (clean.length === 0) return
+    closeWelcome(true)
+    for (const url of clean) openInNewTrail(url)
+  },
   setRecordingShortcut,
   getAppInfo(): AppInfo {
     return {
@@ -2687,14 +3163,19 @@ const actions = {
     const space = engine.activeSpace
     const targetTrails = [...engine.trails.values()].filter((t) => scope === 'all' || t.spaceId === space.id)
     const pageCount = targetTrails.reduce((sum, t) => sum + engine.trailNodes(t.id).length, 0)
-    if (pageCount === 0) {
+    const importedCount = scope === 'all' ? importedHistoryCache.length : 0
+    if (pageCount === 0 && importedCount === 0) {
       command({ type: 'toast', label: 'No saved pages to clear' }, false)
       return
     }
+    const detail =
+      scope === 'all' && importedCount > 0
+        ? `This closes ${targetTrails.length} ${targetTrails.length === 1 ? 'trail' : 'trails'} (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}) and clears ${importedCount.toLocaleString()} imported history entries. Pinned tabs and profiles stay intact.`
+        : `This closes ${targetTrails.length} ${targetTrails.length === 1 ? 'trail' : 'trails'} (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}). Pinned tabs and profiles stay intact.`
     const { response } = await dialog.showMessageBox(win, {
       type: 'warning',
       message: scope === 'all' ? 'Clear history across all profiles?' : `Clear history for “${space.name}”?`,
-      detail: `This closes ${targetTrails.length} ${targetTrails.length === 1 ? 'trail' : 'trails'} (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}). Pinned tabs and profiles stay intact.`,
+      detail,
       buttons: ['Clear History', 'Cancel'],
       defaultId: 1,
       cancelId: 1
@@ -2703,6 +3184,10 @@ const actions = {
     for (const t of targetTrails) {
       for (const n of engine.trailNodes(t.id)) destroyView(n.id)
       engine.closeTrail(t.id)
+    }
+    if (scope === 'all' && importedCount > 0) {
+      store.clearImportedHistory()
+      importedHistoryCache = []
     }
     if (!engine.currentTrail) newTrail()
     else showCurrent()
@@ -4455,6 +4940,7 @@ function buildMenu(): void {
           submenu: [
             { role: 'about' },
             { type: 'separator' },
+            { label: 'Welcome to Cooper…', click: () => openWelcome('welcome') },
             { label: 'Settings…', accelerator: acc('settings'), click: () => openSettings() },
             { type: 'separator' },
             { role: 'services' },
@@ -4520,9 +5006,12 @@ function buildMenu(): void {
             }
           },
           { label: 'Reopen Closed', accelerator: acc('reopenClosed'), click: actions.undoClose },
+          { type: 'separator' },
+          { label: 'Import from Another Browser…', click: () => openWelcome('import') },
           ...(!IS_MAC
             ? [
                 { type: 'separator' as const },
+                { label: 'Welcome to Cooper…', click: () => openWelcome('welcome') },
                 { label: 'Settings…', accelerator: acc('settings'), click: () => openSettings() },
                 { role: 'quit' as const }
               ]
@@ -4677,6 +5166,8 @@ app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return
   app.dock?.setIcon(cooperIcon)
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
+  importedHistoryCache = store.loadImportedHistory()
+  loadImportBatches()
   settings = store.loadSettings()
   nativeTheme.themeSource = settings.theme
   engine = new TrailEngine(store.load())
@@ -4785,7 +5276,7 @@ app.whenReady().then(() => {
       if (!settings?.floatingVideo || !win || win.isDestroyed() || win.isFocused()) return
       if (pipWin && !pipWin.isDestroyed() && pipWin.isFocused()) return
       if (BaseWindow.getFocusedWindow()) return
-      if (paletteOpen || settingsOpen || downloadsOpen || linkPeekOpen) return
+      if (paletteOpen || settingsOpen || welcomeOpen || downloadsOpen || linkPeekOpen) return
       const active = activeTabTarget()
       maybeAutoFloatTarget(active, 'blur')
     }, 80)
@@ -4852,6 +5343,14 @@ app.whenReady().then(() => {
     for (const n of engine.nodes.values()) if (!n.title) peekTitle(n.id)
     for (const url of pendingUrls.splice(0)) openExternal(url)
     if (!engine.currentTrail) newTrail()
+    // Show the calm 3-step Welcome flow once on a brand-new install (never interrupts existing users or E2E).
+    if (store.getMeta('onboardingDone') !== '1') {
+      if (engine.nodes.size > 0 || engine.pins.size > 0) {
+        store.setMeta('onboardingDone', '1')
+      } else if (process.env.COOPER_E2E !== '1') {
+        openWelcome('welcome')
+      }
+    }
     // Refresh completed download existence asynchronously in the background.
     void downloads.refreshMissing()
     // Pre-warm only ⌘K palette after the initial tab starts so it stays instant.

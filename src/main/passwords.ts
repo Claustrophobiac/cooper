@@ -219,7 +219,12 @@ export class PasswordVault {
     }
     const res = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     if (res.canceled || !res.filePaths[0]) return null
-    const raw = await readFile(res.filePaths[0], 'utf8')
+    return this.importCsvFromFile(res.filePaths[0])
+  }
+
+  /** Imports credentials directly from a known CSV file path. */
+  async importCsvFromFile(filePath: string): Promise<{ imported: number; skipped: number }> {
+    const raw = await readFile(filePath, 'utf8')
     const entries = parsePasswordsCsv(raw)
     const encAvail = safeStorage.isEncryptionAvailable()
     const toPersist = new Map<string, StoredPasswordRow>()
