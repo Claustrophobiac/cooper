@@ -163,17 +163,44 @@ export class Store {
     // An older binary can recreate an empty legacy table before failing on its index.
     // The node column identifies which schema actually owns the browsing data.
     if (!this.db.prepare("SELECT 1 FROM pragma_table_info('nodes') WHERE name='trail_id'").get()) return
+    const hasTable = (name: string) =>
+      Boolean(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name))
     this.db.exec('BEGIN IMMEDIATE')
     try {
+      const hasTrails = hasTable('trails')
+      const hasPaths = hasTable('paths')
+      if (hasTrails && hasPaths) {
+        const pathsCols = (this.db.prepare('PRAGMA table_info(paths)').all() as Row[]).map((r) => r.name as string)
+        const trailsColSet = new Set(
+          (this.db.prepare('PRAGMA table_info(trails)').all() as Row[]).map((r) => r.name as string)
+        )
+        const shared = pathsCols.filter((c) => trailsColSet.has(c))
+        if (shared.length > 0) {
+          const cols = shared.join(', ')
+          this.db.exec(`INSERT OR IGNORE INTO trails (${cols}) SELECT ${cols} FROM paths`)
+        }
+        this.db.exec('DROP TABLE paths')
+        this.db.exec('ALTER TABLE trails RENAME TO paths')
+      } else if (hasTrails) {
+        this.db.exec('ALTER TABLE trails RENAME TO paths')
+      }
+
       this.db.exec(`
-        ALTER TABLE trails RENAME TO paths;
         ALTER TABLE nodes RENAME COLUMN trail_id TO path_id;
         DROP INDEX IF EXISTS nodes_trail;
-        CREATE INDEX nodes_path ON nodes(path_id);
-        UPDATE meta SET key = 'currentPathId' WHERE key = 'currentTrailId';
+        CREATE INDEX IF NOT EXISTS nodes_path ON nodes(path_id);
+        INSERT OR IGNORE INTO meta (key, value) SELECT 'currentPathId', value FROM meta WHERE key = 'currentTrailId';
+        DELETE FROM meta WHERE key = 'currentTrailId';
       `)
-      if (this.db.prepare("SELECT 1 FROM pragma_table_info('spaces') WHERE name='current_trail_id'").get()) {
-        this.db.exec('ALTER TABLE spaces RENAME COLUMN current_trail_id TO current_path_id')
+      const spaceCols = new Set(
+        (this.db.prepare('PRAGMA table_info(spaces)').all() as Row[]).map((r) => r.name as string)
+      )
+      if (spaceCols.has('current_trail_id')) {
+        if (!spaceCols.has('current_path_id')) {
+          this.db.exec('ALTER TABLE spaces RENAME COLUMN current_trail_id TO current_path_id')
+        } else {
+          this.db.exec('UPDATE spaces SET current_path_id = COALESCE(current_path_id, current_trail_id)')
+        }
       }
       const raw = this.getMeta('settings')
       if (raw) {

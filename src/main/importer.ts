@@ -31,10 +31,23 @@ export interface ImportedSearchData {
   shortcuts: SiteShortcut[]
 }
 
+export interface ImportedOpenTabGroup {
+  name: string
+  collapsed: boolean
+  links: ImportedLink[]
+}
+
+export interface ImportedOpenTabs {
+  /** Ungrouped open tabs in window and tab-strip order. */
+  tabs: ImportedLink[]
+  /** Open tab groups (recreated as folders containing their tabs). */
+  groups: ImportedOpenTabGroup[]
+}
+
 export interface BrowserImportPayload {
   browserName: string
   profileName: string
-  openTabs: ImportedLink[]
+  openTabs: ImportedOpenTabs
   bookmarks: ImportedBookmarkSet
   history: ImportedHistoryItem[]
   search: ImportedSearchData
@@ -1092,29 +1105,50 @@ function align4(n: number): number {
   return (n + 3) & ~3
 }
 
+const TAB_GROUP_COLOR_NAMES = [
+  'Grey Group',
+  'Blue Group',
+  'Red Group',
+  'Yellow Group',
+  'Green Group',
+  'Pink Group',
+  'Purple Group',
+  'Cyan Group',
+  'Orange Group'
+]
+
 /**
  * Parses a Chromium / Edge SNSS session file (`Sessions/Session_<timestamp>`,
  * `Current Session`, or `Last Session`) and returns the currently open web tabs
- * in window and tab-strip order.
+ * plus any open tab groups (folders) in window and tab-strip order.
  */
-export function parseChromiumSessionBuffer(raw: Uint8Array): ImportedLink[] {
-  if (raw.length < 8) return []
+export function parseChromiumSessionBuffer(raw: Uint8Array): ImportedOpenTabs {
+  const empty: ImportedOpenTabs = { tabs: [], groups: [] }
+  if (raw.length < 8) return empty
   // 'SNSS' magic header
-  if (raw[0] !== 0x53 || raw[1] !== 0x4e || raw[2] !== 0x53 || raw[3] !== 0x53) return []
+  if (raw[0] !== 0x53 || raw[1] !== 0x4e || raw[2] !== 0x53 || raw[3] !== 0x53) return empty
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
   const version = view.getUint32(4, true)
-  if (version < 1 || version > 10) return []
+  if (version < 1 || version > 10) return empty
 
   interface SnssTab {
     id: number
     windowId: number | null
     indexInWindow: number | null
     pinned: boolean
+    groupKey: string | null
     selectedNavIndex: number | null
     navigations: Map<number, ImportedLink>
   }
 
+  interface SnssTabGroupMeta {
+    title: string
+    color: number
+    collapsed: boolean
+  }
+
   const tabs = new Map<number, SnssTab>()
+  const tabGroups = new Map<string, SnssTabGroupMeta>()
   const closedTabs = new Set<number>()
   const closedWindows = new Set<number>()
   const windowOrder = new Map<number, number>()
@@ -1123,7 +1157,15 @@ export function parseChromiumSessionBuffer(raw: Uint8Array): ImportedLink[] {
   const getTab = (tabId: number): SnssTab => {
     let t = tabs.get(tabId)
     if (!t) {
-      t = { id: tabId, windowId: null, indexInWindow: null, pinned: false, selectedNavIndex: null, navigations: new Map() }
+      t = {
+        id: tabId,
+        windowId: null,
+        indexInWindow: null,
+        pinned: false,
+        groupKey: null,
+        selectedNavIndex: null,
+        navigations: new Map()
+      }
       tabs.set(tabId, t)
     }
     return t
@@ -1243,6 +1285,45 @@ export function parseChromiumSessionBuffer(raw: Uint8Array): ImportedLink[] {
         closedWindows.add(pv.getInt32(0, true))
         break
       }
+      case 25: {
+        // kCommandSetTabGroup: TabGroupPayload { int32 tab_id, [pad4], uint64 id_high, uint64 id_low, bool has_group }
+        if (payload.length >= 32) {
+          const tabId = pv.getInt32(0, true)
+          const high = pv.getBigUint64(8, true)
+          const low = pv.getBigUint64(16, true)
+          const hasGroup = payload[24] !== 0
+          getTab(tabId).groupKey =
+            hasGroup && (high !== 0n || low !== 0n) ? `${high.toString(16)}:${low.toString(16)}` : null
+        } else if (payload.length >= 21) {
+          const tabId = pv.getInt32(0, true)
+          const high = pv.getBigUint64(4, true)
+          const low = pv.getBigUint64(12, true)
+          const hasGroup = payload[20] !== 0
+          getTab(tabId).groupKey =
+            hasGroup && (high !== 0n || low !== 0n) ? `${high.toString(16)}:${low.toString(16)}` : null
+        }
+        break
+      }
+      case 27: {
+        // kCommandSetTabGroupMetadata2: base::Pickle { uint64 high, uint64 low, string16 title, uint32 color, [bool collapsed], ... }
+        if (payload.length < 24) break
+        let p = 4 // skip 4-byte Pickle header
+        const high = pv.getBigUint64(p, true)
+        p += 8
+        const low = pv.getBigUint64(p, true)
+        p += 8
+        const titleChars = pv.getUint32(p, true)
+        p += 4
+        const titleBytes = titleChars * 2
+        if (titleBytes > payload.length - p) break
+        const title = Buffer.from(payload.buffer, payload.byteOffset + p, titleBytes).toString('utf16le').trim()
+        p += align4(titleBytes)
+        const color = p + 4 <= payload.length ? pv.getUint32(p, true) : 0
+        p += 4
+        const collapsed = p + 4 <= payload.length ? pv.getInt32(p, true) !== 0 : false
+        tabGroups.set(`${high.toString(16)}:${low.toString(16)}`, { title, color, collapsed })
+        break
+      }
       default:
         break
     }
@@ -1262,9 +1343,12 @@ export function parseChromiumSessionBuffer(raw: Uint8Array): ImportedLink[] {
     })
 
   const seen = new Set<string>()
-  const out: ImportedLink[] = []
+  const ungrouped: ImportedLink[] = []
+  const groupBuckets = new Map<string, ImportedOpenTabGroup>()
+  let totalCount = 0
+
   for (const tab of openTabs) {
-    if (out.length >= MAX_OPEN_TABS_IMPORT) break
+    if (totalCount >= MAX_OPEN_TABS_IMPORT) break
     let entry: ImportedLink | undefined =
       tab.selectedNavIndex !== null ? tab.navigations.get(tab.selectedNavIndex) : undefined
     if (!entry && tab.navigations.size > 0) {
@@ -1278,9 +1362,26 @@ export function parseChromiumSessionBuffer(raw: Uint8Array): ImportedLink[] {
     }
     if (!entry || !isImportableUrl(entry.url) || seen.has(entry.url)) continue
     seen.add(entry.url)
-    out.push(entry)
+    totalCount++
+
+    if (tab.groupKey) {
+      let bucket = groupBuckets.get(tab.groupKey)
+      if (!bucket) {
+        const meta = tabGroups.get(tab.groupKey)
+        const fallbackName = (meta && TAB_GROUP_COLOR_NAMES[meta.color]) || 'Tab Group'
+        bucket = {
+          name: meta?.title || fallbackName,
+          collapsed: Boolean(meta?.collapsed),
+          links: []
+        }
+        groupBuckets.set(tab.groupKey, bucket)
+      }
+      bucket.links.push(entry)
+    } else {
+      ungrouped.push(entry)
+    }
   }
-  return out
+  return { tabs: ungrouped, groups: [...groupBuckets.values()] }
 }
 
 /** Finds Chromium / Edge SNSS session files for a profile, newest first. */
@@ -1315,17 +1416,17 @@ export function findChromiumSessionFiles(profilePath: string): string[] {
   return files
 }
 
-/** Reads open tabs from a Chromium / Edge profile's newest usable SNSS session file. */
-export function readChromiumOpenTabs(profilePath: string): ImportedLink[] {
+/** Reads open tabs (and tab groups) from a Chromium / Edge profile's newest usable SNSS session file. */
+export function readChromiumOpenTabs(profilePath: string): ImportedOpenTabs {
   for (const filePath of findChromiumSessionFiles(profilePath)) {
     try {
-      const tabs = parseChromiumSessionBuffer(readFileSync(filePath))
-      if (tabs.length > 0) return tabs
+      const parsed = parseChromiumSessionBuffer(readFileSync(filePath))
+      if (parsed.tabs.length > 0 || parsed.groups.length > 0) return parsed
     } catch {
       /* try next session file */
     }
   }
-  return []
+  return { tabs: [], groups: [] }
 }
 
 /** Decompresses a Mozilla `mozLz40\0` sessionstore file (Firefox / Zen). */
@@ -1389,33 +1490,57 @@ export function decompressMozLz4(raw: Uint8Array): Buffer | null {
   return dst === expectedSize ? out : out.subarray(0, dst)
 }
 
-/** Extracts open web tabs from parsed Firefox / Zen sessionstore JSON. */
-export function parseFirefoxSessionJson(raw: unknown): ImportedLink[] {
+/** Extracts open web tabs (and tab groups) from parsed Firefox / Zen sessionstore JSON. */
+export function parseFirefoxSessionJson(raw: unknown): ImportedOpenTabs {
   const obj = raw as {
     windows?: Array<{
+      groups?: Array<{ id?: string; name?: string; collapsed?: boolean }>
       tabs?: Array<{
         index?: number
+        groupId?: string
         entries?: Array<{ url?: string; title?: string }>
       }>
     }>
   } | null
-  if (!Array.isArray(obj?.windows)) return []
+  if (!Array.isArray(obj?.windows)) return { tabs: [], groups: [] }
   const seen = new Set<string>()
-  const out: ImportedLink[] = []
+  const tabs: ImportedLink[] = []
+  const groupBuckets = new Map<string, ImportedOpenTabGroup>()
+  let total = 0
+
   for (const win of obj.windows) {
+    const groupMeta = new Map<string, { name: string; collapsed: boolean }>()
+    for (const g of win?.groups ?? []) {
+      if (g?.id) {
+        groupMeta.set(g.id, { name: (g.name ?? '').trim() || 'Tab Group', collapsed: Boolean(g.collapsed) })
+      }
+    }
     for (const tab of win?.tabs ?? []) {
-      if (out.length >= MAX_OPEN_TABS_IMPORT) return out
+      if (total >= MAX_OPEN_TABS_IMPORT) return { tabs, groups: [...groupBuckets.values()] }
       const entries = tab?.entries
       if (!Array.isArray(entries) || entries.length === 0) continue
-      const idx = typeof tab.index === 'number' && tab.index >= 1 ? Math.min(tab.index - 1, entries.length - 1) : entries.length - 1
+      const idx =
+        typeof tab.index === 'number' && tab.index >= 1 ? Math.min(tab.index - 1, entries.length - 1) : entries.length - 1
       const active = entries[idx]
       const url = (active?.url ?? '').trim()
       if (!isImportableUrl(url) || seen.has(url)) continue
       seen.add(url)
-      out.push({ url, title: (active?.title ?? '').trim() })
+      total++
+      const link: ImportedLink = { url, title: (active?.title ?? '').trim() }
+      if (tab.groupId) {
+        let bucket = groupBuckets.get(tab.groupId)
+        if (!bucket) {
+          const meta = groupMeta.get(tab.groupId)
+          bucket = { name: meta?.name || 'Tab Group', collapsed: Boolean(meta?.collapsed), links: [] }
+          groupBuckets.set(tab.groupId, bucket)
+        }
+        bucket.links.push(link)
+      } else {
+        tabs.push(link)
+      }
     }
   }
-  return out
+  return { tabs, groups: [...groupBuckets.values()] }
 }
 
 function findFirefoxSessionFile(profilePath: string): string | null {
@@ -1427,16 +1552,16 @@ function findFirefoxSessionFile(profilePath: string): string | null {
   return candidates.find((p) => existsSync(p)) ?? null
 }
 
-/** Reads open tabs from a Firefox / Zen profile's sessionstore file. */
-export function readFirefoxOpenTabs(profilePath: string): ImportedLink[] {
+/** Reads open tabs (and tab groups) from a Firefox / Zen profile's sessionstore file. */
+export function readFirefoxOpenTabs(profilePath: string): ImportedOpenTabs {
   const filePath = findFirefoxSessionFile(profilePath)
-  if (!filePath) return []
+  if (!filePath) return { tabs: [], groups: [] }
   try {
     const decompressed = decompressMozLz4(readFileSync(filePath))
-    if (!decompressed) return []
+    if (!decompressed) return { tabs: [], groups: [] }
     return parseFirefoxSessionJson(JSON.parse(decompressed.toString('utf8')))
   } catch {
-    return []
+    return { tabs: [], groups: [] }
   }
 }
 
@@ -1719,7 +1844,7 @@ export async function extractBrowserProfile(
     installedExtensionIds: ReadonlySet<string>
   }
 ): Promise<BrowserImportPayload> {
-  let openTabs: ImportedLink[] = []
+  let openTabs: ImportedOpenTabs = { tabs: [], groups: [] }
   let bookmarks: ImportedBookmarkSet = { pins: [], folders: [] }
   let history: ImportedHistoryItem[] = []
   let search: ImportedSearchData = { searchEngine: null, shortcuts: [] }

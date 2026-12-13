@@ -21,6 +21,13 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import {
+  checkIsDefaultBrowser,
+  openSystemDefaultBrowserSettings,
+  requestSetDefaultBrowser,
+  type DefaultBrowserDeps
+} from './default-browser'
 import {
   linkHost,
   normalizeSettings,
@@ -38,6 +45,7 @@ import type {
   AppInfo,
   ClearDataScope,
   CloseMode,
+  DefaultBrowserResult,
   DetectedBrowserProfile,
   FloatingVideoState,
   ImportedHistoryItem,
@@ -198,6 +206,7 @@ interface ImportBatchUndo {
   createdSpaceId: string | null
   sectionId: string | null
   pinIds: string[]
+  folderIds?: string[]
   pathIds?: string[]
   passwordIds?: string[]
   historyBatchId: string
@@ -2384,21 +2393,40 @@ function applyImportPayload(
     }
   }
 
+  const createdOpenFolderIds: string[] = []
   const createdPathIds: string[] = []
   let openTabsAdded = 0
-  if (opts.openTabs && payload.openTabs.length > 0) {
-    const existingTopUrls = new Set<string>()
+  let openTabGroupsAdded = 0
+  if (opts.openTabs && (payload.openTabs.tabs.length > 0 || payload.openTabs.groups.length > 0)) {
+    const existingOpenUrls = new Set<string>()
     for (const tr of engine.pathsInSpace(targetSpaceId)) {
-      if (tr.folderId !== null || tr.sectionId !== null) continue
-      for (const n of engine.pathNodes(tr.id)) existingTopUrls.add(n.url)
+      if (tr.sectionId !== null) continue
+      for (const n of engine.pathNodes(tr.id)) existingOpenUrls.add(n.url)
     }
-    for (const tab of payload.openTabs) {
-      if (existingTopUrls.has(tab.url)) continue
+
+    for (const group of payload.openTabs.groups) {
+      const uniqueLinks = group.links.filter((l) => !existingOpenUrls.has(l.url))
+      if (uniqueLinks.length === 0) continue
+      const folder = engine.createFolder(targetSpaceId, group.name, null)
+      createdOpenFolderIds.push(folder.id)
+      openTabGroupsAdded++
+      for (const tab of uniqueLinks) {
+        const tr = engine.createPath(targetSpaceId, folder.id, { position: 'bottom' })
+        const node = engine.addNode(tr.id, null, tab.url, { focus: false })
+        if (tab.title) engine.updateNode(node.id, { title: tab.title })
+        existingOpenUrls.add(tab.url)
+        openTabsAdded++
+      }
+      if (group.collapsed) engine.setFolderCollapsed(folder.id, true)
+    }
+
+    for (const tab of payload.openTabs.tabs) {
+      if (existingOpenUrls.has(tab.url)) continue
       const tr = engine.createPath(targetSpaceId, null, { position: 'bottom' })
       const node = engine.addNode(tr.id, null, tab.url, { focus: false })
       if (tab.title) engine.updateNode(node.id, { title: tab.title })
       createdPathIds.push(tr.id)
-      existingTopUrls.add(tab.url)
+      existingOpenUrls.add(tab.url)
       openTabsAdded++
     }
   }
@@ -2452,6 +2480,7 @@ function applyImportPayload(
 
   const changedAnything =
     openTabsAdded > 0 ||
+    openTabGroupsAdded > 0 ||
     pinsAdded > 0 ||
     foldersAdded > 0 ||
     pathsAdded > 0 ||
@@ -2469,6 +2498,7 @@ function applyImportPayload(
       createdSpaceId,
       sectionId,
       pinIds: createdPinIds,
+      folderIds: createdOpenFolderIds,
       pathIds: createdPathIds,
       passwordIds: createdPasswordIds,
       historyBatchId: batchId,
@@ -2483,6 +2513,7 @@ function applyImportPayload(
     browserName: payload.browserName,
     profileName: payload.profileName,
     openTabsAdded,
+    openTabGroupsAdded,
     pinsAdded,
     foldersAdded,
     pathsAdded,
@@ -3181,6 +3212,7 @@ const actions = {
         browserName: '',
         profileName: '',
         openTabsAdded: 0,
+        openTabGroupsAdded: 0,
         pinsAdded: 0,
         foldersAdded: 0,
         pathsAdded: 0,
@@ -3240,6 +3272,7 @@ const actions = {
         browserName: label,
         profileName: 'CSV',
         openTabsAdded: 0,
+        openTabGroupsAdded: 0,
         pinsAdded: 0,
         foldersAdded: 0,
         pathsAdded: 0,
@@ -3259,7 +3292,7 @@ const actions = {
         {
           browserName: 'Safari',
           profileName: label,
-          openTabs: [],
+          openTabs: { tabs: [], groups: [] },
           bookmarks,
           history: [],
           search: { searchEngine: null, shortcuts: [] },
@@ -3280,6 +3313,7 @@ const actions = {
           browserName: label,
           profileName: 'JSON',
           openTabsAdded: 0,
+          openTabGroupsAdded: 0,
           pinsAdded: 0,
           foldersAdded: 0,
           pathsAdded: 0,
@@ -3297,7 +3331,7 @@ const actions = {
         {
           browserName: 'Cooper Archive',
           profileName: label,
-          openTabs: [],
+          openTabs: { tabs: [], groups: [] },
           bookmarks: cooperArchive.bookmarks,
           history: cooperArchive.history,
           search: { searchEngine: null, shortcuts: [] },
@@ -3313,7 +3347,7 @@ const actions = {
       {
         browserName: 'Bookmarks File',
         profileName: label,
-        openTabs: [],
+        openTabs: { tabs: [], groups: [] },
         bookmarks,
         history: [],
         search: { searchEngine: null, shortcuts: [] },
@@ -3331,6 +3365,11 @@ const actions = {
     for (const pid of batch.pinIds) {
       destroyPinView(pid)
       engine.removePin(pid)
+    }
+    for (const fid of batch.folderIds ?? []) {
+      if (!engine.folders.has(fid)) continue
+      const removedNodes = engine.closeFolder(fid)
+      for (const nid of removedNodes) destroyView(nid)
     }
     for (const pathId of batch.pathIds ?? []) {
       if (!engine.paths.has(pathId)) continue
@@ -3373,6 +3412,9 @@ const actions = {
     if (!latest) return false
     const [batchId, batch] = latest
     const parts: string[] = []
+    if (batch.folderIds && batch.folderIds.length > 0) {
+      parts.push(`${batch.folderIds.length} tab group ${batch.folderIds.length === 1 ? 'folder' : 'folders'}`)
+    }
     if (batch.pathIds && batch.pathIds.length > 0) {
       parts.push(`${batch.pathIds.length} ${batch.pathIds.length === 1 ? 'open tab' : 'open tabs'}`)
     }
@@ -3404,14 +3446,14 @@ const actions = {
     for (const url of clean) openInNewPath(url)
   },
   setRecordingShortcut,
-  getAppInfo(): AppInfo {
+  async getAppInfo(): Promise<AppInfo> {
     return {
       version: app.getVersion(),
       channel: RELEASE_CHANNEL,
       electron: process.versions.electron,
       chrome: process.versions.chrome,
       node: process.versions.node,
-      isDefaultBrowser: app.isDefaultProtocolClient('http'),
+      isDefaultBrowser: await checkIsDefaultBrowser(defaultBrowserDeps()),
       counts: {
         spaces: engine.spaces.size,
         sections: engine.sections.size,
@@ -3430,14 +3472,20 @@ const actions = {
   getPrivacyStats(): PrivacyStats {
     return privacy.getStats()
   },
-  setDefaultBrowser(): boolean {
-    app.setAsDefaultProtocolClient('http')
-    app.setAsDefaultProtocolClient('https')
-    const ok = app.isDefaultProtocolClient('http')
-    if (IS_WIN && !ok) {
-      void shell.openExternal('ms-settings:defaultapps')
+  async setDefaultBrowser(): Promise<DefaultBrowserResult> {
+    const result = await requestSetDefaultBrowser(defaultBrowserDeps())
+    if (result.isDefaultBrowser) {
+      stopDefaultBrowserWatch()
+      broadcastDefaultBrowser(true)
+    } else if (result.status === 'prompted' || result.status === 'opened-settings') {
+      startDefaultBrowserWatch()
     }
-    return ok
+    return result
+  },
+  async openDefaultBrowserSettings(): Promise<boolean> {
+    const opened = await openSystemDefaultBrowserSettings(defaultBrowserDeps())
+    if (opened && app.isPackaged) startDefaultBrowserWatch()
+    return opened
   },
   async clearBrowsingData(kind: 'cache' | 'site-data', scope: ClearDataScope = 'active'): Promise<void> {
     const space = engine.activeSpace
@@ -4205,6 +4253,18 @@ const actions = {
     // An empty path closes quietly: there's nothing to undo.
     if (nodes.length) command({ type: 'closed', label: engine.peekUndoLabel() ?? 'Path' })
   },
+  closePaths(pathIds: string[]) {
+    const validIds = [...new Set(pathIds)].filter((id) => engine.paths.has(id))
+    if (validIds.length === 0) return
+    if (validIds.length === 1) return actions.closePath(validIds[0])
+    const active = !activePinId && !!engine.currentPathId && validIds.includes(engine.currentPathId)
+    const removedNodes = engine.closePaths(validIds)
+    removedNodes.forEach(destroyView)
+    afterClose(active)
+    if (removedNodes.length) {
+      command({ type: 'closed', label: engine.peekUndoLabel() ?? `${validIds.length} paths` })
+    }
+  },
   renamePath(pathId: string, title: string) {
     engine.renamePath(pathId, title)
     changed()
@@ -4610,6 +4670,114 @@ const actions = {
       icon: 'close',
       label: 'Close Path',
       click: () => actions.closePath(path.id)
+    })
+
+    return popupMenu(items)
+  },
+  selectionMenu(pathIds: string[]) {
+    const valid = [...new Set(pathIds)]
+      .map((id) => engine.paths.get(id))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p))
+    if (valid.length === 0) return Promise.resolve()
+    if (valid.length === 1) {
+      const topNode = engine.pathNodes(valid[0].id)[0]
+      return topNode ? actions.nodeMenu(topNode.id, { open: false }) : actions.pathMenu({ kind: 'empty', pathId: valid[0].id })
+    }
+    const ids = valid.map((p) => p.id)
+    const count = ids.length
+    const spaceId = valid[0].spaceId
+    const liveIds = valid.flatMap((p) => engine.pathNodes(p.id)).filter((n) => pages.has(n.id)).map((n) => n.id)
+    const foldersInSpace = engine.foldersInSpace(spaceId)
+    const sectionsInSpace = engine.sectionsInSpace(spaceId)
+    const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== spaceId)
+
+    const items: ContextCommand[] = []
+    if (liveIds.length) {
+      items.push({
+        icon: 'unload',
+        label: `Unload ${count} Paths`,
+        click: () => liveIds.forEach((id) => actions.unloadNode(id))
+      })
+    }
+
+    const folderSub: ContextCommand[] = []
+    if (valid.some((p) => p.folderId !== null)) {
+      folderSub.push({
+        icon: 'folderMinus',
+        label: 'Remove from Folder',
+        click: () => {
+          for (const id of ids) actions.placePath(id, { folderId: null, sectionId: null, ref: null })
+        }
+      })
+      if (foldersInSpace.length) folderSub.push({ type: 'separator' })
+    }
+    for (const f of foldersInSpace) {
+      folderSub.push({
+        icon: 'folder',
+        label: f.name,
+        click: () => {
+          for (const id of ids) actions.placePath(id, { folderId: f.id, ref: null })
+        }
+      })
+    }
+    if (folderSub.length) folderSub.push({ type: 'separator' })
+    folderSub.push({
+      icon: 'folderPlus',
+      label: `New Folder with ${count} Paths…`,
+      click: () => {
+        const f = engine.createFolder(spaceId, 'New Folder', null)
+        for (const id of ids) engine.placePath(id, { folderId: f.id, ref: null })
+        changed()
+        command({ type: 'rename-folder', folderId: f.id })
+      }
+    })
+    items.push({ icon: 'folder', label: 'Move to Folder', submenu: folderSub })
+
+    if (sectionsInSpace.length) {
+      const secSub: ContextCommand[] = []
+      if (valid.some((p) => p.sectionId !== null)) {
+        secSub.push({
+          icon: 'spaceMinus',
+          label: 'Remove from Space',
+          click: () => {
+            for (const id of ids) actions.placePath(id, { folderId: null, sectionId: null, ref: null })
+          }
+        })
+        secSub.push({ type: 'separator' })
+      }
+      for (const sec of sectionsInSpace) {
+        secSub.push({
+          icon: 'space',
+          label: sec.name,
+          click: () => {
+            for (const id of ids) actions.placePath(id, { folderId: null, sectionId: sec.id, ref: null })
+          }
+        })
+      }
+      items.push({ icon: 'space', label: 'Move to Space', submenu: secSub })
+    }
+
+    if (otherSpaces.length) {
+      items.push({
+        icon: 'profile',
+        label: 'Move to Profile',
+        submenu: otherSpaces.map((sp) => ({
+          icon: 'profile',
+          profileHue: sp.hue,
+          label: sp.name,
+          click: () => {
+            for (const id of ids) actions.movePath(id, sp.id)
+            command({ type: 'toast', label: `Moved ${count} paths to “${sp.name}”` }, false)
+          }
+        }))
+      })
+    }
+
+    items.push({ type: 'separator' })
+    items.push({
+      icon: 'close',
+      label: `Close ${count} Paths`,
+      click: () => actions.closePaths(ids)
     })
 
     return popupMenu(items)
@@ -5771,21 +5939,116 @@ if (!gotSingleInstanceLock) {
   app.quit()
 }
 
-const pendingUrls: string[] = extractExternalUrls(process.argv)
+const HTML_FILE_EXTS = new Set(['.html', '.htm', '.xhtml', '.shtml', '.xht'])
+function extractExternalTargets(argv: readonly string[]): string[] {
+  const targets = extractExternalUrls(argv)
+  for (let i = 1; i < argv.length; i++) {
+    const raw = argv[i]?.trim()
+    if (!raw || raw.startsWith('-') || /^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) continue
+    if (HTML_FILE_EXTS.has(extname(raw).toLowerCase()) && existsSync(raw)) {
+      targets.push(pathToFileURL(raw).toString())
+    }
+  }
+  return targets
+}
+
+let defaultBrowserWatchTimer: ReturnType<typeof setInterval> | null = null
+let defaultBrowserWatchChecks = 0
+let defaultBrowserRequestedHttps = false
+
+function defaultBrowserDeps(): DefaultBrowserDeps {
+  return {
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    channel: RELEASE_CHANNEL,
+    execPath: process.execPath,
+    isDefaultProtocolClient: (protocol) => app.isDefaultProtocolClient(protocol),
+    setAsDefaultProtocolClient: (protocol) => app.setAsDefaultProtocolClient(protocol),
+    openExternal: (url) => shell.openExternal(url)
+  }
+}
+
+function stopDefaultBrowserWatch(): void {
+  if (defaultBrowserWatchTimer) {
+    clearInterval(defaultBrowserWatchTimer)
+    defaultBrowserWatchTimer = null
+  }
+  defaultBrowserWatchChecks = 0
+  defaultBrowserRequestedHttps = false
+}
+
+function broadcastDefaultBrowser(isDefaultBrowser: boolean): void {
+  const msg: UiCommand = { type: 'default-browser-changed', isDefaultBrowser }
+  if (settingsOpen && settingsView && !settingsView.webContents.isDestroyed()) {
+    settingsView.webContents.send('command', msg)
+  }
+  if (welcomeOpen && welcomeView && !welcomeView.webContents.isDestroyed()) {
+    welcomeView.webContents.send('command', msg)
+  }
+}
+
+async function syncDefaultBrowserStatus(): Promise<boolean> {
+  const deps = defaultBrowserDeps()
+  if (
+    IS_MAC &&
+    app.isPackaged &&
+    !defaultBrowserRequestedHttps &&
+    app.isDefaultProtocolClient('http') &&
+    !app.isDefaultProtocolClient('https')
+  ) {
+    defaultBrowserRequestedHttps = true
+    app.setAsDefaultProtocolClient('https')
+  }
+  const isDefault = await checkIsDefaultBrowser(deps)
+  broadcastDefaultBrowser(isDefault)
+  if (isDefault) stopDefaultBrowserWatch()
+  return isDefault
+}
+
+function startDefaultBrowserWatch(): void {
+  stopDefaultBrowserWatch()
+  defaultBrowserWatchTimer = setInterval(() => {
+    defaultBrowserWatchChecks++
+    if (defaultBrowserWatchChecks > 60 || appQuitting) {
+      stopDefaultBrowserWatch()
+      return
+    }
+    void syncDefaultBrowserStatus()
+  }, 500)
+  defaultBrowserWatchTimer.unref()
+}
+
+let shellReady = false
+const pendingUrls: string[] = extractExternalTargets(process.argv)
+
+function queueOrOpenExternal(url: string): void {
+  if (shellReady && win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    openExternal(url)
+  } else {
+    pendingUrls.push(url)
+  }
+}
+
 app.on('open-url', (e, url) => {
   // Links from outside (Slack, Mail…) always start a new path.
   e.preventDefault()
-  if (app.isReady() && win) openExternal(url)
-  else pendingUrls.push(url)
+  queueOrOpenExternal(url)
+})
+app.on('open-file', (e, filePath) => {
+  e.preventDefault()
+  queueOrOpenExternal(pathToFileURL(filePath).toString())
 })
 app.on('second-instance', (_e, argv) => {
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore()
+    win.show()
     win.focus()
   }
-  for (const url of extractExternalUrls(argv)) {
-    if (app.isReady() && win) openExternal(url)
-    else pendingUrls.push(url)
+  for (const url of extractExternalTargets(argv)) {
+    queueOrOpenExternal(url)
   }
 })
 
@@ -5973,6 +6236,9 @@ app.whenReady().then(() => {
     ) {
       closeFloatingVideo({ pause: false, dismiss: false })
     }
+    if (settingsOpen || welcomeOpen || defaultBrowserWatchTimer) {
+      void syncDefaultBrowserStatus()
+    }
   }
   win.on('focus', onWinReturnFocus)
   win.on('restore', onWinReturnFocus)
@@ -5997,6 +6263,7 @@ app.whenReady().then(() => {
   })
   win.on('closed', () => {
     clearTimeout(cycleTimer)
+    stopDefaultBrowserWatch()
     appQuitting = true
     if (pipWin && !pipWin.isDestroyed()) pipWin.destroy()
     pipWin = null
@@ -6016,6 +6283,7 @@ app.whenReady().then(() => {
       for (const n of engine.pathNodes(t.id)) if (!n.title) peekTitle(n.id)
     }
     for (const n of engine.nodes.values()) if (!n.title) peekTitle(n.id)
+    shellReady = true
     for (const url of pendingUrls.splice(0)) openExternal(url)
     if (!engine.currentPath) newPath()
     // Show the calm 3-step Welcome flow once on a brand-new install (never interrupts existing users or E2E).
@@ -6094,6 +6362,7 @@ app.on('before-quit', (e) => {
   }
   if (!engine || storeClosed) return
   appQuitting = true
+  stopDefaultBrowserWatch()
   updater.dispose()
   if (pipBlurTimer) clearTimeout(pipBlurTimer)
   if (pipWin && !pipWin.isDestroyed()) {

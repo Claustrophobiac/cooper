@@ -867,4 +867,30 @@ describe('pinned favorite tabs', () => {
     expect(ids).toHaveLength(3)
     expect(new Set(ids.slice(1))).toEqual(new Set([path.id, inFolder.id]))
   })
+
+  it('closes multiple selected paths in a single undoable step', () => {
+    const { e, path } = setup()
+    const space = e.activeSpace
+    const a = e.addNode(path.id, null, 'https://a.com', { focus: true })
+    const p2 = e.createPath(space.id)
+    const b = e.addNode(p2.id, null, 'https://b.com', { focus: true })
+    const p3 = e.createPath(space.id)
+    const c = e.addNode(p3.id, null, 'https://c.com', { focus: true })
+
+    const removed = e.closePaths([path.id, p3.id])
+    expect(new Set(removed)).toEqual(new Set([a.id, c.id]))
+    expect(e.paths.has(path.id)).toBe(false)
+    expect(e.paths.has(p2.id)).toBe(true)
+    expect(e.paths.has(p3.id)).toBe(false)
+    expect(e.currentPathId).toBe(p2.id)
+    expect(e.peekUndoLabel()).toBe('2 paths')
+
+    // Single undo restores both closed paths and their nodes together
+    e.undoClose()
+    expect(e.paths.has(path.id)).toBe(true)
+    expect(e.paths.has(p3.id)).toBe(true)
+    expect(e.node(a.id)?.url).toBe('https://a.com')
+    expect(e.node(c.id)?.url).toBe('https://c.com')
+    expect(e.node(b.id)?.url).toBe('https://b.com')
+  })
 })

@@ -225,6 +225,7 @@ export interface ImportResult {
   browserName: string
   profileName: string
   openTabsAdded: number
+  openTabGroupsAdded: number
   pinsAdded: number
   foldersAdded: number
   pathsAdded: number
@@ -292,6 +293,13 @@ export interface AppInfo {
   node: string
   isDefaultBrowser: boolean
   counts: { spaces: number; sections: number; folders: number; paths: number; nodes: number }
+}
+
+export type DefaultBrowserStatus = 'default' | 'prompted' | 'opened-settings' | 'unsupported-dev' | 'failed'
+
+export interface DefaultBrowserResult {
+  isDefaultBrowser: boolean
+  status: DefaultBrowserStatus
 }
 
 export interface PrivacyStats {
@@ -528,6 +536,7 @@ export type UiCommand =
   | { type: 'find-result'; result: FindResult }
   | { type: 'settings-open'; section?: SettingsSection }
   | { type: 'welcome-open'; mode: WelcomeMode; hue: number; vivid: number; colorway: Colorway }
+  | { type: 'default-browser-changed'; isDefaultBrowser: boolean }
   | { type: 'downloads-open' }
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-open'; hue?: number; vivid?: number; colorway?: Colorway }
@@ -612,6 +621,7 @@ export interface CooperApi {
   hoverPage(nodeId: string | null): Promise<void>
   unloadNode(nodeId: string): Promise<void>
   closePath(pathId: string): Promise<void>
+  closePaths(pathIds: string[]): Promise<void>
   renamePath(pathId: string, title: string): Promise<void>
   togglePath(pathId: string): Promise<void>
   back(): Promise<void>
@@ -629,6 +639,8 @@ export interface CooperApi {
   /** Opens the native right-click menu for a page row in a path. */
   choosePathMenu(request: number, id?: number): void
   nodeMenu(nodeId: string, opts: { open: boolean }): Promise<void>
+  /** Opens the native right-click menu for multiple selected paths. */
+  selectionMenu(pathIds: string[]): Promise<void>
   /** Opens the native right-click menu for an empty path row, downloads row, or paths list background. */
   pathMenu(target: { kind: 'empty'; pathId: string } | { kind: 'downloads' } | { kind: 'list' }): Promise<void>
   /** Opens the Windows top-left application menu anchored below its trigger button. */
@@ -689,7 +701,8 @@ export interface CooperApi {
   checkForUpdates(): Promise<UpdateState>
   installUpdate(): Promise<void>
   getPrivacyStats(): Promise<PrivacyStats>
-  setDefaultBrowser(): Promise<boolean>
+  setDefaultBrowser(): Promise<DefaultBrowserResult>
+  openDefaultBrowserSettings(): Promise<boolean>
   clearBrowsingData(kind: 'cache' | 'site-data', scope?: ClearDataScope): Promise<void>
   exportHistory(format: 'json' | 'html'): Promise<boolean>
   clearHistory(scope?: ClearDataScope): Promise<void>

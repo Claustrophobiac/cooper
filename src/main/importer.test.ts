@@ -404,6 +404,36 @@ function buildMozLz4LiteralOnly(jsonText: string): Buffer {
   return Buffer.concat([header, Buffer.from([token, ...extra]), raw])
 }
 
+function tabGroupAssignPayload64(tabId: number, high: bigint, low: bigint, hasGroup: boolean): Buffer {
+  const buf = Buffer.alloc(32)
+  buf.writeInt32LE(tabId, 0)
+  buf.writeBigUInt64LE(high, 8)
+  buf.writeBigUInt64LE(low, 16)
+  buf.writeUInt8(hasGroup ? 1 : 0, 24)
+  return buf
+}
+
+function tabGroupMeta2Payload(high: bigint, low: bigint, title: string, color: number, collapsed: boolean): Buffer {
+  const titleBuf = Buffer.from(title, 'utf16le')
+  const titleAligned = (titleBuf.length + 3) & ~3
+  const bodySize = 8 + 8 + 4 + titleAligned + 4 + 4
+  const buf = Buffer.alloc(4 + bodySize)
+  buf.writeUInt32LE(bodySize, 0)
+  let p = 4
+  buf.writeBigUInt64LE(high, p)
+  p += 8
+  buf.writeBigUInt64LE(low, p)
+  p += 8
+  buf.writeUInt32LE(title.length, p)
+  p += 4
+  titleBuf.copy(buf, p)
+  p += titleAligned
+  buf.writeUInt32LE(color, p)
+  p += 4
+  buf.writeInt32LE(collapsed ? 1 : 0, p)
+  return buf
+}
+
 describe('Edge / Chromium & Firefox open tabs parsing', () => {
   it('parses SNSS open tabs in order, respects selected navigation, skips closed tabs/windows and internal URLs', () => {
     const pinnedPayload = Buffer.alloc(5)
@@ -444,10 +474,72 @@ describe('Edge / Chromium & Firefox open tabs parsing', () => {
       { id: 17, payload: closedWinPayload }
     ])
 
-    expect(parseChromiumSessionBuffer(snss)).toEqual([
-      { url: 'https://mail.outlook.com', title: 'Outlook' },
-      { url: 'https://docs.microsoft.com', title: 'Microsoft Docs' }
+    expect(parseChromiumSessionBuffer(snss)).toEqual({
+      tabs: [
+        { url: 'https://mail.outlook.com', title: 'Outlook' },
+        { url: 'https://docs.microsoft.com', title: 'Microsoft Docs' }
+      ],
+      groups: []
+    })
+  })
+
+  it('preserves Edge / Chromium open tab groups as folders with names, colors, and collapsed state', () => {
+    const workHi = 0x1111222233334444n
+    const workLo = 0x5555666677778888n
+    const blueHi = 0xaaaabbbbccccddddn
+    const blueLo = 0x1234567890abcdefn
+
+    const snss = buildSnssFile([
+      // Group metadata: "Work" (expanded) and unnamed Blue group (collapsed)
+      { id: 27, payload: tabGroupMeta2Payload(workHi, workLo, 'Work', 4, false) },
+      { id: 27, payload: tabGroupMeta2Payload(blueHi, blueLo, '', 1, true) },
+      // Tab 1: ungrouped
+      { id: 0, payload: int32Pair(1, 1) },
+      { id: 2, payload: int32Pair(1, 0) },
+      { id: 6, payload: updateNavPayload(1, 0, 'https://news.ycombinator.com', 'HN') },
+      // Tab 2 & 3: in "Work" group
+      { id: 0, payload: int32Pair(1, 2) },
+      { id: 2, payload: int32Pair(2, 1) },
+      { id: 6, payload: updateNavPayload(2, 0, 'https://github.com', 'GitHub') },
+      { id: 25, payload: tabGroupAssignPayload64(2, workHi, workLo, true) },
+      { id: 0, payload: int32Pair(1, 3) },
+      { id: 2, payload: int32Pair(3, 2) },
+      { id: 6, payload: updateNavPayload(3, 0, 'https://linear.app', 'Linear') },
+      { id: 25, payload: tabGroupAssignPayload64(3, workHi, workLo, true) },
+      // Tab 4: added to Work then ungrouped (has_group = false)
+      { id: 0, payload: int32Pair(1, 4) },
+      { id: 2, payload: int32Pair(4, 3) },
+      { id: 6, payload: updateNavPayload(4, 0, 'https://example.com', 'Example') },
+      { id: 25, payload: tabGroupAssignPayload64(4, workHi, workLo, true) },
+      { id: 25, payload: tabGroupAssignPayload64(4, 0n, 0n, false) },
+      // Tab 5: in unnamed Blue group (collapsed)
+      { id: 0, payload: int32Pair(1, 5) },
+      { id: 2, payload: int32Pair(5, 4) },
+      { id: 6, payload: updateNavPayload(5, 0, 'https://developer.mozilla.org', 'MDN') },
+      { id: 25, payload: tabGroupAssignPayload64(5, blueHi, blueLo, true) }
     ])
+
+    expect(parseChromiumSessionBuffer(snss)).toEqual({
+      tabs: [
+        { url: 'https://news.ycombinator.com', title: 'HN' },
+        { url: 'https://example.com', title: 'Example' }
+      ],
+      groups: [
+        {
+          name: 'Work',
+          collapsed: false,
+          links: [
+            { url: 'https://github.com', title: 'GitHub' },
+            { url: 'https://linear.app', title: 'Linear' }
+          ]
+        },
+        {
+          name: 'Blue Group',
+          collapsed: true,
+          links: [{ url: 'https://developer.mozilla.org', title: 'MDN' }]
+        }
+      ]
+    })
   })
 
   it('picks the newest non-empty Session_<ts> file from an Edge profile', () => {
@@ -474,15 +566,19 @@ describe('Edge / Chromium & Firefox open tabs parsing', () => {
     expect(detected[0].capabilities.openTabs).toBe(true)
     expect(detected[0].capabilities.passwords).toBe(true)
 
-    expect(readChromiumOpenTabs(edgeProfile)).toEqual([{ url: 'https://older.example', title: 'Older' }])
+    expect(readChromiumOpenTabs(edgeProfile)).toEqual({
+      tabs: [{ url: 'https://older.example', title: 'Older' }],
+      groups: []
+    })
   })
 
-  it('decompresses mozLz4 and reads Firefox / Zen open tabs', () => {
+  it('decompresses mozLz4 and reads Firefox / Zen open tabs and tab groups', () => {
     const profileDir = makeTempDir()
     mkdirSync(join(profileDir, 'sessionstore-backups'), { recursive: true })
     const sessionJson = JSON.stringify({
       windows: [
         {
+          groups: [{ id: 'g-1', name: 'Reading', collapsed: true }],
           tabs: [
             {
               index: 2,
@@ -491,6 +587,11 @@ describe('Edge / Chromium & Firefox open tabs parsing', () => {
                 { url: 'https://active.example', title: 'Active Tab' }
               ]
             },
+            {
+              index: 1,
+              groupId: 'g-1',
+              entries: [{ url: 'https://en.wikipedia.org/wiki/Matcha', title: 'Matcha' }]
+            },
             { index: 1, entries: [{ url: 'about:newtab', title: 'New Tab' }] }
           ]
         }
@@ -498,11 +599,19 @@ describe('Edge / Chromium & Firefox open tabs parsing', () => {
     })
     const compressed = buildMozLz4LiteralOnly(sessionJson)
     expect(decompressMozLz4(compressed)?.toString('utf8')).toBe(sessionJson)
-    expect(parseFirefoxSessionJson(JSON.parse(sessionJson))).toEqual([
-      { url: 'https://active.example', title: 'Active Tab' }
-    ])
+    const expected = {
+      tabs: [{ url: 'https://active.example', title: 'Active Tab' }],
+      groups: [
+        {
+          name: 'Reading',
+          collapsed: true,
+          links: [{ url: 'https://en.wikipedia.org/wiki/Matcha', title: 'Matcha' }]
+        }
+      ]
+    }
+    expect(parseFirefoxSessionJson(JSON.parse(sessionJson))).toEqual(expected)
     writeFileSync(join(profileDir, 'sessionstore-backups', 'recovery.jsonlz4'), compressed)
-    expect(readFirefoxOpenTabs(profileDir)).toEqual([{ url: 'https://active.example', title: 'Active Tab' }])
+    expect(readFirefoxOpenTabs(profileDir)).toEqual(expected)
   })
 })
 

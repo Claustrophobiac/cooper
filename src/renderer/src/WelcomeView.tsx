@@ -1,10 +1,11 @@
 import { IconCheck, IconChevronRight, IconFileText, IconExternalLink, IconRotateClockwise, IconX } from '@tabler/icons-react'
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
-import { isMac } from '../../shared/platform'
+import { isMac, isWin } from '../../shared/platform'
 import type { Settings } from '../../shared/settings'
 import type {
   AppInfo,
+  DefaultBrowserStatus,
   DetectedBrowserProfile,
   ImportResult,
   Space,
@@ -22,7 +23,14 @@ type ImportField = 'openTabs' | 'bookmarks' | 'pins' | 'history' | 'searchShortc
 function summarizeImport(res: ImportResult): string {
   if (res.error) return res.error
   const bits: string[] = []
-  if (res.openTabsAdded > 0) bits.push(`${res.openTabsAdded} ${res.openTabsAdded === 1 ? 'open tab' : 'open tabs'}`)
+  if (res.openTabsAdded > 0) {
+    const tabLabel = `${res.openTabsAdded} ${res.openTabsAdded === 1 ? 'open tab' : 'open tabs'}`
+    bits.push(
+      res.openTabGroupsAdded > 0
+        ? `${tabLabel} (${res.openTabGroupsAdded} ${res.openTabGroupsAdded === 1 ? 'group' : 'groups'})`
+        : tabLabel
+    )
+  }
   if (res.pinsAdded > 0) bits.push(`${res.pinsAdded} ${res.pinsAdded === 1 ? 'pin' : 'pins'}`)
   if (res.foldersAdded > 0) {
     bits.push(
@@ -76,6 +84,7 @@ export function WelcomeView() {
   const [step, setStep] = useState<Step>(0)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [info, setInfo] = useState<AppInfo | null>(null)
+  const [defaultStatus, setDefaultStatus] = useState<DefaultBrowserStatus | null>(null)
   const [spaces, setSpaces] = useState<Space[]>([])
   const [activeSpaceId, setActiveSpaceId] = useState<string>('')
 
@@ -120,6 +129,11 @@ export function WelcomeView() {
   useEffect(() => {
     refreshData()
     const offCmd = api.onCommand((c) => {
+      if (c.type === 'default-browser-changed') {
+        setInfo((cur) => (cur ? { ...cur, isDefaultBrowser: c.isDefaultBrowser } : cur))
+        if (c.isDefaultBrowser) setDefaultStatus('default')
+        return
+      }
       if (c.type !== 'welcome-open') return
       setSelectedBrowserId('')
       setChoices({})
@@ -129,6 +143,7 @@ export function WelcomeView() {
       setStep(c.mode === 'import' ? 1 : 0)
       setResult(null)
       setUndone(false)
+      setDefaultStatus(null)
       paintRoot(c.hue, c.colorway, c.vivid)
       refreshData()
     })
@@ -148,6 +163,7 @@ export function WelcomeView() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && document.querySelector('select:open')) return
       if (e.key === 'Escape' && mode === 'import' && !importing) {
         e.preventDefault()
         void api.closeWelcome(true)
@@ -197,7 +213,7 @@ export function WelcomeView() {
   }
 
   const options: ReadonlyArray<{ key: ImportField; label: string; sub?: string; defaultOn: boolean }> = [
-    { key: 'openTabs', label: 'Open tabs', defaultOn: true },
+    { key: 'openTabs', label: 'Open tabs & groups', defaultOn: true },
     { key: 'bookmarks', label: activeProfile?.kind === 'arc' ? 'Spaces & folders' : 'Bookmarks', defaultOn: true },
     { key: 'pins', label: activeProfile?.kind === 'firefox' ? 'Toolbar bookmarks as Pins' : 'Favorites as Pins', defaultOn: true },
     { key: 'history', label: 'History', defaultOn: true },
@@ -616,21 +632,57 @@ export function WelcomeView() {
                       <button
                         type="button"
                         className="welcome-pill-primary"
-                        disabled={info?.isDefaultBrowser}
+                        disabled={info?.isDefaultBrowser || info?.channel === 'dev'}
                         onClick={async () => {
-                          const ok = await api.setDefaultBrowser()
-                          setInfo((cur) => (cur ? { ...cur, isDefaultBrowser: ok } : cur))
+                          const res = await api.setDefaultBrowser()
+                          setDefaultStatus(res.status)
+                          setInfo((cur) => (cur ? { ...cur, isDefaultBrowser: res.isDefaultBrowser } : cur))
                         }}
                       >
                         {info?.isDefaultBrowser ? (
                           <>
                             <IconCheck size={14} stroke={2.4} aria-hidden />
-                            Cooper is the default
+                            {info.channel === 'beta' ? 'Cooper Beta is the default' : 'Cooper is the default'}
                           </>
+                        ) : info?.channel === 'beta' ? (
+                          'Make Cooper Beta the default'
                         ) : (
                           'Make Cooper the default'
                         )}
                       </button>
+                      {!info?.isDefaultBrowser &&
+                        (info?.channel === 'dev' ||
+                          defaultStatus === 'unsupported-dev' ||
+                          defaultStatus === 'prompted' ||
+                          defaultStatus === 'opened-settings' ||
+                          defaultStatus === 'failed') && (
+                          <div className="welcome-default-note">
+                            <p className="welcome-default-hint">
+                              {info?.channel === 'dev' || defaultStatus === 'unsupported-dev'
+                                ? 'Available in the installed Cooper app.'
+                                : defaultStatus === 'prompted'
+                                  ? isMac()
+                                    ? 'Confirm in the macOS prompt to finish switching.'
+                                    : 'Confirm in the system prompt to finish switching.'
+                                  : defaultStatus === 'opened-settings'
+                                    ? isMac()
+                                      ? `Choose ${info?.channel === 'beta' ? 'Cooper Beta' : 'Cooper'} under Default web browser in System Settings.`
+                                      : isWin()
+                                        ? `Choose ${info?.channel === 'beta' ? 'Cooper Beta' : 'Cooper'} and click Set default in Windows Settings.`
+                                        : 'Choose Cooper in your system’s Default Apps settings.'
+                                    : 'Could not switch automatically. Change it in System Settings.'}
+                            </p>
+                            {info?.channel !== 'dev' && (isMac() || isWin()) && (
+                              <button
+                                type="button"
+                                className="welcome-link-btn"
+                                onClick={() => void api.openDefaultBrowserSettings()}
+                              >
+                                {isMac() ? 'Open System Settings' : 'Open Windows Settings'}
+                              </button>
+                            )}
+                          </div>
+                        )}
                     </div>
                   </m.section>
                 )}

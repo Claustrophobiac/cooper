@@ -1604,6 +1604,61 @@ export class PathEngine {
     if (record.nodes.length) this.pushRecord(record)
   }
 
+  /** Closes multiple paths in a single undoable step. Returns the removed node IDs. */
+  closePaths(pathIds: readonly string[]): string[] {
+    const unique: Path[] = []
+    const seen = new Set<string>()
+    for (const id of pathIds) {
+      if (seen.has(id)) continue
+      seen.add(id)
+      const p = this.paths.get(id)
+      if (p) unique.push(p)
+    }
+    if (unique.length === 0) return []
+    if (unique.length === 1) {
+      const removed = this.pathNodes(unique[0].id).map((n) => n.id)
+      this.closePath(unique[0].id)
+      return removed
+    }
+
+    const activePath = unique.find((p) => p.id === this.currentPathId) ?? unique[0]
+    const label = `${unique.length} paths`
+    const record = this.beginRecord(label, activePath)
+    const removedNodeIds: string[] = []
+    const affectedSpaces = new Set<string>()
+    let closedCurrent = false
+
+    for (const path of unique) {
+      const nodes = this.pathNodes(path.id)
+      for (const n of nodes) this.revertDetour(n.id)
+      record.paths.push({ ...path })
+      for (const n of nodes) {
+        record.nodes.push(n)
+        removedNodeIds.push(n.id)
+        this.deleteNode(n.id)
+      }
+      this.paths.delete(path.id)
+      this.indexDel(this.pathsBySpace, path.spaceId, path)
+      this.deletedPaths.add(path.id)
+      this.dirtyPaths.delete(path.id)
+      if (this.currentPathId === path.id) closedCurrent = true
+      affectedSpaces.add(path.spaceId)
+    }
+
+    if (closedCurrent) {
+      this.setCurrentPath(this.recentPath(activePath.spaceId)?.id ?? null, activePath.spaceId)
+    }
+    for (const spId of affectedSpaces) {
+      const sp = this.spaces.get(spId)
+      if (sp && sp.currentPathId && !this.paths.has(sp.currentPathId)) {
+        this.setCurrentPath(this.recentPath(spId)?.id ?? null, spId)
+      }
+    }
+
+    if (record.nodes.length) this.pushRecord(record)
+    return removedNodeIds
+  }
+
   get canUndoClose(): boolean {
     return this.undoStack.length > 0
   }

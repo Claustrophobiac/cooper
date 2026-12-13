@@ -2,6 +2,8 @@ import {
   IconArrowBigDownFilled,
   IconArrowUp,
   IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
   IconEyeFilled,
   IconGitBranch,
   IconLayoutSidebarFilled,
@@ -30,7 +32,7 @@ import type {
 } from '../../shared/types'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
 import { COLORWAY_TINT, oklchToHex, paintRoot } from './tint'
-import { altClickLabel, isWin, modClickLabel } from '../../shared/platform'
+import { altClickLabel, isMac, isWin, modClickLabel } from '../../shared/platform'
 import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
@@ -169,7 +171,60 @@ export function App() {
   const [menuPinId, setMenuPinId] = useState<string | null>(null)
   const [appMenuOpen, setAppMenuOpen] = useState(false)
   const [iconPickerFolderId, setIconPickerFolderId] = useState<string | null>(null)
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set())
+  const selectionAnchorRef = useRef<string | null>(null)
   const contextMenuOpen = useRef(false)
+
+  const clearSelection = useCallback(() => {
+    setSelectedPaths((prev) => (prev.size === 0 ? prev : new Set()))
+    selectionAnchorRef.current = null
+  }, [])
+
+  const closeSelectedPaths = useCallback(() => {
+    setSelectedPaths((prev) => {
+      if (prev.size === 0) return prev
+      void api.closePaths([...prev])
+      selectionAnchorRef.current = null
+      return new Set()
+    })
+  }, [])
+
+  useEffect(() => {
+    setSelectedPaths(new Set())
+    selectionAnchorRef.current = null
+  }, [s?.activeSpaceId])
+
+  useEffect(() => {
+    if (!s) return
+    const valid = new Set(s.paths.map((p) => p.id))
+    setSelectedPaths((prev) => {
+      if (prev.size === 0) return prev
+      let changed = false
+      const next = new Set<string>()
+      for (const id of prev) {
+        if (valid.has(id)) next.add(id)
+        else changed = true
+      }
+      return changed ? next : prev
+    })
+  }, [s?.paths])
+
+  useEffect(() => {
+    if (selectedPaths.size === 0) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        clearSelection()
+      } else if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault()
+        closeSelectedPaths()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedPaths.size, clearSelection, closeSelectedPaths])
 
   const toggleFold = useCallback(
     (id: string, currentlyOpen?: boolean) =>
@@ -433,10 +488,29 @@ export function App() {
       }
     }
 
+    const visiblePathIds: string[] = []
+    const collectFolder = (folder: Folder) => {
+      if (folder.collapsed) return
+      for (const p of pathsByFolder.get(folder.id) ?? []) visiblePathIds.push(p.id)
+    }
+    for (const entry of topItems) {
+      if (entry.kind === 'path') {
+        visiblePathIds.push(entry.item.id)
+      } else if (entry.kind === 'folder') {
+        collectFolder(entry.item)
+      } else if (!entry.item.collapsed) {
+        for (const child of itemsBySection.get(entry.item.id) ?? []) {
+          if (child.kind === 'path') visiblePathIds.push(child.item.id)
+          else collectFolder(child.item)
+        }
+      }
+    }
+
     return {
       pathsByFolder,
       itemsBySection,
       topItems,
+      visiblePathIds,
       liveNodes,
       loadingNodes,
       mutedNodes,
@@ -489,6 +563,12 @@ export function App() {
       contextMenuOpen.current = false
     })
   }
+  const openSelectionMenu = (pathIds: string[]) => {
+    contextMenuOpen.current = true
+    void api.selectionMenu(pathIds).finally(() => {
+      contextMenuOpen.current = false
+    })
+  }
   const openFolderMenu = (folderId: string) => {
     setMenuFolderId(folderId)
     contextMenuOpen.current = true
@@ -533,6 +613,7 @@ export function App() {
     pathsByFolder,
     itemsBySection,
     topItems,
+    visiblePathIds,
     liveNodes,
     loadingNodes,
     mutedNodes,
@@ -543,6 +624,46 @@ export function App() {
     todayMs,
     parkedNode
   } = derived
+
+  const onPathRowClick = (pathId: string, e: React.MouseEvent): boolean => {
+    const mod = isMac() ? e.metaKey : e.ctrlKey
+    if (e.shiftKey) {
+      e.preventDefault()
+      const anchor =
+        selectionAnchorRef.current && visiblePathIds.includes(selectionAnchorRef.current)
+          ? selectionAnchorRef.current
+          : s.currentPathId && visiblePathIds.includes(s.currentPathId)
+            ? s.currentPathId
+            : pathId
+      const a = visiblePathIds.indexOf(anchor)
+      const b = visiblePathIds.indexOf(pathId)
+      const range =
+        a >= 0 && b >= 0 ? visiblePathIds.slice(Math.min(a, b), Math.max(a, b) + 1) : [pathId]
+      if (!selectionAnchorRef.current) selectionAnchorRef.current = anchor
+      setSelectedPaths((prev) => new Set(mod ? [...prev, ...range] : range))
+      return true
+    }
+    if (mod) {
+      e.preventDefault()
+      setSelectedPaths((prev) => {
+        const next = new Set(prev)
+        if (next.size === 0 && s.currentPathId && s.currentPathId !== pathId && visiblePathIds.includes(s.currentPathId)) {
+          next.add(s.currentPathId)
+          next.add(pathId)
+        } else if (next.has(pathId)) {
+          next.delete(pathId)
+        } else {
+          next.add(pathId)
+        }
+        return next
+      })
+      selectionAnchorRef.current = pathId
+      return true
+    }
+    if (selectedPaths.size > 0) clearSelection()
+    selectionAnchorRef.current = pathId
+    return false
+  }
 
   const ctx: TreeCtx = {
     s,
@@ -563,7 +684,12 @@ export function App() {
     menuSectionId,
     iconPickerFolderId,
     setIconPickerFolderId,
+    selectedPaths,
+    onPathRowClick,
+    clearSelection,
+    closeSelectedPaths,
     openNodeMenu,
+    openSelectionMenu,
     openFolderMenu,
     openSectionMenu,
     openPathMenu
@@ -632,13 +758,27 @@ export function App() {
               <IconMenu2Filled size={16} aria-hidden />
             </button>
           )}
-          <SpaceSwitcher
-            spaces={s.spaces}
-            activeId={activeSpace.id}
-            renamingId={renamingSpace}
-            setRenamingId={setRenamingSpace}
-          />
           <span className="topbar-spacer" />
+          <IconButton
+            label={(() => {
+              const k = shortcutHint('back', s.prefs.shortcuts)
+              return k ? `Back (${k})` : 'Back'
+            })()}
+            disabled={!s.canGoBack || s.downloadsOpen}
+            onClick={() => api.back()}
+          >
+            <IconChevronLeft size={16} stroke={1.9} aria-hidden />
+          </IconButton>
+          <IconButton
+            label={(() => {
+              const k = shortcutHint('forward', s.prefs.shortcuts)
+              return k ? `Forward (${k})` : 'Forward'
+            })()}
+            disabled={!s.canGoForward || s.downloadsOpen}
+            onClick={() => api.forward()}
+          >
+            <IconChevronRight size={16} stroke={1.9} aria-hidden />
+          </IconButton>
           <IconButton
             label={(() => {
               const k = shortcutHint('toggleSidebar', s.prefs.shortcuts)
@@ -706,6 +846,9 @@ export function App() {
                     }
                     draggingNode = null
                   }
+                }}
+                onClick={(e) => {
+                  if (e.target === e.currentTarget && selectedPaths.size > 0) clearSelection()
                 }}
                 onContextMenu={(e) => {
                   if ((e.target as HTMLElement).closest('input')) return
@@ -807,21 +950,65 @@ export function App() {
 
         <MediaPlayer sessions={s.mediaSessions} pictureInPicture={s.prefs.pictureInPicture} hidden={contentsHidden} />
 
-        <footer className="spacebar" data-speaking={toast ? '' : undefined}>
-          <ExtensionsButton partition={actionPartition} />
-          {s.prefs.showNewSpaceButton && (
-            <IconButton
-              label={(() => {
-                const k = shortcutHint('newSpace', s.prefs.shortcuts)
-                return k ? `New space (${k})` : 'New space'
-              })()}
-              onClick={() => api.createSection()}
+        <AnimatePresence initial={false}>
+          {selectedPaths.size > 0 && !contentsHidden && (
+            <m.div
+              key="selection-bar"
+              className="selection-bar"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
+              role="region"
+              aria-label="Selected paths"
             >
-              <NewSpaceIcon />
-            </IconButton>
+              <span className="selection-bar-count">
+                {selectedPaths.size} selected
+              </span>
+              <div className="selection-bar-actions">
+                <button
+                  type="button"
+                  className="selection-bar-btn selection-bar-close"
+                  title="Close selected paths (Backspace)"
+                  onClick={closeSelectedPaths}
+                >
+                  <IconX size={12} stroke={2.2} aria-hidden />
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="selection-bar-btn"
+                  title="Clear selection (Esc)"
+                  onClick={clearSelection}
+                >
+                  Clear
+                </button>
+              </div>
+            </m.div>
           )}
+        </AnimatePresence>
+
+        <footer className="spacebar" data-speaking={toast ? '' : undefined}>
+          <SpaceSwitcher
+            spaces={s.spaces}
+            activeId={activeSpace.id}
+            renamingId={renamingSpace}
+            setRenamingId={setRenamingSpace}
+          />
           <div className="spacebar-end">
             <UpdatePill update={s.update} />
+            <ExtensionsButton partition={actionPartition} />
+            {s.prefs.showNewSpaceButton && (
+              <IconButton
+                label={(() => {
+                  const k = shortcutHint('newSpace', s.prefs.shortcuts)
+                  return k ? `New space (${k})` : 'New space'
+                })()}
+                onClick={() => api.createSection()}
+              >
+                <NewSpaceIcon />
+              </IconButton>
+            )}
             <DownloadsButton
               items={s.downloads}
               autoOpen={s.prefs.autoOpenDownloads}
@@ -1006,7 +1193,12 @@ interface TreeCtx {
   menuSectionId: string | null
   iconPickerFolderId: string | null
   setIconPickerFolderId: (id: string | null) => void
+  selectedPaths: Set<string>
+  onPathRowClick: (pathId: string, e: React.MouseEvent) => boolean
+  clearSelection: () => void
+  closeSelectedPaths: () => void
   openNodeMenu: (nodeId: string, open: boolean) => void
+  openSelectionMenu: (pathIds: string[]) => void
   openFolderMenu: (folderId: string) => void
   openSectionMenu: (sectionId: string) => void
   openPathMenu: (target: Parameters<typeof api.pathMenu>[0]) => void
@@ -2171,6 +2363,7 @@ function NodeRow({
         className="row node-row"
         style={{ paddingLeft: 4 + depth * 16 }}
         data-active={active || undefined}
+        data-selected={ctx.selectedPaths.has(path.id) || undefined}
         data-menu-open={ctx.menuNodeId === node.id || undefined}
         data-unloaded={!live || undefined}
         data-sound={sound || undefined}
@@ -2178,12 +2371,20 @@ function NodeRow({
           if (!live && !editingThis && !draggingNode) void api.hoverPage(node.id)
         }}
         onMouseLeave={() => { if (!live) void api.hoverPage(null) }}
-        onClick={() => !editingThis && api.selectNode(node.id)}
+        onClick={(e) => {
+          if (editingThis) return
+          if (!ctx.onPathRowClick(path.id, e)) void api.selectNode(node.id)
+        }}
         onContextMenu={(e) => {
           if ((e.target as HTMLElement).closest('input')) return
           e.preventDefault()
           e.stopPropagation()
-          ctx.openNodeMenu(node.id, open)
+          if (ctx.selectedPaths.size > 1 && ctx.selectedPaths.has(path.id)) {
+            ctx.openSelectionMenu([...ctx.selectedPaths])
+          } else {
+            if (ctx.selectedPaths.size > 0) ctx.clearSelection()
+            ctx.openNodeMenu(node.id, open)
+          }
         }}
         // Middle-click action on a sidebar row (no autoscroll cursor on press).
         onMouseDown={(e) => e.button === 1 && s.prefs.middleClickRow !== 'none' && e.preventDefault()}
@@ -2281,11 +2482,16 @@ function NodeRow({
         ) : (
           <CloseButton
             label={
-              s.prefs.defaultCloseMode === 'branch'
-                ? `Close branch (${altClickLabel()} closes only this page)`
-                : `Close page (${altClickLabel()} closes its whole branch)`
+              ctx.selectedPaths.size > 1 && ctx.selectedPaths.has(path.id)
+                ? `Close ${ctx.selectedPaths.size} selected paths`
+                : s.prefs.defaultCloseMode === 'branch'
+                  ? `Close branch (${altClickLabel()} closes only this page)`
+                  : `Close page (${altClickLabel()} closes its whole branch)`
             }
             onClose={(alt) => {
+              if (ctx.selectedPaths.size > 1 && ctx.selectedPaths.has(path.id)) {
+                return ctx.closeSelectedPaths()
+              }
               const mode = alt
                 ? s.prefs.defaultCloseMode === 'branch'
                   ? 'page'

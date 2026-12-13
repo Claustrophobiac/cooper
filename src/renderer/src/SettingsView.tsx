@@ -86,6 +86,7 @@ import {
   SPACE_VIVID_MIN,
   type AppInfo,
   type ClearDataScope,
+  type DefaultBrowserStatus,
   type ExtensionInfo,
   type ImportRecord,
   type PasswordVaultStatus,
@@ -218,6 +219,7 @@ export function SettingsView() {
   const [reloadingExtId, setReloadingExtId] = useState<string | null>(null)
   const [extError, setExtError] = useState<string | null>(null)
   const [info, setInfo] = useState<AppInfo | null>(null)
+  const [defaultStatus, setDefaultStatus] = useState<DefaultBrowserStatus | null>(null)
   const [updateState, setUpdateState] = useState<UpdateState | null>(null)
   const [lastImport, setLastImport] = useState<ImportRecord | null>(null)
   const [page, setPage] = useState<Page>('general')
@@ -237,11 +239,17 @@ export function SettingsView() {
   useEffect(
     () =>
       api.onCommand((c) => {
+        if (c.type === 'default-browser-changed') {
+          setInfo((cur) => (cur ? { ...cur, isDefaultBrowser: c.isDefaultBrowser } : cur))
+          if (c.isDefaultBrowser) setDefaultStatus('default')
+          return
+        }
         if (c.type !== 'settings-open') return
         setOpen(true)
         setPage(c.section ?? 'general')
         setQ('')
         setExtError(null)
+        setDefaultStatus(null)
         void Promise.all([
           api.getSettings(),
           api.getPrivacyStats(),
@@ -425,6 +433,7 @@ export function SettingsView() {
     if (!open) return
     // Esc clears a search first, then closes (ignored while recording a shortcut).
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && document.querySelector('select:open')) return
       if (recordingIdRef.current || e.key !== 'Escape') return
       if (qRef.current) setQ('')
       else closeRef.current()
@@ -558,22 +567,56 @@ export function SettingsView() {
                   <Row
                     label="Open links from other apps"
                     info="Make Cooper the browser Mail, Slack and other apps send links to."
-                    hint={
-                      info?.isDefaultBrowser
-                        ? 'Cooper is set as your default browser.'
-                        : 'Make Cooper your default browser.'
-                    }
+                    hint={(() => {
+                      const appLabel = info?.channel === 'beta' ? 'Cooper Beta' : 'Cooper'
+                      if (info?.isDefaultBrowser) return `${appLabel} is set as your default browser.`
+                      if (info?.channel === 'dev' || defaultStatus === 'unsupported-dev') {
+                        return 'Install Cooper to set it as your default browser.'
+                      }
+                      if (defaultStatus === 'prompted') {
+                        return isMac()
+                          ? `Confirm in the macOS prompt to make ${appLabel} your default.`
+                          : `Confirm in the system prompt to make ${appLabel} your default.`
+                      }
+                      if (defaultStatus === 'opened-settings') {
+                        return isMac()
+                          ? `Choose ${appLabel} under Default web browser in System Settings.`
+                          : isWin()
+                            ? `Choose ${appLabel} and click Set default in Windows Settings.`
+                            : `Choose ${appLabel} as your default web browser in System Settings.`
+                      }
+                      if (defaultStatus === 'failed') {
+                        return isMac()
+                          ? `Could not switch automatically. Choose ${appLabel} in System Settings → Desktop & Dock.`
+                          : `Could not switch automatically. Choose ${appLabel} in your system’s Default Apps settings.`
+                      }
+                      return `Make ${appLabel} your default browser.`
+                    })()}
                   >
-                    <button
-                      className="settings-btn"
-                      disabled={info?.isDefaultBrowser}
-                      onClick={async () => {
-                        const ok = await api.setDefaultBrowser()
-                        setInfo((cur) => (cur ? { ...cur, isDefaultBrowser: ok } : cur))
-                      }}
-                    >
-                      {info?.isDefaultBrowser ? 'Default' : 'Make default'}
-                    </button>
+                    <div className="settings-inline">
+                      {!info?.isDefaultBrowser &&
+                        info?.channel !== 'dev' &&
+                        (isMac() || isWin()) &&
+                        (defaultStatus === 'prompted' || defaultStatus === 'opened-settings' || defaultStatus === 'failed') && (
+                          <button
+                            className="settings-btn"
+                            onClick={() => void api.openDefaultBrowserSettings()}
+                          >
+                            {isMac() ? 'System Settings…' : 'Windows Settings…'}
+                          </button>
+                        )}
+                      <button
+                        className="settings-btn"
+                        disabled={info?.isDefaultBrowser || info?.channel === 'dev'}
+                        onClick={async () => {
+                          const res = await api.setDefaultBrowser()
+                          setDefaultStatus(res.status)
+                          setInfo((cur) => (cur ? { ...cur, isDefaultBrowser: res.isDefaultBrowser } : cur))
+                        }}
+                      >
+                        {info?.isDefaultBrowser ? 'Default' : 'Make default'}
+                      </button>
+                    </div>
                   </Row>
                   <Row
                     label="Email links open in"
@@ -581,6 +624,7 @@ export function SettingsView() {
                     info={`Pick a webmail like Gmail to write emails in a new path, instead of opening ${isMac() ? "your Mac’s" : "the default"} mail app.`}
                   >
                     <select
+                      aria-label="Email links open in"
                       value={s.mailtoHandler}
                       onChange={(e) => update({ mailtoHandler: e.target.value as MailtoHandlerId })}
                     >
@@ -650,6 +694,7 @@ export function SettingsView() {
                   </Row>
                   <Row label="On startup" hint="What Cooper shows when you open it.">
                     <select
+                      aria-label="On startup"
                       value={s.startupMode}
                       onChange={(e) => update({ startupMode: e.target.value as StartupMode })}
                     >
@@ -680,6 +725,7 @@ export function SettingsView() {
                     info="Choose what clicking the downloads button in the sidebar opens."
                   >
                     <select
+                      aria-label="Open Downloads"
                       value={s.downloadsClickMode}
                       onChange={(e) => update({ downloadsClickMode: e.target.value as DownloadsClickMode })}
                     >
@@ -898,6 +944,7 @@ export function SettingsView() {
                     info={`What ${modClickLabel()}ing a link does. Also applies to middle-clicking links on a page.`}
                   >
                     <select
+                      aria-label={`${modClickLabel()} a link`}
                       value={s.cmdClickLink}
                       onChange={(e) => update({ cmdClickLink: e.target.value as CmdClickLinkMode })}
                     >
@@ -939,6 +986,7 @@ export function SettingsView() {
                     info={`Applies to ${modCombo('W')} and clicking ×. ${altClickLabel()} always does the opposite.`}
                   >
                     <select
+                      aria-label="Closing a page with children"
                       value={s.defaultCloseMode}
                       onChange={(e) => update({ defaultCloseMode: e.target.value as 'page' | 'branch' })}
                     >
@@ -952,6 +1000,7 @@ export function SettingsView() {
                     info="What happens when you middle-click a page in the paths list."
                   >
                     <select
+                      aria-label="Middle-click a sidebar row"
                       value={s.middleClickRow}
                       onChange={(e) => update({ middleClickRow: e.target.value as MiddleClickRowMode })}
                     >
@@ -969,6 +1018,7 @@ export function SettingsView() {
                     info="Folds paths down to their top page automatically to keep the sidebar calm."
                   >
                     <select
+                      aria-label="Auto-collapse paths"
                       value={s.autoFoldMode}
                       onChange={(e) => update({ autoFoldMode: e.target.value as AutoFoldMode })}
                     >
@@ -1007,7 +1057,11 @@ export function SettingsView() {
                     hint={MEMORY_MODES[s.memoryMode].hint}
                     info="Inactive pages may reload when you return. Pages playing audio stay loaded. Choose Keep Loaded in a page’s menu to keep it ready."
                   >
-                    <select value={s.memoryMode} onChange={(e) => update({ memoryMode: e.target.value as MemoryMode })}>
+                    <select
+                      aria-label="Memory usage"
+                      value={s.memoryMode}
+                      onChange={(e) => update({ memoryMode: e.target.value as MemoryMode })}
+                    >
                       {Object.entries(MEMORY_MODES).map(([value, mode]) => (
                         <option key={value} value={value}>{mode.label}</option>
                       ))}
@@ -1025,6 +1079,7 @@ export function SettingsView() {
                 >
                   <Row label="Search with" hint="Where words that aren't an address go.">
                     <select
+                      aria-label="Search with"
                       value={s.searchEngine}
                       onChange={(e) => update({ searchEngine: e.target.value as SearchEngineId })}
                     >
@@ -1061,6 +1116,7 @@ export function SettingsView() {
                     info="Links you click in Mail, Slack and other apps start a new path in this profile."
                   >
                     <select
+                      aria-label="Open links from other apps in"
                       value={s.externalLinksSpaceId ?? ''}
                       onChange={(e) => update({ externalLinksSpaceId: e.target.value || null })}
                     >
@@ -1134,6 +1190,7 @@ export function SettingsView() {
                     hint="Off: Shift-Return does what Return does."
                   >
                     <select
+                      aria-label="Shift-Return searches with"
                       value={s.shiftReturnEngine ?? ''}
                       onChange={(e) =>
                         update({ shiftReturnEngine: (e.target.value || null) as SearchEngineId | null })
@@ -2682,6 +2739,7 @@ function PrivacySection({
           info="Tidies up temporary browsing data whenever Cooper closes."
         >
           <select
+            aria-label="Clear automatically on quit"
             value={s.clearOnQuit}
             onChange={(e) => void onUpdate({ clearOnQuit: e.target.value as ClearOnQuitMode })}
           >
@@ -2992,6 +3050,7 @@ function ProxyRow({
           <span className="settings-row-hint">{hint}</span>
         </div>
         <select
+          aria-label="Send everything through a proxy"
           value={draft.mode}
           onChange={(e) => {
             const mode = e.target.value as ProxyMode
