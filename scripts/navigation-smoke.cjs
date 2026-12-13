@@ -88,11 +88,17 @@ if (!process.versions.electron) {
     async function click(path, id) {
       await until(() => view(path) && !view(path).isLoading(), path)
       const wc = view(path)
-      const { x, y } = await wc.executeJavaScript(`(() => {
-        const r = document.querySelector('${id}').getBoundingClientRect()
-        return { x: Math.floor(r.x + 6), y: Math.floor(r.y + 6) }
-      })()`)
       wc.focus()
+      // A restored history entry can expose its URL before its first frame is ready for input.
+      const { x, y } = await wc.executeJavaScript(`(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const target = document.querySelector('${id}')
+        const r = target.getBoundingClientRect()
+        const x = Math.floor(r.x + r.width / 2)
+        const y = Math.floor(r.y + r.height / 2)
+        if (!target.contains(document.elementFromPoint(x, y))) throw new Error('Target is obscured: ${id}')
+        return { x, y }
+      })()`)
       for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 })
       await delay(300)
     }
