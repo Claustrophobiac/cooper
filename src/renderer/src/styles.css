@@ -3282,6 +3282,9 @@ kbd {
   bottom: 4px;
   border-radius: 10px;
 }
+:root[data-platform='win32'] .page-well[data-card] {
+  border-radius: 4px;
+}
 /* Once the floating card is lifted over the page, this view is just the card
    and its margins: the well (and a parked page's placeholder) would paint an
    opaque slab over the live page around it. */

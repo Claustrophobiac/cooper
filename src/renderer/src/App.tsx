@@ -2,10 +2,10 @@ import {
   IconArrowBigDownFilled,
   IconArrowUp,
   IconChevronDown,
+  IconDotsCircleHorizontalFilled,
   IconEyeFilled,
   IconGitBranch,
   IconLayoutSidebarFilled,
-  IconMenu2Filled,
   IconPlus,
   IconReload,
   IconSearch,
@@ -629,7 +629,7 @@ export function App() {
               title="Cooper menu"
               onClick={(e) => openAppMenu(e.currentTarget)}
             >
-              <IconMenu2Filled size={16} aria-hidden />
+              <IconDotsCircleHorizontalFilled size={16} aria-hidden />
             </button>
           )}
           <SpaceSwitcher

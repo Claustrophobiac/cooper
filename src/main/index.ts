@@ -156,6 +156,8 @@ const WIN_TITLEBAR_H = 32
 const WIN_CONTROLS_W = 138
 const PRIMARY_MOD_KEY = IS_MAC ? 'Meta' : 'Control'
 const INSET = 4
+/** Concentric with the outer window corners (Windows 11 rounds to 8px: 8 - 4 = 4px). */
+const PAGE_RADIUS = IS_WIN ? 4 : 10
 const TRAFFIC_LIGHTS = { x: 16, y: 16 }
 /** Chromium zoom levels are log base 1.2 of the factor; we step through these. */
 const ZOOM_STEPS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
@@ -518,7 +520,7 @@ function pageInset(): number {
 }
 
 function pageRadius(): number {
-  return settings.pageCard ? 10 : 0
+  return settings.pageCard ? PAGE_RADIUS : 0
 }
 
 /** Slides the page's left edge to `to`, then settles (edgeX back to the setting). */
@@ -564,7 +566,7 @@ function layout(): void {
   }
   if (findOpen) findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
   if (loadBarOpen && loadBarView) {
-    const pad = settings.pageCard ? 10 : 0
+    const pad = pageRadius()
     loadBarView.setBounds({ x: r.x + pad, y: r.y, width: Math.max(0, r.width - pad * 2), height: 3 })
   }
   const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
