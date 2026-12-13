@@ -53,17 +53,36 @@ if (!skipBuild) {
 const configFile = channel === 'beta' ? 'electron-builder-beta.yml' : 'electron-builder.yml'
 const builderArgs = ['electron-builder', '--config', configFile, '--publish', publish]
 
+// Strip empty-string signing/notarization vars (GitHub Actions passes unset secrets as "").
+const builderEnv = { ...process.env }
+for (const key of [
+  'CSC_LINK',
+  'CSC_KEY_PASSWORD',
+  'CSC_NAME',
+  'WIN_CSC_LINK',
+  'WIN_CSC_KEY_PASSWORD',
+  'APPLE_API_KEY',
+  'APPLE_API_KEY_ID',
+  'APPLE_API_ISSUER',
+  'APPLE_ID',
+  'APPLE_APP_SPECIFIC_PASSWORD',
+  'APPLE_TEAM_ID'
+]) {
+  if (!builderEnv[key]?.trim()) delete builderEnv[key]
+}
+
 if (platform === 'mac') {
   const hasExplicitArch = extraBuilderArgs.some((a) => a === '--arm64' || a === '--x64' || a === '--universal')
   builderArgs.push('--mac', ...(hasExplicitArch ? [] : ['--arm64', '--x64']))
-  const hasAppleSigning = Boolean(process.env.CSC_LINK || process.env.CSC_NAME)
+  const hasAppleSigning = Boolean(builderEnv.CSC_LINK || builderEnv.CSC_NAME)
   if (!hasAppleSigning) {
     // Local & pre-Developer-ID builds use ad-hoc signing so they package cleanly without a cert.
+    builderEnv.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
     builderArgs.push('-c.mac.identity=-', '-c.mac.notarize=false')
   } else {
     const hasNotarize = Boolean(
-      (process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER) ||
-        (process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID)
+      (builderEnv.APPLE_API_KEY && builderEnv.APPLE_API_KEY_ID && builderEnv.APPLE_API_ISSUER) ||
+        (builderEnv.APPLE_ID && builderEnv.APPLE_APP_SPECIFIC_PASSWORD && builderEnv.APPLE_TEAM_ID)
     )
     builderArgs.push(`-c.mac.notarize=${hasNotarize ? 'true' : 'false'}`)
   }
@@ -72,7 +91,7 @@ if (platform === 'mac') {
 }
 
 // Optional Cloudflare R2 / custom domain update feed override (e.g. https://updates.yourdomain.com).
-const customBaseUrl = process.env.COOPER_UPDATE_BASE_URL?.replace(/\/+$/, '')
+const customBaseUrl = builderEnv.COOPER_UPDATE_BASE_URL?.replace(/\/+$/, '')
 if (customBaseUrl) {
   builderArgs.push(
     '-c.publish.provider=generic',
@@ -82,4 +101,4 @@ if (customBaseUrl) {
 }
 
 builderArgs.push(...extraBuilderArgs)
-run('npx', builderArgs)
+run('npx', builderArgs, builderEnv)
