@@ -5,7 +5,6 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { keychainName } from '../shared/platform'
 import type { ContactProfile, Settings } from '../shared/settings'
-import type { SyncedPasswordPayload } from '../shared/sync'
 import type { PasswordVaultStatus, SavedPasswordSummary, SavePasswordInput } from '../shared/types'
 import {
   analyzePasswordHealth,
@@ -57,8 +56,7 @@ export class PasswordVault {
     private addNeverSaveHost: (host: string) => void,
     private getWindow: () => BaseWindow | null,
     private getDownloadsDir: () => string,
-    private toast: (label: string) => void,
-    private onChange?: (ev: { upserted: string[]; deleted: string[] }) => void
+    private toast: (label: string) => void
   ) {
     for (const row of store.loadPasswords()) {
       this.setRow(row)
@@ -190,73 +188,15 @@ export class PasswordVault {
   /** Creates or updates a saved credential and persists it encrypted. */
   save(input: SavePasswordInput): SavedPasswordSummary[] {
     const row = this.upsertRow(input)
-    if (row) {
-      this.store.savePassword(row)
-      this.onChange?.({ upserted: [row.id], deleted: [] })
-    }
+    if (row) this.store.savePassword(row)
     return this.listSummaries()
   }
 
   delete(id: string): SavedPasswordSummary[] {
     if (this.removeRow(id)) {
       this.store.deletePassword(id)
-      this.onChange?.({ upserted: [], deleted: [id] })
     }
     return this.listSummaries()
-  }
-
-  /** Exports decrypted credentials for client-side E2EE sync encryption. */
-  exportForSync(ids?: readonly string[]): SyncedPasswordPayload[] {
-    const encAvail = safeStorage.isEncryptionAvailable()
-    const list = ids ? ids.map((id) => this.rows.get(id)).filter((r): r is StoredPasswordRow => Boolean(r)) : [...this.rows.values()]
-    return list.map((r) => ({
-      id: r.id,
-      origin: r.origin,
-      host: r.host,
-      username: r.username,
-      password: this.decrypt(r.passwordEnc, encAvail),
-      notes: r.notes,
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-      lastUsedAt: r.lastUsedAt
-    }))
-  }
-
-  /** Applies synced credentials from another machine without re-triggering outbound sync. */
-  applyRemote(upserts: readonly SyncedPasswordPayload[], deletedIds: readonly string[]): boolean {
-    const encAvail = safeStorage.isEncryptionAvailable()
-    const toPersist: StoredPasswordRow[] = []
-    let changed = false
-
-    for (const p of upserts) {
-      const existing = this.rows.get(p.id)
-      if (existing && existing.updatedAt > p.updatedAt) continue
-      const row: StoredPasswordRow = {
-        id: p.id,
-        origin: p.origin,
-        host: p.host,
-        username: p.username,
-        passwordEnc: this.encrypt(p.password, encAvail),
-        notes: p.notes ?? '',
-        createdAt: p.createdAt,
-        updatedAt: p.updatedAt,
-        lastUsedAt: p.lastUsedAt
-      }
-      this.setRow(row)
-      toPersist.push(row)
-      changed = true
-    }
-
-    if (toPersist.length > 0) this.store.savePasswords(toPersist)
-
-    for (const id of deletedIds) {
-      if (this.removeRow(id)) {
-        this.store.deletePassword(id)
-        changed = true
-      }
-    }
-
-    return changed
   }
 
   generate(length = 20): string {
@@ -302,10 +242,7 @@ export class PasswordVault {
         imported++
       }
     }
-    if (toPersist.size > 0) {
-      this.store.savePasswords([...toPersist.values()])
-      this.onChange?.({ upserted: [...toPersist.keys()], deleted: [] })
-    }
+    if (toPersist.size > 0) this.store.savePasswords([...toPersist.values()])
     this.toast(imported > 0 ? `Imported ${imported} ${imported === 1 ? 'password' : 'passwords'}` : 'No passwords found in CSV')
     return { imported, skipped }
   }
@@ -465,10 +402,7 @@ export class PasswordVault {
           username: cleanUser || existing?.username || '',
           password
         })
-        if (saved) {
-          this.store.savePassword(saved)
-          this.onChange?.({ upserted: [saved.id], deleted: [] })
-        }
+        if (saved) this.store.savePassword(saved)
         this.toast(existing ? `Updated password for ${parsed.host}` : `Saved password for ${parsed.host}`)
       } else if (!existing && response === 2) {
         this.addNeverSaveHost(parsed.host)

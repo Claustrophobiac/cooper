@@ -6,5 +6,3 @@ dist/
 graft/
 release/
 out-release/
-.wrangler/
-.dev.vars

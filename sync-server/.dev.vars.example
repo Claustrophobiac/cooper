@@ -1,5 +1,0 @@
-# Copy to .dev.vars for local wrangler dev (never commit .dev.vars)
-BETTER_AUTH_SECRET="replace-with-32-plus-char-random-secret"
-# Optional: set RESEND_API_KEY to send real magic link emails via Resend.
-# When omitted and ALLOW_DEV_MAGIC_LINK=true, links are logged & returned in dev mode.
-# RESEND_API_KEY="re_..."
