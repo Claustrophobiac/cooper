@@ -13,6 +13,7 @@ import {
 } from '../shared/types'
 
 export type TopRef = ItemRef
+export type TabRef = { kind: 'pin' | 'trail'; id: string }
 
 /** Everything a close removed or moved, so it can be put back. */
 interface ClosedRecord {
@@ -313,8 +314,8 @@ export class TrailEngine {
    * Everything a ⌘-number shortcut can jump to, top to bottom as the sidebar shows it:
    * pins first, then trails (walking into Spaces and folders). Empty trails are skipped.
    */
-  tabOrder(spaceId: string): ({ kind: 'pin'; id: string } | { kind: 'trail'; id: string })[] {
-    const out: ({ kind: 'pin'; id: string } | { kind: 'trail'; id: string })[] = this.pinsInSpace(spaceId).map(
+  tabOrder(spaceId: string): TabRef[] {
+    const out: TabRef[] = this.pinsInSpace(spaceId).map(
       (p) => ({ kind: 'pin' as const, id: p.id })
     )
     const addTrail = (t: Trail): void => {
@@ -331,6 +332,17 @@ export class TrailEngine {
         }
     }
     return out
+  }
+
+  adjacentTab(activePinId: string | null, direction: 1 | -1): TabRef | undefined {
+    const tabs = this.tabOrder(this.activeSpace.id)
+    const index = tabs.findIndex((tab) =>
+      activePinId ? tab.kind === 'pin' && tab.id === activePinId
+        : tab.kind === 'trail' && tab.id === this.currentTrailId
+    )
+    if (index < 0) return direction === 1 ? tabs[0] : tabs.at(-1)
+    if (tabs.length === 1) return
+    return tabs[(index + direction + tabs.length) % tabs.length]
   }
 
   /** An order value that puts an item above every other top-level item in the space. */

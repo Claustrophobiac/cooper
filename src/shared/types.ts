@@ -632,7 +632,7 @@ export interface CooperApi {
   closeWelcome(markDone?: boolean): Promise<void>
   detectBrowsers(): Promise<DetectedBrowserProfile[]>
   importFromBrowser(req: ImportRequest): Promise<ImportResult>
-  importFromFile(targetSpaceId?: string): Promise<ImportResult | null>
+  importFromFile(targetSpaceId?: string, source?: 'safari'): Promise<ImportResult | null>
   undoImport(batchId: string): Promise<boolean>
   /** The latest import that can still be undone, kept across restarts. */
   lastImport(): Promise<ImportRecord | null>

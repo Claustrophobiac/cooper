@@ -12,6 +12,15 @@ import {
 } from './shortcuts'
 
 describe('shortcuts helpers', () => {
+  it.each(['darwin', 'win32', 'linux'])('cycles with Control and Tab on %s', (platform) => {
+    const tab = { key: 'Tab', code: 'Tab', ctrlKey: true, metaKey: false, altKey: false }
+    for (const shiftKey of [false, true]) {
+      const id = shiftKey ? 'previousTab' : 'nextTab'
+      expect(resolveShortcut(id, {}, platform)).toBe(eventToAccelerator({ ...tab, shiftKey }, platform))
+    }
+    expect(resolveShortcut('nextTab', { nextTab: '' }, platform)).toBe('')
+  })
+
   it('canonicalizes accelerators and rejects bare non-function keys', () => {
     expect(normalizeAccelerator('cmd+shift+n')).toBe('Shift+CmdOrCtrl+N')
     expect(normalizeAccelerator('Option+Command+Ctrl+Shift+i')).toBe('Ctrl+Alt+Shift+CmdOrCtrl+I')
