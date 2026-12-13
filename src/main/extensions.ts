@@ -560,7 +560,9 @@ function fitPopup(popup: ActionPopup): void {
     const win = popup.browserWindow
     const reported = (popup as unknown as { usingPreferredSize?: boolean }).usingPreferredSize
     if (!win || win.isDestroyed() || !reported) return setSize(rect)
-    if (rect.width === 25 && rect.height === 25) return
+    // During layout Proton Pass reports 600×430 → 0×430. The library clamps
+    // either missing dimension to 25px, which responsive popups can then copy.
+    if ((rect.width ?? 0) <= 25 || (rect.height ?? 0) <= 25) return
     if (wanted && stale && rect.width === stale.width && rect.height === stale.height) {
       setSize(wanted)
       setTimeout(() => {

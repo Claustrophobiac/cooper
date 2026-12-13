@@ -10,7 +10,8 @@ const mocks = vi.hoisted(() => ({
   showMessageBox: vi.fn(),
   installChromeWebStore: vi.fn(),
   uninstallExtension: vi.fn(),
-  handleCRXProtocol: vi.fn()
+  handleCRXProtocol: vi.fn(),
+  on: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -24,7 +25,7 @@ vi.mock('electron', () => ({
 vi.mock('electron-chrome-extensions', () => {
   class MockECE {
     static handleCRXProtocol = mocks.handleCRXProtocol
-    on = vi.fn()
+    on = mocks.on
     addTab = vi.fn()
     selectTab = vi.fn()
     getContextMenuItems = vi.fn(() => [])
@@ -122,6 +123,32 @@ afterEach(() => {
   while (tempDirs.length) {
     rmSync(tempDirs.pop()!, { recursive: true, force: true })
   }
+})
+
+describe('Extension popup sizing', () => {
+  it('keeps the last complete popup size through temporary layout measurements', async () => {
+    const session = new FakeSession() as unknown as Electron.Session
+    await new Extensions(dummyHost, '/fake/store', session).init()
+    const created = mocks.on.mock.calls.find(([event]) => event === 'browser-action-popup-created')![1]
+    let bounds = { width: 800, height: 600 }
+    const resize = vi.fn((size: typeof bounds) => { bounds = size })
+    const popup = {
+      usingPreferredSize: true,
+      browserWindow: { isDestroyed: () => false, getContentBounds: () => bounds },
+      setSize: resize
+    }
+    created(popup)
+    popup.setSize({ width: 25, height: 25 })
+    popup.setSize({ width: 600, height: 430 })
+    popup.setSize({ width: 0, height: 430 })
+    popup.setSize({ width: 25, height: 430 })
+    popup.setSize({ width: 356, height: 0 })
+    popup.setSize({ width: 0, height: 500 })
+    expect(resize).toHaveBeenCalledTimes(1)
+    expect(bounds).toEqual({ width: 600, height: 430 })
+    popup.setSize({ width: 356, height: 430 })
+    expect(bounds).toEqual({ width: 356, height: 430 })
+  })
 })
 
 describe('Extensions unpacked lifecycle', () => {
