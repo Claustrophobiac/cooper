@@ -4615,6 +4615,8 @@ kbd {
   inset: 0;
 }
 .path-menu {
+  /* These panels set top from the click or trigger. Clear the space switcher's bottom anchor. */
+  bottom: auto;
   width: max-content;
   min-width: min(216px, calc(100vw - 16px));
   max-width: min(340px, calc(100vw - 16px));

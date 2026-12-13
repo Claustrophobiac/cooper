@@ -155,8 +155,15 @@ if (!process.versions.electron) {
         if (!wc || wc.isLoading()) return false
         return wc.executeJavaScript(`(() => {
           const button = [...document.querySelectorAll('button')].find(b => b.textContent.includes(${JSON.stringify(label)}))
-          button?.click()
-          return !!button
+          if (!button) return false
+          // A programmatic click can succeed even when the menu clips every row.
+          if (button.closest('[role="menu"]')) {
+            button.scrollIntoView({ block: 'nearest' })
+            const r = button.getBoundingClientRect()
+            if (!button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) return false
+          }
+          button.click()
+          return true
         })()`)
       }, label)
     }
@@ -164,6 +171,18 @@ if (!process.versions.electron) {
     await press('path-menu', 'Stay on same page')
     await picked
     assert.equal((await api('getSettings')).linkExceptions['127.0.0.1'], 'replace')
+    // Exercise the Windows top-left menu through its renderer API on either OS.
+    const appMenu = api('appMenu', { x: 12, y: 40 })
+    await press('path-menu', 'History')
+    await until(() => overlay('path-menu').executeJavaScript(`(() => {
+      const panel = document.querySelector('[role="menu"][aria-label="History"]')
+      return !!panel && panel.clientHeight >= panel.querySelector('button').offsetHeight
+    })()`), 'visible History submenu')
+    await overlay('path-menu').executeJavaScript(`
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    `)
+    await appMenu
+    console.log('Passed context and app menu layout')
     await click('/home', '#a')
     assert.equal(await current(), home)
     await api('back')
