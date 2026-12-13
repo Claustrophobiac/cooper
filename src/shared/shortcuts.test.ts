@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  acceleratorKeys,
   defaultAcceleratorFor,
   eventToAccelerator,
   formatAccelerator,
@@ -12,6 +13,14 @@ import {
 } from './shortcuts'
 
 describe('shortcuts helpers', () => {
+  it('keeps individual keycaps intact for default, custom and unbound shortcuts', () => {
+    expect(acceleratorKeys('Ctrl+Shift+Tab', 'darwin')).toEqual(['⌃', '⇧', '⇥'])
+    expect(acceleratorKeys('Shift+CmdOrCtrl+Tab', 'win32')).toEqual(['Ctrl', 'Shift', 'Tab'])
+    expect(acceleratorKeys('CmdOrCtrl+Plus', 'linux')).toEqual(['Ctrl', '+'])
+    expect(acceleratorKeys('Alt+F12', 'darwin')).toEqual(['⌥', 'F12'])
+    expect(acceleratorKeys('')).toEqual([])
+  })
+
   it.each(['darwin', 'win32', 'linux'])('cycles with Control and Tab on %s', (platform) => {
     const tab = { key: 'Tab', code: 'Tab', ctrlKey: true, metaKey: false, altKey: false }
     for (const shiftKey of [false, true]) {
