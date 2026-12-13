@@ -39,29 +39,17 @@ describe('TrailEngine', () => {
     expect(trail.title).toBe('Something else')
   })
 
-  it('back goes to the parent and never deletes', () => {
+  it('selecting the parent preserves the child', () => {
     const { e, matcha, trail } = teaTrail()
-    expect(e.backTarget()?.id).toBe(matcha.id)
     e.select(matcha.id)
     expect(e.trailNodes(trail.id)).toHaveLength(4)
   })
 
-  it('back then clicking elsewhere makes a sibling branch', () => {
+  it('selecting an ancestor then clicking elsewhere makes a sibling branch', () => {
     const { e, trail, tea, matcha } = teaTrail()
     e.select(tea.id)
     const gyokuro = e.addNode(trail.id, tea.id, 'https://en.wikipedia.org/wiki/Gyokuro', { focus: true })
     expect(e.children(tea.id, trail.id).map((n) => n.id)).toEqual([matcha.id, gyokuro.id])
-  })
-
-  it('forward follows the most recently visited child', () => {
-    const { e, trail, tea, matcha } = teaTrail()
-    e.select(tea.id)
-    const gyokuro = e.addNode(trail.id, tea.id, 'https://x/gyokuro', { focus: true })
-    e.select(tea.id)
-    expect(e.forwardTarget()?.id).toBe(gyokuro.id)
-    e.select(matcha.id)
-    e.select(tea.id)
-    expect(e.forwardTarget()?.id).toBe(matcha.id)
   })
 
   it('background nodes do not steal focus', () => {

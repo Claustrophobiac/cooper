@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decideInPageNavigation, decideNavigation, isAuthUrl, siteOf, type NavDecision } from './detour'
+import { decideNavigation, isAuthUrl, siteOf, type NavDecision } from './detour'
 
 /** Runs a sequence of navigations and returns each decision. */
 function walk(start: string, steps: { url: string; gesture?: boolean; replaced?: boolean }[]): NavDecision[] {
@@ -77,8 +77,8 @@ describe('decideNavigation', () => {
     ])
   })
 
-  it('a site linking to its own login page is a normal step', () => {
-    expect(walk('https://example.com/', [{ url: 'https://example.com/login' }])).toEqual(['branch'])
+  it('a site linking to its own login page starts a temporary flow', () => {
+    expect(walk('https://example.com/', [{ url: 'https://example.com/login' }])).toEqual(['detour-start'])
   })
 
   it('honours sign-in hosts added in Settings', () => {
@@ -114,27 +114,5 @@ describe('decideNavigation', () => {
     })
     expect(same).toBe('merge')
     expect(cross).toBe('branch')
-  })
-})
-
-describe('decideInPageNavigation', () => {
-  it('ends a sign-in when the app tidies the OAuth return out of the address', () => {
-    // Back from the provider on ?code&state (still a detour step), then the
-    // single-page app replaces the address with a clean one in-page.
-    expect(decideNavigation({ fromUrl: 'https://accounts.google.com/o/oauth2/auth', toUrl: 'https://miruro.cx/?code=abc&state=xyz', inDetour: true, userGesture: false, replaced: false })).toBe('detour-step')
-    expect(decideInPageNavigation({ toUrl: 'https://miruro.cx/', inDetour: true })).toBe('detour-end')
-  })
-
-  it('stays in the flow while the in-page address is still a sign-in step', () => {
-    expect(decideInPageNavigation({ toUrl: 'https://miruro.cx/auth/callback#token', inDetour: true })).toBe('stay')
-    expect(decideInPageNavigation({ toUrl: 'https://login.example.com/step-2', inDetour: true })).toBe('stay')
-  })
-
-  it('honors sign-in hosts added in Settings', () => {
-    expect(decideInPageNavigation({ toUrl: 'https://id.mycorp.net/done', inDetour: true, extraAuthHosts: ['mycorp.net'] })).toBe('stay')
-  })
-
-  it('does nothing outside a sign-in', () => {
-    expect(decideInPageNavigation({ toUrl: 'https://miruro.cx/watch/1', inDetour: false })).toBe('stay')
   })
 })

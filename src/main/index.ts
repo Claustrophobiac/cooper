@@ -16,12 +16,13 @@ import {
   type WebContents
 } from 'electron'
 import { evictionBatch, pressureLevel, type Pressure, type Candidate } from './memory'
-import { cacheableDocument, captureRequested, editing, uploading } from './page-activity'
+import { cacheableDocument, captureRequested, editing, submittedUrls, uploading } from './page-activity'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import {
+  linkHost,
   normalizeSettings,
   SEARCH_ENGINES,
   SIDEBAR_MAX,
@@ -65,7 +66,8 @@ import type {
 } from '../shared/types'
 import { searchSuggestions } from './suggest'
 import { extractExternalUrls, resolveInput as resolveRaw, resolveMailto, siteLabel } from '../shared/url'
-import { decideInPageNavigation, decideNavigation, isAuthUrl, siteOf } from './detour'
+import { decideNavigation, isAuthUrl, siteOf } from './detour'
+import { branchLink, linkMode, relatedPage, safeHistory, videoTransition } from './navigation'
 import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
 import { Extensions } from './extensions'
@@ -298,6 +300,7 @@ function resolveInput(input: string, engineId?: SearchEngineId): string {
 /** nodeId → live page. A node without a view is "unloaded". */
 const pages = new Map<string, WebContentsView>()
 const activity = new WeakMap<TrailNode, { since: number; visits: number }>()
+const unloadedHistories = new WeakMap<TrailNode, Electron.RestoreOptions>()
 const prefetchable = new WeakMap<TrailNode, string>()
 let attached: string | null = null
 /** The page on screen that was middle-clicked: stays current but unloaded until opened again. */
@@ -325,11 +328,9 @@ interface PageMeta {
   programmatic: boolean
   /** Last trusted click/keypress in the page. */
   lastGesture: number
-  /** Whether the navigation in flight started right after a gesture. */
-  pendingGesture: boolean
-  /** History shape after the last commit, to spot replacements. */
-  histLen: number
-  histIndex: number
+  traversing: boolean
+  endedAt: number
+  autoplay: boolean
 }
 const metaOf = new WeakMap<WebContents, PageMeta>()
 
@@ -439,6 +440,14 @@ function command(c: UiCommand, focus = true): void {
 }
 
 /** Navigation history of the page on screen, if it's live. */
+function traverseHistory(offset: -1 | 1): void {
+  const wc = activeWebContents()
+  if (!wc?.navigationHistory.canGoToOffset(offset)) return
+  const meta = metaOf.get(wc)
+  if (meta) meta.traversing = true
+  wc.navigationHistory.goToOffset(offset)
+}
+
 function attachedHistory(): Electron.NavigationHistory | null {
   const wc = activeWebContents()
   return wc ? wc.navigationHistory : null
@@ -447,8 +456,8 @@ function attachedHistory(): Electron.NavigationHistory | null {
 function snapshot(): Snapshot {
   const space = engine.activeSpace
   const h = attachedHistory()
-  const back = activePinId ? !!h?.canGoBack() : !!(engine.backTarget() || h?.canGoBack())
-  const fwd = activePinId ? !!h?.canGoForward() : !!(engine.forwardTarget() || h?.canGoForward())
+  const back = !!h?.canGoBack()
+  const fwd = !!h?.canGoForward()
   return {
     spaces: engine.orderedSpaces(),
     activeSpaceId: space.id,
@@ -460,7 +469,7 @@ function snapshot(): Snapshot {
     mutedPinIds: [...pinMuted],
     sections: engine.sectionsInSpace(space.id),
     folders: engine.foldersInSpace(space.id),
-    trails: engine.trailsInSpace(space.id).map((t) => ({ ...t, nodes: engine.trailNodes(t.id) })),
+    trails: engine.trailsInSpace(space.id).map((t) => ({ ...t, nodes: engine.trailNodes(t.id).map(n => engine.trailEntry(n)) })),
     currentTrailId: engine.currentTrailId,
     currentNodeId: engine.currentNode?.id ?? null,
     liveNodeIds: [...pages.keys()],
@@ -1278,14 +1287,11 @@ function createPage(nodeId: string): WebContentsView {
   })
   extensions.addTab(wc)
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
-  const meta: PageMeta = { nodeId, programmatic: false, lastGesture: 0, pendingGesture: false, histLen: 0, histIndex: -1 }
+  const meta: PageMeta = { nodeId, programmatic: false, lastGesture: 0, traversing: false, endedAt: 0, autoplay: false }
   metaOf.set(wc, meta)
 
   wc.on('will-navigate', (e, url) => {
     if (handleMailto(url)) e.preventDefault()
-  })
-  wc.on('did-start-navigation', (_e, _url, isSameDocument, isMainFrame) => {
-    if (isMainFrame && !isSameDocument) meta.pendingGesture = Date.now() - meta.lastGesture < GESTURE_MS
   })
   wc.on('did-navigate', (_e, url) => {
     editing.delete(wc)
@@ -1311,15 +1317,8 @@ function createPage(nodeId: string): WebContentsView {
       })
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
-    // #hash and SPA route changes stay in the same node.
     if (!isMainFrame) return
-    engine.updateNode(meta.nodeId, { url })
-    const inPage = decideInPageNavigation({
-      toUrl: url,
-      inDetour: engine.inDetour(meta.nodeId),
-      extraAuthHosts: settings.signInHosts
-    })
-    if (inPage === 'detour-end') engine.endDetour(meta.nodeId)
+    onNavigate(meta, url, true)
     if (media.isActive('node', meta.nodeId)) {
       setTimeout(() => !wc.isDestroyed() && void media.probe('node', meta.nodeId, wc), 350)
     }
@@ -1366,7 +1365,9 @@ function createPage(nodeId: string): WebContentsView {
     if (meta.nodeId === attached) syncLoadBar()
     changed()
   })
-  wc.setWindowOpenHandler(({ url, disposition }) => {
+  wc.setWindowOpenHandler(({ url, disposition, postBody }) => {
+    // Native popups need their opener and POST body. Never replace them with a GET.
+    if (postBody || (disposition !== 'background-tab' && isAuthUrl(url, settings.signInHosts))) return { action: 'allow' }
     if (handleMailto(url)) return { action: 'deny' }
     if (disposition === 'new-window') {
       if (settings.shiftClickPeek && shiftHeld) {
@@ -1440,79 +1441,58 @@ function peekTitle(nodeId: string): void {
   pumpPeekQueue()
 }
 
-/** Every committed main-frame navigation decides where the trail goes. */
-function onNavigate(meta: PageMeta, url: string): void {
-  const wc = pages.get(meta.nodeId)?.webContents
-  const hist = wc ? { len: wc.navigationHistory.length(), index: wc.navigationHistory.getActiveIndex() } : null
-  const replaced = !!hist && hist.len === meta.histLen && hist.index === meta.histIndex
-  if (hist) {
-    meta.histLen = hist.len
-    meta.histIndex = hist.index
-  }
-
+// Plain links are handled before commit. A committed form, redirect or history
+// traversal already belongs to this page and must never be replayed as a GET.
+function onNavigate(meta: PageMeta, url: string, inPage = false): void {
   const node = engine.node(meta.nodeId)
-  if (!node) return
-  if (meta.programmatic) {
-    // A load we started; redirects merge into this node.
-    meta.programmatic = false
-    if (url !== node.url) engine.updateNode(node.id, { url })
-    changed()
-    return
-  }
-  if (url === node.url) return // reload
-
+  const wc = pages.get(meta.nodeId)?.webContents
+  if (!node || !wc) return
+  const initial = meta.programmatic
+  meta.programmatic = false
+  const from = node.url
+  const detour = engine.inDetour(node.id)
   const decision = decideNavigation({
-    fromUrl: node.url,
-    toUrl: url,
-    inDetour: engine.inDetour(node.id),
-    userGesture: meta.pendingGesture,
-    replaced,
-    extraAuthHosts: settings.signInHosts,
-    sameSiteLinks: settings.sameSiteLinks
+    fromUrl: from, toUrl: url, inDetour: detour, userGesture: false, replaced: false,
+    extraAuthHosts: settings.signInHosts
   })
-  meta.pendingGesture = false
+  const traversal = meta.traversing
+  meta.traversing = false
+  const autoplay = !initial && !traversal && decision === 'merge' &&
+    Date.now() - meta.endedAt < 10_000 && meta.lastGesture <= meta.endedAt &&
+    videoTransition(from, url) && linkMode(from, settings) === 'branch'
+  if (url !== from) meta.endedAt = 0
 
-  switch (decision) {
-    case 'detour-start':
-      engine.startDetour(node.id)
-      engine.updateNode(node.id, { url })
-      break
-    case 'detour-step':
-    case 'merge':
-      engine.updateNode(node.id, { url })
-      break
-    case 'detour-end':
-      engine.updateNode(node.id, { url })
-      engine.endDetour(node.id)
-      break
-    case 'branch': {
-      const visible = attached === node.id
-      const parent = node.parentId ? engine.node(node.parentId) : undefined
-      // In-page history back (e.g. a site's own back link to where we came from).
-      const target =
-        parent && parent.url === url
-          ? parent
-          : (engine.findChildByUrl(node.id, url) ?? engine.addNode(node.trailId, node.id, url, { focus: false }))
-      rekey(node.id, target.id)
-      if (visible) engine.select(target.id)
+  if (decision === 'detour-start') {
+    engine.startDetour(node.id)
+  } else if (decision === 'detour-end') {
+    engine.endDetour(node.id)
+    // Don't expose intermediate login screens through Back or Forward.
+    const h = wc.navigationHistory
+    for (let i = h.length() - 1; i >= 0; i--) {
+      if (i !== h.getActiveIndex() && isAuthUrl(h.getEntryAtIndex(i).url, settings.signInHosts)) h.removeEntryAtIndex(i)
     }
   }
-  changed()
-}
 
-/** Leaving a node mid sign-in puts its original page back. */
-function abandonDetour(nodeId: string | null): void {
-  if (!nodeId || !engine.inDetour(nodeId)) return
-  engine.revertDetour(nodeId)
-  destroyView(nodeId)
+  const mayTransfer = !node.keepLoaded && !editing.has(wc) && !uploading(wc) && !captureRequested.has(wc)
+  if (autoplay && !meta.autoplay && mayTransfer) {
+    // The player already advanced. Transfer it once, keeping the original row.
+    const child = engine.addNode(node.trailId, node.id, url, { focus: false })
+    meta.autoplay = true
+    rekey(node.id, child.id)
+    if (attached === child.id) engine.select(child.id)
+    wc.navigationHistory.clear()
+  } else {
+    if (autoplay && meta.autoplay) wc.navigationHistory.clear()
+    else if (!inPage && !initial) meta.autoplay = false
+    if (url !== from) engine.updateNode(node.id, { url })
+  }
+  changed()
 }
 
 /** The view that showed `from` now shows `to`; `from` becomes unloaded. */
 function rekey(from: string, to: string): void {
   const view = pages.get(from)
   if (!view) return
-  const other = pages.get(to)
-  if (other && other !== view) destroyView(to)
   pages.delete(from)
   pages.set(to, view)
   metaOf.get(view.webContents)!.nodeId = to
@@ -1565,7 +1545,6 @@ function destroyView(nodeId: string): void {
 function detach(): void {
   const leaving = attached && engine.node(attached)
   if (leaving) activity.set(leaving, { since: Date.now(), visits: activity.get(leaving)?.visits ?? 1 })
-  abandonDetour(attached)
   removePipPlaceholder()
   const view = attached ? pages.get(attached) : undefined
   if (view && win.contentView.children.includes(view)) win.contentView.removeChildView(view)
@@ -1650,7 +1629,8 @@ function ensurePinView(pinId: string): WebContentsView | null {
     const targetSite = siteOf(url)
     const homeSite = siteOf(curPin.pinnedUrl)
     const curSite = siteOf(curPin.url)
-    if (targetSite && targetSite !== homeSite && targetSite !== curSite && !isAuthUrl(url, settings.signInHosts)) {
+    if (targetSite && targetSite !== homeSite && targetSite !== curSite &&
+        !isAuthUrl(curPin.url, settings.signInHosts) && !isAuthUrl(url, settings.signInHosts)) {
       e.preventDefault()
       openLinkPeek(url)
     }
@@ -1726,7 +1706,9 @@ function ensurePinView(pinId: string): WebContentsView | null {
       })
     }
   })
-  wc.setWindowOpenHandler(({ url, disposition }) => {
+  wc.setWindowOpenHandler(({ url, disposition, postBody }) => {
+    // Native popups need their opener and POST body. Never replace them with a GET.
+    if (postBody || (disposition !== 'background-tab' && isAuthUrl(url, settings.signInHosts))) return { action: 'allow' }
     if (handleMailto(url)) return { action: 'deny' }
     if (disposition === 'new-window') {
       if (settings.shiftClickPeek && shiftHeld) {
@@ -1784,7 +1766,11 @@ function ensureView(nodeId: string): WebContentsView | null {
     pages.set(nodeId, view)
     metaOf.get(view.webContents)!.programmatic = true
     restoreScroll(view.webContents, node.scrollY)
-    void view.webContents.loadURL(node.url)
+    const saved = unloadedHistories.get(node)
+    unloadedHistories.delete(node)
+    if (saved && saved.entries[saved.index ?? 0]?.url === node.url) {
+      void view.webContents.navigationHistory.restore(saved)
+    } else void view.webContents.loadURL(node.url)
     prefetchable.delete(node)
     activity.set(node, { since: Date.now(), visits: activity.get(node)?.visits ?? 0 })
   }
@@ -1861,7 +1847,7 @@ function manageMemory(): void {
       visits: history?.visits ?? 0,
       idleMs: now - (history?.since ?? node.lastVisitedAt),
       size: sizes.get(wc.getOSProcessId()) ?? 0,
-      protected: id === attached || !!node.keepLoaded || closing.has(wc) || isFloatingTarget('node', id) ||
+      protected: id === attached || engine.inDetour(id) || !!node.keepLoaded || closing.has(wc) || isFloatingTarget('node', id) ||
         editing.has(wc) || captureRequested.has(wc) || uploading(wc) || wc.isBeingCaptured() ||
         audible.has(id) || wc.isCurrentlyAudible() || media.isPlaying('node', id)
     })
@@ -1871,6 +1857,8 @@ function manageMemory(): void {
     const wc = view.webContents
     const node = engine.node(id)!
     const eligible = cacheableDocument.get(wc) === node.url
+    const h = wc.navigationHistory
+    const history = safeHistory(h.getAllEntries(), h.getActiveIndex(), settings.signInHosts, submittedUrls.get(wc))
     closing.add(wc)
     // Keep the row live until Chromium confirms the close. Honor beforeunload vetoes.
     const veto = () => {
@@ -1880,6 +1868,7 @@ function manageMemory(): void {
     }
     const complete = () => {
       if (pages.get(id) !== view || appQuitting) return
+      if (history) unloadedHistories.set(node, history)
       if (eligible) prefetchable.set(node, node.url)
       const selectedWhileClosing = attached === id
       destroyView(id)
@@ -1910,7 +1899,7 @@ function showNode(nodeId: string): void {
   const view = ensureView(nodeId)!
   if (attached !== nodeId) {
     closeFind()
-    detach() // also abandons a sign-in left half-way
+    detach()
     win.contentView.addChildView(view)
     attached = nodeId
     extensions.selectTab(view.webContents)
@@ -1951,6 +1940,14 @@ function restoreScroll(wc: WebContents, y: number): void {
     // Late layout (images, fonts) can shorten the page at first; try once more.
     setTimeout(() => !wc.isDestroyed() && void wc.executeJavaScript(js).catch(() => {}), 600)
   })
+}
+
+function afterClose(wasActive: boolean): void {
+  if (!wasActive) return changed()
+  const previous = recentTabs.start(engine, null)?.tabs[0]
+  if (previous?.kind === 'pin') showPin(previous.targetId)
+  else if (previous) showNode(previous.targetId)
+  else showCurrent()
 }
 
 function showCurrent(): void {
@@ -2828,6 +2825,29 @@ function nodeIdOf(wc: WebContents): string | undefined {
   return metaOf.get(wc)?.nodeId
 }
 
+function websiteMenu(url: string): ContextCommand[] {
+  const host = linkHost(url)
+  if (!host) return []
+  const selected = settings.linkExceptions[host]
+  const choice = (label: string, mode?: Settings['sameSiteLinks']): ContextCommand => ({
+    type: 'radio', icon: 'branch', label, checked: selected === mode,
+    click: () => {
+      const next = { ...settings.linkExceptions }
+      if (mode) next[host] = mode
+      else delete next[host]
+      saveSettings({ linkExceptions: next })
+    }
+  })
+  return [{
+    icon: 'branch', label: 'Links within this website',
+    submenu: [
+      choice(`Use default · ${settings.sameSiteLinks === 'branch' ? 'Add to trail' : 'Stay on same page'}`),
+      choice('Add to trail', 'branch'),
+      choice('Stay on same page', 'replace')
+    ]
+  }]
+}
+
 function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
   const items: ContextCommand[] = []
   const sep = () => items.length && items.at(-1)?.type !== 'separator' && items.push({ type: 'separator' })
@@ -2879,9 +2899,10 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
   }
   if (!p.linkURL && !p.isEditable && !p.selectionText.trim() && !p.hasImageContents) {
     items.push(
-      { icon: 'back', label: 'Back', enabled: !!engine.backTarget(), click: actions.back },
-      { icon: 'forward', label: 'Forward', enabled: !!engine.forwardTarget(), click: actions.forward },
-      { icon: 'reload', label: 'Reload', click: () => wc.reload() }
+      { icon: 'back', label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: actions.back },
+      { icon: 'forward', label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: actions.forward },
+      { icon: 'reload', label: 'Reload', click: () => wc.reload() },
+      ...(metaOf.has(wc) && !engine.inDetour(metaOf.get(wc)!.nodeId) ? websiteMenu(wc.getURL()) : [])
     )
     sep()
   }
@@ -3403,7 +3424,7 @@ const actions = {
     if (res.canceled || !res.filePath) return false
     const spaces = [...engine.spaces.values()]
     const trails = [...engine.trails.values()]
-    const nodes = [...engine.nodes.values()]
+    const nodes = [...engine.nodes.values()].map(n => engine.trailEntry(n))
     const content = format === 'html' ? formatHistoryHtml(spaces, trails, nodes) : formatHistoryJson(spaces, trails, nodes)
     await writeFile(res.filePath, content, 'utf8')
     command({ type: 'toast', label: 'Exported history' }, false)
@@ -4000,7 +4021,8 @@ const actions = {
         enabled: awayFromHome || live,
         click: () => actions.resetPin(pinId)
       },
-      { icon: 'reload', label: 'Reload', click: () => actions.reloadPin(pinId) }
+      { icon: 'reload', label: 'Reload', click: () => actions.reloadPin(pinId) },
+      { icon: 'branch', label: 'Open in New Trail', click: () => openInNewTrail(pin.url || pin.pinnedUrl) }
     ]
     if (live) {
       items.push(
@@ -4083,6 +4105,7 @@ const actions = {
   navigateNode(nodeId: string, input: string) {
     const url = resolveInput(input)
     if (!url || !engine.node(nodeId)) return
+    engine.endDetour(nodeId)
     engine.updateNode(nodeId, { url, title: '', favicon: null })
     const view = pages.get(nodeId)
     if (view) {
@@ -4097,16 +4120,18 @@ const actions = {
     const gone = mode === 'page' ? [nodeId] : engine.subtree(nodeId)
     // Nothing left after this close: close the trail itself.
     if (gone.length === engine.trailNodes(node.trailId).length) return actions.closeTrail(node.trailId)
+    const active = !activePinId && gone.includes(engine.currentNode?.id ?? '')
     engine.closeNode(nodeId, mode)
     gone.forEach(destroyView)
-    showCurrent()
+    afterClose(active)
     command({ type: 'closed', label: engine.peekUndoLabel() ?? 'Page' })
   },
   closeTrail(trailId: string) {
     const nodes = engine.trailNodes(trailId)
+    const active = !activePinId && engine.currentTrailId === trailId
     nodes.forEach((n) => destroyView(n.id))
     engine.closeTrail(trailId)
-    showCurrent()
+    afterClose(active)
     // An empty trail closes quietly: there's nothing to undo.
     if (nodes.length) command({ type: 'closed', label: engine.peekUndoLabel() ?? 'Trail' })
   },
@@ -4118,39 +4143,11 @@ const actions = {
     engine.toggleTrail(trailId)
     changed()
   },
-  /**
-   * Back steps through the page's own history first (clicks within a site
-   * stay one node, so its history lives in the page), then up the trail.
-   * An entry that is the trail parent's address goes to the parent node.
-   */
   back() {
-    const h = attachedHistory()
-    if (activePinId) {
-      if (h?.canGoBack()) h.goBack()
-      return
-    }
-    const parent = engine.backTarget()
-    if (h?.canGoBack()) {
-      const prev = h.getEntryAtIndex(h.getActiveIndex() - 1)
-      if (parent && prev?.url === parent.url) return showNode(parent.id)
-      return h.goBack()
-    }
-    if (parent) showNode(parent.id)
+    traverseHistory(-1)
   },
-  /** Forward: the page's own forward history first, then down the trail. */
   forward() {
-    const h = attachedHistory()
-    if (activePinId) {
-      if (h?.canGoForward()) h.goForward()
-      return
-    }
-    const child = engine.forwardTarget()
-    if (h?.canGoForward()) {
-      const next = h.getEntryAtIndex(h.getActiveIndex() + 1)
-      if (child && next?.url === child.url) return showNode(child.id)
-      return h.goForward()
-    }
-    if (child) showNode(child.id)
+    traverseHistory(1)
   },
   reload() {
     if (activePinId) actions.reloadPin(activePinId)
@@ -4290,7 +4287,8 @@ const actions = {
     ])
   },
   nodeMenu(nodeId: string, opts: { open: boolean }) {
-    const node = engine.node(nodeId)
+    const raw = engine.node(nodeId)
+    const node = raw && engine.trailEntry(raw)
     const trail = node && engine.trails.get(node.trailId)
     if (!node || !trail) return Promise.resolve()
 
@@ -4328,6 +4326,18 @@ const actions = {
         click: () => actions.toggleMute(nodeId)
       })
     }
+    if (engine.inDetour(nodeId)) {
+      items.push({
+        icon: 'back', label: 'Cancel and Return',
+        click: () => {
+          if (!engine.revertDetour(nodeId)) return
+          const visible = attached === nodeId
+          destroyView(nodeId)
+          if (visible) showNode(nodeId)
+          else changed()
+        }
+      })
+    } else items.push(...websiteMenu(node.url))
     items.push({
       type: 'checkbox',
       icon: 'pin',
@@ -4725,8 +4735,8 @@ const actions = {
     const page = () => activeWebContents()
     const hasPage = !!page()
     const h = attachedHistory()
-    const canGoBack = activePinId ? !!h?.canGoBack() : !!(engine.backTarget() || h?.canGoBack())
-    const canGoForward = activePinId ? !!h?.canGoForward() : !!(engine.forwardTarget() || h?.canGoForward())
+    const canGoBack = !!h?.canGoBack()
+    const canGoForward = !!h?.canGoForward()
     const hint = (id: ShortcutId): string | undefined => shortcutHint(id, settings.shortcuts) || undefined
     const openLocation = () => {
       if (activePinId) {
@@ -5159,7 +5169,7 @@ let swipeViewClose: ReturnType<typeof setTimeout> | null = null
 
 function canSwipe(dir: 'back' | 'forward'): boolean {
   const h = attachedHistory()
-  return dir === 'back' ? !!(h?.canGoBack() || engine.backTarget()) : !!(h?.canGoForward() || engine.forwardTarget())
+  return dir === 'back' ? !!h?.canGoBack() : !!h?.canGoForward()
 }
 
 function swipeSend(c: Extract<UiCommand, { type: 'swipe' }>): void {
@@ -5284,6 +5294,32 @@ ipcMain.on('cooper:login-submitted', (e, payload: unknown) => {
   void passwords.onLoginSubmitted(url, username, p.password)
 })
 
+ipcMain.on('cooper:video-ended', (event) => {
+  const meta = metaOf.get(event.sender)
+  if (meta && event.senderFrame === event.sender.mainFrame) meta.endedAt = Date.now()
+})
+
+ipcMain.on('cooper:destination', (event, url: unknown) => {
+  const wc = event.sender
+  const meta = metaOf.get(wc)
+  const source = meta && engine.node(meta.nodeId)
+  if (!source || source.id !== attached || event.senderFrame !== wc.mainFrame ||
+      typeof url !== 'string' || engine.inDetour(source.id) || !branchLink(wc.getURL(), url, settings)) {
+    event.returnValue = false
+    return
+  }
+
+  // Return before showing another WebContents so the renderer can finish the click.
+  event.returnValue = videoTransition(source.url, url) ? 'pause' : 'open'
+  setImmediate(() => {
+    if (engine.node(source.id) !== source || wc.isDestroyed()) return
+    const target = relatedPage(engine, source, url) ??
+      engine.addNode(source.trailId, source.id, url, { focus: false })
+    if (attached === source.id) showNode(target.id)
+    else changed()
+  })
+})
+
 ipcMain.on('cooper:gesture', (e) => {
   const meta = metaOf.get(e.sender)
   if (meta) meta.lastGesture = Date.now()
@@ -5398,6 +5434,7 @@ function menuKey(state: MenuState): string {
   return JSON.stringify([
     state.spaces.map(s => [s.id, s.name]), state.activeSpaceId,
     state.pins.map(p => [p.id, p.title || p.pinnedUrl]), state.activePinId, !!state.currentNodeId,
+    attachedHistory()?.canGoBack(), attachedHistory()?.canGoForward(),
     u.status, u.version, u.manualDownload
   ])
 }
@@ -5415,8 +5452,8 @@ function buildMenu(): void {
   }
   const reopen: MenuEntry = { label: 'Reopen Closed', accelerator: acc('reopenClosed'), click: actions.undoClose }
   const backForward: MenuEntry[] = [
-    { label: 'Back', accelerator: acc('back'), click: actions.back },
-    { label: 'Forward', accelerator: acc('forward'), click: actions.forward }
+    { label: 'Back', accelerator: acc('back'), enabled: !!attachedHistory()?.canGoBack(), click: actions.back },
+    { label: 'Forward', accelerator: acc('forward'), enabled: !!attachedHistory()?.canGoForward(), click: actions.forward }
   ]
   const positions = [1, 2, 3, 4, 5, 6, 7, 8, 9]
   const tabs: MenuEntry[] = [

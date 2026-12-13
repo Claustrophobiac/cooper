@@ -907,11 +907,12 @@ export function SettingsView() {
                     </select>
                   </Row>
                   <Row
-                    label="Same-site links"
-                    hint="Add a child page or stay in place."
-                    info="Choose whether clicking a link on the same site adds a child page to your trail or stays in place."
+                    label="Links within a website"
+                    hint={s.sameSiteLinks === 'branch' ? 'Open links as child pages in your trail.' : 'Open links within the current page.'}
+                    info="Choose how same-site links open. Right-click a page in the sidebar to set an exception for its website."
                   >
                     <select
+                      aria-label="Links within a website"
                       value={s.sameSiteLinks}
                       onChange={(e) => update({ sameSiteLinks: e.target.value as SameSiteLinksMode })}
                     >
@@ -976,6 +977,28 @@ export function SettingsView() {
                       <option value="inactive">Inactive trails</option>
                     </select>
                   </Row>
+                </Group>
+
+                <Group title="Website exceptions" collapsible count={Object.keys(s.linkExceptions).length}
+                  keywords="links same site override default">
+                  {!Object.keys(s.linkExceptions).length && (
+                    <Row label="No website exceptions" hint="Right-click a page in the sidebar and choose Links within this website." />
+                  )}
+                  {Object.entries(s.linkExceptions).sort(([a], [b]) => a.localeCompare(b)).map(([host, mode]) => (
+                    <Row key={host} label={host}>
+                      <select aria-label={`Links within ${host}`} value={mode} onChange={(e) => {
+                        const next = { ...s.linkExceptions }
+                        const value = e.target.value
+                        if (value === 'branch' || value === 'replace') next[host] = value
+                        else delete next[host]
+                        void update({ linkExceptions: next })
+                      }}>
+                        <option value="">Use default</option>
+                        <option value="branch">Add to trail</option>
+                        <option value="replace">Stay on same page</option>
+                      </select>
+                    </Row>
+                  ))}
                 </Group>
 
                 <Group title="Memory" keywords="unload ram warm background sleep audio music sound">

@@ -38,7 +38,7 @@ const KNOWN_PATHS: [host: string, path: RegExp][] = [
   ['slack.com', /^\/(oauth|openid)\//]
 ]
 
-const AUTH_PATH = /(^|[/_.-])(oauth2?|authorize|signin|sign-in|login|log-in|sso|saml|openid|3ds|threeds|3d_secure|callback)([/_.-]|$)/i
+const AUTH_PATH = /(^|[/])(oauth2?|authorize|signin|sign-in|login|log-in|sso|saml|openid|3ds|threeds|3d_secure|callback|checkout|payment|mfa|2fa|two-factor|verify)([/_.]|$)/i
 const AUTH_HOST = /^(login|auth|sso|signin|accounts|id|secure)\./i
 const AUTH_PARAMS = ['code', 'state', 'id_token', 'access_token', 'SAMLRequest', 'SAMLResponse', 'ticket', 'oauth_token']
 
@@ -66,7 +66,8 @@ export function isAuthUrl(url: string, extraHosts: readonly string[] = []): bool
   // An OAuth/SAML return lands on the app with these in the query.
   const params = u.searchParams
   if (params.has('code') && params.has('state')) return true
-  return AUTH_PARAMS.slice(2).some((p) => params.has(p))
+  const hash = new URLSearchParams(u.hash.slice(1))
+  return AUTH_PARAMS.slice(2).some((p) => params.has(p) || hash.has(p))
 }
 
 const TWO_PART_TLDS = /\.(co|com|org|net|ac|gov|edu)\.[a-z]{2}$/i
@@ -108,24 +109,9 @@ export interface NavInput {
 export function decideNavigation(n: NavInput): NavDecision {
   const toAuth = isAuthUrl(n.toUrl, n.extraAuthHosts)
   if (n.inDetour) return toAuth ? 'detour-step' : 'detour-end'
-  // Only a jump to *another site's* sign-in starts a detour. Clicking around
-  // accounts.google.com after typing it yourself is ordinary browsing.
-  if (toAuth && siteOf(n.toUrl) !== siteOf(n.fromUrl)) return 'detour-start'
+  // Direct browsing within an account provider can continue normally.
+  if (toAuth && (!isAuthUrl(n.fromUrl, n.extraAuthHosts) || siteOf(n.toUrl) !== siteOf(n.fromUrl))) return 'detour-start'
   if (!n.userGesture || n.replaced) return 'merge'
   if (n.sameSiteLinks === 'replace' && siteOf(n.toUrl) && siteOf(n.toUrl) === siteOf(n.fromUrl)) return 'merge'
   return 'branch'
-}
-
-/**
- * An in-page navigation (history.pushState / replaceState, #hash) doesn't
- * grow the trail, but it can end a sign-in: single-page apps often come back
- * from the provider on ?code&state and then tidy the address in-page, so the
- * flow is over once the address is no longer a sign-in step.
- */
-export function decideInPageNavigation(n: {
-  toUrl: string
-  inDetour: boolean
-  extraAuthHosts?: readonly string[]
-}): 'detour-end' | 'stay' {
-  return n.inDetour && !isAuthUrl(n.toUrl, n.extraAuthHosts) ? 'detour-end' : 'stay'
 }

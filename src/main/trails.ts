@@ -1397,28 +1397,6 @@ export class TrailEngine {
     }
   }
 
-  /** Back = up to the parent. Never deletes anything. */
-  backTarget(): TrailNode | null {
-    const cur = this.currentNode
-    return cur?.parentId ? (this.nodes.get(cur.parentId) ?? null) : null
-  }
-
-  /** Forward = down to the child you visited most recently. */
-  forwardTarget(): TrailNode | null {
-    const cur = this.currentNode
-    if (!cur) return null
-    const kids = this.children(cur.id, cur.trailId)
-    if (!kids.length) return null
-    return kids.reduce((a, b) => (b.lastVisitedAt > a.lastVisitedAt ? b : a))
-  }
-
-  /** Same-trail child of `parentId` already at this url, if any. */
-  findChildByUrl(parentId: string, url: string): TrailNode | null {
-    const parent = this.nodes.get(parentId)
-    if (!parent) return null
-    return this.children(parentId, parent.trailId).find((c) => c.url === url) ?? null
-  }
-
   // ── detours (sign-in / payment flows) ──────────────────────
 
   inDetour(nodeId: string): boolean {
@@ -1427,6 +1405,12 @@ export class TrailEngine {
 
   get detourNodeIds(): string[] {
     return [...this.detours.keys()]
+  }
+
+  /** Keep temporary sign-in URLs out of the sidebar, saved session and exports. */
+  trailEntry(node: TrailNode): TrailNode {
+    const original = this.detours.get(node.id)
+    return original ? { ...node, ...original } : node
   }
 
   /** Remember where the node was before the flow started. */
@@ -1438,7 +1422,7 @@ export class TrailEngine {
 
   /** The flow finished: the node keeps the page it landed on. */
   endDetour(nodeId: string): void {
-    this.detours.delete(nodeId)
+    if (this.detours.delete(nodeId)) this.dirtyNodes.add(nodeId)
   }
 
   /** The flow was abandoned: put the original page back. Returns its url. */
@@ -1708,7 +1692,7 @@ export class TrailEngine {
       folders: [...this.dirtyFolders].map((id) => this.folders.get(id)!).filter(Boolean),
       deletedFolderIds: [...this.deletedFolders],
       trails: [...this.dirtyTrails].map((id) => this.trails.get(id)!).filter(Boolean),
-      nodes: [...this.dirtyNodes].map((id) => this.nodes.get(id)!).filter(Boolean),
+      nodes: [...this.dirtyNodes].map((id) => this.nodes.get(id)!).filter(Boolean).map(node => this.trailEntry(node)),
       deletedTrailIds: [...this.deletedTrails],
       deletedNodeIds: [...this.deletedNodes]
     }

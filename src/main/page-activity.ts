@@ -5,6 +5,7 @@ import { canPrefetch } from './memory'
 export const editing = new WeakSet<WebContents>()
 export const captureRequested = new WeakSet<WebContents>()
 export const cacheableDocument = new WeakMap<WebContents, string>()
+export const submittedUrls = new WeakMap<WebContents, Set<string>>()
 const uploads = new WeakMap<WebContents, Set<number>>()
 
 export function uploading(wc: WebContents): boolean {
@@ -14,7 +15,14 @@ export function uploading(wc: WebContents): boolean {
 export function trackRequest(details: Electron.OnBeforeRequestListenerDetails): void {
   const wc = details.webContents
   if (!wc) return
-  if (details.resourceType === 'mainFrame') cacheableDocument.delete(wc)
+  if (details.resourceType === 'mainFrame') {
+    cacheableDocument.delete(wc)
+    if (details.method !== 'GET') {
+      const urls = submittedUrls.get(wc) ?? new Set<string>()
+      urls.add(details.url)
+      submittedUrls.set(wc, urls)
+    }
+  }
   if (!details.uploadData?.length) return
   const ids = uploads.get(wc) ?? new Set<number>()
   ids.add(details.id)

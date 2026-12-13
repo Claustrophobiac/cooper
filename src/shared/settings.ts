@@ -20,6 +20,13 @@ export type AutoFoldMode = 'never' | 'older' | 'inactive'
 export type NewTrailPosition = 'top' | 'bottom'
 export type CmdClickLinkMode = 'background' | 'foreground' | 'new-trail'
 export type SameSiteLinksMode = 'branch' | 'replace'
+
+export function linkHost(url: string): string {
+  if (!URL.canParse(url)) return ''
+  const u = new URL(url)
+  return /^https?:$/.test(u.protocol) ? u.hostname.replace(/^www\./, '') : ''
+}
+
 export type MiddleClickRowMode = 'unload' | 'close' | 'none'
 export type SpaceSpacingMode = 'compact' | 'comfortable' | 'spacious'
 export type SitePermissionKind = 'camera' | 'microphone' | 'geolocation' | 'notifications' | 'clipboard'
@@ -216,6 +223,7 @@ export interface Settings {
   cmdClickLink: CmdClickLinkMode
   /** Whether clicking a link on the same site branches or stays on the current page. */
   sameSiteLinks: SameSiteLinksMode
+  linkExceptions: Record<string, SameSiteLinksMode>
   /** Default behavior when closing a page with children (⌘W / ×). */
   defaultCloseMode: 'page' | 'branch'
   /** What middle-clicking a page row in the sidebar does. */
@@ -309,6 +317,7 @@ export const DEFAULT_SETTINGS: Settings = {
   newTrailPosition: 'top',
   cmdClickLink: 'background',
   sameSiteLinks: 'branch',
+  linkExceptions: {},
   defaultCloseMode: 'page',
   middleClickRow: 'unload',
   newTrailInActiveFolder: false,
@@ -351,6 +360,11 @@ export function normalizeSettings(raw: unknown): Settings {
     s.cmdClickLink = DEFAULT_SETTINGS.cmdClickLink
   }
   if (s.sameSiteLinks !== 'branch' && s.sameSiteLinks !== 'replace') s.sameSiteLinks = DEFAULT_SETTINGS.sameSiteLinks
+  s.linkExceptions = Object.fromEntries(Object.entries(r.linkExceptions ?? {}).flatMap(([host, mode]) => {
+    if (!host || /[/?#@\s]/.test(host)) return []
+    const name = linkHost('https://' + host)
+    return name && (mode === 'branch' || mode === 'replace') ? [[name, mode]] : []
+  }))
   if (s.defaultCloseMode !== 'page' && s.defaultCloseMode !== 'branch') s.defaultCloseMode = DEFAULT_SETTINGS.defaultCloseMode
   if (s.middleClickRow !== 'unload' && s.middleClickRow !== 'close' && s.middleClickRow !== 'none') {
     s.middleClickRow = DEFAULT_SETTINGS.middleClickRow

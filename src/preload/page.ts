@@ -91,6 +91,56 @@ function peekableLink(target: EventTarget | null): string | null {
   return parsed.href
 }
 
+// Decide before a site router handles a plain link. Leave modifier clicks, popups,
+// downloads, form actions and controls with their native handlers.
+function openDestination(url: string, e: Event): void {
+  const result = ipcRenderer.sendSync('cooper:destination', url)
+  if (!result) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  if (result === 'pause') {
+    // Pause the primary player, leaving unrelated audio and floating video alone.
+    const playing = [...document.querySelectorAll('video')].filter(video =>
+      !video.paused && !video.ended && video !== document.pictureInPictureElement
+    )
+    playing.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]?.pause()
+  }
+}
+
+window.addEventListener('click', (e) => {
+  if (!e.isTrusted || !e.cancelable || e.defaultPrevented || e.button || e.metaKey || e.shiftKey || e.ctrlKey || e.altKey) return
+  const target = e.composedPath()[0]
+  if (!(target instanceof Element) || target.closest('button,input,select,textarea,[contenteditable],[role="button"],[role="tab"],[aria-expanded]')) return
+  const link = target.closest('a[href]')
+  if (!(link instanceof HTMLAnchorElement) || link.matches('[download],[ping],[data-method],[data-turbo-method],[data-confirm]')) return
+  const frame = link.target || document.querySelector('base')?.target
+  if (frame && frame !== '_self') return
+  const url = peekableLink(target)
+  if (url && url !== location.href) openDestination(url, e)
+}, true)
+
+window.addEventListener('submit', (e) => {
+  const form = e.target
+  if (!e.isTrusted || !e.cancelable || e.defaultPrevented || !(form instanceof HTMLFormElement)) return
+  if (!navigator.userActivation.isActive || form.method !== 'get') return
+  const frame = form.target || document.querySelector('base')?.target
+  if ((frame && frame !== '_self') || form.querySelector('input[type=password], input[type=file]')) return
+  if (e.submitter?.matches('[formmethod],[formaction],[formtarget]')) return
+  if (!form.querySelector('input[name=q],input[name=search_query],input[name=query],input[type=search]')) return
+  const url = new URL(form.action)
+  if (url.origin !== location.origin) return
+  url.search = ''
+  for (const [key, value] of new FormData(form, e.submitter)) {
+    if (typeof value !== 'string' || /token|password|secret/i.test(key)) return
+    url.searchParams.append(key, value)
+  }
+  openDestination(url.href, e)
+}, true)
+
+document.addEventListener('ended', (e) => {
+  if (e.isTrusted && e.target instanceof HTMLVideoElement) ipcRenderer.send('cooper:video-ended')
+}, true)
+
 // Shift+Click on a link opens Cooper's Arc-style floating Peek preview.
 window.addEventListener(
   'mousedown',

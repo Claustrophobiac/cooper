@@ -2,14 +2,14 @@
 
 A browser where every click continues a trail.
 
-There are no tabs. Each link you follow becomes a child of the page you came from, so the sidebar shows the whole path you took and nothing gets forgotten.
+Each page has its own history. The sidebar shows how you reached it, so you can return to a parent and explore another branch.
 
 ```
 Japanese Green Teas        ← trail (type here to start one)
 └ Japanese Green Tea   Wikipedia
    ├ Matcha            Wikipedia
    │  └ Sencha         Wikipedia
-   └ Gyokuro           Wikipedia   ← you went back and branched
+   └ Gyokuro           Wikipedia   ← you selected the parent and branched
 ```
 
 ## Run
@@ -19,6 +19,7 @@ npm install
 npm run dev        # hot-reloading dev build
 npm test           # trail engine unit tests
 npm run typecheck
+npm run build && node scripts/navigation-smoke.cjs  # isolated Electron navigation checks
 ```
 
 ## Desktop versions
@@ -63,11 +64,11 @@ land in `release-beta/`.
 | Action | Result |
 |---|---|
 | `+` / ⌘T | New trail. The empty row is the address bar |
-| Click a link | Adds a child node and continues there |
+| Click a link | Opens a child for a new destination by default |
 | ⌘-click / middle-click | Adds a child node in the background. It stays unloaded, but its title and icon are fetched right away |
 | Ctrl+Tab / Ctrl+Shift+Tab | Tap to return to the previous page or pin in this profile. Hold Ctrl and press Tab to browse recent pages, add Shift to reverse, release Ctrl to switch, or press Esc to cancel |
-| ⌘[ / ⌘] | Back to the parent / forward to the most recent child. Never deletes |
-| Back, then click elsewhere | Creates a sibling branch |
+| ⌘[ / ⌘] | Back / Forward within the active page only |
+| Select the parent, then follow another link | Creates a sibling branch |
 | ⌘L | Changes the current node's page in place |
 | ⌘W / × | Closes the page; its oldest child takes its place, so closing a trail's top page keeps the trail |
 | ⌥⌘W / ⌥-click × | Closes the page and its whole branch |
@@ -84,7 +85,11 @@ land in `release-beta/`.
 | ⌘, | Settings: search engine, where outside links open, sign-in sites, downloads |
 | ⌃1–9 / ⌃⌘N | Switch space / new space. Right-click a space for more |
 
-A node is created for a link click or form submit to a new document. Redirects merge into the final page. `#hash` and SPA route changes update the same node. Real popups (OAuth, payments) open as popup windows.
+In Settings → Trails → Links within a website, choose **Add to trail** or **Stay on same page**. Set an exception from the page’s right-click menu and review or remove it in **Website exceptions**. Settings affect future links. Pins keep their own navigation and offer **Open in New Trail**.
+
+Cooper opens ordinary destination links and recognizable GET searches independently, including links on sites that update without a full reload. Following an ancestor or direct child returns to that page. Filters, timestamps, search refinements, redirects and ambiguous script changes stay in place. Recognized sign-in and checkout steps remain together while you switch pages. Use **Cancel and Return** from the sidebar page menu to abandon a flow.
+
+Back, Forward and swipe gestures stay within the current page. When Cooper automatically unloads a page, it keeps eligible history URLs and titles in memory for that session. It excludes recognized authentication and payment steps and omits serialized form state.
 
 In Settings → Trails → Memory, choose Memory Saver, Balanced (default), or Performance. Cooper uses system memory, recent visits and trail activity to decide which inactive pages to unload. Unloaded pages keep their URL, title and favicon and reload when opened. Right-click a page and choose **Keep Loaded** to exempt it from automatic unloading.
 
