@@ -84,7 +84,7 @@ if (!process.versions.electron) {
     await delay(800)
     const view = path => webContents.getAllWebContents().find(w => w.getURL() === origin + path)
     const current = async () => (await api('ready')).currentNodeId
-    const nodes = async () => (await api('ready')).trails.flatMap(t => t.nodes)
+    const nodes = async () => (await api('ready')).paths.flatMap(t => t.nodes)
     async function click(path, id) {
       await until(() => view(path) && !view(path).isLoading(), path)
       const wc = view(path)
@@ -160,15 +160,15 @@ if (!process.versions.electron) {
         })()`)
       }, label)
     }
-    await press('trail-menu', 'Links within this website')
-    await press('trail-menu', 'Stay on same page')
+    await press('path-menu', 'Links within this website')
+    await press('path-menu', 'Stay on same page')
     await picked
     assert.equal((await api('getSettings')).linkExceptions['127.0.0.1'], 'replace')
     await click('/home', '#a')
     assert.equal(await current(), home)
     await api('back')
     await until(() => view('/home'), 'override Back')
-    await api('openSettings', 'trails')
+    await api('openSettings', 'paths')
     await press('settings', 'Website exceptions')
     const settings = overlay('settings')
     await until(() => settings.executeJavaScript(`!!document.querySelector('select[aria-label="Links within 127.0.0.1"]')`), 'exception row')

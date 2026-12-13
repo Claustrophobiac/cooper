@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { RecentTabs } from './tab-cycle'
-import { TrailEngine } from './trails'
+import { PathEngine } from './paths'
 
 function setup() {
   let time = 100
-  const engine = new TrailEngine(undefined, () => ++time)
+  const engine = new PathEngine(undefined, () => ++time)
   const space = engine.ensureSpace()
-  const trail = engine.createTrail(space.id)
-  const root = engine.addNode(trail.id, null, 'https://example.com', { focus: true })
-  const child = engine.addNode(trail.id, root.id, 'https://example.com/docs', { focus: true })
+  const path = engine.createPath(space.id)
+  const root = engine.addNode(path.id, null, 'https://example.com', { focus: true })
+  const child = engine.addNode(path.id, root.id, 'https://example.com/docs', { focus: true })
   const pin = engine.createPin(space.id, 'https://mail.test')
   const recent = new RecentTabs(engine)
   recent.visit('pin', pin.id)
@@ -37,12 +37,12 @@ describe('recent tab cycling', () => {
 
   it('skips closed pages, other profiles and never visited background pages', () => {
     const { engine, recent, root, child, active } = setup()
-    engine.addNode(root.trailId, root.id, 'https://background.test', { focus: false })
+    engine.addNode(root.pathId, root.id, 'https://background.test', { focus: false })
     const other = engine.createPin(engine.createSpace('Other').id, 'https://other.test')
     recent.visit('pin', other.id)
     engine.closeNode(child.id, 'page')
     expect(recent.start(engine, active)!.step(1).targetId).toBe(root.id)
-    engine.closeTrail(root.trailId)
+    engine.closePath(root.pathId)
     expect(recent.start(engine, active)).toBeNull()
     expect(recent.start(engine, null)!.step(1)).toEqual(active)
   })

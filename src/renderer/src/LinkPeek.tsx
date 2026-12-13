@@ -153,15 +153,15 @@ export function LinkPeek() {
           </button>
           <button
             className="link-peek-pill link-peek-action"
-            aria-label="Open in new trail"
-            title="Open in new trail"
+            aria-label="Open in New Path"
+            title="Open in New Path"
             onClick={() => void api.expandLinkPeek(true)}
           >
             <IconExternalLink size={14} stroke={1.85} aria-hidden />
           </button>
           <button
             className="link-peek-pill link-peek-expand"
-            title={`Expand into current trail (${modCombo('O')})`}
+            title={`Expand into current path (${modCombo('O')})`}
             onClick={(e) => void api.expandLinkPeek(e.altKey)}
           >
             <IconArrowsMaximize size={13} stroke={2} aria-hidden />

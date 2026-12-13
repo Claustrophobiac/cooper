@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { dateBucket } from '../shared/dates'
 import { historyUrlFromHitId, searchNodes } from './search'
-import { TrailEngine } from './trails'
+import { PathEngine } from './paths'
 
 const DAY = 86_400_000
 const NOW = new Date('2026-12-10T15:00:00').getTime()
@@ -9,15 +9,15 @@ const NOW = new Date('2026-12-10T15:00:00').getTime()
 function fixture() {
   let t = NOW - 100 * DAY
   let id = 0
-  const e = new TrailEngine(undefined, () => (t += 1000), () => `id${++id}`)
+  const e = new PathEngine(undefined, () => (t += 1000), () => `id${++id}`)
   const home = e.activeSpace
-  const tea = e.createTrail(home.id)
+  const tea = e.createPath(home.id)
   const g = e.addNode(tea.id, null, 'https://www.google.com/search?q=green+tea', { focus: true })
   e.updateNode(g.id, { title: 'green tea - Google Search' })
   const m = e.addNode(tea.id, g.id, 'https://en.wikipedia.org/wiki/Matcha', { focus: true })
   e.updateNode(m.id, { title: 'Matcha - Wikipedia' })
   const work = e.createSpace('Work')
-  const wt = e.createTrail(work.id)
+  const wt = e.createPath(work.id)
   const d = e.addNode(wt.id, null, 'https://linear.app/team/issue/ENG-42', { focus: true })
   e.updateNode(d.id, { title: 'ENG-42 Fix tea timer' })
   e.switchSpace(home.id)
@@ -52,7 +52,7 @@ describe('searchNodes', () => {
     expect(hits[0].nodeId).toBe(d.id)
   })
 
-  it('blends imported browser history without duplicating live trail URLs', () => {
+  it('blends imported browser history without duplicating live path URLs', () => {
     const { e, m } = fixture()
     const history = [
       { url: 'https://en.wikipedia.org/wiki/Matcha', title: 'Matcha old', visitCount: 20, lastVisitedAt: NOW, source: 'Chrome' },

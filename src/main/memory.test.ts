@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { normalizeSettings } from '../shared/settings'
 import { canPrefetch, evictionBatch, pressureLevel, type Candidate } from './memory'
 import { Store } from './store'
-import { TrailEngine } from './trails'
+import { PathEngine } from './paths'
 
 const page = (id: string, overrides: Partial<Candidate> = {}): Candidate => ({
-  id, visits: 1, sameTrail: false, neighbor: false, collapsed: false,
+  id, visits: 1, samePath: false, neighbor: false, collapsed: false,
   protected: false, size: 10, idleMs: 30 * 60_000, ...overrides
 })
 
@@ -23,15 +23,15 @@ describe('adaptive memory', () => {
   it('persists and clears Keep Loaded across engine restarts', () => {
     const db = new Store(':memory:')
     try {
-      const e = new TrailEngine()
-      const trail = e.createTrail(e.ensureSpace().id)
-      const { id } = e.addNode(trail.id, null, 'https://example.org', { focus: true })
+      const e = new PathEngine()
+      const path = e.createPath(e.ensureSpace().id)
+      const { id } = e.addNode(path.id, null, 'https://example.org', { focus: true })
       e.setKeepLoaded(id, true)
-      db.save(e.drainChanges(), e.currentTrailId, e.activeSpaceId)
-      const restored = new TrailEngine(db.load())
+      db.save(e.drainChanges(), e.currentPathId, e.activeSpaceId)
+      const restored = new PathEngine(db.load())
       expect(restored.node(id)?.keepLoaded).toBe(true)
       restored.setKeepLoaded(id, false)
-      db.save(restored.drainChanges(), restored.currentTrailId, restored.activeSpaceId)
+      db.save(restored.drainChanges(), restored.currentPathId, restored.activeSpaceId)
       expect(db.load().nodes[0].keepLoaded).toBeFalsy()
     } finally {
       db.close()
@@ -51,8 +51,8 @@ describe('adaptive memory', () => {
     expect(evictionBatch('performance', 'critical', pages)).toEqual(['new'])
   })
 
-  it('releases costly peers outside the active trail ahead of neighbors', () => {
-    const pages = [page('neighbor', { sameTrail: true, neighbor: true }), page('small'), page('large', { size: 100 })]
+  it('releases costly peers outside the active path ahead of neighbors', () => {
+    const pages = [page('neighbor', { samePath: true, neighbor: true }), page('small'), page('large', { size: 100 })]
     expect(evictionBatch('balanced', 'high', pages)).toEqual(['large', 'small'])
   })
 
@@ -79,7 +79,7 @@ describe('adaptive memory', () => {
 describe('research sessions', () => {
   it('avoids churning a recent working set, then releases forgotten pages in batches', () => {
     const pages = Array.from({ length: 40 }, (_, i) => page(String(i), {
-      sameTrail: i < 6, visits: i < 6 ? 4 : 1, idleMs: i * 1000
+      samePath: i < 6, visits: i < 6 ? 4 : 1, idleMs: i * 1000
     }))
     expect(evictionBatch('balanced', 'normal', pages)).toEqual([])
     for (const item of pages) item.idleMs += 31 * 60_000

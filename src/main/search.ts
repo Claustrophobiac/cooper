@@ -1,5 +1,5 @@
 import type { ImportedHistoryItem, SearchHit } from '../shared/types'
-import type { TrailEngine } from './trails'
+import type { PathEngine } from './paths'
 
 const DAY = 24 * 60 * 60 * 1000
 export const HISTORY_HIT_PREFIX = 'history:'
@@ -54,7 +54,7 @@ function hostOf(url: string): string {
  * The same URL appears once per space (its most recent visit there).
  */
 export function searchNodes(
-  engine: TrailEngine,
+  engine: PathEngine,
   query: string,
   opts: { limit?: number; now?: number; history?: readonly ImportedHistoryItem[] } = {}
 ): SearchHit[] {
@@ -67,9 +67,9 @@ export function searchNodes(
   const seenUrls = new Set<string>()
 
   for (const node of engine.nodes.values()) {
-    const trail = engine.trails.get(node.trailId)
-    const space = trail && engine.spaces.get(trail.spaceId)
-    if (!trail || !space) continue
+    const path = engine.paths.get(node.pathId)
+    const space = path && engine.spaces.get(path.spaceId)
+    if (!path || !space) continue
 
     const seen = node.lastVisitedAt || node.createdAt
     const key = `${space.id} ${node.url}`
@@ -112,22 +112,22 @@ export function searchNodes(
     seenUrls.add(node.url)
     best.set(key, {
       nodeId: node.id,
-      trailId: trail.id,
+      pathId: path.id,
       spaceId: space.id,
       title: node.title,
       url: node.url,
       favicon: node.favicon,
-      trailTitle: trail.title,
+      pathTitle: path.title,
       spaceName: space.name,
       spaceHue: space.hue,
       lastSeen: seen,
       score,
-      source: 'trail'
+      source: 'path'
     })
   }
 
   // Blend imported browser history so ⌘K and address-bar autocomplete work immediately
-  // without cluttering trails. Live trail nodes always take precedence for the same URL.
+  // without cluttering paths. Live path nodes always take precedence for the same URL.
   const history = opts.history
   if (history && history.length > 0) {
     const activeSpace = active ? engine.spaces.get(active) : undefined
@@ -144,12 +144,12 @@ export function searchNodes(
         addedEmpty++
         best.set(`history ${item.url}`, {
           nodeId: historyHitId(item.url),
-          trailId: '',
+          pathId: '',
           spaceId: active ?? '',
           title: item.title,
           url: item.url,
           favicon: null,
-          trailTitle: item.source ? `Imported from ${item.source}` : 'History',
+          pathTitle: item.source ? `Imported from ${item.source}` : 'History',
           spaceName: '',
           spaceHue: activeHue,
           lastSeen: item.lastVisitedAt,
@@ -190,12 +190,12 @@ export function searchNodes(
       seenUrls.add(item.url)
       best.set(`history ${item.url}`, {
         nodeId: historyHitId(item.url),
-        trailId: '',
+        pathId: '',
         spaceId: active ?? '',
         title: item.title,
         url: item.url,
         favicon: null,
-        trailTitle: item.source ? `Imported from ${item.source}` : 'History',
+        pathTitle: item.source ? `Imported from ${item.source}` : 'History',
         spaceName: '',
         spaceHue: activeHue,
         lastSeen: item.lastVisitedAt,

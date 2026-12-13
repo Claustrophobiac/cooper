@@ -1,20 +1,32 @@
+import { createCipheriv, pbkdf2Sync, randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  decompressMozLz4,
+  decryptChromiumLinuxPassword,
+  decryptChromiumMacPassword,
+  decryptChromiumWinGcmPassword,
+  deriveChromiumMacKey,
   detectChromiumExtensions,
   detectInstalledBrowsers,
+  extractBrowserProfile,
   firefoxPrTimeToUnixMs,
   matchBuiltinSearchEngine,
   parseArcSidebar,
   parseChromiumBookmarks,
   parseChromiumKeywordRows,
+  parseChromiumSessionBuffer,
   parseCooperHistoryJson,
+  parseFirefoxSessionJson,
   parseNetscapeBookmarksHtml,
   parseSafariBookmarksJson,
   readChromiumHistory,
+  readChromiumOpenTabs,
+  readChromiumPasswords,
+  readFirefoxOpenTabs,
   readFirefoxPlaces,
   webkitMicrosToUnixMs
 } from './importer'
@@ -164,7 +176,7 @@ describe('parseSafariBookmarksJson & parseCooperHistoryJson', () => {
       spaces: [
         {
           name: 'Personal',
-          trails: [
+          paths: [
             {
               title: 'Tea',
               pages: [{ url: 'https://en.wikipedia.org/wiki/Matcha', title: 'Matcha', visitedAt: 1700000000000 }]
@@ -322,5 +334,282 @@ describe('Store imported history', () => {
     } finally {
       store.close()
     }
+  })
+})
+
+function buildSnssFile(commands: Array<{ id: number; payload: Buffer }>): Buffer {
+  const header = Buffer.alloc(8)
+  header.write('SNSS', 0, 'ascii')
+  header.writeUInt32LE(3, 4)
+  const parts: Buffer[] = [header]
+  for (const cmd of commands) {
+    const size = 1 + cmd.payload.length
+    const frame = Buffer.alloc(3 + cmd.payload.length)
+    frame.writeUInt16LE(size, 0)
+    frame.writeUInt8(cmd.id, 2)
+    cmd.payload.copy(frame, 3)
+    parts.push(frame)
+  }
+  return Buffer.concat(parts)
+}
+
+function int32Pair(a: number, b: number): Buffer {
+  const buf = Buffer.alloc(8)
+  buf.writeInt32LE(a, 0)
+  buf.writeInt32LE(b, 4)
+  return buf
+}
+
+function updateNavPayload(tabId: number, navIndex: number, url: string, title: string): Buffer {
+  const urlBuf = Buffer.from(url, 'utf8')
+  const urlAligned = (urlBuf.length + 3) & ~3
+  const titleBuf = Buffer.from(title, 'utf16le')
+  const titleAligned = (titleBuf.length + 3) & ~3
+  const bodySize = 4 + 4 + 4 + urlAligned + 4 + titleAligned
+  const buf = Buffer.alloc(4 + bodySize)
+  buf.writeUInt32LE(bodySize, 0)
+  let p = 4
+  buf.writeInt32LE(tabId, p)
+  p += 4
+  buf.writeInt32LE(navIndex, p)
+  p += 4
+  buf.writeUInt32LE(urlBuf.length, p)
+  p += 4
+  urlBuf.copy(buf, p)
+  p += urlAligned
+  buf.writeUInt32LE(title.length, p)
+  p += 4
+  titleBuf.copy(buf, p)
+  return buf
+}
+
+function buildMozLz4LiteralOnly(jsonText: string): Buffer {
+  const raw = Buffer.from(jsonText, 'utf8')
+  const header = Buffer.alloc(12)
+  header.write('mozLz40\0', 0, 'ascii')
+  header.writeUInt32LE(raw.length, 8)
+  const extra: number[] = []
+  let token: number
+  if (raw.length < 15) {
+    token = raw.length << 4
+  } else {
+    token = 0xf0
+    let rem = raw.length - 15
+    while (rem >= 255) {
+      extra.push(255)
+      rem -= 255
+    }
+    extra.push(rem)
+  }
+  return Buffer.concat([header, Buffer.from([token, ...extra]), raw])
+}
+
+describe('Edge / Chromium & Firefox open tabs parsing', () => {
+  it('parses SNSS open tabs in order, respects selected navigation, skips closed tabs/windows and internal URLs', () => {
+    const pinnedPayload = Buffer.alloc(5)
+    pinnedPayload.writeInt32LE(12, 0)
+    pinnedPayload.writeUInt8(1, 4)
+
+    const closedTabPayload = Buffer.alloc(12)
+    closedTabPayload.writeInt32LE(13, 0)
+
+    const closedWinPayload = Buffer.alloc(12)
+    closedWinPayload.writeInt32LE(2, 0)
+
+    const snss = buildSnssFile([
+      // Tab 10 in window 1, index 1, navigated twice and stepped back to index 0
+      { id: 0, payload: int32Pair(1, 10) },
+      { id: 2, payload: int32Pair(10, 1) },
+      { id: 6, payload: updateNavPayload(10, 0, 'https://docs.microsoft.com', 'Microsoft Docs') },
+      { id: 6, payload: updateNavPayload(10, 1, 'https://bing.com', 'Bing') },
+      { id: 7, payload: int32Pair(10, 0) },
+      // Tab 11 in window 1, index 0 (internal edge://newtab -> skipped)
+      { id: 0, payload: int32Pair(1, 11) },
+      { id: 2, payload: int32Pair(11, 0) },
+      { id: 6, payload: updateNavPayload(11, 0, 'edge://newtab/', 'New tab') },
+      // Tab 12 in window 1, index 2, pinned -> should sort before unpinned tabs
+      { id: 0, payload: int32Pair(1, 12) },
+      { id: 2, payload: int32Pair(12, 2) },
+      { id: 12, payload: pinnedPayload },
+      { id: 6, payload: updateNavPayload(12, 0, 'https://mail.outlook.com', 'Outlook') },
+      // Unknown Edge-specific command ID 200 -> gracefully skipped
+      { id: 200, payload: Buffer.from([1, 2, 3, 4, 5]) },
+      // Tab 13 in window 1, then closed
+      { id: 0, payload: int32Pair(1, 13) },
+      { id: 6, payload: updateNavPayload(13, 0, 'https://closed.example', 'Closed') },
+      { id: 16, payload: closedTabPayload },
+      // Tab 14 in window 2, then window 2 closed
+      { id: 0, payload: int32Pair(2, 14) },
+      { id: 6, payload: updateNavPayload(14, 0, 'https://closed-window.example', 'Closed Window') },
+      { id: 17, payload: closedWinPayload }
+    ])
+
+    expect(parseChromiumSessionBuffer(snss)).toEqual([
+      { url: 'https://mail.outlook.com', title: 'Outlook' },
+      { url: 'https://docs.microsoft.com', title: 'Microsoft Docs' }
+    ])
+  })
+
+  it('picks the newest non-empty Session_<ts> file from an Edge profile', () => {
+    const fakeHome = makeTempDir()
+    const edgeProfile = join(fakeHome, 'Library/Application Support/Microsoft Edge/Default')
+    mkdirSync(join(edgeProfile, 'Sessions'), { recursive: true })
+    writeFileSync(join(edgeProfile, 'Bookmarks'), '{}')
+    writeFileSync(join(edgeProfile, 'Login Data'), '')
+
+    const older = buildSnssFile([
+      { id: 0, payload: int32Pair(1, 1) },
+      { id: 6, payload: updateNavPayload(1, 0, 'https://older.example', 'Older') }
+    ])
+    const newerEmpty = buildSnssFile([
+      { id: 0, payload: int32Pair(1, 2) },
+      { id: 6, payload: updateNavPayload(2, 0, 'edge://newtab/', 'New tab') }
+    ])
+    writeFileSync(join(edgeProfile, 'Sessions', 'Session_13370000000000001'), older)
+    writeFileSync(join(edgeProfile, 'Sessions', 'Session_13370000000000002'), newerEmpty)
+
+    const detected = detectInstalledBrowsers({ home: fakeHome, platform: 'darwin', env: {} })
+    expect(detected).toHaveLength(1)
+    expect(detected[0].browserId).toBe('edge')
+    expect(detected[0].capabilities.openTabs).toBe(true)
+    expect(detected[0].capabilities.passwords).toBe(true)
+
+    expect(readChromiumOpenTabs(edgeProfile)).toEqual([{ url: 'https://older.example', title: 'Older' }])
+  })
+
+  it('decompresses mozLz4 and reads Firefox / Zen open tabs', () => {
+    const profileDir = makeTempDir()
+    mkdirSync(join(profileDir, 'sessionstore-backups'), { recursive: true })
+    const sessionJson = JSON.stringify({
+      windows: [
+        {
+          tabs: [
+            {
+              index: 2,
+              entries: [
+                { url: 'https://first.example', title: 'First' },
+                { url: 'https://active.example', title: 'Active Tab' }
+              ]
+            },
+            { index: 1, entries: [{ url: 'about:newtab', title: 'New Tab' }] }
+          ]
+        }
+      ]
+    })
+    const compressed = buildMozLz4LiteralOnly(sessionJson)
+    expect(decompressMozLz4(compressed)?.toString('utf8')).toBe(sessionJson)
+    expect(parseFirefoxSessionJson(JSON.parse(sessionJson))).toEqual([
+      { url: 'https://active.example', title: 'Active Tab' }
+    ])
+    writeFileSync(join(profileDir, 'sessionstore-backups', 'recovery.jsonlz4'), compressed)
+    expect(readFirefoxOpenTabs(profileDir)).toEqual([{ url: 'https://active.example', title: 'Active Tab' }])
+  })
+})
+
+describe('Chromium / Edge password decryption & opt-in extraction', () => {
+  function writeLoginDb(profileDir: string, rows: Array<{ url: string; user: string; blob: Buffer }>) {
+    const db = new DatabaseSync(join(profileDir, 'Login Data'))
+    db.exec(
+      'CREATE TABLE logins (origin_url TEXT, action_url TEXT, username_value TEXT, password_value BLOB, blacklisted_by_user INTEGER)'
+    )
+    const stmt = db.prepare('INSERT INTO logins VALUES (?, ?, ?, ?, 0)')
+    for (const r of rows) stmt.run(r.url, r.url, r.user, r.blob)
+    db.close()
+  }
+
+  function makeEdgeProfile(profilePath: string) {
+    return {
+      id: 'edge:Default',
+      browserId: 'edge',
+      browserName: 'Edge',
+      profileName: 'Default',
+      profilePath,
+      kind: 'chromium' as const,
+      capabilities: {
+        openTabs: false,
+        bookmarks: false,
+        pins: false,
+        history: false,
+        searchShortcuts: false,
+        passwords: true,
+        extensions: false
+      }
+    }
+  }
+
+  it('decrypts macOS v10, Windows AES-GCM v10, and Linux v10 password blobs', async () => {
+    const macSecret = 'edge-test-safe-storage-secret'
+    const macKey = deriveChromiumMacKey(macSecret)
+    const macCipher = createCipheriv('aes-128-cbc', macKey, Buffer.alloc(16, 0x20))
+    const macBlob = Buffer.concat([Buffer.from('v10'), macCipher.update('s3cret-mac!', 'utf8'), macCipher.final()])
+    expect(decryptChromiumMacPassword(macBlob, macKey)).toBe('s3cret-mac!')
+
+    const winMasterKey = randomBytes(32)
+    const nonce = randomBytes(12)
+    const winCipher = createCipheriv('aes-256-gcm', winMasterKey, nonce)
+    const winCt = Buffer.concat([winCipher.update('s3cret-win!', 'utf8'), winCipher.final()])
+    const winBlob = Buffer.concat([Buffer.from('v10'), nonce, winCt, winCipher.getAuthTag()])
+    expect(decryptChromiumWinGcmPassword(winBlob, winMasterKey)).toBe('s3cret-win!')
+
+    const linuxKey = pbkdf2Sync('peanuts', 'saltysalt', 1, 16, 'sha1')
+    const linuxCipher = createCipheriv('aes-128-cbc', linuxKey, Buffer.alloc(16, 0x20))
+    const linuxBlob = Buffer.concat([Buffer.from('v10'), linuxCipher.update('s3cret-linux!', 'utf8'), linuxCipher.final()])
+    expect(decryptChromiumLinuxPassword(linuxBlob)).toBe('s3cret-linux!')
+
+    const root = makeTempDir()
+    const profileDir = join(root, 'Default')
+    mkdirSync(profileDir, { recursive: true })
+    writeLoginDb(profileDir, [{ url: 'https://github.com/login', user: 'alice', blob: macBlob }])
+
+    const res = await readChromiumPasswords(makeEdgeProfile(profileDir), {
+      platform: 'darwin',
+      getMacSecret: async (service, account) => {
+        expect(service).toBe('Microsoft Edge Safe Storage')
+        expect(account).toBe('Microsoft Edge')
+        return { secret: macSecret, denied: false }
+      }
+    })
+    expect(res.note).toBeUndefined()
+    expect(res.passwords).toEqual([
+      { url: 'https://github.com/login', username: 'alice', password: 's3cret-mac!', notes: '' }
+    ])
+  })
+
+  it('returns a helpful note when Keychain access is denied and skips Keychain when Login Data is empty', async () => {
+    const profileDir = makeTempDir()
+    writeLoginDb(profileDir, [{ url: 'https://example.com', user: 'bob', blob: Buffer.from('v101234567890123456') }])
+
+    const denied = await readChromiumPasswords(makeEdgeProfile(profileDir), {
+      platform: 'darwin',
+      getMacSecret: async () => ({ secret: null, denied: true })
+    })
+    expect(denied.passwords).toEqual([])
+    expect(denied.note).toMatch(/Keychain access was denied/i)
+
+    const emptyProfileDir = makeTempDir()
+    writeLoginDb(emptyProfileDir, [])
+    const getMacSecret = vi.fn()
+    const empty = await readChromiumPasswords(makeEdgeProfile(emptyProfileDir), {
+      platform: 'darwin',
+      getMacSecret
+    })
+    expect(empty.passwords).toEqual([])
+    expect(getMacSecret).not.toHaveBeenCalled()
+  })
+
+  it('does not touch passwords in extractBrowserProfile unless opts.passwords is true', async () => {
+    const profileDir = makeTempDir()
+    writeLoginDb(profileDir, [{ url: 'https://example.com', user: 'bob', blob: Buffer.from('v101234567890123456') }])
+    const payload = await extractBrowserProfile(makeEdgeProfile(profileDir), {
+      openTabs: false,
+      bookmarks: false,
+      pins: false,
+      history: false,
+      searchShortcuts: false,
+      passwords: false,
+      installedExtensionIds: new Set()
+    })
+    expect(payload.passwords).toEqual([])
+    expect(payload.passwordsNote).toBeUndefined()
   })
 })

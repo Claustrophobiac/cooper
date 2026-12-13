@@ -10,7 +10,7 @@ import {
   IconFolderFilled, IconLinkFilled, IconMoonFilled, IconPencilFilled, IconPinFilled,
   IconPlusFilled, IconSearch, IconStackFilled, IconXFilled
 } from '@tabler/icons-react'
-import type { TrailMenuIcon, TrailMenuItem, UiCommand } from '../../shared/types'
+import type { PathMenuIcon, PathMenuItem, UiCommand } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
 import { paintRoot } from './tint'
 
@@ -39,14 +39,14 @@ const icons = {
   unmute: 'M2 8h4l6-5v18l-6-5H2Z M14 8q4 4 0 8l1.5 1.5q5.5-5.5 0-11Z M17 5q7 7 0 14l1.5 1.5q8.5-8.5 0-17Z'
 }
 
-type Request = Extract<UiCommand, { type: 'trail-menu' }>
-type Item = Extract<TrailMenuItem, { type: 'item' }>
+type Request = Extract<UiCommand, { type: 'path-menu' }>
+type Item = Extract<PathMenuItem, { type: 'item' }>
 
-export function TrailMenu() {
+export function PathMenu() {
   const [request, setRequest] = useState<Request | null>(null)
   useEffect(() => window.cooper.onCommand((c) => {
-    if (c.type === 'trail-menu-dismiss') setRequest(null)
-    if (c.type !== 'trail-menu') return
+    if (c.type === 'path-menu-dismiss') setRequest(null)
+    if (c.type !== 'path-menu') return
     paintRoot(c.hue, c.colorway, c.vivid)
     document.documentElement.toggleAttribute('data-high-contrast', c.highContrast)
     document.documentElement.toggleAttribute('data-reduce-motion', c.reduceMotion)
@@ -62,12 +62,12 @@ function Menu({ request }: { request: Request }) {
   const hoverTimer = useRef<number | undefined>(undefined)
   const pointer = useRef<{ x: number; y: number } | null>(null)
   const focusChild = useRef(false)
-  const choose = (id?: number) => window.cooper.chooseTrailMenu(request.request, id)
+  const choose = (id?: number) => window.cooper.choosePathMenu(request.request, id)
   const cancelHover = () => window.clearTimeout(hoverTimer.current)
 
   useLayoutEffect(() => {
     const menu = layer.current!.querySelector<HTMLElement>('[role=menu]')!
-    const onBlur = () => window.cooper.chooseTrailMenu(request.request)
+    const onBlur = () => window.cooper.choosePathMenu(request.request)
     window.addEventListener('blur', onBlur)
     menu.focus()
     return () => {
@@ -124,11 +124,11 @@ function Menu({ request }: { request: Request }) {
     setPath(path.slice(0, depth))
   }
 
-  function panel(items: TrailMenuItem[], depth: number, parent?: Item) {
+  function panel(items: PathMenuItem[], depth: number, parent?: Item) {
     const group = path[depth]
     const openGroup = (item: Item) => setPath([...path.slice(0, depth), item])
     return (
-      <div key={parent?.id ?? 'root'} className="space-menu trail-menu" role="menu" tabIndex={-1}
+      <div key={parent?.id ?? 'root'} className="space-menu path-menu" role="menu" tabIndex={-1}
         aria-label={parent?.label ?? request.label ?? 'Context menu'}
         onPointerEnter={cancelHover}
         onPointerMove={(e) => { pointer.current = { x: e.clientX, y: e.clientY } }}
@@ -207,7 +207,7 @@ function Menu({ request }: { request: Request }) {
                 ? <SpaceOrb hue={item.profileHue ?? request.hue} />
                 : <CommandIcon icon={item.icon} />}
               <span>{item.label}</span>
-              {item.shortcut && <kbd className="trail-menu-kbd">{item.shortcut}</kbd>}
+              {item.shortcut && <kbd className="path-menu-kbd">{item.shortcut}</kbd>}
               {item.check && item.checked && <IconCheckFilled size={15} />}
               {item.submenu && <IconChevronRightFilled size={14} />}
             </button>
@@ -218,7 +218,7 @@ function Menu({ request }: { request: Request }) {
   }
 
   return (
-    <div ref={layer} className="trail-menu-layer" data-keyboard={keyboard || undefined}
+    <div ref={layer} className="path-menu-layer" data-keyboard={keyboard || undefined}
       onPointerMove={(e) => {
         // Chromium can keep :focus-visible on a previous row after the mouse moves.
         // Keep Enter and arrow navigation anchored to the row under the pointer.
@@ -237,7 +237,7 @@ function Menu({ request }: { request: Request }) {
   )
 }
 
-function CommandIcon({ icon }: { icon: Exclude<TrailMenuIcon, 'profile'> }) {
+function CommandIcon({ icon }: { icon: Exclude<PathMenuIcon, 'profile'> }) {
   if (icon === 'folderPlus' || icon === 'spacePlus' || icon === 'folderMinus' || icon === 'spaceMinus') {
     return <DestinationIcon folder={icon.startsWith('folder')} add={icon.endsWith('Plus')} />
   }

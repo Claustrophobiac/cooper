@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeSettings } from '../shared/settings'
 import { branchLink, destinationKey, relatedPage, safeHistory, videoTransition } from './navigation'
-import { TrailEngine } from './trails'
+import { PathEngine } from './paths'
 
 const prefs = normalizeSettings({})
 const youtube = 'https://www.youtube.com'
@@ -45,12 +45,12 @@ describe('links within a website', () => {
   })
 
   it('matches ancestors and direct children without jumping across siblings', () => {
-    const e = new TrailEngine()
-    const trail = e.createTrail(e.ensureSpace().id)
-    const root = e.addNode(trail.id, null, youtube, { focus: true })
-    const a = e.addNode(trail.id, root.id, watch, { focus: true })
-    const b = e.addNode(trail.id, a.id, youtube + '/watch?v=b', { focus: true })
-    const c = e.addNode(trail.id, root.id, youtube + '/watch?v=c', { focus: true })
+    const e = new PathEngine()
+    const path = e.createPath(e.ensureSpace().id)
+    const root = e.addNode(path.id, null, youtube, { focus: true })
+    const a = e.addNode(path.id, root.id, watch, { focus: true })
+    const b = e.addNode(path.id, a.id, youtube + '/watch?v=b', { focus: true })
+    const c = e.addNode(path.id, root.id, youtube + '/watch?v=c', { focus: true })
     expect(relatedPage(e, b, youtube + '/?utm_source=test')).toBe(root)
     expect(relatedPage(e, root, watch + '&t=60')).toBe(a)
     expect(relatedPage(e, c, watch)).toBeUndefined()
@@ -60,9 +60,9 @@ describe('links within a website', () => {
 
 describe('private navigation state', () => {
   it('keeps the destination on disk while signing in and saves the landing page on completion', () => {
-    const e = new TrailEngine()
-    const trail = e.createTrail(e.ensureSpace().id)
-    const page = e.addNode(trail.id, null, 'https://app.test/private', { focus: true })
+    const e = new PathEngine()
+    const path = e.createPath(e.ensureSpace().id)
+    const page = e.addNode(path.id, null, 'https://app.test/private', { focus: true })
     e.startDetour(page.id)
     e.updateNode(page.id, { url: 'https://app.test/callback?code=abc&state=xyz' })
     expect(e.drainChanges().nodes[0].url).toBe('https://app.test/private')

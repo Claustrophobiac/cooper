@@ -1,10 +1,15 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { createDecipheriv, pbkdf2Sync } from 'node:crypto'
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { promisify } from 'node:util'
 import type { SearchEngineId, SiteShortcut } from '../shared/settings'
 import type { DetectedBrowserProfile, DetectedExtension, ImportedHistoryItem } from '../shared/types'
+import type { ImportedPasswordEntry } from './passwords-logic'
+
+const execFileAsync = promisify(execFile)
 
 export interface ImportedLink {
   url: string
@@ -29,16 +34,20 @@ export interface ImportedSearchData {
 export interface BrowserImportPayload {
   browserName: string
   profileName: string
+  openTabs: ImportedLink[]
   bookmarks: ImportedBookmarkSet
   history: ImportedHistoryItem[]
   search: ImportedSearchData
+  passwords: ImportedPasswordEntry[]
+  passwordsNote?: string
   extensions: DetectedExtension[]
 }
 
 const WEBKIT_EPOCH_OFFSET_MS = 11644473600000
 const MAX_HISTORY_IMPORT = 4000
+const MAX_OPEN_TABS_IMPORT = 150
 const MAX_BOOKMARK_LINKS_PER_FOLDER = 250
-const MAX_TOTAL_BOOKMARK_TRAILS = 600
+const MAX_TOTAL_BOOKMARK_PATHS = 600
 const MAX_PIN_CANDIDATES = 8
 
 /** Known password-manager Chrome Web Store IDs so Cooper can offer extension-mode handoff. */
@@ -88,6 +97,9 @@ interface BrowserDef {
   id: string
   name: string
   kind: 'chromium' | 'arc' | 'firefox'
+  keychainService?: string
+  keychainAccount?: string
+  linuxApp?: string
   roots: (home: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv) => string[]
 }
 
@@ -96,6 +108,8 @@ const BROWSER_DEFS: BrowserDef[] = [
     id: 'arc',
     name: 'Arc',
     kind: 'arc',
+    keychainService: 'Arc Safe Storage',
+    keychainAccount: 'Arc',
     roots: (home, platform, env) =>
       platform === 'darwin'
         ? [join(home, 'Library/Application Support/Arc/User Data')]
@@ -107,6 +121,9 @@ const BROWSER_DEFS: BrowserDef[] = [
     id: 'chrome',
     name: 'Chrome',
     kind: 'chromium',
+    keychainService: 'Chrome Safe Storage',
+    keychainAccount: 'Chrome',
+    linuxApp: 'chrome',
     roots: (home, platform, env) =>
       platform === 'darwin'
         ? [join(home, 'Library/Application Support/Google/Chrome')]
@@ -118,6 +135,8 @@ const BROWSER_DEFS: BrowserDef[] = [
     id: 'dia',
     name: 'Dia',
     kind: 'chromium',
+    keychainService: 'Dia Safe Storage',
+    keychainAccount: 'Dia',
     roots: (home, platform) =>
       platform === 'darwin' ? [join(home, 'Library/Application Support/Dia/User Data')] : []
   },
@@ -125,6 +144,8 @@ const BROWSER_DEFS: BrowserDef[] = [
     id: 'helium',
     name: 'Helium',
     kind: 'chromium',
+    keychainService: 'Helium Safe Storage',
+    keychainAccount: 'Helium',
     roots: (home, platform) =>
       platform === 'darwin'
         ? [
@@ -137,6 +158,9 @@ const BROWSER_DEFS: BrowserDef[] = [
     id: 'brave',
     name: 'Brave',
     kind: 'chromium',
+    keychainService: 'Brave Safe Storage',
+    keychainAccount: 'Brave',
+    linuxApp: 'brave',
     roots: (home, platform, env) =>
       platform === 'darwin'
         ? [join(home, 'Library/Application Support/BraveSoftware/Brave-Browser')]
@@ -148,6 +172,9 @@ const BROWSER_DEFS: BrowserDef[] = [
     id: 'edge',
     name: 'Edge',
     kind: 'chromium',
+    keychainService: 'Microsoft Edge Safe Storage',
+    keychainAccount: 'Microsoft Edge',
+    linuxApp: 'microsoft-edge',
     roots: (home, platform, env) =>
       platform === 'darwin'
         ? [join(home, 'Library/Application Support/Microsoft Edge')]
@@ -159,6 +186,9 @@ const BROWSER_DEFS: BrowserDef[] = [
     id: 'vivaldi',
     name: 'Vivaldi',
     kind: 'chromium',
+    keychainService: 'Vivaldi Safe Storage',
+    keychainAccount: 'Vivaldi',
+    linuxApp: 'vivaldi',
     roots: (home, platform, env) =>
       platform === 'darwin'
         ? [join(home, 'Library/Application Support/Vivaldi')]
@@ -302,6 +332,7 @@ export function detectInstalledBrowsers(opts?: {
           rawName === 'default-release' || rawName === 'Default (release)' || rawName === 'default'
             ? 'Default'
             : rawName
+        const hasOpenTabs = findFirefoxSessionFile(profilePath) !== null
         results.push({
           id: `${def.id}:${entry}`,
           browserId: def.id,
@@ -310,10 +341,12 @@ export function detectInstalledBrowsers(opts?: {
           profilePath,
           kind: 'firefox',
           capabilities: {
+            openTabs: hasOpenTabs,
             bookmarks: true,
             pins: true,
             history: true,
             searchShortcuts: false,
+            passwords: false,
             extensions: false
           }
         })
@@ -342,11 +375,13 @@ export function detectInstalledBrowsers(opts?: {
     for (const dirName of [...candidateDirs].sort((a, b) => (a === 'Default' ? -1 : b === 'Default' ? 1 : a.localeCompare(b)))) {
       const profilePath = join(root, dirName)
       if (!isDir(profilePath)) continue
+      const hasOpenTabs = findChromiumSessionFiles(profilePath).length > 0
       const hasBookmarks = existsSync(join(profilePath, 'Bookmarks')) || hasArcSidebar
       const hasHistory = existsSync(join(profilePath, 'History'))
       const hasWebData = existsSync(join(profilePath, 'Web Data'))
+      const hasPasswords = hasChromiumPasswordStore(profilePath)
       const hasExtensions = isDir(join(profilePath, 'Extensions'))
-      if (!hasBookmarks && !hasHistory && !hasWebData) continue
+      if (!hasOpenTabs && !hasBookmarks && !hasHistory && !hasWebData && !hasPasswords) continue
 
       const cached = infoCache[dirName]
       const profileName = (cached?.name || cached?.gaia_given_name || (dirName === 'Default' ? 'Default' : dirName)).trim()
@@ -359,10 +394,12 @@ export function detectInstalledBrowsers(opts?: {
         profilePath,
         kind: def.kind,
         capabilities: {
+          openTabs: hasOpenTabs,
           bookmarks: hasBookmarks,
           pins: hasBookmarks,
           history: hasHistory,
           searchShortcuts: hasWebData,
+          passwords: hasPasswords,
           extensions: hasExtensions
         }
       })
@@ -943,26 +980,25 @@ export function parseCooperHistoryJson(raw: unknown): {
   bookmarks: ImportedBookmarkSet
   history: ImportedHistoryItem[]
 } {
-  const obj = raw as {
-    spaces?: Array<{
-      name?: string
-      trails?: Array<{
-        title?: string
-        pages?: Array<{ url?: string; title?: string; visitedAt?: number; createdAt?: number }>
-      }>
-    }>
-  } | null
+  type ArchivePath = {
+    pages?: Array<{ url?: string; title?: string; visitedAt?: number | string; createdAt?: number | string }>
+  }
+  type Profile = { name?: string; paths?: ArchivePath[]; trails?: ArchivePath[] }
+  const obj = raw as { profiles?: Profile[]; spaces?: Profile[] } | null
+  const profiles = obj?.profiles ?? obj?.spaces
+  const timestamp = (value: number | string | undefined) =>
+    Number(value) || (typeof value === 'string' ? Date.parse(value) : 0)
   const folders: ImportedFolder[] = []
   const history: ImportedHistoryItem[] = []
   const seenHist = new Set<string>()
 
-  if (!Array.isArray(obj?.spaces)) return { bookmarks: { pins: [], folders: [] }, history: [] }
+  if (!Array.isArray(profiles)) return { bookmarks: { pins: [], folders: [] }, history: [] }
 
-  for (const sp of obj.spaces) {
+  for (const sp of profiles) {
     const spaceName = (sp.name ?? '').trim() || 'Imported'
     const links: ImportedLink[] = []
-    for (const tr of sp.trails ?? []) {
-      for (const p of tr.pages ?? []) {
+    for (const path of sp.paths ?? sp.trails ?? []) {
+      for (const p of path.pages ?? []) {
         const url = (p.url ?? '').trim()
         if (!isImportableUrl(url)) continue
         const title = (p.title ?? '').trim()
@@ -975,7 +1011,7 @@ export function parseCooperHistoryJson(raw: unknown): {
             url,
             title,
             visitCount: 1,
-            lastVisitedAt: Number(p.visitedAt) || Number(p.createdAt) || Date.now(),
+            lastVisitedAt: timestamp(p.visitedAt) || timestamp(p.createdAt) || Date.now(),
             source: 'Cooper'
           })
         }
@@ -1049,23 +1085,650 @@ export function readSafariBookmarksPlist(filePath: string): ImportedBookmarkSet 
   }
 }
 
+const CHROMIUM_MAC_IV = Buffer.alloc(16, 0x20)
+const CHROMIUM_SALT = 'saltysalt'
+
+function align4(n: number): number {
+  return (n + 3) & ~3
+}
+
+/**
+ * Parses a Chromium / Edge SNSS session file (`Sessions/Session_<timestamp>`,
+ * `Current Session`, or `Last Session`) and returns the currently open web tabs
+ * in window and tab-strip order.
+ */
+export function parseChromiumSessionBuffer(raw: Uint8Array): ImportedLink[] {
+  if (raw.length < 8) return []
+  // 'SNSS' magic header
+  if (raw[0] !== 0x53 || raw[1] !== 0x4e || raw[2] !== 0x53 || raw[3] !== 0x53) return []
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
+  const version = view.getUint32(4, true)
+  if (version < 1 || version > 10) return []
+
+  interface SnssTab {
+    id: number
+    windowId: number | null
+    indexInWindow: number | null
+    pinned: boolean
+    selectedNavIndex: number | null
+    navigations: Map<number, ImportedLink>
+  }
+
+  const tabs = new Map<number, SnssTab>()
+  const closedTabs = new Set<number>()
+  const closedWindows = new Set<number>()
+  const windowOrder = new Map<number, number>()
+  let nextWindowOrder = 0
+
+  const getTab = (tabId: number): SnssTab => {
+    let t = tabs.get(tabId)
+    if (!t) {
+      t = { id: tabId, windowId: null, indexInWindow: null, pinned: false, selectedNavIndex: null, navigations: new Map() }
+      tabs.set(tabId, t)
+    }
+    return t
+  }
+
+  let offset = 8
+  while (offset + 2 <= raw.length) {
+    const size = view.getUint16(offset, true)
+    offset += 2
+    if (size === 0 || offset + size > raw.length) break
+    const cmdId = raw[offset]
+    const payload = raw.subarray(offset + 1, offset + size)
+    offset += size
+    const pv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength)
+
+    switch (cmdId) {
+      case 0: {
+        // kCommandSetTabWindow: { window_id: int32, tab_id: int32 }
+        if (payload.length < 8) break
+        const windowId = pv.getInt32(0, true)
+        const tabId = pv.getInt32(4, true)
+        const tab = getTab(tabId)
+        tab.windowId = windowId
+        closedTabs.delete(tabId)
+        closedWindows.delete(windowId)
+        if (!windowOrder.has(windowId)) windowOrder.set(windowId, nextWindowOrder++)
+        break
+      }
+      case 2: {
+        // kCommandSetTabIndexInWindow: { tab_id: int32, index: int32 }
+        if (payload.length < 8) break
+        const tabId = pv.getInt32(0, true)
+        const index = pv.getInt32(4, true)
+        getTab(tabId).indexInWindow = index
+        break
+      }
+      case 5: {
+        // kCommandTabNavigationPathPrunedFromBack: { tab_id: int32, index: int32 }
+        if (payload.length < 8) break
+        const tabId = pv.getInt32(0, true)
+        const pruneFrom = pv.getInt32(4, true)
+        const tab = tabs.get(tabId)
+        if (tab) {
+          for (const k of [...tab.navigations.keys()]) {
+            if (k >= pruneFrom) tab.navigations.delete(k)
+          }
+        }
+        break
+      }
+      case 6: {
+        // kCommandUpdateTabNavigation: base::Pickle { payload_size, tab_id, index, url, title, ... }
+        if (payload.length < 20) break
+        let p = 4 // skip 4-byte Pickle header
+        const tabId = pv.getInt32(p, true)
+        p += 4
+        const navIndex = pv.getInt32(p, true)
+        p += 4
+        const urlLen = pv.getUint32(p, true)
+        p += 4
+        if (urlLen > payload.length - p) break
+        const url = Buffer.from(payload.buffer, payload.byteOffset + p, urlLen).toString('utf8').trim()
+        p += align4(urlLen)
+        let title = ''
+        if (p + 4 <= payload.length) {
+          const titleChars = pv.getUint32(p, true)
+          p += 4
+          const titleBytes = titleChars * 2
+          if (titleBytes <= payload.length - p) {
+            title = Buffer.from(payload.buffer, payload.byteOffset + p, titleBytes).toString('utf16le').trim()
+          }
+        }
+        getTab(tabId).navigations.set(navIndex, { url, title })
+        break
+      }
+      case 7: {
+        // kCommandSetSelectedNavigationIndex: { tab_id: int32, index: int32 }
+        if (payload.length < 8) break
+        const tabId = pv.getInt32(0, true)
+        const index = pv.getInt32(4, true)
+        getTab(tabId).selectedNavIndex = index
+        break
+      }
+      case 11: {
+        // kCommandTabNavigationPathPrunedFromFront: { tab_id: int32, count: int32 }
+        if (payload.length < 8) break
+        const tabId = pv.getInt32(0, true)
+        const count = pv.getInt32(4, true)
+        const tab = tabs.get(tabId)
+        if (tab && count > 0) {
+          const shifted = new Map<number, ImportedLink>()
+          for (const [k, v] of tab.navigations) {
+            if (k >= count) shifted.set(k - count, v)
+          }
+          tab.navigations = shifted
+          if (tab.selectedNavIndex !== null) {
+            tab.selectedNavIndex = Math.max(0, tab.selectedNavIndex - count)
+          }
+        }
+        break
+      }
+      case 12: {
+        // kCommandSetPinnedState: { tab_id: int32, pinned: uint8 }
+        if (payload.length < 5) break
+        const tabId = pv.getInt32(0, true)
+        getTab(tabId).pinned = payload[4] !== 0
+        break
+      }
+      case 16: {
+        // kCommandTabClosed: { tab_id: int32, close_time: int64 }
+        if (payload.length < 4) break
+        closedTabs.add(pv.getInt32(0, true))
+        break
+      }
+      case 17: {
+        // kCommandWindowClosed: { window_id: int32, close_time: int64 }
+        if (payload.length < 4) break
+        closedWindows.add(pv.getInt32(0, true))
+        break
+      }
+      default:
+        break
+    }
+  }
+
+  const openTabs = [...tabs.values()]
+    .filter((t) => !closedTabs.has(t.id) && t.windowId !== null && !closedWindows.has(t.windowId))
+    .sort((a, b) => {
+      const winA = windowOrder.get(a.windowId!) ?? Number.MAX_SAFE_INTEGER
+      const winB = windowOrder.get(b.windowId!) ?? Number.MAX_SAFE_INTEGER
+      if (winA !== winB) return winA - winB
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+      const idxA = a.indexInWindow ?? Number.MAX_SAFE_INTEGER
+      const idxB = b.indexInWindow ?? Number.MAX_SAFE_INTEGER
+      if (idxA !== idxB) return idxA - idxB
+      return a.id - b.id
+    })
+
+  const seen = new Set<string>()
+  const out: ImportedLink[] = []
+  for (const tab of openTabs) {
+    if (out.length >= MAX_OPEN_TABS_IMPORT) break
+    let entry: ImportedLink | undefined =
+      tab.selectedNavIndex !== null ? tab.navigations.get(tab.selectedNavIndex) : undefined
+    if (!entry && tab.navigations.size > 0) {
+      let maxIdx = -Infinity
+      for (const [idx, nav] of tab.navigations) {
+        if (idx > maxIdx) {
+          maxIdx = idx
+          entry = nav
+        }
+      }
+    }
+    if (!entry || !isImportableUrl(entry.url) || seen.has(entry.url)) continue
+    seen.add(entry.url)
+    out.push(entry)
+  }
+  return out
+}
+
+/** Finds Chromium / Edge SNSS session files for a profile, newest first. */
+export function findChromiumSessionFiles(profilePath: string): string[] {
+  const candidates: Array<{ path: string; order: bigint; mtime: number }> = []
+  const sessionsDir = join(profilePath, 'Sessions')
+  if (isDir(sessionsDir)) {
+    try {
+      for (const name of readdirSync(sessionsDir)) {
+        const match = /^Session_(\d+)$/.exec(name)
+        if (!match) continue
+        const full = join(sessionsDir, name)
+        try {
+          const st = statSync(full)
+          if (!st.isFile() || st.size < 8) continue
+          candidates.push({ path: full, order: BigInt(match[1]), mtime: st.mtimeMs })
+        } catch {
+          /* ignore */
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  candidates.sort((a, b) => (a.order !== b.order ? (b.order > a.order ? 1 : -1) : b.mtime - a.mtime))
+
+  const files = candidates.map((c) => c.path)
+  for (const legacy of ['Current Session', 'Last Session']) {
+    const full = join(profilePath, legacy)
+    if (existsSync(full)) files.push(full)
+  }
+  return files
+}
+
+/** Reads open tabs from a Chromium / Edge profile's newest usable SNSS session file. */
+export function readChromiumOpenTabs(profilePath: string): ImportedLink[] {
+  for (const filePath of findChromiumSessionFiles(profilePath)) {
+    try {
+      const tabs = parseChromiumSessionBuffer(readFileSync(filePath))
+      if (tabs.length > 0) return tabs
+    } catch {
+      /* try next session file */
+    }
+  }
+  return []
+}
+
+/** Decompresses a Mozilla `mozLz40\0` sessionstore file (Firefox / Zen). */
+export function decompressMozLz4(raw: Uint8Array): Buffer | null {
+  if (raw.length < 12) return null
+  // 'mozLz40\0'
+  if (
+    raw[0] !== 0x6d ||
+    raw[1] !== 0x6f ||
+    raw[2] !== 0x7a ||
+    raw[3] !== 0x4c ||
+    raw[4] !== 0x7a ||
+    raw[5] !== 0x34 ||
+    raw[6] !== 0x30 ||
+    raw[7] !== 0x00
+  ) {
+    return null
+  }
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
+  const expectedSize = view.getUint32(8, true)
+  if (expectedSize === 0 || expectedSize > 64 * 1024 * 1024) return null
+
+  const out = Buffer.allocUnsafe(expectedSize)
+  let src = 12
+  let dst = 0
+  while (src < raw.length) {
+    const token = raw[src++]
+    let litLen = token >> 4
+    if (litLen === 15) {
+      let b = 255
+      while (b === 255 && src < raw.length) {
+        b = raw[src++]
+        litLen += b
+      }
+    }
+    if (src + litLen > raw.length || dst + litLen > expectedSize) return null
+    out.set(raw.subarray(src, src + litLen), dst)
+    src += litLen
+    dst += litLen
+
+    if (src >= raw.length) break
+    if (src + 2 > raw.length) return null
+    const matchOffset = raw[src] | (raw[src + 1] << 8)
+    src += 2
+    if (matchOffset === 0 || matchOffset > dst) return null
+
+    let matchLen = (token & 0x0f) + 4
+    if ((token & 0x0f) === 15) {
+      let b = 255
+      while (b === 255 && src < raw.length) {
+        b = raw[src++]
+        matchLen += b
+      }
+    }
+    if (dst + matchLen > expectedSize) return null
+    for (let i = 0; i < matchLen; i++) {
+      out[dst] = out[dst - matchOffset]
+      dst++
+    }
+  }
+  return dst === expectedSize ? out : out.subarray(0, dst)
+}
+
+/** Extracts open web tabs from parsed Firefox / Zen sessionstore JSON. */
+export function parseFirefoxSessionJson(raw: unknown): ImportedLink[] {
+  const obj = raw as {
+    windows?: Array<{
+      tabs?: Array<{
+        index?: number
+        entries?: Array<{ url?: string; title?: string }>
+      }>
+    }>
+  } | null
+  if (!Array.isArray(obj?.windows)) return []
+  const seen = new Set<string>()
+  const out: ImportedLink[] = []
+  for (const win of obj.windows) {
+    for (const tab of win?.tabs ?? []) {
+      if (out.length >= MAX_OPEN_TABS_IMPORT) return out
+      const entries = tab?.entries
+      if (!Array.isArray(entries) || entries.length === 0) continue
+      const idx = typeof tab.index === 'number' && tab.index >= 1 ? Math.min(tab.index - 1, entries.length - 1) : entries.length - 1
+      const active = entries[idx]
+      const url = (active?.url ?? '').trim()
+      if (!isImportableUrl(url) || seen.has(url)) continue
+      seen.add(url)
+      out.push({ url, title: (active?.title ?? '').trim() })
+    }
+  }
+  return out
+}
+
+function findFirefoxSessionFile(profilePath: string): string | null {
+  const candidates = [
+    join(profilePath, 'sessionstore-backups', 'recovery.jsonlz4'),
+    join(profilePath, 'sessionstore-backups', 'recovery.baklz4'),
+    join(profilePath, 'sessionstore.jsonlz4')
+  ]
+  return candidates.find((p) => existsSync(p)) ?? null
+}
+
+/** Reads open tabs from a Firefox / Zen profile's sessionstore file. */
+export function readFirefoxOpenTabs(profilePath: string): ImportedLink[] {
+  const filePath = findFirefoxSessionFile(profilePath)
+  if (!filePath) return []
+  try {
+    const decompressed = decompressMozLz4(readFileSync(filePath))
+    if (!decompressed) return []
+    return parseFirefoxSessionJson(JSON.parse(decompressed.toString('utf8')))
+  } catch {
+    return []
+  }
+}
+
+function hasChromiumPasswordStore(profilePath: string): boolean {
+  return existsSync(join(profilePath, 'Login Data')) || existsSync(join(profilePath, 'Login Data For Account'))
+}
+
+/** Derives Chromium's macOS AES-128 key from its Keychain Safe Storage secret. */
+export function deriveChromiumMacKey(secret: string): Buffer {
+  return pbkdf2Sync(secret, CHROMIUM_SALT, 1003, 16, 'sha1')
+}
+
+/** Decrypts a macOS Chromium `v10` AES-128-CBC password blob. */
+export function decryptChromiumMacPassword(blob: Uint8Array, key: Buffer): string | null {
+  if (blob.length < 19) return null
+  if (blob[0] !== 0x76 || blob[1] !== 0x31 || blob[2] !== 0x30) return null // 'v10'
+  const ciphertext = blob.subarray(3)
+  if (ciphertext.length === 0 || ciphertext.length % 16 !== 0) return null
+  try {
+    const decipher = createDecipheriv('aes-128-cbc', key, CHROMIUM_MAC_IV)
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')
+  } catch {
+    return null
+  }
+}
+
+/** Decrypts a Windows Chromium `v10`/`v11` AES-256-GCM password blob. */
+export function decryptChromiumWinGcmPassword(blob: Uint8Array, masterKey: Buffer): string | null {
+  if (blob.length < 3 + 12 + 16) return null
+  if (blob[0] !== 0x76 || blob[1] !== 0x31 || (blob[2] !== 0x30 && blob[2] !== 0x31)) return null // 'v10' | 'v11'
+  try {
+    const nonce = blob.subarray(3, 15)
+    const ciphertext = blob.subarray(15, blob.length - 16)
+    const authTag = blob.subarray(blob.length - 16)
+    const decipher = createDecipheriv('aes-256-gcm', masterKey, nonce)
+    decipher.setAuthTag(authTag)
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')
+  } catch {
+    return null
+  }
+}
+
+/** Decrypts a Linux Chromium `v10` (`peanuts`) or `v11` (keyring secret) password blob. */
+export function decryptChromiumLinuxPassword(blob: Uint8Array, secret?: string | null): string | null {
+  if (blob.length < 19 || blob[0] !== 0x76 || blob[1] !== 0x31) return null
+  const isV10 = blob[2] === 0x30
+  const isV11 = blob[2] === 0x31
+  if (!isV10 && !isV11) return null
+  const passphrase = isV10 ? 'peanuts' : secret
+  if (!passphrase) return null
+  const ciphertext = blob.subarray(3)
+  if (ciphertext.length === 0 || ciphertext.length % 16 !== 0) return null
+  try {
+    const key = pbkdf2Sync(passphrase, CHROMIUM_SALT, 1, 16, 'sha1')
+    const decipher = createDecipheriv('aes-128-cbc', key, CHROMIUM_MAC_IV)
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')
+  } catch {
+    return null
+  }
+}
+
+export interface EncryptedLoginRow {
+  url: string
+  username: string
+  passwordBlob: Uint8Array
+}
+
+/** Reads encrypted login rows from Chromium's `Login Data` and `Login Data For Account` DBs safely. */
+export function readChromiumLoginRows(profilePath: string): EncryptedLoginRow[] {
+  const out: EncryptedLoginRow[] = []
+  for (const filename of ['Login Data', 'Login Data For Account']) {
+    const dbPath = join(profilePath, filename)
+    const rows = withSqliteCopy(dbPath, (db) => {
+      try {
+        return db
+          .prepare(
+            `SELECT origin_url, action_url, username_value, password_value
+             FROM logins
+             WHERE blacklisted_by_user = 0`
+          )
+          .all() as Array<{
+          origin_url?: string | null
+          action_url?: string | null
+          username_value?: string | null
+          password_value?: Uint8Array | null
+        }>
+      } catch {
+        return []
+      }
+    })
+    if (!rows) continue
+    for (const r of rows) {
+      const url = (r.origin_url || r.action_url || '').trim()
+      if (!isImportableUrl(url)) continue
+      const blob = r.password_value
+      if (!(blob instanceof Uint8Array) || blob.length === 0) continue
+      out.push({
+        url,
+        username: (r.username_value ?? '').trim(),
+        passwordBlob: new Uint8Array(blob)
+      })
+    }
+  }
+  return out
+}
+
+async function readMacKeychainSecret(
+  service: string,
+  account?: string
+): Promise<{ secret: string | null; denied: boolean }> {
+  const run = async (args: string[]) => {
+    try {
+      const { stdout } = await execFileAsync('/usr/bin/security', args, { timeout: 60_000 })
+      const secret = stdout.replace(/[\r\n]+$/, '')
+      return { secret: secret || null, denied: false, notFound: !secret }
+    } catch (err) {
+      const e = err as { code?: number | string; stderr?: string }
+      const stderr = String(e.stderr ?? '').toLowerCase()
+      const code = Number(e.code)
+      const notFound = code === 44 || stderr.includes('could not be found')
+      const denied =
+        code === 128 ||
+        code === 51 ||
+        stderr.includes('canceled') ||
+        stderr.includes('denied') ||
+        stderr.includes('not allowed')
+      return { secret: null, denied, notFound }
+    }
+  }
+
+  if (account) {
+    const first = await run(['find-generic-password', '-w', '-s', service, '-a', account])
+    if (first.secret || first.denied || !first.notFound) {
+      return { secret: first.secret, denied: first.denied }
+    }
+  }
+  const fallback = await run(['find-generic-password', '-w', '-s', service])
+  return { secret: fallback.secret, denied: fallback.denied }
+}
+
+async function unprotectWindowsDpapi(base64Ciphertext: string): Promise<Buffer | null> {
+  try {
+    const script = [
+      'Add-Type -AssemblyName System.Security;',
+      '$b = [Convert]::FromBase64String($env:COOPER_DPAPI_B64);',
+      '$p = [System.Security.Cryptography.ProtectedData]::Unprotect($b, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser);',
+      '[Console]::Out.Write([Convert]::ToBase64String($p))'
+    ].join(' ')
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      {
+        env: { ...process.env, COOPER_DPAPI_B64: base64Ciphertext },
+        timeout: 15_000
+      }
+    )
+    const trimmed = stdout.trim()
+    return trimmed ? Buffer.from(trimmed, 'base64') : null
+  } catch {
+    return null
+  }
+}
+
+async function readLinuxSecretTool(app: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync('secret-tool', ['lookup', 'application', app], { timeout: 10_000 })
+    const secret = stdout.replace(/[\r\n]+$/, '')
+    return secret || null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Reads and decrypts saved passwords from a Chromium / Edge profile.
+ * Only called when the user explicitly opts in to importing passwords.
+ */
+export async function readChromiumPasswords(
+  profile: DetectedBrowserProfile,
+  opts?: {
+    platform?: NodeJS.Platform
+    getMacSecret?: (service: string, account?: string) => Promise<{ secret: string | null; denied: boolean }>
+    unprotectWinDpapi?: (base64Ciphertext: string) => Promise<Buffer | null>
+    getLinuxSecret?: (app: string) => Promise<string | null>
+  }
+): Promise<{ passwords: ImportedPasswordEntry[]; note?: string }> {
+  const rows = readChromiumLoginRows(profile.profilePath)
+  if (rows.length === 0) return { passwords: [] }
+
+  const platform = opts?.platform ?? process.platform
+  const def = BROWSER_DEFS.find((d) => d.id === profile.browserId)
+  const decrypted: ImportedPasswordEntry[] = []
+  const seen = new Set<string>()
+  const pushEntry = (row: EncryptedLoginRow, password: string | null) => {
+    if (!password) return
+    const key = `${row.url}\0${row.username}\0${password}`
+    if (seen.has(key)) return
+    seen.add(key)
+    decrypted.push({ url: row.url, username: row.username, password, notes: '' })
+  }
+
+  if (platform === 'darwin') {
+    const service = def?.keychainService
+    if (!service) {
+      return {
+        passwords: [],
+        note: `Direct password import isn’t supported for ${profile.browserName}. Export a CSV and use Import from a file.`
+      }
+    }
+    const lookup = opts?.getMacSecret ?? readMacKeychainSecret
+    const { secret, denied } = await lookup(service, def.keychainAccount)
+    if (!secret) {
+      return {
+        passwords: [],
+        note: denied
+          ? `Passwords weren’t imported because Keychain access was denied. You can also export a CSV from ${profile.browserName} and use Import from a file.`
+          : `Couldn’t unlock ${profile.browserName}’s Keychain entry. You can export a CSV from ${profile.browserName} and use Import from a file.`
+      }
+    }
+    const key = deriveChromiumMacKey(secret)
+    for (const row of rows) {
+      pushEntry(row, decryptChromiumMacPassword(row.passwordBlob, key))
+    }
+  } else if (platform === 'win32') {
+    const localState = readJsonSafe(join(profile.profilePath, '..', 'Local State')) as {
+      os_crypt?: { encrypted_key?: string }
+    } | null
+    const encKeyB64 = localState?.os_crypt?.encrypted_key
+    if (!encKeyB64) {
+      return {
+        passwords: [],
+        note: `Passwords in ${profile.browserName} couldn’t be read directly. Export a CSV from ${profile.browserName} and use Import from a file.`
+      }
+    }
+    const rawKey = Buffer.from(encKeyB64, 'base64')
+    if (rawKey.length <= 5 || rawKey.subarray(0, 5).toString('ascii') !== 'DPAPI') {
+      return {
+        passwords: [],
+        note: `Passwords in ${profile.browserName} are protected in a format Cooper can’t read directly. Export a CSV from ${profile.browserName} and use Import from a file.`
+      }
+    }
+    const unprotect = opts?.unprotectWinDpapi ?? unprotectWindowsDpapi
+    const masterKey = await unprotect(rawKey.subarray(5).toString('base64'))
+    if (!masterKey || masterKey.length !== 32) {
+      return {
+        passwords: [],
+        note: `Passwords in ${profile.browserName} couldn’t be unlocked. Export a CSV from ${profile.browserName} and use Import from a file.`
+      }
+    }
+    for (const row of rows) {
+      pushEntry(row, decryptChromiumWinGcmPassword(row.passwordBlob, masterKey))
+    }
+  } else {
+    const needsV11 = rows.some((r) => r.passwordBlob.length >= 3 && r.passwordBlob[0] === 0x76 && r.passwordBlob[1] === 0x31 && r.passwordBlob[2] === 0x31)
+    const secret = needsV11 && def?.linuxApp ? await (opts?.getLinuxSecret ?? readLinuxSecretTool)(def.linuxApp) : null
+    for (const row of rows) {
+      pushEntry(row, decryptChromiumLinuxPassword(row.passwordBlob, secret))
+    }
+  }
+
+  if (decrypted.length === 0) {
+    return {
+      passwords: [],
+      note: `Passwords in ${profile.browserName} couldn’t be read directly. Export a CSV from ${profile.browserName} and use Import from a file.`
+    }
+  }
+  return { passwords: decrypted }
+}
+
 /** Reads all requested data from a detected browser profile without modifying the source browser. */
-export function extractBrowserProfile(
+export async function extractBrowserProfile(
   profile: DetectedBrowserProfile,
   opts: {
+    openTabs?: boolean
     bookmarks: boolean
     pins: boolean
     history: boolean
     searchShortcuts: boolean
+    passwords?: boolean
     installedExtensionIds: ReadonlySet<string>
   }
-): BrowserImportPayload {
+): Promise<BrowserImportPayload> {
+  let openTabs: ImportedLink[] = []
   let bookmarks: ImportedBookmarkSet = { pins: [], folders: [] }
   let history: ImportedHistoryItem[] = []
   let search: ImportedSearchData = { searchEngine: null, shortcuts: [] }
+  let passwords: ImportedPasswordEntry[] = []
+  let passwordsNote: string | undefined
   let extensions: DetectedExtension[] = []
 
   if (profile.kind === 'firefox') {
+    if (opts.openTabs) openTabs = readFirefoxOpenTabs(profile.profilePath)
     const places = readFirefoxPlaces(join(profile.profilePath, 'places.sqlite'), profile.browserName)
     if (opts.bookmarks || opts.pins) {
       bookmarks = {
@@ -1075,6 +1738,9 @@ export function extractBrowserProfile(
     }
     if (opts.history) history = places.history
   } else {
+    if (opts.openTabs) {
+      openTabs = readChromiumOpenTabs(profile.profilePath)
+    }
     if (opts.bookmarks || opts.pins) {
       const arcSidebarPath = profile.kind === 'arc' ? join(profile.profilePath, '..', '..', 'StorableSidebar.json') : null
       const arcData = arcSidebarPath && existsSync(arcSidebarPath) ? parseArcSidebar(readJsonSafe(arcSidebarPath)) : null
@@ -1094,17 +1760,25 @@ export function extractBrowserProfile(
     if (opts.searchShortcuts) {
       search = readChromiumSearchData(profile.profilePath)
     }
+    if (opts.passwords) {
+      const pw = await readChromiumPasswords(profile)
+      passwords = pw.passwords
+      passwordsNote = pw.note
+    }
     extensions = detectChromiumExtensions(profile.profilePath, opts.installedExtensionIds)
   }
 
   return {
     browserName: profile.browserName,
     profileName: profile.profileName,
+    openTabs,
     bookmarks,
     history,
     search,
+    passwords,
+    passwordsNote,
     extensions
   }
 }
 
-export { MAX_TOTAL_BOOKMARK_TRAILS }
+export { MAX_TOTAL_BOOKMARK_PATHS }

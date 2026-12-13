@@ -1,8 +1,8 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
-import type { DownloadInfo, Folder, ImportedHistoryItem, Pin, Section, Space, Trail, TrailNode } from '../shared/types'
+import type { DownloadInfo, Folder, ImportedHistoryItem, Pin, Section, Space, Path, PathNode } from '../shared/types'
 import { normalizeSettings, type Settings } from '../shared/settings'
 import { parseStoredUnpackedPaths } from './extensions-unpacked'
-import type { Changes, EngineData } from './trails'
+import type { Changes, EngineData } from './paths'
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS spaces (
@@ -21,17 +21,17 @@ CREATE TABLE IF NOT EXISTS folders (
   id TEXT PRIMARY KEY, space_id TEXT NOT NULL, name TEXT NOT NULL,
   collapsed INTEGER NOT NULL, sort_order REAL NOT NULL, created_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS trails (
+CREATE TABLE IF NOT EXISTS paths (
   id TEXT PRIMARY KEY, space_id TEXT NOT NULL, title TEXT NOT NULL,
   custom_title INTEGER NOT NULL, collapsed INTEGER NOT NULL, current_node_id TEXT,
   created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS nodes (
-  id TEXT PRIMARY KEY, trail_id TEXT NOT NULL, parent_id TEXT,
+  id TEXT PRIMARY KEY, path_id TEXT NOT NULL, parent_id TEXT,
   url TEXT NOT NULL, title TEXT NOT NULL, favicon TEXT,
   created_at INTEGER NOT NULL, last_visited_at INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS nodes_trail ON nodes(trail_id);
+CREATE INDEX IF NOT EXISTS nodes_path ON nodes(path_id);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS downloads (
   id TEXT PRIMARY KEY, filename TEXT NOT NULL, url TEXT NOT NULL, state TEXT NOT NULL,
@@ -71,7 +71,7 @@ type Row = Record<string, unknown>
 /** Local SQLite persistence. Stable ids + timestamps keep it sync-ready. */
 export class Store {
   private db: DatabaseSync
-  private lastCurrentTrailId: string | null | undefined = undefined
+  private lastCurrentPathId: string | null | undefined = undefined
   private lastActiveSpaceId: string | null | undefined = undefined
   private stmts: {
     upSpace: StatementSync
@@ -82,9 +82,9 @@ export class Store {
     delSection: StatementSync
     upFolder: StatementSync
     delFolder: StatementSync
-    upTrail: StatementSync
+    upPath: StatementSync
     upNode: StatementSync
-    delTrail: StatementSync
+    delPath: StatementSync
     delNode: StatementSync
     setMeta: StatementSync
     upDownload: StatementSync
@@ -99,11 +99,12 @@ export class Store {
   constructor(path: string) {
     this.db = new DatabaseSync(path)
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+    this.migratePaths()
     this.db.exec(SCHEMA)
     this.migrate()
     this.stmts = {
       upSpace: this.db.prepare(
-        `INSERT OR REPLACE INTO spaces (id, name, icon, hue, vivid, isolated, ord, current_trail_id, created_at)
+        `INSERT OR REPLACE INTO spaces (id, name, icon, hue, vivid, isolated, ord, current_path_id, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ),
       delSpace: this.db.prepare('DELETE FROM spaces WHERE id = ?'),
@@ -122,15 +123,15 @@ export class Store {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       ),
       delFolder: this.db.prepare('DELETE FROM folders WHERE id = ?'),
-      upTrail: this.db.prepare(
-        `INSERT OR REPLACE INTO trails (id, space_id, section_id, folder_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order)
+      upPath: this.db.prepare(
+        `INSERT OR REPLACE INTO paths (id, space_id, section_id, folder_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ),
       upNode: this.db.prepare(
-        `INSERT OR REPLACE INTO nodes (id, trail_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at, keep_loaded)
+        `INSERT OR REPLACE INTO nodes (id, path_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at, keep_loaded)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ),
-      delTrail: this.db.prepare('DELETE FROM trails WHERE id = ?'),
+      delPath: this.db.prepare('DELETE FROM paths WHERE id = ?'),
       delNode: this.db.prepare('DELETE FROM nodes WHERE id = ?'),
       setMeta: this.db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)'),
       upDownload: this.db.prepare(
@@ -157,23 +158,52 @@ export class Store {
     }
   }
 
+  // Run before SCHEMA creates the paths table and the index on nodes.path_id.
+  private migratePaths(): void {
+    // An older binary can recreate an empty legacy table before failing on its index.
+    // The node column identifies which schema actually owns the browsing data.
+    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('nodes') WHERE name='trail_id'").get()) return
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      this.db.exec(`
+        ALTER TABLE trails RENAME TO paths;
+        ALTER TABLE nodes RENAME COLUMN trail_id TO path_id;
+        DROP INDEX IF EXISTS nodes_trail;
+        CREATE INDEX nodes_path ON nodes(path_id);
+        UPDATE meta SET key = 'currentPathId' WHERE key = 'currentTrailId';
+      `)
+      if (this.db.prepare("SELECT 1 FROM pragma_table_info('spaces') WHERE name='current_trail_id'").get()) {
+        this.db.exec('ALTER TABLE spaces RENAME COLUMN current_trail_id TO current_path_id')
+      }
+      const raw = this.getMeta('settings')
+      if (raw) {
+        const updated = migratePathSettings(raw)
+        if (updated !== raw) this.db.prepare("UPDATE meta SET value=? WHERE key='settings'").run(updated)
+      }
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
   /** Adds columns introduced after the first release of the schema. */
   private migrate(): void {
     const cols = new Set((this.db.prepare('PRAGMA table_info(spaces)').all() as Row[]).map((r) => r.name as string))
     if (!cols.has('icon')) this.db.exec("ALTER TABLE spaces ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
     if (!cols.has('hue')) this.db.exec('ALTER TABLE spaces ADD COLUMN hue REAL NOT NULL DEFAULT 110')
     if (!cols.has('vivid')) this.db.exec('ALTER TABLE spaces ADD COLUMN vivid REAL NOT NULL DEFAULT 1')
-    if (!cols.has('current_trail_id')) this.db.exec('ALTER TABLE spaces ADD COLUMN current_trail_id TEXT')
+    if (!cols.has('current_path_id')) this.db.exec('ALTER TABLE spaces ADD COLUMN current_path_id TEXT')
     const nodeCols = new Set((this.db.prepare('PRAGMA table_info(nodes)').all() as Row[]).map((r) => r.name as string))
-    const trailCols = new Set((this.db.prepare('PRAGMA table_info(trails)').all() as Row[]).map((r) => r.name as string))
+    const pathCols = new Set((this.db.prepare('PRAGMA table_info(paths)').all() as Row[]).map((r) => r.name as string))
     const folderCols = new Set((this.db.prepare('PRAGMA table_info(folders)').all() as Row[]).map((r) => r.name as string))
-    // Trails are ordered by hand; existing ones start newest first.
-    if (!trailCols.has('sort_order')) {
-      this.db.exec('ALTER TABLE trails ADD COLUMN sort_order REAL NOT NULL DEFAULT 0')
-      this.db.exec('UPDATE trails SET sort_order = -created_at')
+    // Paths are ordered by hand; existing ones start newest first.
+    if (!pathCols.has('sort_order')) {
+      this.db.exec('ALTER TABLE paths ADD COLUMN sort_order REAL NOT NULL DEFAULT 0')
+      this.db.exec('UPDATE paths SET sort_order = -created_at')
     }
-    if (!trailCols.has('folder_id')) this.db.exec('ALTER TABLE trails ADD COLUMN folder_id TEXT')
-    if (!trailCols.has('section_id')) this.db.exec('ALTER TABLE trails ADD COLUMN section_id TEXT')
+    if (!pathCols.has('folder_id')) this.db.exec('ALTER TABLE paths ADD COLUMN folder_id TEXT')
+    if (!pathCols.has('section_id')) this.db.exec('ALTER TABLE paths ADD COLUMN section_id TEXT')
     if (!folderCols.has('section_id')) this.db.exec('ALTER TABLE folders ADD COLUMN section_id TEXT')
     if (!folderCols.has('icon')) this.db.exec("ALTER TABLE folders ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
     if (!nodeCols.has('keep_loaded')) this.db.exec('ALTER TABLE nodes ADD COLUMN keep_loaded INTEGER NOT NULL DEFAULT 0')
@@ -347,7 +377,7 @@ export class Store {
         hue: (r.hue as number) ?? 110,
         vivid: (r.vivid as number) ?? 1,
         isolated: !!r.isolated,
-        currentTrailId: (r.current_trail_id as string) ?? null,
+        currentPathId: (r.current_path_id as string) ?? null,
         order: r.ord as number,
         createdAt: r.created_at as number
       })
@@ -388,8 +418,8 @@ export class Store {
         createdAt: r.created_at as number
       })
     )
-    const trails = (this.db.prepare('SELECT * FROM trails').all() as Row[]).map(
-      (r): Trail => ({
+    const paths = (this.db.prepare('SELECT * FROM paths').all() as Row[]).map(
+      (r): Path => ({
         id: r.id as string,
         spaceId: r.space_id as string,
         sectionId: (r.section_id as string) ?? null,
@@ -404,9 +434,9 @@ export class Store {
       })
     )
     const nodes = (this.db.prepare('SELECT * FROM nodes').all() as Row[]).map(
-      (r): TrailNode => ({
+      (r): PathNode => ({
         id: r.id as string,
-        trailId: r.trail_id as string,
+        pathId: r.path_id as string,
         parentId: (r.parent_id as string) ?? null,
         url: r.url as string,
         title: r.title as string,
@@ -419,14 +449,14 @@ export class Store {
     )
     const meta = (key: string) =>
       ((this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as Row | undefined)?.value as string) ?? null
-    const currentTrailId = meta('currentTrailId')
+    const currentPathId = meta('currentPathId')
     const activeSpaceId = meta('activeSpaceId')
-    this.lastCurrentTrailId = currentTrailId
+    this.lastCurrentPathId = currentPathId
     this.lastActiveSpaceId = activeSpaceId
-    return { spaces, pins, sections, folders, trails, nodes, currentTrailId, activeSpaceId }
+    return { spaces, pins, sections, folders, paths, nodes, currentPathId, activeSpaceId }
   }
 
-  save(c: Changes, currentTrailId: string | null, activeSpaceId: string | null): void {
+  save(c: Changes, currentPathId: string | null, activeSpaceId: string | null): void {
     const hasEntityChanges =
       c.spaces.length > 0 ||
       c.deletedSpaceIds.length > 0 ||
@@ -436,21 +466,21 @@ export class Store {
       c.deletedSectionIds.length > 0 ||
       c.folders.length > 0 ||
       c.deletedFolderIds.length > 0 ||
-      c.trails.length > 0 ||
-      c.deletedTrailIds.length > 0 ||
+      c.paths.length > 0 ||
+      c.deletedPathIds.length > 0 ||
       c.nodes.length > 0 ||
       c.deletedNodeIds.length > 0
-    const trailMetaChanged = currentTrailId !== this.lastCurrentTrailId
+    const pathMetaChanged = currentPathId !== this.lastCurrentPathId
     const spaceMetaChanged = activeSpaceId !== this.lastActiveSpaceId
-    if (!hasEntityChanges && !trailMetaChanged && !spaceMetaChanged) return
+    if (!hasEntityChanges && !pathMetaChanged && !spaceMetaChanged) return
 
-    const { upSpace, delSpace, upPin, delPin, upSection, delSection, upFolder, delFolder, upTrail, upNode, delTrail, delNode, setMeta } =
+    const { upSpace, delSpace, upPin, delPin, upSection, delSection, upFolder, delFolder, upPath, upNode, delPath, delNode, setMeta } =
       this.stmts
 
     this.db.exec('BEGIN')
     try {
       for (const s of c.spaces)
-        upSpace.run(s.id, s.name, s.icon, s.hue, s.vivid, +s.isolated, s.order, s.currentTrailId, s.createdAt)
+        upSpace.run(s.id, s.name, s.icon, s.hue, s.vivid, +s.isolated, s.order, s.currentPathId, s.createdAt)
       for (const id of c.deletedSpaceIds) delSpace.run(id)
       for (const p of c.pins)
         upPin.run(p.id, p.spaceId, p.pinnedUrl, p.url, p.title, +p.customTitle, p.favicon, p.order, p.createdAt)
@@ -459,8 +489,8 @@ export class Store {
       for (const id of c.deletedSectionIds) delSection.run(id)
       for (const f of c.folders) upFolder.run(f.id, f.spaceId, f.sectionId, f.name, f.icon, +f.collapsed, f.order, f.createdAt)
       for (const id of c.deletedFolderIds) delFolder.run(id)
-      for (const t of c.trails)
-        upTrail.run(
+      for (const t of c.paths)
+        upPath.run(
           t.id,
           t.spaceId,
           t.sectionId,
@@ -474,13 +504,13 @@ export class Store {
           t.order
         )
       for (const n of c.nodes)
-        upNode.run(n.id, n.trailId, n.parentId, n.url, n.title, n.favicon, n.scrollY, n.createdAt, n.lastVisitedAt, n.keepLoaded ? 1 : 0)
-      for (const id of c.deletedTrailIds) delTrail.run(id)
+        upNode.run(n.id, n.pathId, n.parentId, n.url, n.title, n.favicon, n.scrollY, n.createdAt, n.lastVisitedAt, n.keepLoaded ? 1 : 0)
+      for (const id of c.deletedPathIds) delPath.run(id)
       for (const id of c.deletedNodeIds) delNode.run(id)
-      if (trailMetaChanged) setMeta.run('currentTrailId', currentTrailId)
+      if (pathMetaChanged) setMeta.run('currentPathId', currentPathId)
       if (spaceMetaChanged) setMeta.run('activeSpaceId', activeSpaceId)
       this.db.exec('COMMIT')
-      this.lastCurrentTrailId = currentTrailId
+      this.lastCurrentPathId = currentPathId
       this.lastActiveSpaceId = activeSpaceId
     } catch (err) {
       this.db.exec('ROLLBACK')
@@ -491,4 +521,36 @@ export class Store {
   close(): void {
     this.db.close()
   }
+}
+
+// Only translate known preference keys. URLs, search shortcuts and other user text are opaque.
+function migratePathSettings(raw: string): string {
+  let settings: Record<string, unknown>
+  try {
+    settings = JSON.parse(raw)
+  } catch {
+    return raw
+  }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return raw
+  const rename = (obj: Record<string, unknown>, from: string, to: string) => {
+    if (!Object.hasOwn(obj, from)) return
+    if (!Object.hasOwn(obj, to)) obj[to] = obj[from]
+    delete obj[from]
+  }
+  rename(settings, 'reuseExistingTrail', 'reuseExistingPath')
+  rename(settings, 'roomierTrails', 'roomierPaths')
+  rename(settings, 'trailIcons', 'pathIcons')
+  rename(settings, 'newTrailPosition', 'newPathPosition')
+  rename(settings, 'newTrailInActiveFolder', 'newPathInActiveFolder')
+  rename(settings, 'newTrailInActiveSpace', 'newPathInActiveSpace')
+  rename(settings, 'autoFoldTrails', 'autoFoldPaths')
+  for (const key of ['startupMode', 'cmdClickLink']) {
+    if (settings[key] === 'new-trail') settings[key] = 'new-path'
+  }
+  const shortcuts = settings.shortcuts as Record<string, unknown>
+  if (shortcuts && typeof shortcuts === 'object') {
+    rename(shortcuts, 'newTrail', 'newPath')
+    rename(shortcuts, 'searchTrails', 'searchPaths')
+  }
+  return JSON.stringify(settings)
 }

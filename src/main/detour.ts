@@ -1,6 +1,6 @@
 /**
  * Sign-in and payment flows ("detours") and script redirects should not
- * grow the trail. This decides what a committed navigation does.
+ * grow the path. This decides what a committed navigation does.
  */
 
 /** Hosts that are always sign-in / payment / verification plumbing. */

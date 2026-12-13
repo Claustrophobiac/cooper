@@ -6,7 +6,7 @@ function startOfDay(ts: number): number {
   return d.getTime()
 }
 
-/** Sidebar header for a trail last used at `ts`. */
+/** Sidebar header for a path last used at `ts`. */
 export function dateBucket(ts: number, now = Date.now()): string {
   const today = startOfDay(now)
   if (ts >= today) return 'Today'

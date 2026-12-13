@@ -12,10 +12,10 @@ import {
   validateUnpackedExtensionDir
 } from './extensions-unpacked'
 
-/** How extensions' chrome.tabs calls reach Cooper's trails. */
+/** How extensions' chrome.tabs calls reach Cooper's paths. */
 export interface TabHost {
   window: () => BaseWindow
-  /** chrome.tabs.create → a new page in the trail. Must return its live page. */
+  /** chrome.tabs.create → a new page in the path. Must return its live page. */
   createTab(url: string, active: boolean): WebContents | null
   /** chrome.tabs.update({ active: true }) */
   selectTab(wc: WebContents): void

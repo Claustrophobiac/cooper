@@ -58,9 +58,9 @@ import type {
   SettingsSection,
   Snapshot,
   Suggestions,
-  TrailMenuIcon,
-  TrailMenuItem,
-  TrailNode,
+  PathMenuIcon,
+  PathMenuItem,
+  PathNode,
   UiCommand,
   WelcomeMode
 } from '../shared/types'
@@ -100,7 +100,7 @@ import { tween, type Tween } from './tween'
 import {
   detectInstalledBrowsers,
   extractBrowserProfile,
-  MAX_TOTAL_BOOKMARK_TRAILS,
+  MAX_TOTAL_BOOKMARK_PATHS,
   parseCooperHistoryJson,
   parseNetscapeBookmarksHtml,
   readSafariBookmarksPlist,
@@ -109,7 +109,7 @@ import {
 import { historyUrlFromHitId, searchNodes } from './search'
 import { Store } from './store'
 import { RecentTabs, tabProfile, type TabCycle } from './tab-cycle'
-import { SPACE_HUES, TrailEngine, type TabRef, type TopRef } from './trails'
+import { SPACE_HUES, PathEngine, type TabRef, type TopRef } from './paths'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
 import stableMacIcon from './assets/cooper.png?asset'
 import betaMacIcon from './assets/cooper-beta.png?asset'
@@ -198,6 +198,8 @@ interface ImportBatchUndo {
   createdSpaceId: string | null
   sectionId: string | null
   pinIds: string[]
+  pathIds?: string[]
+  passwordIds?: string[]
   historyBatchId: string
   addedShortcutKeywords: string[]
   prevSearchEngine: SearchEngineId | null
@@ -216,7 +218,7 @@ const updater = new Updater({
     quitConfirmed = true
   },
   openExternal: (url) => {
-    if (engine && win && !win.isDestroyed()) openInNewTrail(url)
+    if (engine && win && !win.isDestroyed()) openInNewPath(url)
     else void shell.openExternal(url)
   }
 })
@@ -276,7 +278,7 @@ let pipSeq = 0
 let pipBlurTimer: ReturnType<typeof setTimeout> | null = null
 let appQuitting = false
 const pipDismissals = new PipDismissalTracker()
-let engine: TrailEngine
+let engine: PathEngine
 let store: Store
 let settings: Settings
 let downloads: Downloads
@@ -300,9 +302,9 @@ function resolveInput(input: string, engineId?: SearchEngineId): string {
 
 /** nodeId → live page. A node without a view is "unloaded". */
 const pages = new Map<string, WebContentsView>()
-const activity = new WeakMap<TrailNode, { since: number; visits: number }>()
-const unloadedHistories = new WeakMap<TrailNode, Electron.RestoreOptions>()
-const prefetchable = new WeakMap<TrailNode, string>()
+const activity = new WeakMap<PathNode, { since: number; visits: number }>()
+const unloadedHistories = new WeakMap<PathNode, Electron.RestoreOptions>()
+const prefetchable = new WeakMap<PathNode, string>()
 let attached: string | null = null
 /** The page on screen that was middle-clicked: stays current but unloaded until opened again. */
 let parked: string | null = null
@@ -363,11 +365,11 @@ function resolveMediaTab(kind: MediaSourceKind, targetId: string): MediaTabConte
     }
   }
   const node = engine.node(targetId)
-  const trail = node && engine.trails.get(node.trailId)
+  const path = node && engine.paths.get(node.pathId)
   const view = pages.get(targetId)
-  if (!node || !trail || !view || view.webContents.isDestroyed()) return null
+  if (!node || !path || !view || view.webContents.isDestroyed()) return null
   return {
-    spaceId: trail.spaceId,
+    spaceId: path.spaceId,
     title: node.title,
     favicon: node.favicon,
     url: node.url,
@@ -386,7 +388,7 @@ function activeWebContents(): WebContents | undefined {
 let pendingSend = false
 let saveTimer: NodeJS.Timeout | null = null
 
-let lastSavedTrailId: string | null | undefined = undefined
+let lastSavedPathId: string | null | undefined = undefined
 let lastSavedSpaceId: string | null | undefined = undefined
 
 function activeTint(): { hue: number; vivid: number; colorway: Colorway } {
@@ -401,7 +403,7 @@ function activeTint(): { hue: number; vivid: number; colorway: Colorway } {
 function scheduleSave(delayMs = 250): void {
   if (
     !engine.hasChanges() &&
-    engine.currentTrailId === lastSavedTrailId &&
+    engine.currentPathId === lastSavedPathId &&
     engine.activeSpaceId === lastSavedSpaceId
   ) {
     return
@@ -430,8 +432,8 @@ function changed(): void {
 function flush(): void {
   saveTimer = null
   const c = engine.drainChanges()
-  store.save(c, engine.currentTrailId, engine.activeSpaceId)
-  lastSavedTrailId = engine.currentTrailId
+  store.save(c, engine.currentPathId, engine.activeSpaceId)
+  lastSavedPathId = engine.currentPathId
   lastSavedSpaceId = engine.activeSpaceId
 }
 
@@ -470,8 +472,8 @@ function snapshot(): Snapshot {
     mutedPinIds: [...pinMuted],
     sections: engine.sectionsInSpace(space.id),
     folders: engine.foldersInSpace(space.id),
-    trails: engine.trailsInSpace(space.id).map((t) => ({ ...t, nodes: engine.trailNodes(t.id).map(n => engine.trailEntry(n)) })),
-    currentTrailId: engine.currentTrailId,
+    paths: engine.pathsInSpace(space.id).map((t) => ({ ...t, nodes: engine.pathNodes(t.id).map(n => engine.pathEntry(n)) })),
+    currentPathId: engine.currentPathId,
     currentNodeId: engine.currentNode?.id ?? null,
     liveNodeIds: [...pages.keys()],
     loadingNodeIds: [...loading],
@@ -493,10 +495,10 @@ function snapshot(): Snapshot {
       alwaysShowDownloadsButton: settings.alwaysShowDownloadsButton,
       downloadsClickMode: settings.downloadsClickMode,
       swipeSpaces: settings.swipeSpaces,
-      roomierTrails: settings.roomierTrails,
+      roomierPaths: settings.roomierPaths,
       pageCard: settings.pageCard,
       highContrastText: settings.highContrastText,
-      trailIcons: settings.trailIcons,
+      pathIcons: settings.pathIcons,
       snappySpaces: settings.snappySpaces,
       reduceMotion: settings.reduceMotion,
       siteShortcuts: settings.siteShortcuts,
@@ -566,7 +568,7 @@ function layout(): void {
   // While peeking, the sidebar floats above the page but must not cover it.
   // Room beside the card for its shadow.
   sidebar.setBounds(peekRaised ? { x: 0, y: 0, width: PEEK_W + PEEK_MARGIN + 32, height } : { x: 0, y: 0, width, height })
-  if (pendingTrailMenu) trailMenuView?.setBounds({ x: 0, y: 0, width, height })
+  if (pendingPathMenu) pathMenuView?.setBounds({ x: 0, y: 0, width, height })
   if (cycleVisible) cycleView?.setBounds({ x: 0, y: 0, width, height })
   if (paletteOpen) palette?.setBounds({ x: 0, y: 0, width, height })
   if (settingsOpen) settingsView?.setBounds({ x: 0, y: 0, width, height })
@@ -1230,8 +1232,8 @@ async function toggleFloatingVideo(): Promise<void> {
 
 /** Isolated spaces get their own cookies and storage. */
 function partitionFor(nodeId: string): string | undefined {
-  const trail = engine.trails.get(engine.node(nodeId)?.trailId ?? '')
-  const space = trail && engine.spaces.get(trail.spaceId)
+  const path = engine.paths.get(engine.node(nodeId)?.pathId ?? '')
+  const space = path && engine.spaces.get(path.spaceId)
   if (!space?.isolated) return undefined
   const partition = `persist:space-${space.id}`
   const s = session.fromPartition(partition)
@@ -1260,7 +1262,7 @@ function applyZoom(wc: WebContents, url: string): void {
 function handleMailto(url: string): boolean {
   if (!/^mailto:/i.test(url)) return false
   const webmail = resolveMailto(url, settings.mailtoHandler)
-  if (webmail) openInNewTrail(webmail)
+  if (webmail) openInNewPath(webmail)
   else void shell.openExternal(url)
   return true
 }
@@ -1382,11 +1384,11 @@ function createPage(nodeId: string): WebContentsView {
     if (!parent) return { action: 'deny' }
     // ⌘-click / middle-click arrive as background-tab.
     if (disposition === 'background-tab') {
-      if (settings.cmdClickLink === 'new-trail') {
-        openInNewTrail(url)
+      if (settings.cmdClickLink === 'new-path') {
+        openInNewPath(url)
         return { action: 'deny' }
       }
-      const child = engine.addNode(parent.trailId, parent.id, url, { focus: false })
+      const child = engine.addNode(parent.pathId, parent.id, url, { focus: false })
       if (settings.cmdClickLink === 'foreground') showNode(child.id)
       else {
         peekTitle(child.id)
@@ -1394,7 +1396,7 @@ function createPage(nodeId: string): WebContentsView {
       }
       return { action: 'deny' }
     }
-    const child = engine.addNode(parent.trailId, parent.id, url, { focus: false })
+    const child = engine.addNode(parent.pathId, parent.id, url, { focus: false })
     showNode(child.id)
     return { action: 'deny' }
   })
@@ -1477,7 +1479,7 @@ function onNavigate(meta: PageMeta, url: string, inPage = false): void {
   const mayTransfer = !node.keepLoaded && !editing.has(wc) && !uploading(wc) && !captureRequested.has(wc)
   if (autoplay && !meta.autoplay && mayTransfer) {
     // The player already advanced. Transfer it once, keeping the original row.
-    const child = engine.addNode(node.trailId, node.id, url, { focus: false })
+    const child = engine.addNode(node.pathId, node.id, url, { focus: false })
     meta.autoplay = true
     rekey(node.id, child.id)
     if (attached === child.id) engine.select(child.id)
@@ -1585,7 +1587,7 @@ function partitionForSpace(spaceId: string): string | undefined {
   return partition
 }
 
-/** Creates and loads a Pinned Tab's live view. External/new-tab links open in Peek instead of spawning trails. */
+/** Creates and loads a Pinned Tab's live view. External/new-tab links open in Peek instead of spawning paths. */
 function ensurePinView(pinId: string): WebContentsView | null {
   const existing = pinViews.get(pinId)
   if (existing && !existing.webContents.isDestroyed()) return existing
@@ -1719,10 +1721,10 @@ function ensurePinView(pinId: string): WebContentsView | null {
       return { action: 'allow' }
     }
     if (disposition === 'background-tab') {
-      openInNewTrail(url)
+      openInNewPath(url)
       return { action: 'deny' }
     }
-    // New-tab links from a pinned tab always open in Peek (no trail clutter).
+    // New-tab links from a pinned tab always open in Peek (no path clutter).
     openLinkPeek(url)
     return { action: 'deny' }
   })
@@ -1839,12 +1841,12 @@ function manageMemory(): void {
     const wc = view.webContents
     if (!node || wc.isDestroyed()) continue
     const history = activity.get(node)
-    const trail = engine.trails.get(node.trailId)
-    const sameTrail = current?.trailId === node.trailId
+    const path = engine.paths.get(node.pathId)
+    const samePath = current?.pathId === node.pathId
     candidates.push({
-      id, sameTrail,
-      neighbor: sameTrail && (current?.parentId === id || node.parentId === current?.id || node.parentId === current?.parentId),
-      collapsed: !!trail?.collapsed,
+      id, samePath,
+      neighbor: samePath && (current?.parentId === id || node.parentId === current?.id || node.parentId === current?.parentId),
+      collapsed: !!path?.collapsed,
       visits: history?.visits ?? 0,
       idleMs: now - (history?.since ?? node.lastVisitedAt),
       size: sizes.get(wc.getOSProcessId()) ?? 0,
@@ -1891,9 +1893,9 @@ function showNode(nodeId: string): void {
   if (!node) return
   recentTabs.visit('node', nodeId)
   if (settings.singleOpenSpace) {
-    const trail = engine.trails.get(node.trailId)
-    const secId = trail ? engine.sectionOfTrail(trail) : null
-    if (trail && secId) engine.collapseOtherSections(trail.spaceId, secId)
+    const path = engine.paths.get(node.pathId)
+    const secId = path ? engine.sectionOfPath(path) : null
+    if (path && secId) engine.collapseOtherSections(path.spaceId, secId)
   }
   parked = null
   closeDownloads(false)
@@ -1922,11 +1924,11 @@ function dropDownloadOnlyNode(wc: WebContents): void {
   const meta = metaOf.get(wc)
   if (!meta?.programmatic) return // the page had loaded; the download came from a link on it
   const node = engine.node(meta.nodeId)
-  if (!node || engine.children(node.id, node.trailId).length) return
-  const onlyPage = engine.trailNodes(node.trailId).length === 1
+  if (!node || engine.children(node.id, node.pathId).length) return
+  const onlyPage = engine.pathNodes(node.pathId).length === 1
   setImmediate(() => {
     destroyView(node.id)
-    if (onlyPage) engine.closeTrail(node.trailId)
+    if (onlyPage) engine.closePath(node.pathId)
     else engine.closeNode(node.id, 'page')
     showCurrent()
   })
@@ -1971,7 +1973,7 @@ function showCurrent(): void {
 
 // ── actions (sidebar + menu) ─────────────────────────────────
 
-/** ⌘1–⌘8 jump to that tab (pins first, then trails as the sidebar lists them); ⌘9 goes to the last one. */
+/** ⌘1–⌘8 jump to that tab (pins first, then paths as the sidebar lists them); ⌘9 goes to the last one. */
 function goToTab(n: number): void {
   const tabs = engine.tabOrder(engine.activeSpace.id)
   const tab = n === 9 ? tabs[tabs.length - 1] : tabs[n - 1]
@@ -1995,11 +1997,11 @@ function renderCycle(): void {
     const node = kind === 'node' ? engine.node(targetId) : undefined
     const page = pin ?? node
     const title = page?.title || page?.url || 'Closed page'
-    const trail = node && engine.trails.get(node.trailId)?.title
+    const path = node && engine.paths.get(node.pathId)?.title
     return {
       title,
       favicon: page?.favicon ?? null,
-      subtitle: pin ? 'Pinned' : trail && trail !== title ? trail : siteLabel(page?.url ?? '') || 'Trail',
+      subtitle: pin ? 'Pinned' : path && path !== title ? path : siteLabel(page?.url ?? '') || 'Path',
       pinned: !!pin
     }
   })
@@ -2055,20 +2057,20 @@ function cycleTab(direction: 1 | -1, held = false): void {
 
 function showTab(tab: TabRef): void {
   if (tab.kind === 'pin') return showPin(tab.id)
-  const trail = engine.trails.get(tab.id)
-  const nodeId = trail?.currentNodeId ?? engine.trailNodes(tab.id)[0]?.id
+  const path = engine.paths.get(tab.id)
+  const nodeId = path?.currentNodeId ?? engine.pathNodes(tab.id)[0]?.id
   if (nodeId) showNode(nodeId)
 }
 
-function newTrail(folderId?: string | null, sectionId?: string | null): void {
-  const cur = engine.currentTrail
+function newPath(folderId?: string | null, sectionId?: string | null): void {
+  const cur = engine.currentPath
   const space = engine.activeSpace
   const targetFolder =
     folderId !== undefined
       ? folderId
       : sectionId !== undefined
         ? null
-        : settings.newTrailInActiveFolder && cur?.spaceId === space.id
+        : settings.newPathInActiveFolder && cur?.spaceId === space.id
           ? cur.folderId
           : null
   const targetSection =
@@ -2076,34 +2078,34 @@ function newTrail(folderId?: string | null, sectionId?: string | null): void {
       ? null
       : sectionId !== undefined
         ? sectionId
-        : settings.newTrailInActiveSpace && cur?.spaceId === space.id
-          ? engine.sectionOfTrail(cur)
+        : settings.newPathInActiveSpace && cur?.spaceId === space.id
+          ? engine.sectionOfPath(cur)
           : null
-  const trail =
+  const path =
     cur &&
     cur.spaceId === space.id &&
     cur.folderId === targetFolder &&
     cur.sectionId === targetSection &&
-    engine.trailNodes(cur.id).length === 0
+    engine.pathNodes(cur.id).length === 0
       ? cur
-      : engine.createTrail(space.id, targetFolder, { position: settings.newTrailPosition, sectionId: targetSection })
+      : engine.createPath(space.id, targetFolder, { position: settings.newPathPosition, sectionId: targetSection })
   if (settings.singleOpenSpace) {
-    const activeSec = engine.sectionOfTrail(trail)
+    const activeSec = engine.sectionOfPath(path)
     if (activeSec) engine.collapseOtherSections(space.id, activeSec)
   }
   const leaving = activeTabTarget()
   handleTabTransitionBeforeAttach(null)
   detach()
   changed()
-  command({ type: 'edit-trail', trailId: trail.id })
+  command({ type: 'edit-path', pathId: path.id })
   maybeAutoFloatTarget(leaving, 'tab-switch')
 }
 
-function openInNewTrail(input: string, engineId?: SearchEngineId): void {
+function openInNewPath(input: string, engineId?: SearchEngineId): void {
   const url = resolveInput(input, engineId)
   if (!url) return
-  const trail = engine.createTrail(engine.activeSpace.id, null, { position: settings.newTrailPosition })
-  showNode(engine.addNode(trail.id, null, url, { focus: true }).id)
+  const path = engine.createPath(engine.activeSpace.id, null, { position: settings.newPathPosition })
+  showNode(engine.addNode(path.id, null, url, { focus: true }).id)
 }
 
 function loadUi(view: WebContentsView, hash?: string): void {
@@ -2303,15 +2305,17 @@ function closeWelcome(markDone = true): void {
 function applyImportPayload(
   payload: BrowserImportPayload,
   opts: {
+    openTabs?: boolean
     bookmarks: boolean
     pins: boolean
     history: boolean
     searchShortcuts: boolean
+    passwords?: boolean
     targetSpaceId?: string | 'new'
     newSpaceName?: string
   }
 ): ImportResult {
-  const prevTrailId = engine.currentTrailId
+  const prevPathId = engine.currentPathId
   const prevSpaceId = engine.activeSpaceId
   const batchId = randomUUID()
 
@@ -2343,30 +2347,30 @@ function applyImportPayload(
 
   let sectionId: string | null = null
   let foldersAdded = 0
-  let trailsAdded = 0
+  let pathsAdded = 0
   if (opts.bookmarks && payload.bookmarks.folders.length > 0) {
     const existingUrls = new Set<string>()
-    for (const tr of engine.trailsInSpace(targetSpaceId)) {
-      for (const n of engine.trailNodes(tr.id)) existingUrls.add(n.url)
+    for (const tr of engine.pathsInSpace(targetSpaceId)) {
+      for (const n of engine.pathNodes(tr.id)) existingUrls.add(n.url)
     }
     const section = engine.createSection(targetSpaceId, `Imported from ${payload.browserName}`, 'icon:bookmark')
     sectionId = section.id
     const createdFolderIds: string[] = []
 
     for (const folder of payload.bookmarks.folders) {
-      if (trailsAdded >= MAX_TOTAL_BOOKMARK_TRAILS) break
+      if (pathsAdded >= MAX_TOTAL_BOOKMARK_PATHS) break
       const uniqueLinks = folder.links.filter((l) => !existingUrls.has(l.url))
       if (uniqueLinks.length === 0) continue
       const f = engine.createFolder(targetSpaceId, folder.name, section.id)
       createdFolderIds.push(f.id)
       foldersAdded++
       for (const link of uniqueLinks) {
-        if (trailsAdded >= MAX_TOTAL_BOOKMARK_TRAILS) break
-        const tr = engine.createTrail(targetSpaceId, f.id, { position: 'bottom' })
+        if (pathsAdded >= MAX_TOTAL_BOOKMARK_PATHS) break
+        const tr = engine.createPath(targetSpaceId, f.id, { position: 'bottom' })
         const node = engine.addNode(tr.id, null, link.url, { focus: false })
         if (link.title) engine.updateNode(node.id, { title: link.title })
         existingUrls.add(link.url)
-        trailsAdded++
+        pathsAdded++
       }
       engine.setFolderCollapsed(f.id, true)
     }
@@ -2380,12 +2384,31 @@ function applyImportPayload(
     }
   }
 
-  // Keep the user's current trail and space untouched by background bookmark creation.
+  const createdPathIds: string[] = []
+  let openTabsAdded = 0
+  if (opts.openTabs && payload.openTabs.length > 0) {
+    const existingTopUrls = new Set<string>()
+    for (const tr of engine.pathsInSpace(targetSpaceId)) {
+      if (tr.folderId !== null || tr.sectionId !== null) continue
+      for (const n of engine.pathNodes(tr.id)) existingTopUrls.add(n.url)
+    }
+    for (const tab of payload.openTabs) {
+      if (existingTopUrls.has(tab.url)) continue
+      const tr = engine.createPath(targetSpaceId, null, { position: 'bottom' })
+      const node = engine.addNode(tr.id, null, tab.url, { focus: false })
+      if (tab.title) engine.updateNode(node.id, { title: tab.title })
+      createdPathIds.push(tr.id)
+      existingTopUrls.add(tab.url)
+      openTabsAdded++
+    }
+  }
+
+  // Keep the user's current path and space untouched by background bookmark creation.
   if (prevSpaceId && engine.spaces.has(prevSpaceId) && engine.activeSpaceId !== prevSpaceId) {
     engine.switchSpace(prevSpaceId)
   }
-  if (prevTrailId && engine.trails.has(prevTrailId)) {
-    engine.selectTrail(prevTrailId)
+  if (prevPathId && engine.paths.has(prevPathId)) {
+    engine.selectPath(prevPathId)
   }
 
   let historyAdded = 0
@@ -2419,8 +2442,23 @@ function applyImportPayload(
     if (Object.keys(patch).length > 0) saveSettings(patch)
   }
 
+  let passwordsAdded = 0
+  let createdPasswordIds: string[] = []
+  if (opts.passwords && payload.passwords.length > 0) {
+    const pw = passwords.importEntries(payload.passwords)
+    passwordsAdded = pw.imported
+    createdPasswordIds = pw.createdIds
+  }
+
   const changedAnything =
-    pinsAdded > 0 || foldersAdded > 0 || trailsAdded > 0 || historyAdded > 0 || shortcutsAdded > 0 || searchEngineUpdated
+    openTabsAdded > 0 ||
+    pinsAdded > 0 ||
+    foldersAdded > 0 ||
+    pathsAdded > 0 ||
+    historyAdded > 0 ||
+    shortcutsAdded > 0 ||
+    searchEngineUpdated ||
+    passwordsAdded > 0
   if (changedAnything) {
     importBatches.set(batchId, {
       label:
@@ -2431,6 +2469,8 @@ function applyImportPayload(
       createdSpaceId,
       sectionId,
       pinIds: createdPinIds,
+      pathIds: createdPathIds,
+      passwordIds: createdPasswordIds,
       historyBatchId: batchId,
       addedShortcutKeywords,
       prevSearchEngine
@@ -2442,13 +2482,15 @@ function applyImportPayload(
   return {
     browserName: payload.browserName,
     profileName: payload.profileName,
+    openTabsAdded,
     pinsAdded,
     foldersAdded,
-    trailsAdded,
+    pathsAdded,
     historyAdded,
     shortcutsAdded,
     searchEngineUpdated,
-    passwordsAdded: 0,
+    passwordsAdded,
+    passwordsNote: payload.passwordsNote,
     detectedExtensions: payload.extensions,
     batchId: changedAnything ? batchId : null
   }
@@ -2754,7 +2796,7 @@ function closeLinkPeek(refocus = true, immediate = false): void {
   })()
 }
 
-async function expandLinkPeek(asNewTrail = false): Promise<void> {
+async function expandLinkPeek(asNewPath = false): Promise<void> {
   if (!linkPeekOpen) return
   clearLinkPeekTimer()
   const seq = ++linkPeekSeq
@@ -2780,19 +2822,19 @@ async function expandLinkPeek(asNewTrail = false): Promise<void> {
     return
   }
 
-  // Create and attach the new trail/branch page right underneath while keeping the shell ready to expand.
+  // Create and attach the new path/branch page right underneath while keeping the shell ready to expand.
   const keepShell = animate && !!shot
   if (!keepShell) detachPeekShell()
 
-  const parent = !asNewTrail && parentId ? engine.node(parentId) : undefined
+  const parent = !asNewPath && parentId ? engine.node(parentId) : undefined
   let newNodeId: string
   if (parent) {
-    const child = engine.addNode(parent.trailId, parent.id, url, { focus: true })
+    const child = engine.addNode(parent.pathId, parent.id, url, { focus: true })
     if (title || favicon) engine.updateNode(child.id, { ...(title ? { title } : {}), ...(favicon ? { favicon } : {}) })
     newNodeId = child.id
   } else {
-    const trail = engine.createTrail(engine.activeSpace.id, null, { position: settings.newTrailPosition })
-    const node = engine.addNode(trail.id, null, url, { focus: true })
+    const path = engine.createPath(engine.activeSpace.id, null, { position: settings.newPathPosition })
+    const node = engine.addNode(path.id, null, url, { focus: true })
     if (title || favicon) engine.updateNode(node.id, { ...(title ? { title } : {}), ...(favicon ? { favicon } : {}) })
     newNodeId = node.id
   }
@@ -2842,8 +2884,8 @@ function websiteMenu(url: string): ContextCommand[] {
   return [{
     icon: 'branch', label: 'Links within this website',
     submenu: [
-      choice(`Use default · ${settings.sameSiteLinks === 'branch' ? 'Add to trail' : 'Stay on same page'}`),
-      choice('Add to trail', 'branch'),
+      choice(`Use default · ${settings.sameSiteLinks === 'branch' ? 'Add to path' : 'Stay on same page'}`),
+      choice('Add to path', 'branch'),
       choice('Stay on same page', 'replace')
     ]
   }]
@@ -2862,19 +2904,19 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
         click: () => {
           const parent = parentId && engine.node(parentId)
           if (parent) {
-            peekTitle(engine.addNode(parent.trailId, parent.id, p.linkURL, { focus: false }).id)
+            peekTitle(engine.addNode(parent.pathId, parent.id, p.linkURL, { focus: false }).id)
             changed()
           }
         }
       },
-      { icon: 'add', label: 'Open Link in New Trail', click: () => openInNewTrail(p.linkURL) },
+      { icon: 'add', label: 'Open Link in New Path', click: () => openInNewPath(p.linkURL) },
       { icon: 'copy', label: 'Copy Link', click: () => clipboard.writeText(privacy.cleanLinkForCopy(p.linkURL)) }
     )
     sep()
   }
   if ((p.hasImageContents || p.mediaType === 'image') && p.srcURL) {
     items.push(
-      { icon: 'image', label: 'Open Image in New Trail', click: () => openInNewTrail(p.srcURL) },
+      { icon: 'image', label: 'Open Image in New Path', click: () => openInNewPath(p.srcURL) },
       { icon: 'download', label: 'Download Image', click: () => downloads.downloadURL(wc, p.srcURL) },
       { icon: 'save', label: 'Save Image As…', click: () => downloads.downloadURL(wc, p.srcURL, { ask: true }) },
       ...(p.hasImageContents ? [{ icon: 'duplicate' as const, label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) }] : []),
@@ -2894,7 +2936,7 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
     const text = p.selectionText.trim()
     items.push(
       { icon: 'duplicate', label: 'Copy', click: () => wc.copy() },
-      { icon: 'search', label: `Search for “${text.length > 24 ? text.slice(0, 24) + '…' : text}”`, click: () => openInNewTrail(text) }
+      { icon: 'search', label: `Search for “${text.length > 24 ? text.slice(0, 24) + '…' : text}”`, click: () => openInNewPath(text) }
     )
     sep()
   }
@@ -2938,15 +2980,15 @@ function extensionCommands(items: MenuItem[], wc: WebContents): ContextCommand[]
   return result
 }
 
-/** Extensions' chrome.tabs calls, mapped onto trails. */
+/** Extensions' chrome.tabs calls, mapped onto paths. */
 const tabHost = {
   window: () => win,
   createTab(url: string, active: boolean) {
     const parent = engine.currentNode
     const node = parent
-      ? engine.addNode(parent.trailId, parent.id, url, { focus: false })
+      ? engine.addNode(parent.pathId, parent.id, url, { focus: false })
       : engine.addNode(
-          engine.createTrail(engine.activeSpace.id, null, { position: settings.newTrailPosition }).id,
+          engine.createPath(engine.activeSpace.id, null, { position: settings.newPathPosition }).id,
           null,
           url,
           { focus: false }
@@ -3054,13 +3096,13 @@ function setPeek(on: boolean): void {
 }
 
 const actions = {
-  newTrail,
+  newPath,
   openPalette,
   closePalette,
   search(query: string) {
     return searchNodes(engine, query, { history: importedHistoryCache })
   },
-  /** What a new trail's address row offers below it as you type. */
+  /** What a new path's address row offers below it as you type. */
   async suggest(query: string): Promise<Suggestions> {
     const seen = new Set<string>()
     const pages = searchNodes(engine, query, { limit: 20, history: importedHistoryCache })
@@ -3071,18 +3113,18 @@ const actions = {
       : []
     return { searches, pages }
   },
-  openResult(nodeId: string, newTrail: boolean) {
+  openResult(nodeId: string, newPath: boolean) {
     const histUrl = historyUrlFromHitId(nodeId)
     if (histUrl) {
       closePalette()
-      openInNewTrail(histUrl)
+      openInNewPath(histUrl)
       return
     }
     const node = engine.node(nodeId)
     if (!node) return
     closePalette()
-    if (newTrail) return openInNewTrail(node.url)
-    const spaceId = engine.trails.get(node.trailId)?.spaceId
+    if (newPath) return openInNewPath(node.url)
+    const spaceId = engine.paths.get(node.pathId)?.spaceId
     if (spaceId && spaceId !== engine.activeSpaceId) {
       detach()
       engine.switchSpace(spaceId)
@@ -3091,7 +3133,7 @@ const actions = {
   },
   openInput(input: string, engineId?: SearchEngineId) {
     closePalette()
-    openInNewTrail(input, engineId)
+    openInNewPath(input, engineId)
   },
   find(text: string, opts: { forward: boolean; newSearch: boolean }) {
     const wc = activeWebContents()
@@ -3131,16 +3173,17 @@ const actions = {
     detectedBrowsersCache = detectInstalledBrowsers()
     return detectedBrowsersCache
   },
-  importFromBrowser(req: ImportRequest): ImportResult {
+  async importFromBrowser(req: ImportRequest): Promise<ImportResult> {
     if (detectedBrowsersCache.length === 0) detectedBrowsersCache = detectInstalledBrowsers()
     const profile = detectedBrowsersCache.find((p) => p.id === req.profileId)
     if (!profile) {
       return {
         browserName: '',
         profileName: '',
+        openTabsAdded: 0,
         pinsAdded: 0,
         foldersAdded: 0,
-        trailsAdded: 0,
+        pathsAdded: 0,
         historyAdded: 0,
         shortcutsAdded: 0,
         searchEngineUpdated: false,
@@ -3151,18 +3194,22 @@ const actions = {
       }
     }
     const installedIds = new Set(extensions.list().map((e) => e.id))
-    const payload = extractBrowserProfile(profile, {
+    const payload = await extractBrowserProfile(profile, {
+      openTabs: Boolean(req.openTabs),
       bookmarks: req.bookmarks,
       pins: req.pins,
       history: req.history,
       searchShortcuts: req.searchShortcuts,
+      passwords: Boolean(req.passwords),
       installedExtensionIds: installedIds
     })
     return applyImportPayload(payload, {
+      openTabs: Boolean(req.openTabs),
       bookmarks: req.bookmarks,
       pins: req.pins,
       history: req.history,
       searchShortcuts: req.searchShortcuts,
+      passwords: Boolean(req.passwords),
       targetSpaceId: req.targetSpaceId,
       newSpaceName: req.newSpaceName
     })
@@ -3192,9 +3239,10 @@ const actions = {
       return {
         browserName: label,
         profileName: 'CSV',
+        openTabsAdded: 0,
         pinsAdded: 0,
         foldersAdded: 0,
-        trailsAdded: 0,
+        pathsAdded: 0,
         historyAdded: 0,
         shortcutsAdded: 0,
         searchEngineUpdated: false,
@@ -3211,9 +3259,11 @@ const actions = {
         {
           browserName: 'Safari',
           profileName: label,
+          openTabs: [],
           bookmarks,
           history: [],
           search: { searchEngine: null, shortcuts: [] },
+          passwords: [],
           extensions: []
         },
         { bookmarks: true, pins: true, history: false, searchShortcuts: false, targetSpaceId }
@@ -3229,9 +3279,10 @@ const actions = {
         return {
           browserName: label,
           profileName: 'JSON',
+          openTabsAdded: 0,
           pinsAdded: 0,
           foldersAdded: 0,
-          trailsAdded: 0,
+          pathsAdded: 0,
           historyAdded: 0,
           shortcutsAdded: 0,
           searchEngineUpdated: false,
@@ -3246,9 +3297,11 @@ const actions = {
         {
           browserName: 'Cooper Archive',
           profileName: label,
+          openTabs: [],
           bookmarks: cooperArchive.bookmarks,
           history: cooperArchive.history,
           search: { searchEngine: null, shortcuts: [] },
+          passwords: [],
           extensions: []
         },
         { bookmarks: true, pins: false, history: true, searchShortcuts: false, targetSpaceId }
@@ -3260,9 +3313,11 @@ const actions = {
       {
         browserName: 'Bookmarks File',
         profileName: label,
+        openTabs: [],
         bookmarks,
         history: [],
         search: { searchEngine: null, shortcuts: [] },
+        passwords: [],
         extensions: []
       },
       { bookmarks: true, pins: true, history: false, searchShortcuts: false, targetSpaceId }
@@ -3276,6 +3331,14 @@ const actions = {
     for (const pid of batch.pinIds) {
       destroyPinView(pid)
       engine.removePin(pid)
+    }
+    for (const pathId of batch.pathIds ?? []) {
+      if (!engine.paths.has(pathId)) continue
+      for (const n of engine.pathNodes(pathId)) destroyView(n.id)
+      engine.closePath(pathId)
+    }
+    if (batch.passwordIds && batch.passwordIds.length > 0) {
+      passwords.removeByIds(batch.passwordIds)
     }
     if (batch.sectionId && engine.sections.has(batch.sectionId)) {
       const removedNodes = engine.closeSection(batch.sectionId)
@@ -3310,11 +3373,17 @@ const actions = {
     if (!latest) return false
     const [batchId, batch] = latest
     const parts: string[] = []
+    if (batch.pathIds && batch.pathIds.length > 0) {
+      parts.push(`${batch.pathIds.length} ${batch.pathIds.length === 1 ? 'open tab' : 'open tabs'}`)
+    }
     if (batch.pinIds.length > 0) parts.push(`${batch.pinIds.length} ${batch.pinIds.length === 1 ? 'pin' : 'pins'}`)
     if (batch.sectionId && engine.sections.has(batch.sectionId)) {
       parts.push(`the “${engine.sections.get(batch.sectionId)!.name}” space, including anything you've added to it since`)
     }
     if (batch.createdSpaceId && engine.spaces.has(batch.createdSpaceId)) parts.push('the profile it created')
+    if (batch.passwordIds && batch.passwordIds.length > 0) {
+      parts.push(`${batch.passwordIds.length} ${batch.passwordIds.length === 1 ? 'password' : 'passwords'}`)
+    }
     parts.push('its imported history')
     const last = parts.pop()
     const { response } = await dialog.showMessageBox(win, {
@@ -3332,7 +3401,7 @@ const actions = {
     const clean = urls.filter((u) => typeof u === 'string' && u.startsWith('https://chromewebstore.google.com/')).slice(0, 10)
     if (clean.length === 0) return
     closeWelcome(true)
-    for (const url of clean) openInNewTrail(url)
+    for (const url of clean) openInNewPath(url)
   },
   setRecordingShortcut,
   getAppInfo(): AppInfo {
@@ -3347,7 +3416,7 @@ const actions = {
         spaces: engine.spaces.size,
         sections: engine.sections.size,
         folders: engine.folders.size,
-        trails: engine.trails.size,
+        paths: engine.paths.size,
         nodes: engine.nodes.size
       }
     }
@@ -3424,17 +3493,17 @@ const actions = {
     })
     if (res.canceled || !res.filePath) return false
     const spaces = [...engine.spaces.values()]
-    const trails = [...engine.trails.values()]
-    const nodes = [...engine.nodes.values()].map(n => engine.trailEntry(n))
-    const content = format === 'html' ? formatHistoryHtml(spaces, trails, nodes) : formatHistoryJson(spaces, trails, nodes)
+    const paths = [...engine.paths.values()]
+    const nodes = [...engine.nodes.values()].map(n => engine.pathEntry(n))
+    const content = format === 'html' ? formatHistoryHtml(spaces, paths, nodes) : formatHistoryJson(spaces, paths, nodes)
     await writeFile(res.filePath, content, 'utf8')
     command({ type: 'toast', label: 'Exported history' }, false)
     return true
   },
   async clearHistory(scope: ClearDataScope = 'active'): Promise<void> {
     const space = engine.activeSpace
-    const targetTrails = [...engine.trails.values()].filter((t) => scope === 'all' || t.spaceId === space.id)
-    const pageCount = targetTrails.reduce((sum, t) => sum + engine.trailNodes(t.id).length, 0)
+    const targetPaths = [...engine.paths.values()].filter((t) => scope === 'all' || t.spaceId === space.id)
+    const pageCount = targetPaths.reduce((sum, t) => sum + engine.pathNodes(t.id).length, 0)
     const importedCount = scope === 'all' ? importedHistoryCache.length : 0
     if (pageCount === 0 && importedCount === 0) {
       command({ type: 'toast', label: 'No saved pages to clear' }, false)
@@ -3442,8 +3511,8 @@ const actions = {
     }
     const detail =
       scope === 'all' && importedCount > 0
-        ? `This closes ${targetTrails.length} ${targetTrails.length === 1 ? 'trail' : 'trails'} (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}) and clears ${importedCount.toLocaleString()} imported history entries. Pinned tabs and profiles stay intact.`
-        : `This closes ${targetTrails.length} ${targetTrails.length === 1 ? 'trail' : 'trails'} (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}). Pinned tabs and profiles stay intact.`
+        ? `This closes ${targetPaths.length} ${targetPaths.length === 1 ? 'path' : 'paths'} (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}) and clears ${importedCount.toLocaleString()} imported history entries. Pinned tabs and profiles stay intact.`
+        : `This closes ${targetPaths.length} ${targetPaths.length === 1 ? 'path' : 'paths'} (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}). Pinned tabs and profiles stay intact.`
     const { response } = await dialog.showMessageBox(win, {
       type: 'warning',
       message: scope === 'all' ? 'Clear history across all profiles?' : `Clear history for “${space.name}”?`,
@@ -3453,15 +3522,15 @@ const actions = {
       cancelId: 1
     })
     if (response !== 0) return
-    for (const t of targetTrails) {
-      for (const n of engine.trailNodes(t.id)) destroyView(n.id)
-      engine.closeTrail(t.id)
+    for (const t of targetPaths) {
+      for (const n of engine.pathNodes(t.id)) destroyView(n.id)
+      engine.closePath(t.id)
     }
     if (scope === 'all' && importedCount > 0) {
       store.clearImportedHistory()
       importedHistoryCache = []
     }
-    if (!engine.currentTrail) newTrail()
+    if (!engine.currentPath) newPath()
     else showCurrent()
     command({ type: 'toast', label: scope === 'all' ? 'Cleared history for all profiles' : 'Cleared history' }, false)
   },
@@ -3553,7 +3622,7 @@ const actions = {
       typeof url === 'string' && url.startsWith('https://chromewebstore.google.com/')
         ? url
         : 'https://chromewebstore.google.com/category/extensions'
-    openInNewTrail(target)
+    openInNewPath(target)
   },
   /** Double-click on the edge, or a settled drag: glide the edge to `width`. */
   setSidebarWidth(width: number) {
@@ -3631,7 +3700,7 @@ const actions = {
     syncWindowButtons()
   },
   closeLinkPeek: () => closeLinkPeek(),
-  expandLinkPeek: (asNewTrail?: boolean) => expandLinkPeek(!!asNewTrail),
+  expandLinkPeek: (asNewPath?: boolean) => expandLinkPeek(!!asNewPath),
   linkPeekBack() {
     const wc = linkPeekPage?.webContents
     if (wc && !wc.isDestroyed() && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack()
@@ -3719,19 +3788,19 @@ const actions = {
     }
     syncPipUi()
   },
-  submitTrail(trailId: string, input: string, engineId?: SearchEngineId) {
+  submitPath(pathId: string, input: string, engineId?: SearchEngineId) {
     const url = resolveInput(input, engineId)
-    if (!url || !engine.trails.has(trailId)) return
-    showNode(engine.addNode(trailId, null, url, { focus: true }).id)
+    if (!url || !engine.paths.has(pathId)) return
+    showNode(engine.addNode(pathId, null, url, { focus: true }).id)
   },
   selectNode(nodeId: string) {
     showNode(nodeId)
   },
-  /** Drag and drop: move a page and its branch under another page, or out into a new trail. */
+  /** Drag and drop: move a page and its branch under another page, or out into a new path. */
   moveNode(
     nodeId: string,
     parentId: string | null,
-    beforeTrailId: string | null = null,
+    beforePathId: string | null = null,
     opts?: {
       folderId?: string | null
       sectionId?: string | null
@@ -3740,7 +3809,7 @@ const actions = {
       pos?: PlacePos
     }
   ) {
-    if (engine.moveNode(nodeId, parentId, beforeTrailId, opts)) {
+    if (engine.moveNode(nodeId, parentId, beforePathId, opts)) {
       if (opts?.folderId) {
         engine.setFolderCollapsed(opts.folderId, false)
         const secId = engine.folders.get(opts.folderId)?.sectionId
@@ -3751,16 +3820,16 @@ const actions = {
       showCurrent()
     }
   },
-  /** Drag and drop: put a trail before another, or last. */
-  reorderTrail(trailId: string, beforeTrailId: string | null) {
-    engine.reorderTrail(trailId, beforeTrailId)
+  /** Drag and drop: put a path before another, or last. */
+  reorderPath(pathId: string, beforePathId: string | null) {
+    engine.reorderPath(pathId, beforePathId)
     changed()
   },
-  placeTrail(
-    trailId: string,
+  placePath(
+    pathId: string,
     target: { folderId: string | null; sectionId?: string | null; ref?: ItemRef | null; pos?: PlacePos }
   ) {
-    engine.placeTrail(trailId, target)
+    engine.placePath(pathId, target)
     if (target.folderId) {
       engine.setFolderCollapsed(target.folderId, false)
       const secId = engine.folders.get(target.folderId)?.sectionId
@@ -3770,18 +3839,18 @@ const actions = {
     }
     changed()
   },
-  createFolder(trailId?: string, sectionId?: string | null) {
-    const folder = trailId
-      ? engine.createFolderWithTrail(trailId)
+  createFolder(pathId?: string, sectionId?: string | null) {
+    const folder = pathId
+      ? engine.createFolderWithPath(pathId)
       : engine.createFolder(engine.activeSpace.id, 'New folder', sectionId ?? null)
     if (!folder) return
     changed()
     command({ type: 'rename-folder', folderId: folder.id })
   },
-  newTrailInFolder(folderId: string) {
+  newPathInFolder(folderId: string) {
     const folder = engine.folders.get(folderId)
     if (!folder) return
-    newTrail(folder.id, null)
+    newPath(folder.id, null)
   },
   renameFolder(folderId: string, name: string) {
     engine.renameFolder(folderId, name)
@@ -3795,8 +3864,8 @@ const actions = {
     engine.toggleFolder(folderId)
     changed()
   },
-  moveTrailToFolder(trailId: string, folderId: string | null, before: TopRef | null = null) {
-    engine.moveTrailToFolder(trailId, folderId, before)
+  movePathToFolder(pathId: string, folderId: string | null, before: TopRef | null = null) {
+    engine.movePathToFolder(pathId, folderId, before)
     if (folderId) engine.setFolderCollapsed(folderId, false)
     changed()
   },
@@ -3810,18 +3879,18 @@ const actions = {
     changed()
   },
   moveFolder(folderId: string, spaceId: string) {
-    const wasCurrent = engine.trailsInFolder(folderId).some((t) => t.id === engine.currentTrailId)
+    const wasCurrent = engine.pathsInFolder(folderId).some((t) => t.id === engine.currentPathId)
     engine.moveFolder(folderId, spaceId)
     if (wasCurrent) {
       detach()
-      if (engine.currentTrail) showCurrent()
-      else newTrail()
+      if (engine.currentPath) showCurrent()
+      else newPath()
     } else changed()
   },
-  createSection(initial?: { trailId?: string; folderId?: string; spaceId?: string; stay?: boolean }) {
+  createSection(initial?: { pathId?: string; folderId?: string; spaceId?: string; stay?: boolean }) {
     const spaceId = initial?.spaceId && engine.spaces.has(initial.spaceId) ? initial.spaceId : engine.activeSpace.id
     const sec =
-      initial?.trailId || initial?.folderId
+      initial?.pathId || initial?.folderId
         ? engine.createSectionWith(initial, 'New space')
         : engine.createSection(spaceId, 'New space')
     if (!sec) return
@@ -3836,15 +3905,15 @@ const actions = {
         out.push({
           ...sec,
           folderCount: engine.foldersInSection(sec.id).length,
-          trailCount: engine.allTrailsInSection(sec.id).length
+          pathCount: engine.allPathsInSection(sec.id).length
         })
       }
     }
     return out
   },
-  newTrailInSection(sectionId: string) {
+  newPathInSection(sectionId: string) {
     if (!engine.sections.has(sectionId)) return
-    newTrail(null, sectionId)
+    newPath(null, sectionId)
   },
   renameSection(sectionId: string, name: string) {
     engine.renameSection(sectionId, name)
@@ -3867,12 +3936,12 @@ const actions = {
     changed()
   },
   moveSection(sectionId: string, spaceId: string) {
-    const wasCurrent = engine.allTrailsInSection(sectionId).some((t) => t.id === engine.currentTrailId)
+    const wasCurrent = engine.allPathsInSection(sectionId).some((t) => t.id === engine.currentPathId)
     engine.moveSection(sectionId, spaceId)
     if (wasCurrent) {
       detach()
-      if (engine.currentTrail) showCurrent()
-      else newTrail()
+      if (engine.currentPath) showCurrent()
+      else newPath()
     } else changed()
   },
   ungroupSection(sectionId: string) {
@@ -3883,12 +3952,12 @@ const actions = {
   async deleteSection(sectionId: string) {
     const sec = engine.sections.get(sectionId)
     if (!sec) return
-    const trails = engine.allTrailsInSection(sectionId)
-    if (trails.length > 0) {
+    const paths = engine.allPathsInSection(sectionId)
+    if (paths.length > 0) {
       const { response } = await dialog.showMessageBox(win, {
         type: 'warning',
-        message: `Delete “${sec.name}” and its ${trails.length === 1 ? '1 trail' : `${trails.length} trails`}?`,
-        detail: 'You can undo this with ⇧⌘T, or use Ungroup to keep its trails.',
+        message: `Delete “${sec.name}” and its ${paths.length === 1 ? '1 path' : `${paths.length} paths`}?`,
+        detail: 'You can undo this with ⇧⌘T, or use Ungroup to keep its paths.',
         buttons: ['Delete Space', 'Cancel'],
         defaultId: 1,
         cancelId: 1
@@ -3902,18 +3971,18 @@ const actions = {
 
   // ── pinned tabs ──
 
-  pinNode(nodeId: string, opts?: { removeTrail?: boolean; beforePinId?: string | null }) {
+  pinNode(nodeId: string, opts?: { removePath?: boolean; beforePinId?: string | null }) {
     const node = engine.node(nodeId)
-    const trail = node && engine.trails.get(node.trailId)
-    if (!node || !trail) return
-    const pin = engine.createPin(trail.spaceId, node.url, {
-      title: node.parentId === null && trail.customTitle ? trail.title : node.title,
+    const path = node && engine.paths.get(node.pathId)
+    if (!node || !path) return
+    const pin = engine.createPin(path.spaceId, node.url, {
+      title: node.parentId === null && path.customTitle ? path.title : node.title,
       favicon: node.favicon,
       beforePinId: opts?.beforePinId
     })
     destroyView(nodeId)
-    if (engine.trailNodes(trail.id).length <= 1) {
-      engine.closeTrail(trail.id)
+    if (engine.pathNodes(path.id).length <= 1) {
+      engine.closePath(path.id)
     } else {
       // Promote the next child in line to take this page's place (same as closing a single page).
       engine.closeNode(nodeId, 'page')
@@ -3972,14 +4041,14 @@ const actions = {
     else pinMuted.delete(pinId)
     changed()
   },
-  unpin(pinId: string, asTrail = true) {
+  unpin(pinId: string, asPath = true) {
     const wasActive = activePinId === pinId
     const pin = engine.removePin(pinId)
     destroyPinView(pinId)
     if (!pin) return changed()
-    if (asTrail) {
-      const trail = engine.createTrail(pin.spaceId, null, { position: settings.newTrailPosition })
-      const node = engine.addNode(trail.id, null, pin.url || pin.pinnedUrl, { focus: true })
+    if (asPath) {
+      const path = engine.createPath(pin.spaceId, null, { position: settings.newPathPosition })
+      const node = engine.addNode(path.id, null, pin.url || pin.pinnedUrl, { focus: true })
       if (pin.title || pin.favicon) {
         engine.updateNode(node.id, { ...(pin.title ? { title: pin.title } : {}), ...(pin.favicon ? { favicon: pin.favicon } : {}) })
       }
@@ -4023,7 +4092,7 @@ const actions = {
         click: () => actions.resetPin(pinId)
       },
       { icon: 'reload', label: 'Reload', click: () => actions.reloadPin(pinId) },
-      { icon: 'branch', label: 'Open in New Trail', click: () => openInNewTrail(pin.url || pin.pinnedUrl) }
+      { icon: 'branch', label: 'Open in New Path', click: () => openInNewPath(pin.url || pin.pinnedUrl) }
     ]
     if (live) {
       items.push(
@@ -4069,7 +4138,7 @@ const actions = {
           ]
         : []),
       { type: 'separator' },
-      { icon: 'add', label: 'Open in New Trail', click: () => openInNewTrail(pin.url || pin.pinnedUrl) },
+      { icon: 'add', label: 'Open in New Path', click: () => openInNewPath(pin.url || pin.pinnedUrl) },
       ...(otherSpaces.length
         ? [
             {
@@ -4083,7 +4152,7 @@ const actions = {
             }
           ]
         : []),
-      { icon: 'branch', label: 'Unpin to Trails', click: () => actions.unpin(pinId, true) },
+      { icon: 'branch', label: 'Unpin to Paths', click: () => actions.unpin(pinId, true) },
       { icon: 'close', label: 'Remove Pin', click: () => actions.unpin(pinId, false) }
     )
     return popupMenu(items)
@@ -4119,29 +4188,29 @@ const actions = {
     const node = engine.node(nodeId)
     if (!node) return
     const gone = mode === 'page' ? [nodeId] : engine.subtree(nodeId)
-    // Nothing left after this close: close the trail itself.
-    if (gone.length === engine.trailNodes(node.trailId).length) return actions.closeTrail(node.trailId)
+    // Nothing left after this close: close the path itself.
+    if (gone.length === engine.pathNodes(node.pathId).length) return actions.closePath(node.pathId)
     const active = !activePinId && gone.includes(engine.currentNode?.id ?? '')
     engine.closeNode(nodeId, mode)
     gone.forEach(destroyView)
     afterClose(active)
     command({ type: 'closed', label: engine.peekUndoLabel() ?? 'Page' })
   },
-  closeTrail(trailId: string) {
-    const nodes = engine.trailNodes(trailId)
-    const active = !activePinId && engine.currentTrailId === trailId
+  closePath(pathId: string) {
+    const nodes = engine.pathNodes(pathId)
+    const active = !activePinId && engine.currentPathId === pathId
     nodes.forEach((n) => destroyView(n.id))
-    engine.closeTrail(trailId)
+    engine.closePath(pathId)
     afterClose(active)
-    // An empty trail closes quietly: there's nothing to undo.
-    if (nodes.length) command({ type: 'closed', label: engine.peekUndoLabel() ?? 'Trail' })
+    // An empty path closes quietly: there's nothing to undo.
+    if (nodes.length) command({ type: 'closed', label: engine.peekUndoLabel() ?? 'Path' })
   },
-  renameTrail(trailId: string, title: string) {
-    engine.renameTrail(trailId, title)
+  renamePath(pathId: string, title: string) {
+    engine.renamePath(pathId, title)
     changed()
   },
-  toggleTrail(trailId: string) {
-    engine.toggleTrail(trailId)
+  togglePath(pathId: string) {
+    engine.togglePath(pathId)
     changed()
   },
   back() {
@@ -4212,8 +4281,8 @@ const actions = {
     closeLinkPeek(false, true)
     detach()
     engine.switchSpace(spaceId)
-    if (engine.currentTrail) showCurrent()
-    else newTrail()
+    if (engine.currentPath) showCurrent()
+    else newPath()
     maybeAutoFloatTarget(leaving, 'tab-switch')
   },
   /** From Settings (`stay`), the new profile is just added; elsewhere you go to it and name it. */
@@ -4227,13 +4296,13 @@ const actions = {
     engine.updateSpace(spaceId, { name })
     changed()
   },
-  moveTrail(trailId: string, spaceId: string) {
-    const wasCurrent = engine.currentTrailId === trailId
-    engine.moveTrail(trailId, spaceId)
+  movePath(pathId: string, spaceId: string) {
+    const wasCurrent = engine.currentPathId === pathId
+    engine.movePath(pathId, spaceId)
     if (wasCurrent) {
       detach()
-      if (engine.currentTrail) showCurrent()
-      else newTrail()
+      if (engine.currentPath) showCurrent()
+      else newPath()
     } else changed()
   },
   setSpaceIsolated(spaceId: string, isolated: boolean) {
@@ -4289,21 +4358,21 @@ const actions = {
   },
   nodeMenu(nodeId: string, opts: { open: boolean }) {
     const raw = engine.node(nodeId)
-    const node = raw && engine.trailEntry(raw)
-    const trail = node && engine.trails.get(node.trailId)
-    if (!node || !trail) return Promise.resolve()
+    const node = raw && engine.pathEntry(raw)
+    const path = node && engine.paths.get(node.pathId)
+    if (!node || !path) return Promise.resolve()
 
     const isTop = node.parentId === null
     const live = pages.has(nodeId)
     const isMuted = muted.has(nodeId)
-    const trailNodes = engine.trailNodes(trail.id)
-    const trailLiveIds = trailNodes.filter((n) => pages.has(n.id)).map((n) => n.id)
-    const hasChildren = engine.children(nodeId, trail.id).length > 0
-    const isWholeTrail = engine.subtree(nodeId).length === trailNodes.length
-    const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== trail.spaceId)
-    const foldersInSpace = engine.foldersInSpace(trail.spaceId)
-    const sectionsInSpace = engine.sectionsInSpace(trail.spaceId)
-    const trailSectionId = engine.sectionOfTrail(trail)
+    const pathNodes = engine.pathNodes(path.id)
+    const pathLiveIds = pathNodes.filter((n) => pages.has(n.id)).map((n) => n.id)
+    const hasChildren = engine.children(nodeId, path.id).length > 0
+    const isWholePath = engine.subtree(nodeId).length === pathNodes.length
+    const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== path.spaceId)
+    const foldersInSpace = engine.foldersInSpace(path.spaceId)
+    const sectionsInSpace = engine.sectionsInSpace(path.spaceId)
+    const pathSectionId = engine.sectionOfPath(path)
 
     const items: ContextCommand[] = []
     const sep = () => items.length && items.at(-1)?.type !== 'separator' && items.push({ type: 'separator' })
@@ -4359,11 +4428,11 @@ const actions = {
       enabled: live,
       click: () => actions.unloadNode(nodeId)
     })
-    if (trailLiveIds.length > 1 || (!live && trailLiveIds.length > 0)) {
+    if (pathLiveIds.length > 1 || (!live && pathLiveIds.length > 0)) {
       items.push({
         icon: 'unload',
-        label: 'Unload Trail',
-        click: () => trailLiveIds.forEach((id) => actions.unloadNode(id))
+        label: 'Unload Path',
+        click: () => pathLiveIds.forEach((id) => actions.unloadNode(id))
       })
     }
 
@@ -4388,16 +4457,16 @@ const actions = {
     if (hasChildren) {
       items.push({
         icon: opts.open ? 'collapse' : 'expand',
-        label: isTop ? (opts.open ? 'Collapse Trail' : 'Expand Trail') : opts.open ? 'Collapse Branch' : 'Expand Branch',
+        label: isTop ? (opts.open ? 'Collapse Path' : 'Expand Path') : opts.open ? 'Collapse Branch' : 'Expand Branch',
         click: () => command({ type: 'toggle-fold', nodeId }, false)
       })
     }
     if (!isTop) {
       items.push({
         icon: 'branch',
-        label: 'Move to New Trail',
+        label: 'Move to New Path',
         click: () => {
-          const slot = engine.afterTrailTarget(trail.id)
+          const slot = engine.afterPathTarget(path.id)
           actions.moveNode(nodeId, null, null, {
             folderId: slot.folderId,
             sectionId: slot.sectionId,
@@ -4409,36 +4478,36 @@ const actions = {
     }
     items.push({
       icon: 'rename',
-      label: 'Rename Trail…',
-      click: () => command({ type: 'rename-trail', trailId: trail.id })
+      label: 'Rename Path…',
+      click: () => command({ type: 'rename-path', pathId: path.id })
     })
-    if (trail.customTitle) {
+    if (path.customTitle) {
       items.push({
         icon: 'reset',
-        label: 'Reset Trail Name',
-        click: () => actions.renameTrail(trail.id, '')
+        label: 'Reset Path Name',
+        click: () => actions.renamePath(path.id, '')
       })
     }
     if (foldersInSpace.length === 0) {
       items.push({
         icon: 'folderPlus',
-        label: isTop ? 'Move to New Folder…' : 'Move Trail to New Folder…',
-        click: () => actions.createFolder(trail.id)
+        label: isTop ? 'Move to New Folder…' : 'Move Path to New Folder…',
+        click: () => actions.createFolder(path.id)
       })
     } else {
       const folderSubmenu: ContextCommand[] = []
-      const otherFolders = foldersInSpace.filter((f) => f.id !== trail.folderId)
-      if (trail.folderId) {
+      const otherFolders = foldersInSpace.filter((f) => f.id !== path.folderId)
+      if (path.folderId) {
         folderSubmenu.push({
           icon: 'folderMinus',
           label: 'Remove from Folder',
           click: () => {
-            const folder = engine.folders.get(trail.folderId!)
+            const folder = engine.folders.get(path.folderId!)
             const secId = folder?.sectionId ?? null
-            actions.placeTrail(trail.id, {
+            actions.placePath(path.id, {
               folderId: null,
               sectionId: secId,
-              ref: { kind: 'folder', id: trail.folderId! },
+              ref: { kind: 'folder', id: path.folderId! },
               pos: 'after'
             })
           }
@@ -4449,39 +4518,39 @@ const actions = {
         folderSubmenu.push({
           icon: 'folder',
           label: f.name,
-          click: () => actions.placeTrail(trail.id, { folderId: f.id, ref: null })
+          click: () => actions.placePath(path.id, { folderId: f.id, ref: null })
         })
       }
       if (folderSubmenu.length) folderSubmenu.push({ type: 'separator' })
       folderSubmenu.push({
         icon: 'folderPlus',
-        label: 'New Folder with Trail…',
-        click: () => actions.createFolder(trail.id)
+        label: 'New Folder with Path…',
+        click: () => actions.createFolder(path.id)
       })
       items.push({
         icon: 'folder',
-        label: isTop ? 'Move to Folder' : 'Move Trail to Folder',
+        label: isTop ? 'Move to Folder' : 'Move Path to Folder',
         submenu: folderSubmenu
       })
     }
     if (sectionsInSpace.length === 0) {
       items.push({
         icon: 'spacePlus',
-        label: isTop ? 'Move to New Space…' : 'Move Trail to New Space…',
-        click: () => actions.createSection({ trailId: trail.id })
+        label: isTop ? 'Move to New Space…' : 'Move Path to New Space…',
+        click: () => actions.createSection({ pathId: path.id })
       })
     } else {
       const sectionSubmenu: ContextCommand[] = []
-      const otherSections = sectionsInSpace.filter((sec) => sec.id !== trailSectionId || trail.folderId !== null)
-      if (trailSectionId) {
+      const otherSections = sectionsInSpace.filter((sec) => sec.id !== pathSectionId || path.folderId !== null)
+      if (pathSectionId) {
         sectionSubmenu.push({
           icon: 'spaceMinus',
           label: 'Remove from Space',
           click: () =>
-            actions.placeTrail(trail.id, {
+            actions.placePath(path.id, {
               folderId: null,
               sectionId: null,
-              ref: { kind: 'section', id: trailSectionId },
+              ref: { kind: 'section', id: pathSectionId },
               pos: 'after'
             })
         })
@@ -4491,31 +4560,31 @@ const actions = {
         sectionSubmenu.push({
           icon: 'space',
           label: sec.name,
-          click: () => actions.placeTrail(trail.id, { folderId: null, sectionId: sec.id, ref: null })
+          click: () => actions.placePath(path.id, { folderId: null, sectionId: sec.id, ref: null })
         })
       }
       if (sectionSubmenu.length) sectionSubmenu.push({ type: 'separator' })
       sectionSubmenu.push({
         icon: 'spacePlus',
-        label: 'New Space with Trail…',
-        click: () => actions.createSection({ trailId: trail.id })
+        label: 'New Space with Path…',
+        click: () => actions.createSection({ pathId: path.id })
       })
       items.push({
         icon: 'space',
-        label: isTop ? 'Move to Space' : 'Move Trail to Space',
+        label: isTop ? 'Move to Space' : 'Move Path to Space',
         submenu: sectionSubmenu
       })
     }
     if (otherSpaces.length) {
       items.push({
         icon: 'profile',
-        label: isTop ? 'Move to Profile' : 'Move Trail to Profile',
+        label: isTop ? 'Move to Profile' : 'Move Path to Profile',
         submenu: otherSpaces.map((sp) => ({
           icon: 'profile',
           profileHue: sp.hue,
           label: sp.name,
           click: () => {
-            actions.moveTrail(trail.id, sp.id)
+            actions.movePath(path.id, sp.id)
             command({ type: 'toast', label: `Moved to “${sp.name}”` }, false)
           }
         }))
@@ -4523,14 +4592,14 @@ const actions = {
     }
 
     sep()
-    if (trailNodes.length > 1) {
+    if (pathNodes.length > 1) {
       items.push({
         icon: 'close',
         label: 'Close Page',
         click: () => actions.closeNode(nodeId, 'page')
       })
     }
-    if (hasChildren && !isWholeTrail) {
+    if (hasChildren && !isWholePath) {
       items.push({
         icon: 'close',
         label: 'Close Branch',
@@ -4539,8 +4608,8 @@ const actions = {
     }
     items.push({
       icon: 'close',
-      label: 'Close Trail',
-      click: () => actions.closeTrail(trail.id)
+      label: 'Close Path',
+      click: () => actions.closePath(path.id)
     })
 
     return popupMenu(items)
@@ -4548,13 +4617,13 @@ const actions = {
   folderMenu(folderId: string) {
     const folder = engine.folders.get(folderId)
     if (!folder) return Promise.resolve()
-    const trails = engine.trailsInFolder(folderId)
-    const liveIds = trails.flatMap((t) => engine.trailNodes(t.id)).filter((n) => pages.has(n.id)).map((n) => n.id)
+    const paths = engine.pathsInFolder(folderId)
+    const liveIds = paths.flatMap((t) => engine.pathNodes(t.id)).filter((n) => pages.has(n.id)).map((n) => n.id)
     const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== folder.spaceId)
     const sectionsInSpace = engine.sectionsInSpace(folder.spaceId)
 
     const items: ContextCommand[] = [
-      { icon: 'add', label: 'New Trail', click: () => actions.newTrailInFolder(folderId) },
+      { icon: 'add', label: 'New Path', click: () => actions.newPathInFolder(folderId) },
       {
         icon: folder.collapsed ? 'expand' : 'collapse',
         label: folder.collapsed ? 'Expand Folder' : 'Collapse Folder',
@@ -4619,11 +4688,11 @@ const actions = {
     if (liveIds.length) {
       items.push({
         icon: 'unload',
-        label: 'Unload Trails',
+        label: 'Unload Paths',
         click: () => liveIds.forEach((id) => actions.unloadNode(id))
       })
     }
-    if (trails.length) {
+    if (paths.length) {
       items.push({
         icon: 'ungroup',
         label: 'Ungroup Folder',
@@ -4635,9 +4704,9 @@ const actions = {
     }
     items.push({
       icon: 'close',
-      label: trails.length ? 'Close Folder & Trails' : 'Delete Folder',
+      label: paths.length ? 'Close Folder & Paths' : 'Delete Folder',
       click: () => {
-        const hadPages = trails.some((t) => engine.trailNodes(t.id).length > 0)
+        const hadPages = paths.some((t) => engine.pathNodes(t.id).length > 0)
         const removed = engine.closeFolder(folderId)
         removed.forEach(destroyView)
         showCurrent()
@@ -4650,13 +4719,13 @@ const actions = {
     const sec = engine.sections.get(sectionId)
     if (!sec) return Promise.resolve()
     const folders = engine.foldersInSection(sectionId)
-    const trails = engine.allTrailsInSection(sectionId)
-    const hasItems = folders.length > 0 || trails.length > 0
-    const liveIds = trails.flatMap((t) => engine.trailNodes(t.id)).filter((n) => pages.has(n.id)).map((n) => n.id)
+    const paths = engine.allPathsInSection(sectionId)
+    const hasItems = folders.length > 0 || paths.length > 0
+    const liveIds = paths.flatMap((t) => engine.pathNodes(t.id)).filter((n) => pages.has(n.id)).map((n) => n.id)
     const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== sec.spaceId)
 
     const items: ContextCommand[] = [
-      { icon: 'add', label: 'New Trail', click: () => actions.newTrailInSection(sectionId) },
+      { icon: 'add', label: 'New Path', click: () => actions.newPathInSection(sectionId) },
       { icon: 'folderPlus', label: 'New Folder', click: () => actions.createFolder(undefined, sectionId) },
       {
         icon: sec.collapsed ? 'expand' : 'collapse',
@@ -4684,7 +4753,7 @@ const actions = {
     if (liveIds.length) {
       items.push({
         icon: 'unload',
-        label: 'Unload Trails',
+        label: 'Unload Paths',
         click: () => liveIds.forEach((id) => actions.unloadNode(id))
       })
     }
@@ -4700,9 +4769,9 @@ const actions = {
     }
     items.push({
       icon: 'close',
-      label: trails.length ? 'Close Space & Trails' : 'Delete Space',
+      label: paths.length ? 'Close Space & Paths' : 'Delete Space',
       click: () => {
-        const hadPages = trails.some((t) => engine.trailNodes(t.id).length > 0)
+        const hadPages = paths.some((t) => engine.pathNodes(t.id).length > 0)
         const removed = engine.closeSection(sectionId)
         removed.forEach(destroyView)
         showCurrent()
@@ -4711,10 +4780,10 @@ const actions = {
     })
     return popupMenu(items)
   },
-  trailMenu(target: { kind: 'empty'; trailId: string } | { kind: 'downloads' } | { kind: 'list' }) {
+  pathMenu(target: { kind: 'empty'; pathId: string } | { kind: 'downloads' } | { kind: 'list' }) {
     if (target.kind === 'empty') {
-      if (!engine.trails.has(target.trailId)) return Promise.resolve()
-      return popupMenu([{ icon: 'close', label: 'Close Trail', click: () => actions.closeTrail(target.trailId) }])
+      if (!engine.paths.has(target.pathId)) return Promise.resolve()
+      return popupMenu([{ icon: 'close', label: 'Close Path', click: () => actions.closePath(target.pathId) }])
     }
     if (target.kind === 'downloads') {
       return popupMenu([
@@ -4724,12 +4793,12 @@ const actions = {
       ])
     }
     return popupMenu([
-      { icon: 'add', label: 'New Trail', click: () => actions.newTrail() },
+      { icon: 'add', label: 'New Path', click: () => actions.newPath() },
       { icon: 'folderPlus', label: 'New Folder', click: () => actions.createFolder() },
       { icon: 'spacePlus', label: 'New Space', click: () => actions.createSection() },
       { icon: 'reset', label: 'Reopen Closed', enabled: engine.canUndoClose, click: () => actions.undoClose() },
       { type: 'separator' },
-      { icon: 'search', label: 'Search Trails…', click: () => actions.openPalette() }
+      { icon: 'search', label: 'Search Paths…', click: () => actions.openPalette() }
     ])
   },
   appMenu(anchor?: { x: number; y: number }) {
@@ -4746,10 +4815,10 @@ const actions = {
       }
       const n = engine.currentNode
       if (n) command({ type: 'edit-node', nodeId: n.id })
-      else newTrail()
+      else newPath()
     }
     const pinCommand: ContextCommand = activePinId
-      ? { icon: 'pin', label: 'Unpin to Trails', click: () => { if (activePinId) actions.unpin(activePinId) } }
+      ? { icon: 'pin', label: 'Unpin to Paths', click: () => { if (activePinId) actions.unpin(activePinId) } }
       : {
           icon: 'pin',
           label: 'Pin Current Page',
@@ -4761,10 +4830,10 @@ const actions = {
         }
     return popupMenu(
       [
-        { icon: 'add', label: 'New Trail', shortcut: hint('newTrail'), click: () => newTrail() },
+        { icon: 'add', label: 'New Path', shortcut: hint('newPath'), click: () => newPath() },
         { icon: 'folderPlus', label: 'New Folder', shortcut: hint('newFolder'), click: () => actions.createFolder() },
         { icon: 'spacePlus', label: 'New Space', shortcut: hint('newSpace'), click: () => actions.createSection() },
-        { icon: 'search', label: 'Search Trails…', shortcut: hint('searchTrails'), click: () => (paletteOpen ? closePalette() : openPalette()) },
+        { icon: 'search', label: 'Search Paths…', shortcut: hint('searchPaths'), click: () => (paletteOpen ? closePalette() : openPalette()) },
         { type: 'separator' },
         {
           icon: 'history',
@@ -4837,35 +4906,35 @@ const actions = {
 
 type ContextCommand =
   | { type: 'separator' }
-  | { type?: 'item' | 'checkbox' | 'radio'; checked?: boolean; icon: TrailMenuIcon; profileHue?: number; shortcut?: string; label: string; enabled?: boolean } &
+  | { type?: 'item' | 'checkbox' | 'radio'; checked?: boolean; icon: PathMenuIcon; profileHue?: number; shortcut?: string; label: string; enabled?: boolean } &
       ({ click: () => void } | { submenu: ContextCommand[] })
 
-let trailMenuView: WebContentsView | null = null
-let trailMenuRequest = 0
-let pendingTrailMenu: { source: WebContents; request: number; callbacks: Map<number, () => void>; resolve: () => void } | null = null
+let pathMenuView: WebContentsView | null = null
+let pathMenuRequest = 0
+let pendingPathMenu: { source: WebContents; request: number; callbacks: Map<number, () => void>; resolve: () => void } | null = null
 
-function dismissTrailMenu(): void {
-  const pending = pendingTrailMenu
+function dismissPathMenu(): void {
+  const pending = pendingPathMenu
   if (!pending) return
-  pendingTrailMenu = null
-  if (trailMenuView && !win.isDestroyed()) {
-    sendOverlay(trailMenuView, { type: 'trail-menu-dismiss' })
-    const restore = win.isFocused() && trailMenuView.webContents.isFocused()
-    win.contentView.removeChildView(trailMenuView)
+  pendingPathMenu = null
+  if (pathMenuView && !win.isDestroyed()) {
+    sendOverlay(pathMenuView, { type: 'path-menu-dismiss' })
+    const restore = win.isFocused() && pathMenuView.webContents.isFocused()
+    win.contentView.removeChildView(pathMenuView)
     if (restore && !pending.source.isDestroyed()) pending.source.focus()
   }
-  pending.source.off('destroyed', dismissTrailMenu)
-  pending.source.off('did-navigate', dismissTrailMenu)
+  pending.source.off('destroyed', dismissPathMenu)
+  pending.source.off('did-navigate', dismissPathMenu)
   pending.resolve()
 }
 
 // Only the current overlay can invoke a command. Closures stay in main, including
 // the right-clicked node and destination IDs captured when the menu opened.
-ipcMain.on('trail-menu-choice', (event, request: number, id?: number) => {
-  const pending = pendingTrailMenu
-  if (!pending || pending.request !== request || event.sender !== trailMenuView?.webContents) return
+ipcMain.on('path-menu-choice', (event, request: number, id?: number) => {
+  const pending = pendingPathMenu
+  if (!pending || pending.request !== request || event.sender !== pathMenuView?.webContents) return
   const run = id === undefined ? undefined : pending.callbacks.get(id)
-  dismissTrailMenu()
+  dismissPathMenu()
   run?.()
 })
 
@@ -4874,24 +4943,24 @@ function popupMenu(
   source = sidebar.webContents,
   opts?: { anchor?: { x: number; y: number }; label?: string }
 ): Promise<void> {
-  dismissTrailMenu()
-  if (!trailMenuView || trailMenuView.webContents.isDestroyed()) {
-    trailMenuView = overlayView('trail-menu', dismissTrailMenu)
-    const wc = trailMenuView.webContents
+  dismissPathMenu()
+  if (!pathMenuView || pathMenuView.webContents.isDestroyed()) {
+    pathMenuView = overlayView('path-menu', dismissPathMenu)
+    const wc = pathMenuView.webContents
     const discard = () => {
-      if (trailMenuView?.webContents !== wc) return
-      dismissTrailMenu()
-      trailMenuView = null
+      if (pathMenuView?.webContents !== wc) return
+      dismissPathMenu()
+      pathMenuView = null
       if (!wc.isDestroyed()) wc.close()
     }
     wc.on('did-fail-load', discard)
     wc.on('render-process-gone', discard)
   }
-  const view = trailMenuView
+  const view = pathMenuView
   const callbacks = new Map<number, () => void>()
   let nextId = 0
-  function serialize(commands: ContextCommand[]): TrailMenuItem[] {
-    return commands.map((item): TrailMenuItem => {
+  function serialize(commands: ContextCommand[]): PathMenuItem[] {
+    return commands.map((item): PathMenuItem => {
       if (item.type === 'separator') return item
       const id = nextId++
       if ('click' in item && item.enabled !== false) callbacks.set(id, item.click)
@@ -4903,7 +4972,7 @@ function popupMenu(
       }
     })
   }
-  const request = ++trailMenuRequest
+  const request = ++pathMenuRequest
   const bounds = win.getContentBounds()
   const anchor = opts?.anchor
   const useAnchor = anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.y)
@@ -4911,14 +4980,14 @@ function popupMenu(
   const x = useAnchor ? Math.round(anchor.x) : cursor!.x - bounds.x
   const y = useAnchor ? Math.round(anchor.y) : cursor!.y - bounds.y
   return new Promise((resolve) => {
-    pendingTrailMenu = { source, request, callbacks, resolve }
-    source.once('destroyed', dismissTrailMenu)
-    source.once('did-navigate', dismissTrailMenu)
+    pendingPathMenu = { source, request, callbacks, resolve }
+    source.once('destroyed', dismissPathMenu)
+    source.once('did-navigate', dismissPathMenu)
     view.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height })
     win.contentView.addChildView(view)
     view.webContents.focus()
     sendOverlay(view, {
-      type: 'trail-menu', request, items: serialize(template),
+      type: 'path-menu', request, items: serialize(template),
       x, y, label: opts?.label, ...activeTint(),
       highContrast: settings.highContrastText, reduceMotion: settings.reduceMotion
     })
@@ -4929,7 +4998,7 @@ function popupMenu(
 const HUE_NAMES = ['Olive', 'Blue', 'Rose', 'Teal', 'Amber', 'Violet', 'Green', 'Coral']
 
 function spaceNodeIds(spaceId: string): string[] {
-  return engine.trailsInSpace(spaceId).flatMap((t) => engine.trailNodes(t.id).map((n) => n.id))
+  return engine.pathsInSpace(spaceId).flatMap((t) => engine.pathNodes(t.id).map((n) => n.id))
 }
 
 /** Switching cookie jars means every live page of the space must reload. */
@@ -4944,13 +5013,13 @@ function setIsolated(spaceId: string, isolated: boolean): void {
 async function deleteSpace(spaceId: string): Promise<void> {
   const space = engine.spaces.get(spaceId)
   if (!space) return
-  const count = engine.trailsInSpace(spaceId).length
+  const count = engine.pathsInSpace(spaceId).length
   const { response } = await dialog.showMessageBox(win, {
     type: 'warning',
     message: `Delete “${space.name}”?`,
     detail:
       count > 0
-        ? `Its ${count} trail${count === 1 ? '' : 's'} will be deleted too. This can't be undone.`
+        ? `Its ${count} path${count === 1 ? '' : 's'} will be deleted too. This can't be undone.`
         : "This can't be undone.",
     buttons: ['Delete Profile', 'Cancel'],
     defaultId: 1,
@@ -4962,8 +5031,8 @@ async function deleteSpace(spaceId: string): Promise<void> {
   const wasActive = engine.activeSpaceId === spaceId
   engine.deleteSpace(spaceId)
   if (wasActive) {
-    if (engine.currentTrail) showCurrent()
-    else newTrail()
+    if (engine.currentPath) showCurrent()
+    else newPath()
   } else changed()
 }
 
@@ -5315,7 +5384,7 @@ ipcMain.on('cooper:destination', (event, url: unknown) => {
   setImmediate(() => {
     if (engine.node(source.id) !== source || wc.isDestroyed()) return
     const target = relatedPage(engine, source, url) ??
-      engine.addNode(source.trailId, source.id, url, { focus: false })
+      engine.addNode(source.pathId, source.id, url, { focus: false })
     if (attached === source.id) showNode(target.id)
     else changed()
   })
@@ -5350,10 +5419,10 @@ ipcMain.on('cooper:peek-link', (e, url: unknown) => {
     const parentId = nodeIdOf(e.sender)
     const parent = parentId ? engine.node(parentId) : undefined
     if (parent) {
-      const child = engine.addNode(parent.trailId, parent.id, url, { focus: true })
+      const child = engine.addNode(parent.pathId, parent.id, url, { focus: true })
       showNode(child.id)
     } else {
-      openInNewTrail(url)
+      openInNewPath(url)
     }
     return
   }
@@ -5447,8 +5516,8 @@ function buildMenu(): void {
     return resolveShortcut(id, settings.shortcuts) || undefined
   }
   const zoomInAcc = acc('zoomIn')
-  const searchTrails: MenuEntry = {
-    label: 'Search Trails…', accelerator: acc('searchTrails'),
+  const searchPaths: MenuEntry = {
+    label: 'Search Paths…', accelerator: acc('searchPaths'),
     click: () => (paletteOpen ? closePalette() : openPalette())
   }
   const reopen: MenuEntry = { label: 'Reopen Closed', accelerator: acc('reopenClosed'), click: actions.undoClose }
@@ -5489,7 +5558,7 @@ function buildMenu(): void {
       }))
     )
     const pinCommands: MenuEntry[] = activePinId
-      ? [{ label: 'Unpin to Trails', click: () => { if (activePinId) actions.unpin(activePinId) } }]
+      ? [{ label: 'Unpin to Paths', click: () => { if (activePinId) actions.unpin(activePinId) } }]
       : [{
           label: 'Pin Current Page', enabled: !!currentNodeId,
           click: () => {
@@ -5511,10 +5580,10 @@ function buildMenu(): void {
     )
     navigationMenus.push(
       {
-        label: 'Trails',
+        label: 'Paths',
         submenu: [
-          searchTrails,
-          { label: 'Trail Settings…', click: () => openSettings('trails') },
+          searchPaths,
+          { label: 'Path Settings…', click: () => openSettings('paths') },
           { type: 'separator' },
           ...tabs
         ]
@@ -5579,10 +5648,10 @@ function buildMenu(): void {
       {
         label: 'File',
         submenu: [
-          { label: 'New Trail', accelerator: acc('newTrail'), click: () => newTrail() },
+          { label: 'New Path', accelerator: acc('newPath'), click: () => newPath() },
           { label: 'New Folder', accelerator: acc('newFolder'), click: () => actions.createFolder() },
           { label: 'New Space', accelerator: acc('newSpace'), click: () => actions.createSection() },
-          ...(!IS_MAC ? [searchTrails] : []),
+          ...(!IS_MAC ? [searchPaths] : []),
           {
             label: 'Open Location…',
             accelerator: acc('openLocation'),
@@ -5593,7 +5662,7 @@ function buildMenu(): void {
               }
               const n = engine.currentNode
               if (n) command({ type: 'edit-node', nodeId: n.id })
-              else newTrail()
+              else newPath()
             }
           },
           { type: 'separator' },
@@ -5609,7 +5678,7 @@ function buildMenu(): void {
               }
               const n = engine.currentNode
               if (n) actions.closeNode(n.id, settings.defaultCloseMode)
-              else if (engine.currentTrail) actions.closeTrail(engine.currentTrail.id)
+              else if (engine.currentPath) actions.closePath(engine.currentPath.id)
             }
           },
           {
@@ -5704,7 +5773,7 @@ if (!gotSingleInstanceLock) {
 
 const pendingUrls: string[] = extractExternalUrls(process.argv)
 app.on('open-url', (e, url) => {
-  // Links from outside (Slack, Mail…) always start a new trail.
+  // Links from outside (Slack, Mail…) always start a new path.
   e.preventDefault()
   if (app.isReady() && win) openExternal(url)
   else pendingUrls.push(url)
@@ -5742,11 +5811,11 @@ function sameUrl(a: string, b: string): boolean {
 /** Links from other apps open in the space chosen in Settings, else the active one. */
 function openExternal(url: string): void {
   const target = settings.externalLinksSpaceId
-  if (settings.reuseExistingTrail) {
+  if (settings.reuseExistingPath) {
     const preferredSpace = target && engine.spaces.has(target) ? target : engine.activeSpaceId
     const matches = [...engine.nodes.values()].filter((n) => sameUrl(n.url, url))
     const hit =
-      matches.find((n) => engine.trails.get(n.trailId)?.spaceId === preferredSpace) ??
+      matches.find((n) => engine.paths.get(n.pathId)?.spaceId === preferredSpace) ??
       matches.sort((a, b) => (b.lastVisitedAt || b.createdAt) - (a.lastVisitedAt || a.createdAt))[0]
     if (hit) {
       actions.openResult(hit.id, false)
@@ -5757,7 +5826,7 @@ function openExternal(url: string): void {
     detach()
     engine.switchSpace(target)
   }
-  openInNewTrail(url)
+  openInNewPath(url)
 }
 
 app.whenReady().then(() => {
@@ -5768,7 +5837,7 @@ app.whenReady().then(() => {
   loadImportBatches()
   settings = store.loadSettings()
   nativeTheme.themeSource = settings.theme
-  engine = new TrailEngine(store.load())
+  engine = new PathEngine(store.load())
   engine.ensureSpace()
   recentTabs = new RecentTabs(engine)
   // Spaces are called profiles now: carry over the old default names.
@@ -5870,7 +5939,7 @@ app.whenReady().then(() => {
   // A ⌘/⇧ let go of elsewhere never comes back up here.
   win.on('blur', () => {
     finishCycle(false)
-    dismissTrailMenu()
+    dismissPathMenu()
     setCmdHeld(false)
     setShiftHeld(false)
     setRecordingShortcut(false)
@@ -5939,16 +6008,16 @@ app.whenReady().then(() => {
   sidebar.webContents.once('did-finish-load', async () => {
     await extensionsReady
     setInterval(manageMemory, 15_000).unref()
-    if (settings.startupMode === 'new-trail') newTrail()
+    if (settings.startupMode === 'new-path') newPath()
     else showCurrent()
     // Rows opened in the background before titles were peeked: name them now (active space first).
     const activeSid = engine.activeSpaceId
-    for (const t of engine.trailsInSpace(activeSid ?? '')) {
-      for (const n of engine.trailNodes(t.id)) if (!n.title) peekTitle(n.id)
+    for (const t of engine.pathsInSpace(activeSid ?? '')) {
+      for (const n of engine.pathNodes(t.id)) if (!n.title) peekTitle(n.id)
     }
     for (const n of engine.nodes.values()) if (!n.title) peekTitle(n.id)
     for (const url of pendingUrls.splice(0)) openExternal(url)
-    if (!engine.currentTrail) newTrail()
+    if (!engine.currentPath) newPath()
     // Show the calm 3-step Welcome flow once on a brand-new install (never interrupts existing users or E2E).
     if (store.getMeta('onboardingDone') !== '1') {
       if (engine.nodes.size > 0 || engine.pins.size > 0) {
@@ -5988,7 +6057,7 @@ app.on('before-quit', (e) => {
       .showMessageBox(win, {
         type: 'question',
         message: 'Quit Cooper?',
-        detail: 'Your trails and folders are saved and will be restored next time.',
+        detail: 'Your paths and folders are saved and will be restored next time.',
         buttons: ['Quit', 'Cancel'],
         defaultId: 0,
         cancelId: 1

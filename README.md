@@ -1,6 +1,6 @@
 # Cooper
 
-A browser where every click continues a trail.
+A browser where every click shapes your path.
 
 [**Download Cooper for macOS or Windows**](https://github.com/Claustrophobiac/cooper/releases/latest)
 
@@ -23,7 +23,7 @@ On a Mac, check **Apple menu → About This Mac** for the chip or processor. You
 Each page has its own history. The sidebar shows how you reached it, so you can return to a parent and explore another branch.
 
 ```
-Japanese Green Teas        ← trail (type here to start one)
+Japanese Green Teas        ← path (type here to start one)
 └ Japanese Green Tea   Wikipedia
    ├ Matcha            Wikipedia
    │  └ Sencha         Wikipedia
@@ -35,7 +35,7 @@ Japanese Green Teas        ← trail (type here to start one)
 ```sh
 npm install
 npm run dev        # hot-reloading dev build
-npm test           # trail engine unit tests
+npm test           # path engine unit tests
 npm run typecheck
 npm run build && node scripts/navigation-smoke.cjs  # isolated Electron navigation checks
 ```
@@ -76,39 +76,39 @@ both platforms automatically (`v0.2.0` → **Cooper** stable release; `v0.2.0-be
 **Cooper Beta** pre-release). Local stable builds land in `release/` and beta builds
 land in `release-beta/`.
 
-## How trails behave
+## How paths behave
 
 | Action | Result |
 |---|---|
-| `+` / ⌘T | New trail. The empty row is the address bar |
+| `+` / ⌘T | New Path. The empty row is the address bar |
 | Click a link | Opens a child for a new destination by default |
 | ⌘-click / middle-click | Adds a child node in the background. It stays unloaded, but its title and icon are fetched right away |
 | Ctrl+Tab / Ctrl+Shift+Tab | Tap to return to the previous page or pin in this profile. Hold Ctrl and press Tab to browse recent pages, add Shift to reverse, release Ctrl to switch, or press Esc to cancel |
 | ⌘[ / ⌘] | Back / Forward within the active page only |
 | Select the parent, then follow another link | Creates a sibling branch |
 | ⌘L | Changes the current node's page in place |
-| ⌘W / × | Closes the page; its oldest child takes its place, so closing a trail's top page keeps the trail |
+| ⌘W / × | Closes the page; its oldest child takes its place, so closing a path's top page keeps the path |
 | ⌥⌘W / ⌥-click × | Closes the page and its whole branch |
-| Drag a page onto another page | Moves it, with its branch, under that page, in any trail |
-| Drag a trail's top page onto another trail's top edge | Reorders trails. A lower page dropped there becomes a new trail at that spot; the open space below the trails means "last" |
+| Drag a page onto another page | Moves it, with its branch, under that page, in any path |
+| Drag a path's top page onto another path's top edge | Reorders paths. A lower page dropped there becomes a new path at that spot; the open space below the paths means "last" |
 | Middle-click a page in the sidebar | Unloads it to free memory, even the page on screen (click it or ⌘R to reload) |
-| ⇧⌘T / toast "Undo" | Reopens the last closed page or trail |
-| Double-click a trail title | Renames it. Clear the name to go back to auto-naming |
+| ⇧⌘T / toast "Undo" | Reopens the last closed page or path |
+| Double-click a path title | Renames it. Clear the name to go back to auto-naming |
 | ⌘S | Toggles the sidebar. When hidden, hover the left edge to peek |
-| ⌘K | Searches every page in every trail and space |
+| ⌘K | Searches every page in every path and space |
 | ⌘F / ⌘G | Find in page / next match |
 | ⌘+ / ⌘- / ⌘0 | Zoom, remembered per site |
 | Download button (bottom-right) | Lists downloads: click to open, ⌥-click to show in Finder. Opens by itself when a download starts |
 | ⌘, | Settings: search engine, where outside links open, sign-in sites, downloads |
 | ⌃1–9 / ⌃⌘N | Switch space / new space. Right-click a space for more |
 
-In Settings → Trails → Links within a website, choose **Add to trail** or **Stay on same page**. Set an exception from the page’s right-click menu and review or remove it in **Website exceptions**. Settings affect future links. Pins keep their own navigation and offer **Open in New Trail**.
+In Settings → Paths → Links within a website, choose **Add to path** or **Stay on same page**. Set an exception from the page’s right-click menu and review or remove it in **Website exceptions**. Settings affect future links. Pins keep their own navigation and offer **Open in New Path**.
 
 Cooper opens ordinary destination links and recognizable GET searches independently, including links on sites that update without a full reload. Following an ancestor or direct child returns to that page. Filters, timestamps, search refinements, redirects and ambiguous script changes stay in place. Recognized sign-in and checkout steps remain together while you switch pages. Use **Cancel and Return** from the sidebar page menu to abandon a flow.
 
 Back, Forward and swipe gestures stay within the current page. When Cooper automatically unloads a page, it keeps eligible history URLs and titles in memory for that session. It excludes recognized authentication and payment steps and omits serialized form state.
 
-In Settings → Trails → Memory, choose Memory Saver, Balanced (default), or Performance. Cooper uses system memory, recent visits and trail activity to decide which inactive pages to unload. Unloaded pages keep their URL, title and favicon and reload when opened. Right-click a page and choose **Keep Loaded** to exempt it from automatic unloading.
+In Settings → Paths → Memory, choose Memory Saver, Balanced (default), or Performance. Cooper uses system memory, recent visits and path activity to decide which inactive pages to unload. Unloaded pages keep their URL, title and favicon and reload when opened. Right-click a page and choose **Keep Loaded** to exempt it from automatic unloading.
 
 Balanced and Performance can prefetch public HTML after a brief hover over an automatically unloaded page. Manually unloaded pages wait for you to open them.
 
@@ -118,7 +118,7 @@ Balanced and Performance can prefetch public HTML after a brief hover over an au
 src/
   shared/   types + URL helpers used by every process
   main/     Electron main process
-    trails.ts   the trail model (pure, unit-tested)
+    paths.ts   the path model (pure, unit-tested)
     store.ts    SQLite persistence (node:sqlite, no native modules)
     index.ts    window, page views, navigation → node rules, menu
   preload/  window.cooper bridge for the sidebar
@@ -129,9 +129,9 @@ The window is an Electron `BaseWindow`. The sidebar is one `WebContentsView`, an
 
 ## Roadmap
 
-- [x] Trail tree, branching, close/undo, unloading, persistence
+- [x] Path tree, branching, close/undo, unloading, persistence
 - [x] Spaces (switcher at the bottom left, slide switching, opt-in isolated sessions)
-- [x] ⌘K search across every trail, auto-collapse inactive trails
+- [x] ⌘K search across every path, auto-collapse inactive paths
 - [x] Find in page, downloads, zoom, settings, sidebar resize + peek, scroll restore
 - [x] Ad and tracker blocking (Ghostery), Chrome Web Store extensions in every space (Bitwarden works; 1Password needs native messaging, not supported)
 - Later: split view, auto-update, Linux builds, sync

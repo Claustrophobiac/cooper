@@ -24,8 +24,8 @@ import type {
   Section,
   Snapshot,
   Suggestions,
-  TrailNode,
-  TrailWithNodes,
+  PathNode,
+  PathWithNodes,
   UpdateState
 } from '../../shared/types'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
@@ -38,7 +38,7 @@ import { ExtensionsButton } from './ExtensionsButton'
 import { FolderIconButton } from './IconPicker'
 import { MediaPlayer } from './MediaPlayer'
 import { SpacebarToast, type ToastMessage } from './SpacebarToast'
-import { FOLDER_DRAG_TYPE, PIN_DRAG_TYPE, SECTION_DRAG_TYPE, SpaceSlide, SpaceSwitcher, TRAIL_DRAG_TYPE, useSpaceSwipe } from './Spaces'
+import { FOLDER_DRAG_TYPE, PIN_DRAG_TYPE, SECTION_DRAG_TYPE, SpaceSlide, SpaceSwitcher, PATH_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 /** Must match main's PEEK_W / PEEK_MARGIN. */
 const PEEK_W = 260
@@ -54,7 +54,7 @@ const rowMotion = {
 }
 
 type Editing =
-  | { kind: 'rename'; trailId: string }
+  | { kind: 'rename'; pathId: string }
   | { kind: 'rename-folder'; folderId: string }
   | { kind: 'rename-section'; sectionId: string }
   | { kind: 'rename-pin'; pinId: string }
@@ -181,9 +181,9 @@ export function App() {
             wasOpen = prev.get(id)!
           } else {
             const snap = snapRef.current
-            const trail = snap?.trails.find((t) => t.nodes.some((n) => n.id === id))
-            const node = trail?.nodes.find((n) => n.id === id)
-            const autoFold = !!(snap && trail && node && node.parentId === null && shouldAutoFold(trail, snap, startOfTodayMs()))
+            const path = snap?.paths.find((t) => t.nodes.some((n) => n.id === id))
+            const node = path?.nodes.find((n) => n.id === id)
+            const autoFold = !!(snap && path && node && node.parentId === null && shouldAutoFold(path, snap, startOfTodayMs()))
             wasOpen = !autoFold
           }
         }
@@ -194,12 +194,12 @@ export function App() {
   )
 
   // Whenever the active page changes, ensure every ancestor above it (and the active
-  // page's own trail) is expanded so you're never on a tab under a collapsed parent.
+  // page's own path) is expanded so you're never on a tab under a collapsed parent.
   useLayoutEffect(() => {
-    if (!s?.currentNodeId || !s.currentTrailId) return
-    const trail = s.trails.find((t) => t.id === s.currentTrailId)
-    if (!trail) return
-    const byId = new Map(trail.nodes.map((n) => [n.id, n]))
+    if (!s?.currentNodeId || !s.currentPathId) return
+    const path = s.paths.find((t) => t.id === s.currentPathId)
+    if (!path) return
+    const byId = new Map(path.nodes.map((n) => [n.id, n]))
     const toExpand: string[] = [s.currentNodeId]
     let cur = byId.get(s.currentNodeId)
     while (cur?.parentId) {
@@ -219,14 +219,14 @@ export function App() {
       for (const id of toExpand) next.delete(id)
       return next
     })
-  }, [s?.currentNodeId, s?.currentTrailId])
+  }, [s?.currentNodeId, s?.currentPathId])
 
   useEffect(() => {
     void api.ready().then(setS)
     const offState = api.onState(setS)
     const offCmd = api.onCommand((c) => {
       if (c.type === 'edit-node') setEditing({ kind: 'node', nodeId: c.nodeId })
-      if (c.type === 'rename-trail') setEditing({ kind: 'rename', trailId: c.trailId })
+      if (c.type === 'rename-path') setEditing({ kind: 'rename', pathId: c.pathId })
       if (c.type === 'rename-folder') setEditing({ kind: 'rename-folder', folderId: c.folderId })
       if (c.type === 'rename-section') setEditing({ kind: 'rename-section', sectionId: c.sectionId })
       if (c.type === 'rename-pin') setEditing({ kind: 'rename-pin', pinId: c.pinId })
@@ -285,7 +285,7 @@ export function App() {
   useLayoutEffect(() => {
     const root = document.documentElement
     const p = s?.prefs
-    if (p?.roomierTrails) root.setAttribute('data-roomy', '')
+    if (p?.roomierPaths) root.setAttribute('data-roomy', '')
     else root.removeAttribute('data-roomy')
     if (p?.highContrastText) root.setAttribute('data-high-contrast', '')
     else root.removeAttribute('data-high-contrast')
@@ -293,7 +293,7 @@ export function App() {
     else root.removeAttribute('data-reduce-motion')
     if (p?.spaceSpacing) root.setAttribute('data-space-spacing', p.spaceSpacing)
     else root.removeAttribute('data-space-spacing')
-  }, [s?.prefs.roomierTrails, s?.prefs.highContrastText, s?.prefs.reduceMotion, s?.prefs.spaceSpacing])
+  }, [s?.prefs.roomierPaths, s?.prefs.highContrastText, s?.prefs.reduceMotion, s?.prefs.spaceSpacing])
 
   const onWheel = useSpaceSwipe((d) => {
     if (!s || !s.prefs.swipeSpaces) return
@@ -378,14 +378,14 @@ export function App() {
 
   const derived = useMemo(() => {
     if (!s) return null
-    const trailsByFolder = new Map<string, TrailWithNodes[]>()
-    for (const t of s.trails) {
+    const pathsByFolder = new Map<string, PathWithNodes[]>()
+    for (const t of s.paths) {
       if (!t.folderId) continue
-      const arr = trailsByFolder.get(t.folderId)
+      const arr = pathsByFolder.get(t.folderId)
       if (arr) arr.push(t)
-      else trailsByFolder.set(t.folderId, [t])
+      else pathsByFolder.set(t.folderId, [t])
     }
-    type SectionChild = { kind: 'folder'; item: Folder } | { kind: 'trail'; item: TrailWithNodes }
+    type SectionChild = { kind: 'folder'; item: Folder } | { kind: 'path'; item: PathWithNodes }
     const itemsBySection = new Map<string, SectionChild[]>()
     for (const f of s.folders) {
       if (!f.sectionId) continue
@@ -393,11 +393,11 @@ export function App() {
       if (arr) arr.push({ kind: 'folder', item: f })
       else itemsBySection.set(f.sectionId, [{ kind: 'folder', item: f }])
     }
-    for (const t of s.trails) {
+    for (const t of s.paths) {
       if (t.folderId || !t.sectionId) continue
       const arr = itemsBySection.get(t.sectionId)
-      if (arr) arr.push({ kind: 'trail', item: t })
-      else itemsBySection.set(t.sectionId, [{ kind: 'trail', item: t }])
+      if (arr) arr.push({ kind: 'path', item: t })
+      else itemsBySection.set(t.sectionId, [{ kind: 'path', item: t }])
     }
     for (const arr of itemsBySection.values()) {
       arr.sort((a, b) => a.item.order - b.item.order || b.item.createdAt - a.item.createdAt)
@@ -405,11 +405,11 @@ export function App() {
     const topItems: (
       | { kind: 'section'; item: Section }
       | { kind: 'folder'; item: Folder }
-      | { kind: 'trail'; item: TrailWithNodes }
+      | { kind: 'path'; item: PathWithNodes }
     )[] = [
       ...s.sections.map((item) => ({ kind: 'section' as const, item })),
       ...s.folders.filter((f) => !f.sectionId).map((item) => ({ kind: 'folder' as const, item })),
-      ...s.trails.filter((t) => !t.folderId && !t.sectionId).map((item) => ({ kind: 'trail' as const, item }))
+      ...s.paths.filter((t) => !t.folderId && !t.sectionId).map((item) => ({ kind: 'path' as const, item }))
     ].sort((a, b) => a.item.order - b.item.order || b.item.createdAt - a.item.createdAt)
 
     const liveNodes = new Set(s.liveNodeIds)
@@ -421,9 +421,9 @@ export function App() {
     const loadingPins = new Set(s.loadingPinIds)
     const todayMs = startOfTodayMs()
 
-    let parkedNode: TrailNode | undefined
+    let parkedNode: PathNode | undefined
     if (s.currentNodeId && !liveNodes.has(s.currentNodeId)) {
-      outer: for (const t of s.trails) {
+      outer: for (const t of s.paths) {
         for (const n of t.nodes) {
           if (n.id === s.currentNodeId) {
             parkedNode = n
@@ -434,7 +434,7 @@ export function App() {
     }
 
     return {
-      trailsByFolder,
+      pathsByFolder,
       itemsBySection,
       topItems,
       liveNodes,
@@ -513,9 +513,9 @@ export function App() {
       contextMenuOpen.current = false
     })
   }
-  const openTrailMenu = (target: Parameters<typeof api.trailMenu>[0]) => {
+  const openPathMenu = (target: Parameters<typeof api.pathMenu>[0]) => {
     contextMenuOpen.current = true
-    void api.trailMenu(target).finally(() => {
+    void api.pathMenu(target).finally(() => {
       contextMenuOpen.current = false
     })
   }
@@ -530,7 +530,7 @@ export function App() {
   }
 
   const {
-    trailsByFolder,
+    pathsByFolder,
     itemsBySection,
     topItems,
     liveNodes,
@@ -566,7 +566,7 @@ export function App() {
     openNodeMenu,
     openFolderMenu,
     openSectionMenu,
-    openTrailMenu
+    openPathMenu
   }
 
   return (
@@ -583,7 +583,7 @@ export function App() {
         />
         {parkedNode && (
           <div className="parked-page" style={{ left: s.sidebarVisible ? s.sidebarWidth : 0 }}>
-            <Favicon src={parkedNode.favicon} url={parkedNode.url} loading={false} lettersOnly={s.prefs.trailIcons === 'letters'} />
+            <Favicon src={parkedNode.favicon} url={parkedNode.url} loading={false} lettersOnly={s.prefs.pathIcons === 'letters'} />
             <p className="parked-title">{pageLabel(parkedNode.title, parkedNode.url)}</p>
             <p className="parked-note">Unloaded to save memory</p>
             <button className="parked-reload" onClick={() => api.selectNode(parkedNode.id)}>
@@ -664,18 +664,18 @@ export function App() {
                 showDropZone={draggingNodeActive}
               />
               <nav
-                className="trails"
-                aria-label={`Trails in ${activeSpace.name}`}
+                className="paths"
+                aria-label={`Paths in ${activeSpace.name}`}
                 data-drop={
                   dropOnList
                     ? draggingPin
                       ? 'unpin'
-                      : draggingSection || draggingFolder || draggingNode?.wholeTrail
+                      : draggingSection || draggingFolder || draggingNode?.wholePath
                         ? 'end'
                         : 'new'
                     : undefined
                 }
-                // Dropped below the trails: a pin unpins into a trail, a space/folder/trail moves to the end, a page becomes the last trail.
+                // Dropped below the paths: a pin unpins into a path, a space/folder/path moves to the end, a page becomes the last path.
                 onDragOver={(e) => {
                   if (!draggingNode && !draggingFolder && !draggingSection && !draggingPin) return
                   e.preventDefault()
@@ -699,8 +699,8 @@ export function App() {
                     void api.placeFolder(draggingFolder, { sectionId: null, ref: null })
                     draggingFolder = null
                   } else if (draggingNode) {
-                    if (draggingNode.wholeTrail) {
-                      void api.placeTrail(draggingNode.trailId, { folderId: null, sectionId: null, ref: null })
+                    if (draggingNode.wholePath) {
+                      void api.placePath(draggingNode.pathId, { folderId: null, sectionId: null, ref: null })
                     } else {
                       void api.moveNode(draggingNode.id, null, null, { folderId: null, sectionId: null, ref: null })
                     }
@@ -710,14 +710,14 @@ export function App() {
                 onContextMenu={(e) => {
                   if ((e.target as HTMLElement).closest('input')) return
                   e.preventDefault()
-                  openTrailMenu({ kind: 'list' })
+                  openPathMenu({ kind: 'list' })
                 }}
               >
                 <AnimatePresence initial={false}>
                   {s.downloadsOpen && (
-                    // The downloads page, while it's up: a trail of its own, on top.
-                    <m.div key="downloads" {...rowMotion} className="trail-wrap">
-                      <div className="trail">
+                    // The downloads page, while it's up: a path of its own, on top.
+                    <m.div key="downloads" {...rowMotion} className="path-wrap">
+                      <div className="path">
                         <div
                           className="row node-row"
                           data-active
@@ -726,13 +726,13 @@ export function App() {
                           onContextMenu={(e) => {
                             e.preventDefault()
                             e.stopPropagation()
-                            openTrailMenu({ kind: 'downloads' })
+                            openPathMenu({ kind: 'downloads' })
                           }}
                         >
                           <span className="chevron" aria-hidden>
                             <span className="dot" />
                           </span>
-                          <span className="favicon-btn downloads-trail-icon" aria-hidden>
+                          <span className="favicon-btn downloads-path-icon" aria-hidden>
                             <IconArrowBigDownFilled size={15} />
                           </span>
                           <span className="node-text">
@@ -745,47 +745,47 @@ export function App() {
                   )}
                   {topItems.map((entry) =>
                     entry.kind === 'section' ? (
-                      <m.div key={`section:${entry.item.id}`} {...rowMotion} className="trail-wrap section-wrap">
+                      <m.div key={`section:${entry.item.id}`} {...rowMotion} className="path-wrap section-wrap">
                         <SectionRow
                           section={entry.item}
                           childrenItems={itemsBySection.get(entry.item.id) ?? []}
-                          trailsByFolder={trailsByFolder}
+                          pathsByFolder={pathsByFolder}
                           ctx={ctx}
                         />
                       </m.div>
                     ) : entry.kind === 'folder' ? (
-                      <m.div key={`folder:${entry.item.id}`} {...rowMotion} className="trail-wrap">
+                      <m.div key={`folder:${entry.item.id}`} {...rowMotion} className="path-wrap">
                         <FolderRow
                           folder={entry.item}
-                          trails={trailsByFolder.get(entry.item.id) ?? []}
+                          paths={pathsByFolder.get(entry.item.id) ?? []}
                           depth={0}
                           ctx={ctx}
                         />
                       </m.div>
                     ) : (
-                      <m.div key={entry.item.id} {...rowMotion} className="trail-wrap">
-                        <TrailRow
-                          trail={entry.item}
+                      <m.div key={entry.item.id} {...rowMotion} className="path-wrap">
+                        <PathRow
+                          path={entry.item}
                           depth={0}
                           ctx={ctx}
-                          // Trails not used today fold down to their top page.
+                          // Paths not used today fold down to their top page.
                           autoFold={shouldAutoFold(entry.item, s, ctx.todayMs)}
                         />
                       </m.div>
                     )
                   )}
                 </AnimatePresence>
-                {/* Last in the list, like a trail; pinned above the footer once the list runs past it. */}
-                {!s.trails.some((t) => t.nodes.length === 0) && (
-                  <div className="new-trail-dock">
-                    <div className="new-trail-band">
+                {/* Last in the list, like a path; pinned above the footer once the list runs past it. */}
+                {!s.paths.some((t) => t.nodes.length === 0) && (
+                  <div className="new-path-dock">
+                    <div className="new-path-band">
                       <button
-                        className="row new-trail-btn"
+                        className="row new-path-btn"
                         title={(() => {
-                          const k = shortcutHint('newTrail', s.prefs.shortcuts)
-                          return k ? `New trail (${k})` : 'New trail'
+                          const k = shortcutHint('newPath', s.prefs.shortcuts)
+                          return k ? `New Path (${k})` : 'New Path'
                         })()}
-                        onClick={() => api.newTrail()}
+                        onClick={() => api.newPath()}
                       >
                         <span className="chevron" aria-hidden>
                           <span className="dot" />
@@ -794,7 +794,7 @@ export function App() {
                           <IconPlus size={14} stroke={1.75} />
                         </span>
                         <span className="node-text">
-                          <span className="node-title">New trail</span>
+                          <span className="node-title">New Path</span>
                         </span>
                       </button>
                     </div>
@@ -977,13 +977,13 @@ function startOfTodayMs(): number {
   return d.getTime()
 }
 
-function shouldAutoFold(trail: TrailWithNodes, s: Snapshot, todayMs: number): boolean {
-  if (s.prefs.autoFoldMode === 'never' || trail.id === s.currentTrailId) return false
+function shouldAutoFold(path: PathWithNodes, s: Snapshot, todayMs: number): boolean {
+  if (s.prefs.autoFoldMode === 'never' || path.id === s.currentPathId) return false
   if (s.prefs.autoFoldMode === 'inactive') return true
-  return trail.lastUsedAt < todayMs
+  return path.lastUsedAt < todayMs
 }
 
-// ── trail & node rows ─────────────────────────────────────────
+// ── path & node rows ─────────────────────────────────────────
 
 interface TreeCtx {
   s: Snapshot
@@ -1009,18 +1009,18 @@ interface TreeCtx {
   openNodeMenu: (nodeId: string, open: boolean) => void
   openFolderMenu: (folderId: string) => void
   openSectionMenu: (sectionId: string) => void
-  openTrailMenu: (target: Parameters<typeof api.trailMenu>[0]) => void
+  openPathMenu: (target: Parameters<typeof api.pathMenu>[0]) => void
 }
 
 function SectionRow({
   section,
   childrenItems,
-  trailsByFolder,
+  pathsByFolder,
   ctx
 }: {
   section: Section
-  childrenItems: ({ kind: 'folder'; item: Folder } | { kind: 'trail'; item: TrailWithNodes })[]
-  trailsByFolder: Map<string, TrailWithNodes[]>
+  childrenItems: ({ kind: 'folder'; item: Folder } | { kind: 'path'; item: PathWithNodes })[]
+  pathsByFolder: Map<string, PathWithNodes[]>
   ctx: TreeCtx
 }) {
   const { s, editing, setEditing } = ctx
@@ -1029,8 +1029,8 @@ function SectionRow({
   const [dropHere, setDropHere] = useState<'before' | 'into' | 'after' | null>(null)
   const [dropEmpty, setDropEmpty] = useState(false)
 
-  const totalTrails = childrenItems.reduce(
-    (n, c) => n + (c.kind === 'trail' ? 1 : (trailsByFolder.get(c.item.id)?.length ?? 0)),
+  const totalPaths = childrenItems.reduce(
+    (n, c) => n + (c.kind === 'path' ? 1 : (pathsByFolder.get(c.item.id)?.length ?? 0)),
     0
   )
 
@@ -1101,14 +1101,14 @@ function SectionRow({
           }
           if (!draggingNode) return
           if (zone === 'into') {
-            if (draggingNode.wholeTrail) {
-              void api.placeTrail(draggingNode.trailId, { folderId: null, sectionId: section.id, ref: null })
+            if (draggingNode.wholePath) {
+              void api.placePath(draggingNode.pathId, { folderId: null, sectionId: section.id, ref: null })
             } else {
               void api.moveNode(draggingNode.id, null, null, { folderId: null, sectionId: section.id, ref: null })
             }
           } else {
-            if (draggingNode.wholeTrail) {
-              void api.placeTrail(draggingNode.trailId, {
+            if (draggingNode.wholePath) {
+              void api.placePath(draggingNode.pathId, {
                 folderId: null,
                 sectionId: null,
                 ref: { kind: 'section', id: section.id },
@@ -1159,17 +1159,17 @@ function SectionRow({
             <span className="node-title section-title">{section.name}</span>
           </span>
         )}
-        {s.prefs.showSpaceCounts && !open && totalTrails > 0 && !renaming && (
-          <span className="folder-count">{totalTrails}</span>
+        {s.prefs.showSpaceCounts && !open && totalPaths > 0 && !renaming && (
+          <span className="folder-count">{totalPaths}</span>
         )}
         {!renaming && (
           <button
             className="close-btn folder-add-btn"
-            aria-label="New trail in space"
-            title="New trail in space"
+            aria-label="New Path in space"
+            title="New Path in space"
             onClick={(e) => {
               e.stopPropagation()
-              void api.newTrailInSection(section.id)
+              void api.newPathInSection(section.id)
             }}
           >
             <IconPlus size={12} stroke={2} aria-hidden />
@@ -1183,18 +1183,18 @@ function SectionRow({
               {childrenItems.length ? (
                 childrenItems.map((entry) =>
                   entry.kind === 'folder' ? (
-                    <m.div key={`folder:${entry.item.id}`} {...rowMotion} className="folder-trail-wrap">
+                    <m.div key={`folder:${entry.item.id}`} {...rowMotion} className="folder-path-wrap">
                       <FolderRow
                         folder={entry.item}
-                        trails={trailsByFolder.get(entry.item.id) ?? []}
+                        paths={pathsByFolder.get(entry.item.id) ?? []}
                         depth={1}
                         ctx={ctx}
                       />
                     </m.div>
                   ) : (
-                    <m.div key={entry.item.id} {...rowMotion} className="folder-trail-wrap">
-                      <TrailRow
-                        trail={entry.item}
+                    <m.div key={entry.item.id} {...rowMotion} className="folder-path-wrap">
+                      <PathRow
+                        path={entry.item}
                         depth={1}
                         ctx={ctx}
                         autoFold={shouldAutoFold(entry.item, s, ctx.todayMs)}
@@ -1225,8 +1225,8 @@ function SectionRow({
                       void api.placeFolder(draggingFolder, { sectionId: section.id, ref: null })
                       draggingFolder = null
                     } else if (draggingNode) {
-                      if (draggingNode.wholeTrail) {
-                        void api.placeTrail(draggingNode.trailId, { folderId: null, sectionId: section.id, ref: null })
+                      if (draggingNode.wholePath) {
+                        void api.placePath(draggingNode.pathId, { folderId: null, sectionId: section.id, ref: null })
                       } else {
                         void api.moveNode(draggingNode.id, null, null, {
                           folderId: null,
@@ -1256,12 +1256,12 @@ function SectionRow({
 
 function FolderRow({
   folder,
-  trails,
+  paths,
   depth = 0,
   ctx
 }: {
   folder: Folder
-  trails: TrailWithNodes[]
+  paths: PathWithNodes[]
   depth?: number
   ctx: TreeCtx
 }) {
@@ -1344,14 +1344,14 @@ function FolderRow({
           }
           if (!draggingNode) return
           if (zone === 'into') {
-            if (draggingNode.wholeTrail) {
-              void api.placeTrail(draggingNode.trailId, { folderId: folder.id, sectionId: null, ref: null })
+            if (draggingNode.wholePath) {
+              void api.placePath(draggingNode.pathId, { folderId: folder.id, sectionId: null, ref: null })
             } else {
               void api.moveNode(draggingNode.id, null, null, { folderId: folder.id, sectionId: null, ref: null })
             }
           } else {
-            if (draggingNode.wholeTrail) {
-              void api.placeTrail(draggingNode.trailId, {
+            if (draggingNode.wholePath) {
+              void api.placePath(draggingNode.pathId, {
                 folderId: null,
                 sectionId: folder.sectionId,
                 ref: { kind: 'folder', id: folder.id },
@@ -1409,15 +1409,15 @@ function FolderRow({
             <span className="node-title folder-title">{folder.name}</span>
           </span>
         )}
-        {!open && trails.length > 0 && !renaming && <span className="folder-count">{trails.length}</span>}
+        {!open && paths.length > 0 && !renaming && <span className="folder-count">{paths.length}</span>}
         {!renaming && (
           <button
             className="close-btn folder-add-btn"
-            aria-label="New trail in folder"
-            title="New trail in folder"
+            aria-label="New Path in folder"
+            title="New Path in folder"
             onClick={(e) => {
               e.stopPropagation()
-              void api.newTrailInFolder(folder.id)
+              void api.newPathInFolder(folder.id)
             }}
           >
             <IconPlus size={12} stroke={2} aria-hidden />
@@ -1428,14 +1428,14 @@ function FolderRow({
         {open && (
           <m.div key="body" {...rowMotion} className="folder-body">
             <AnimatePresence initial={false}>
-              {trails.length ? (
-                trails.map((trail) => (
-                  <m.div key={trail.id} {...rowMotion} className="folder-trail-wrap">
-                    <TrailRow
-                      trail={trail}
+              {paths.length ? (
+                paths.map((path) => (
+                  <m.div key={path.id} {...rowMotion} className="folder-path-wrap">
+                    <PathRow
+                      path={path}
                       depth={depth + 1}
                       ctx={ctx}
-                      autoFold={shouldAutoFold(trail, s, ctx.todayMs)}
+                      autoFold={shouldAutoFold(path, s, ctx.todayMs)}
                     />
                   </m.div>
                 ))
@@ -1459,8 +1459,8 @@ function FolderRow({
                     e.stopPropagation()
                     if (!draggingNode) return
                     e.preventDefault()
-                    if (draggingNode.wholeTrail) {
-                      void api.placeTrail(draggingNode.trailId, { folderId: folder.id, sectionId: null, ref: null })
+                    if (draggingNode.wholePath) {
+                      void api.placePath(draggingNode.pathId, { folderId: folder.id, sectionId: null, ref: null })
                     } else {
                       void api.moveNode(draggingNode.id, null, null, { folderId: folder.id, sectionId: null, ref: null })
                     }
@@ -1483,51 +1483,51 @@ function FolderRow({
   )
 }
 
-function TrailRow({
-  trail,
+function PathRow({
+  path,
   depth = 0,
   ctx,
   autoFold
 }: {
-  trail: TrailWithNodes
+  path: PathWithNodes
   depth?: number
   ctx: TreeCtx
   autoFold: boolean
 }) {
-  const { s, setEditing, openTrailMenu } = ctx
+  const { s, setEditing, openPathMenu } = ctx
   const byParent = useMemo(() => {
-    const m = new Map<string | null, TrailNode[]>()
-    for (const n of trail.nodes) {
+    const m = new Map<string | null, PathNode[]>()
+    for (const n of path.nodes) {
       const arr = m.get(n.parentId)
       if (arr) arr.push(n)
       else m.set(n.parentId, [n])
     }
     return m
-  }, [trail.nodes])
+  }, [path.nodes])
   const roots = byParent.get(null) ?? []
-  const isCurrent = s.currentTrailId === trail.id
+  const isCurrent = s.currentPathId === path.id
 
-  // An empty trail is just an address row; once a page loads, that
-  // page *is* the top of the trail.
+  // An empty path is just an address row; once a page loads, that
+  // page *is* the top of the path.
   if (roots.length === 0) {
     return (
-      <NewTrailRow
-        trail={trail}
+      <NewPathRow
+        path={path}
         depth={depth}
         isCurrent={isCurrent}
         prefs={s.prefs}
         onDone={() => setEditing(null)}
-        onContextMenu={() => openTrailMenu({ kind: 'empty', trailId: trail.id })}
+        onContextMenu={() => openPathMenu({ kind: 'empty', pathId: path.id })}
       />
     )
   }
 
   return (
-    <div className="trail">
+    <div className="path">
       <AnimatePresence initial={false}>
         {roots.map((n) => (
           <m.div key={n.id} {...rowMotion}>
-            <NodeRow node={n} depth={depth} byParent={byParent} ctx={ctx} trail={trail} autoFold={autoFold} />
+            <NodeRow node={n} depth={depth} byParent={byParent} ctx={ctx} path={path} autoFold={autoFold} />
           </m.div>
         ))}
       </AnimatePresence>
@@ -1541,19 +1541,19 @@ type Suggestion =
   | { kind: 'page'; input: string; hit: SearchHit }
 
 /**
- * A new trail's address row. While it has focus, the trails below fade away
+ * A new path's address row. While it has focus, the paths below fade away
  * and their space shows what browsers show under the address bar: the typed
  * text, query completions, and pages you've been to.
  */
-function NewTrailRow({
-  trail,
+function NewPathRow({
+  path,
   depth = 0,
   isCurrent,
   prefs,
   onDone,
   onContextMenu
 }: {
-  trail: TrailWithNodes
+  path: PathWithNodes
   depth?: number
   isCurrent: boolean
   prefs: Snapshot['prefs']
@@ -1612,13 +1612,13 @@ function NewTrailRow({
   const submit = (v: string, engine?: SearchEngineId) => {
     if (!v.trim()) return
     onDone()
-    void api.submitTrail(trail.id, v, engine)
+    void api.submitPath(path.id, v, engine)
   }
 
   return (
-    <div className="trail new-trail">
+    <div className="path new-path">
       <div
-        className="row trail-row"
+        className="row path-row"
         style={{ paddingLeft: 4 + depth * 16 }}
         data-active={isCurrent || undefined}
         onContextMenu={(e) => {
@@ -1642,8 +1642,8 @@ function NewTrailRow({
           autoComplete="off"
           role="combobox"
           aria-expanded={focused && items.length > 0}
-          aria-controls={`suggest-${trail.id}`}
-          aria-activedescendant={focused && items[sel] ? `suggest-${trail.id}-${sel}` : undefined}
+          aria-controls={`suggest-${path.id}`}
+          aria-activedescendant={focused && items[sel] ? `suggest-${path.id}-${sel}` : undefined}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => setFocused(true)}
@@ -1665,15 +1665,15 @@ function NewTrailRow({
             }
           }}
         />
-        <CloseButton label="Close trail" onClose={() => api.closeTrail(trail.id)} />
+        <CloseButton label="Close path" onClose={() => api.closePath(path.id)} />
       </div>
       <AnimatePresence>
         {focused && items.length > 0 && (
           <m.div
             className="suggest-list"
             role="listbox"
-            id={`suggest-${trail.id}`}
-            // Fade only. Comes in once the other trails have faded away
+            id={`suggest-${path.id}`}
+            // Fade only. Comes in once the other paths have faded away
             // (they start at 150ms, done by 300ms); leaves at once.
             initial={{ opacity: 0 }}
             animate={{ opacity: 1, transition: { duration: 0.5, delay: 0.3, ease: 'easeIn' } }}
@@ -1682,7 +1682,7 @@ function NewTrailRow({
           {items.map((it, i) => (
             <div
               key={it.kind + it.input}
-              id={`suggest-${trail.id}-${i}`}
+              id={`suggest-${path.id}-${i}`}
               role="option"
               aria-selected={i === sel}
               className="row suggest-row"
@@ -1721,9 +1721,9 @@ const NODE_DRAG_TYPE = 'application/x-cooper-node'
 
 /**
  * The page being dragged, its branch (where it can't be dropped) and whether
- * it carries its whole trail. Drag data isn't readable mid-drag.
+ * it carries its whole path. Drag data isn't readable mid-drag.
  */
-let draggingNode: { id: string; trailId: string; branch: Set<string>; wholeTrail: boolean } | null = null
+let draggingNode: { id: string; pathId: string; branch: Set<string>; wholePath: boolean } | null = null
 let draggingFolder: string | null = null
 let draggingSection: string | null = null
 let draggingPin: string | null = null
@@ -1865,7 +1865,7 @@ function PinnedBar({
           void api.reorderPin(draggingPin, null)
           draggingPin = null
         } else if (draggingNode) {
-          void api.pinNode(draggingNode.id, { removeTrail: draggingNode.wholeTrail, beforePinId: null })
+          void api.pinNode(draggingNode.id, { removePath: draggingNode.wholePath, beforePinId: null })
           draggingNode = null
         }
       }}
@@ -1952,12 +1952,12 @@ function PinnedBar({
                     void api.reorderPin(draggingPin, pin.id)
                     draggingPin = null
                   } else if (draggingNode) {
-                    void api.pinNode(draggingNode.id, { removeTrail: draggingNode.wholeTrail, beforePinId: pin.id })
+                    void api.pinNode(draggingNode.id, { removePath: draggingNode.wholePath, beforePinId: pin.id })
                     draggingNode = null
                   }
                 }}
               >
-                <PinGlyph pin={pin} lettersOnly={s.prefs.trailIcons === 'letters'} />
+                <PinGlyph pin={pin} lettersOnly={s.prefs.pathIcons === 'letters'} />
                 {away && <span className="pin-away-dot" aria-hidden />}
               </div>
             )
@@ -2019,7 +2019,7 @@ const PinGlyph = memo(function PinGlyph({ pin, lettersOnly }: { pin: Pin; letter
   )
 })
 
-function branchOf(id: string, byParent: Map<string | null, TrailNode[]>): Set<string> {
+function branchOf(id: string, byParent: Map<string | null, PathNode[]>): Set<string> {
   const out = new Set([id])
   for (const k of byParent.get(id) ?? []) for (const d of branchOf(k.id, byParent)) out.add(d)
   return out
@@ -2030,15 +2030,15 @@ function NodeRow({
   depth,
   byParent,
   ctx,
-  trail,
+  path,
   autoFold = false
 }: {
-  node: TrailNode
+  node: PathNode
   depth: number
-  byParent: Map<string | null, TrailNode[]>
+  byParent: Map<string | null, PathNode[]>
   ctx: TreeCtx
-  trail: TrailWithNodes
-  /** Folded unless the person expands it (only for a trail's top page). */
+  path: PathWithNodes
+  /** Folded unless the person expands it (only for a path's top page). */
   autoFold?: boolean
 }) {
   const { s, liveNodes, loadingNodes, mutedNodes, audibleNodes, detourNodes, editing, setEditing, openOverrides, toggleFold } = ctx
@@ -2051,10 +2051,10 @@ function NodeRow({
   const detour = detourNodes.has(node.id)
   const editingThis = editing?.kind === 'node' && editing.nodeId === node.id
   const isTop = node.parentId === null
-  const renaming = isTop && editing?.kind === 'rename' && editing.trailId === trail.id
+  const renaming = isTop && editing?.kind === 'rename' && editing.pathId === path.id
   const pageName = pageLabel(node.title, node.url)
-  // The top page carries the trail's custom name, if it has one.
-  const main = isTop && trail.customTitle ? trail.title : pageName
+  // The top page carries the path's custom name, if it has one.
+  const main = isTop && path.customTitle ? path.title : pageName
   const ref = useRef<HTMLDivElement>(null)
   const [dropHere, setDropHere] = useState<'before' | 'into' | 'after' | null>(null)
 
@@ -2071,13 +2071,13 @@ function NodeRow({
           e.stopPropagation()
           draggingNode = {
             id: node.id,
-            trailId: trail.id,
+            pathId: path.id,
             branch: branchOf(node.id, byParent),
-            wholeTrail: isTop && (byParent.get(null)?.length ?? 0) === 1
+            wholePath: isTop && (byParent.get(null)?.length ?? 0) === 1
           }
           e.dataTransfer.setData(NODE_DRAG_TYPE, node.id)
-          // The top page stands for its trail: it can also go to another space.
-          if (isTop) e.dataTransfer.setData(TRAIL_DRAG_TYPE, trail.id)
+          // The top page stands for its path: it can also go to another space.
+          if (isTop) e.dataTransfer.setData(PATH_DRAG_TYPE, path.id)
           e.dataTransfer.effectAllowed = 'move'
         }}
         onDragEnd={() => (draggingNode = null)}
@@ -2086,7 +2086,7 @@ function NodeRow({
           const r = e.currentTarget.getBoundingClientRect()
           const rel = (e.clientY - r.top) / r.height
           if (draggingSection) {
-            if (!isTop || trail.folderId || trail.sectionId) return setDropHere(null)
+            if (!isTop || path.folderId || path.sectionId) return setDropHere(null)
             e.stopPropagation()
             e.preventDefault()
             e.dataTransfer.dropEffect = 'move'
@@ -2094,7 +2094,7 @@ function NodeRow({
             return
           }
           if (draggingFolder) {
-            if (!isTop || trail.folderId) return setDropHere(null)
+            if (!isTop || path.folderId) return setDropHere(null)
             e.stopPropagation()
             e.preventDefault()
             e.dataTransfer.dropEffect = 'move'
@@ -2103,7 +2103,7 @@ function NodeRow({
           }
           if (!draggingNode) return
           e.stopPropagation()
-          // Top / bottom edges of a trail's top page reorder above or below; middle nests under the page.
+          // Top / bottom edges of a path's top page reorder above or below; middle nests under the page.
           const zone: 'before' | 'into' | 'after' = isTop
             ? rel < 0.28
               ? 'before'
@@ -2113,7 +2113,7 @@ function NodeRow({
             : 'into'
           // Over its own branch: nothing to do, and not the list's drop either.
           if (zone === 'into' && draggingNode.branch.has(node.id)) return setDropHere(null)
-          if ((zone === 'before' || zone === 'after') && draggingNode.wholeTrail && draggingNode.trailId === trail.id) {
+          if ((zone === 'before' || zone === 'after') && draggingNode.wholePath && draggingNode.pathId === path.id) {
             return setDropHere(null)
           }
           e.preventDefault()
@@ -2131,14 +2131,14 @@ function NodeRow({
           if (!zone) return
           e.preventDefault()
           if (draggingSection) {
-            void api.placeSection(draggingSection, { kind: 'trail', id: trail.id }, zone === 'after' ? 'after' : 'before')
+            void api.placeSection(draggingSection, { kind: 'path', id: path.id }, zone === 'after' ? 'after' : 'before')
             draggingSection = null
             return
           }
           if (draggingFolder) {
             void api.placeFolder(draggingFolder, {
-              sectionId: trail.sectionId,
-              ref: { kind: 'trail', id: trail.id },
+              sectionId: path.sectionId,
+              ref: { kind: 'path', id: path.id },
               pos: zone === 'after' ? 'after' : 'before'
             })
             draggingFolder = null
@@ -2146,18 +2146,18 @@ function NodeRow({
           }
           if (!draggingNode) return
           if (zone === 'before' || zone === 'after') {
-            if (draggingNode.wholeTrail) {
-              void api.placeTrail(draggingNode.trailId, {
-                folderId: trail.folderId,
-                sectionId: trail.sectionId,
-                ref: { kind: 'trail', id: trail.id },
+            if (draggingNode.wholePath) {
+              void api.placePath(draggingNode.pathId, {
+                folderId: path.folderId,
+                sectionId: path.sectionId,
+                ref: { kind: 'path', id: path.id },
                 pos: zone
               })
             } else {
               void api.moveNode(draggingNode.id, null, null, {
-                folderId: trail.folderId,
-                sectionId: trail.sectionId,
-                ref: { kind: 'trail', id: trail.id },
+                folderId: path.folderId,
+                sectionId: path.sectionId,
+                ref: { kind: 'path', id: path.id },
                 pos: zone
               })
             }
@@ -2220,16 +2220,16 @@ function NodeRow({
             src={node.favicon}
             url={node.url}
             loading={detour}
-            lettersOnly={s.prefs.trailIcons === 'letters'}
+            lettersOnly={s.prefs.pathIcons === 'letters'}
           />
           <IconReload className="favicon-reload" size={14} stroke={2} aria-hidden />
         </button>
         {renaming ? (
           <InlineInput
-            initial={trail.customTitle ? trail.title : pageName}
+            initial={path.customTitle ? path.title : pageName}
             onSubmit={(v) => {
               setEditing(null)
-              void api.renameTrail(trail.id, v)
+              void api.renamePath(path.id, v)
             }}
             onCancel={() => setEditing(null)}
           />
@@ -2245,8 +2245,8 @@ function NodeRow({
         ) : (
           <span
             className="node-text"
-            title={isTop ? `${node.url}\nDouble-click to rename this trail` : node.url}
-            onDoubleClick={isTop ? () => setEditing({ kind: 'rename', trailId: trail.id }) : undefined}
+            title={isTop ? `${node.url}\nDouble-click to rename this path` : node.url}
+            onDoubleClick={isTop ? () => setEditing({ kind: 'rename', pathId: path.id }) : undefined}
           >
             <span className="node-title">{main}</span>
             {detour && <span className="detour-badge">signing in…</span>}
@@ -2301,7 +2301,7 @@ function NodeRow({
           {open &&
             kids.map((k) => (
               <m.div key={k.id} {...rowMotion}>
-                <NodeRow node={k} depth={depth + 1} byParent={byParent} ctx={ctx} trail={trail} />
+                <NodeRow node={k} depth={depth + 1} byParent={byParent} ctx={ctx} path={path} />
               </m.div>
             ))}
         </AnimatePresence>

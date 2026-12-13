@@ -1,7 +1,7 @@
 import { linkHost, type Settings } from '../shared/settings'
-import type { TrailNode } from '../shared/types'
+import type { PathNode } from '../shared/types'
 import { decideNavigation, isAuthUrl, siteOf } from './detour'
-import type { TrailEngine } from './trails'
+import type { PathEngine } from './paths'
 
 type Preferences = Pick<Settings, 'sameSiteLinks' | 'linkExceptions' | 'signInHosts'>
 export function linkMode(from: string, settings: Preferences) {
@@ -31,7 +31,7 @@ export function destinationKey(raw: string): string {
   return u.href
 }
 
-export function relatedPage(engine: TrailEngine, source: TrailNode, url: string): TrailNode | undefined {
+export function relatedPage(engine: PathEngine, source: PathNode, url: string): PathNode | undefined {
   const key = destinationKey(url)
   for (let parent = source.parentId; parent;) {
     const ancestor = engine.node(parent)
@@ -39,7 +39,7 @@ export function relatedPage(engine: TrailEngine, source: TrailNode, url: string)
     if (destinationKey(ancestor.url) === key) return ancestor
     parent = ancestor.parentId
   }
-  return engine.children(source.id, source.trailId).find(n => destinationKey(n.url) === key)
+  return engine.children(source.id, source.pathId).find(n => destinationKey(n.url) === key)
 }
 
 // Only intercept navigations we can reproduce as an ordinary top-level GET.

@@ -90,14 +90,14 @@ describe('shortcuts helpers', () => {
   })
 
   it('resolves defaults, custom overrides, explicit unbinding, and sanitizes stored maps', () => {
-    expect(resolveShortcut('newTrail')).toBe('CmdOrCtrl+T')
-    expect(resolveShortcut('newTrail', { newTrail: 'Alt+CmdOrCtrl+T' })).toBe('Alt+CmdOrCtrl+T')
-    expect(resolveShortcut('newTrail', { newTrail: '' })).toBe('')
-    expect(shortcutHint('newTrail', { newTrail: '' }, 'darwin')).toBe('')
-    expect(shortcutHint('newTrail', { newTrail: 'Alt+CmdOrCtrl+T' }, 'darwin')).toBe('⌥⌘T')
+    expect(resolveShortcut('newPath')).toBe('CmdOrCtrl+T')
+    expect(resolveShortcut('newPath', { newPath: 'Alt+CmdOrCtrl+T' })).toBe('Alt+CmdOrCtrl+T')
+    expect(resolveShortcut('newPath', { newPath: '' })).toBe('')
+    expect(shortcutHint('newPath', { newPath: '' }, 'darwin')).toBe('')
+    expect(shortcutHint('newPath', { newPath: 'Alt+CmdOrCtrl+T' }, 'darwin')).toBe('⌥⌘T')
 
     const clean = normalizeShortcuts({
-      newTrail: 'CmdOrCtrl+T', // redundant default -> dropped
+      newPath: 'CmdOrCtrl+T', // redundant default -> dropped
       toggleSidebar: 'cmd+b', // canonicalized
       closeBranch: '', // explicitly unbound -> kept
       reload: 'r', // invalid bare key -> dropped

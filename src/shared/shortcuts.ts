@@ -1,6 +1,6 @@
 import { currentPlatform, isMac } from './platform'
 
-export type ShortcutGroupId = 'trails' | 'navigation' | 'view'
+export type ShortcutGroupId = 'paths' | 'navigation' | 'view'
 
 export interface ShortcutDef {
   id: ShortcutId
@@ -13,10 +13,10 @@ export interface ShortcutDef {
 }
 
 export type ShortcutId =
-  | 'newTrail'
+  | 'newPath'
   | 'newFolder'
   | 'newSpace'
-  | 'searchTrails'
+  | 'searchPaths'
   | 'openLocation'
   | 'closePage'
   | 'closeBranch'
@@ -41,20 +41,20 @@ export type ShortcutId =
   | 'sidebarDevTools'
 
 export const SHORTCUT_GROUPS_META: { id: ShortcutGroupId; title: string }[] = [
-  { id: 'trails', title: 'Trails, folders & spaces' },
+  { id: 'paths', title: 'Paths, folders & spaces' },
   { id: 'navigation', title: 'Navigation' },
   { id: 'view', title: 'View & profiles' }
 ]
 
 export const SHORTCUT_DEFS: ShortcutDef[] = [
-  { id: 'newTrail', group: 'trails', label: 'New trail', defaultAccelerator: 'CmdOrCtrl+T' },
-  { id: 'newFolder', group: 'trails', label: 'New folder', defaultAccelerator: 'Shift+CmdOrCtrl+N' },
-  { id: 'newSpace', group: 'trails', label: 'New space', defaultAccelerator: 'Alt+Shift+CmdOrCtrl+N' },
-  { id: 'searchTrails', group: 'trails', label: 'Search trails', defaultAccelerator: 'CmdOrCtrl+K' },
-  { id: 'openLocation', group: 'trails', label: 'Edit address in place', defaultAccelerator: 'CmdOrCtrl+L' },
-  { id: 'closePage', group: 'trails', label: 'Close page', defaultAccelerator: 'CmdOrCtrl+W' },
-  { id: 'closeBranch', group: 'trails', label: 'Close branch', defaultAccelerator: 'Alt+CmdOrCtrl+W' },
-  { id: 'reopenClosed', group: 'trails', label: 'Reopen closed page or trail', defaultAccelerator: 'Shift+CmdOrCtrl+T' },
+  { id: 'newPath', group: 'paths', label: 'New Path', defaultAccelerator: 'CmdOrCtrl+T' },
+  { id: 'newFolder', group: 'paths', label: 'New folder', defaultAccelerator: 'Shift+CmdOrCtrl+N' },
+  { id: 'newSpace', group: 'paths', label: 'New space', defaultAccelerator: 'Alt+Shift+CmdOrCtrl+N' },
+  { id: 'searchPaths', group: 'paths', label: 'Search Paths', defaultAccelerator: 'CmdOrCtrl+K' },
+  { id: 'openLocation', group: 'paths', label: 'Edit address in place', defaultAccelerator: 'CmdOrCtrl+L' },
+  { id: 'closePage', group: 'paths', label: 'Close page', defaultAccelerator: 'CmdOrCtrl+W' },
+  { id: 'closeBranch', group: 'paths', label: 'Close branch', defaultAccelerator: 'Alt+CmdOrCtrl+W' },
+  { id: 'reopenClosed', group: 'paths', label: 'Reopen closed page or path', defaultAccelerator: 'Shift+CmdOrCtrl+T' },
 
   {
     id: 'nextTab', group: 'navigation', label: 'Next tab',

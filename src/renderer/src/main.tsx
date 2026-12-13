@@ -6,7 +6,7 @@ import './styles.css'
 const view = location.hash.slice(1)
 const loaders: Record<string, () => Promise<ReactNode>> = {
   'tab-cycle': () => import('./TabSwitcher').then((m) => <m.TabSwitcher />),
-  'trail-menu': () => import('./TrailMenu').then((m) => <m.TrailMenu />),
+  'path-menu': () => import('./PathMenu').then((m) => <m.PathMenu />),
   palette: () => import('./Palette').then((m) => <m.Palette />),
   find: () => import('./Find').then((m) => <m.FindBar />),
   settings: () => import('./SettingsView').then((m) => <m.SettingsView />),

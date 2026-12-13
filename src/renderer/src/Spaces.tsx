@@ -7,7 +7,7 @@ import type { Space } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
 
 const api = window.cooper
-export const TRAIL_DRAG_TYPE = 'application/x-cooper-trail'
+export const PATH_DRAG_TYPE = 'application/x-cooper-path'
 export const FOLDER_DRAG_TYPE = 'application/x-cooper-folder'
 export const SECTION_DRAG_TYPE = 'application/x-cooper-section'
 export const PIN_DRAG_TYPE = 'application/x-cooper-pin'
@@ -16,8 +16,8 @@ const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
 /**
  * The space switcher in the sidebar's top bar, right of the window buttons:
- * the active space's name; its list drops down below it. Dragging a trail
- * onto it opens the list so the trail can be dropped on another space.
+ * the active space's name; its list drops down below it. Dragging a path
+ * onto it opens the list so the path can be dropped on another space.
  */
 export const SpaceSwitcher = memo(function SpaceSwitcher({
   spaces,
@@ -124,7 +124,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
             }}
             onDragOver={(e) => {
               if (
-                !e.dataTransfer.types.includes(TRAIL_DRAG_TYPE) &&
+                !e.dataTransfer.types.includes(PATH_DRAG_TYPE) &&
                 !e.dataTransfer.types.includes(FOLDER_DRAG_TYPE) &&
                 !e.dataTransfer.types.includes(SECTION_DRAG_TYPE) &&
                 !e.dataTransfer.types.includes(PIN_DRAG_TYPE)
@@ -181,7 +181,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
                     }}
                     onDragOver={(e) => {
                       const ok =
-                        e.dataTransfer.types.includes(TRAIL_DRAG_TYPE) ||
+                        e.dataTransfer.types.includes(PATH_DRAG_TYPE) ||
                         e.dataTransfer.types.includes(FOLDER_DRAG_TYPE) ||
                         e.dataTransfer.types.includes(SECTION_DRAG_TYPE) ||
                         e.dataTransfer.types.includes(PIN_DRAG_TYPE)
@@ -199,14 +199,14 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
                       if (sectionId) return void api.moveSection(sectionId, sp.id)
                       const folderId = e.dataTransfer.getData(FOLDER_DRAG_TYPE)
                       if (folderId) return void api.moveFolder(folderId, sp.id)
-                      const trailId = e.dataTransfer.getData(TRAIL_DRAG_TYPE)
-                      if (trailId) void api.moveTrail(trailId, sp.id)
+                      const pathId = e.dataTransfer.getData(PATH_DRAG_TYPE)
+                      if (pathId) void api.movePath(pathId, sp.id)
                     }}
                   >
                     <SpaceOrb hue={sp.hue} />
                     <span className="space-option-name">{sp.name}</span>
                     {sp.isolated && <LockIcon />}
-                    <span className="space-option-trail">
+                    <span className="space-option-path">
                       {sp.id === activeId ? (
                         <IconCheck size={14} stroke={2} aria-hidden />
                       ) : (
@@ -227,7 +227,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
                   <IconPlus size={12} stroke={2} />
                 </span>
                 <span className="space-option-name">New profile</span>
-                <span className="space-option-trail">
+                <span className="space-option-path">
                   <kbd>{shortcutHint('newProfile')}</kbd>
                 </span>
               </button>
@@ -241,7 +241,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
                   <IconSettingsFilled size={13} />
                 </span>
                 <span className="space-option-name">Profile settings</span>
-                <span className="space-option-trail" />
+                <span className="space-option-path" />
               </button>
             </m.div>
           )}
@@ -307,7 +307,7 @@ export function useSpaceSwipe(onSwipe: (dir: 1 | -1) => void) {
   }
 }
 
-/** Slides the trail list left/right when the space changes. */
+/** Slides the path list left/right when the space changes. */
 export function SpaceSlide({
   spaceKey,
   dir,

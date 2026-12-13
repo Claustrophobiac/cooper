@@ -1,5 +1,5 @@
 import type { ProxySettings } from '../shared/settings'
-import type { Space, Trail, TrailNode } from '../shared/types'
+import type { Space, Path, PathNode } from '../shared/types'
 
 /** Known click-tracker and ad-campaign query parameters stripped when enabled. */
 const TRACKING_PARAMS = new Set([
@@ -368,18 +368,18 @@ function escapeHtml(str: string): string {
     .replaceAll('"', '&quot;')
 }
 
-/** Exports Cooper trails and pages as a standard Netscape HTML bookmarks/history file. */
+/** Exports Cooper paths and pages as a standard Netscape HTML bookmarks/history file. */
 export function formatHistoryHtml(
   spaces: readonly Space[],
-  trails: readonly Trail[],
-  nodes: readonly TrailNode[]
+  paths: readonly Path[],
+  nodes: readonly PathNode[]
 ): string {
-  const nodesByTrail = new Map<string, TrailNode[]>()
+  const nodesByPath = new Map<string, PathNode[]>()
   for (const n of nodes) {
     if (!n.url) continue
-    const list = nodesByTrail.get(n.trailId) ?? []
+    const list = nodesByPath.get(n.pathId) ?? []
     list.push(n)
-    nodesByTrail.set(n.trailId, list)
+    nodesByPath.set(n.pathId, list)
   }
   const lines: string[] = [
     '<!DOCTYPE NETSCAPE-Bookmark-file-1>',
@@ -390,13 +390,13 @@ export function formatHistoryHtml(
     '<DL><p>'
   ]
   for (const sp of [...spaces].sort((a, b) => a.order - b.order)) {
-    const spTrails = trails.filter((t) => t.spaceId === sp.id).sort((a, b) => b.lastUsedAt - a.lastUsedAt)
+    const spPaths = paths.filter((t) => t.spaceId === sp.id).sort((a, b) => b.lastUsedAt - a.lastUsedAt)
     lines.push(`  <DT><H3>${escapeHtml(sp.name)}</H3>`)
     lines.push('  <DL><p>')
-    for (const t of spTrails) {
-      const tNodes = (nodesByTrail.get(t.id) ?? []).sort((a, b) => a.createdAt - b.createdAt)
+    for (const t of spPaths) {
+      const tNodes = (nodesByPath.get(t.id) ?? []).sort((a, b) => a.createdAt - b.createdAt)
       if (tNodes.length === 0) continue
-      const title = t.title || tNodes[0]?.title || tNodes[0]?.url || 'Trail'
+      const title = t.title || tNodes[0]?.title || tNodes[0]?.url || 'Path'
       lines.push(`    <DT><H3>${escapeHtml(title)}</H3>`)
       lines.push('    <DL><p>')
       for (const n of tNodes) {
@@ -411,18 +411,18 @@ export function formatHistoryHtml(
   return lines.join('\n') + '\n'
 }
 
-/** Exports Cooper trails and pages as structured JSON. */
+/** Exports Cooper paths and pages as structured JSON. */
 export function formatHistoryJson(
   spaces: readonly Space[],
-  trails: readonly Trail[],
-  nodes: readonly TrailNode[]
+  paths: readonly Path[],
+  nodes: readonly PathNode[]
 ): string {
-  const nodesByTrail = new Map<string, TrailNode[]>()
+  const nodesByPath = new Map<string, PathNode[]>()
   for (const n of nodes) {
     if (!n.url) continue
-    const list = nodesByTrail.get(n.trailId) ?? []
+    const list = nodesByPath.get(n.pathId) ?? []
     list.push(n)
-    nodesByTrail.set(n.trailId, list)
+    nodesByPath.set(n.pathId, list)
   }
   const payload = {
     exportedAt: new Date().toISOString(),
@@ -431,14 +431,14 @@ export function formatHistoryJson(
       .sort((a, b) => a.order - b.order)
       .map((sp) => ({
         name: sp.name,
-        trails: trails
+        paths: paths
           .filter((t) => t.spaceId === sp.id)
           .sort((a, b) => b.lastUsedAt - a.lastUsedAt)
           .map((t) => ({
             title: t.title,
             createdAt: new Date(t.createdAt).toISOString(),
             lastUsedAt: new Date(t.lastUsedAt).toISOString(),
-            pages: (nodesByTrail.get(t.id) ?? [])
+            pages: (nodesByPath.get(t.id) ?? [])
               .sort((a, b) => a.createdAt - b.createdAt)
               .map((n) => ({
                 title: n.title,

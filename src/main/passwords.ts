@@ -12,7 +12,8 @@ import {
   generateStrongPassword,
   matchesSiteForAutofill,
   normalizeCredentialOrigin,
-  parsePasswordsCsv
+  parsePasswordsCsv,
+  type ImportedPasswordEntry
 } from './passwords-logic'
 import { hostMatchesAllowlist, registrableDomain } from './privacy-rules'
 import type { Store, StoredPasswordRow } from './store'
@@ -199,6 +200,18 @@ export class PasswordVault {
     return this.listSummaries()
   }
 
+  /** Removes multiple saved credentials by ID (used when undoing a browser import). */
+  removeByIds(ids: readonly string[]): number {
+    let removed = 0
+    for (const id of ids) {
+      if (this.removeRow(id)) {
+        this.store.deletePassword(id)
+        removed++
+      }
+    }
+    return removed
+  }
+
   generate(length = 20): string {
     return generateStrongPassword(length)
   }
@@ -222,12 +235,13 @@ export class PasswordVault {
     return this.importCsvFromFile(res.filePaths[0])
   }
 
-  /** Imports credentials directly from a known CSV file path. */
-  async importCsvFromFile(filePath: string): Promise<{ imported: number; skipped: number }> {
-    const raw = await readFile(filePath, 'utf8')
-    const entries = parsePasswordsCsv(raw)
+  /** Imports parsed password entries into the encrypted vault, returning newly created IDs for undo. */
+  importEntries(
+    entries: readonly ImportedPasswordEntry[]
+  ): { imported: number; skipped: number; createdIds: string[] } {
     const encAvail = safeStorage.isEncryptionAvailable()
     const toPersist = new Map<string, StoredPasswordRow>()
+    const createdIds: string[] = []
     let imported = 0
     let skipped = 0
     for (const e of entries) {
@@ -236,13 +250,26 @@ export class PasswordVault {
         skipped++
         continue
       }
+      const userLower = e.username.trim().toLowerCase()
+      const existedBefore = this.candidatesForHost(parsed.host).some(
+        (r) => r.origin === parsed.origin && r.username.toLowerCase() === userLower
+      )
       const row = this.upsertRow({ url: parsed.origin, username: e.username, password: e.password, notes: e.notes }, encAvail)
       if (row) {
+        if (!existedBefore && !toPersist.has(row.id)) createdIds.push(row.id)
         toPersist.set(row.id, row)
         imported++
       }
     }
     if (toPersist.size > 0) this.store.savePasswords([...toPersist.values()])
+    return { imported, skipped, createdIds }
+  }
+
+  /** Imports credentials directly from a known CSV file path. */
+  async importCsvFromFile(filePath: string): Promise<{ imported: number; skipped: number }> {
+    const raw = await readFile(filePath, 'utf8')
+    const entries = parsePasswordsCsv(raw)
+    const { imported, skipped } = this.importEntries(entries)
     this.toast(imported > 0 ? `Imported ${imported} ${imported === 1 ? 'password' : 'passwords'}` : 'No passwords found in CSV')
     return { imported, skipped }
   }

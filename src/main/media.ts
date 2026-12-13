@@ -634,7 +634,7 @@ export class MediaTracker {
     this.remove(kind, targetId)
   }
 
-  /** Transfer media state when a trail node's WebContents is rekeyed to another node. */
+  /** Transfer media state when a path node's WebContents is rekeyed to another node. */
   rekeyNode(fromId: string, toId: string): void {
     const fromKey = mediaKey('node', fromId)
     const entry = this.sessions.get(fromKey)

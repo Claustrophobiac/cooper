@@ -27,10 +27,10 @@ function estimatePosition(session: MediaSessionInfo, now: number): number {
 }
 
 /**
- * The sidebar's media section: one trail-style row per tab playing out of
+ * The sidebar's media section: one path-style row per tab playing out of
  * sight, docked above the footer. The tab you're looking at already has its
  * own controls, so it isn't listed. Each row's progress is its own background
- * fill, like a page loading in a trail.
+ * fill, like a page loading in a path.
  */
 export const MediaPlayer = memo(function MediaPlayer({
   sessions: all,

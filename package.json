@@ -2,7 +2,7 @@
   "name": "cooper",
   "productName": "Cooper",
   "version": "0.1.4",
-  "description": "A browser where every click continues a trail.",
+  "description": "A browser where every click shapes your path.",
   "license": "MIT",
   "private": true,
   "main": "out/main/index.js",

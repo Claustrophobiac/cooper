@@ -1,66 +1,66 @@
 import { describe, expect, it } from 'vitest'
-import { TrailEngine } from './trails'
+import { PathEngine } from './paths'
 
 function setup() {
   let t = 1000
   let id = 0
-  const e = new TrailEngine(undefined, () => ++t, () => `id${++id}`)
+  const e = new PathEngine(undefined, () => ++t, () => `id${++id}`)
   const space = e.ensureSpace()
-  const trail = e.createTrail(space.id)
-  return { e, trail }
+  const path = e.createPath(space.id)
+  return { e, path }
 }
 
 /** Google → Green Tea → Matcha → Sencha, like the reference screenshot. */
-function teaTrail() {
-  const { e, trail } = setup()
-  const google = e.addNode(trail.id, null, 'https://google.com/search?q=green+tea', { focus: true })
-  const tea = e.addNode(trail.id, google.id, 'https://en.wikipedia.org/wiki/Green_tea', { focus: true })
-  const matcha = e.addNode(trail.id, tea.id, 'https://en.wikipedia.org/wiki/Matcha', { focus: true })
-  const sencha = e.addNode(trail.id, matcha.id, 'https://en.wikipedia.org/wiki/Sencha', { focus: true })
-  return { e, trail, google, tea, matcha, sencha }
+function teaPath() {
+  const { e, path } = setup()
+  const google = e.addNode(path.id, null, 'https://google.com/search?q=green+tea', { focus: true })
+  const tea = e.addNode(path.id, google.id, 'https://en.wikipedia.org/wiki/Green_tea', { focus: true })
+  const matcha = e.addNode(path.id, tea.id, 'https://en.wikipedia.org/wiki/Matcha', { focus: true })
+  const sencha = e.addNode(path.id, matcha.id, 'https://en.wikipedia.org/wiki/Sencha', { focus: true })
+  return { e, path, google, tea, matcha, sencha }
 }
 
-describe('TrailEngine', () => {
+describe('PathEngine', () => {
   it('builds a tree as you click through pages', () => {
-    const { e, trail, tea, matcha } = teaTrail()
-    expect(e.trailNodes(trail.id)).toHaveLength(4)
-    expect(e.children(tea.id, trail.id).map((n) => n.id)).toEqual([matcha.id])
+    const { e, path, tea, matcha } = teaPath()
+    expect(e.pathNodes(path.id)).toHaveLength(4)
+    expect(e.children(tea.id, path.id).map((n) => n.id)).toEqual([matcha.id])
   })
 
-  it('auto-titles the trail from its first page until renamed', () => {
-    const { e, trail, google, tea } = teaTrail()
+  it('auto-titles the path from its first page until renamed', () => {
+    const { e, path, google, tea } = teaPath()
     e.updateNode(google.id, { title: 'Japanese Green Teas' })
     e.updateNode(tea.id, { title: 'Japanese Green Tea' })
-    expect(trail.title).toBe('Japanese Green Teas')
-    e.renameTrail(trail.id, 'Tea research')
+    expect(path.title).toBe('Japanese Green Teas')
+    e.renamePath(path.id, 'Tea research')
     e.updateNode(google.id, { title: 'Something else' })
-    expect(trail.title).toBe('Tea research')
-    e.renameTrail(trail.id, '')
-    expect(trail.title).toBe('Something else')
+    expect(path.title).toBe('Tea research')
+    e.renamePath(path.id, '')
+    expect(path.title).toBe('Something else')
   })
 
   it('selecting the parent preserves the child', () => {
-    const { e, matcha, trail } = teaTrail()
+    const { e, matcha, path } = teaPath()
     e.select(matcha.id)
-    expect(e.trailNodes(trail.id)).toHaveLength(4)
+    expect(e.pathNodes(path.id)).toHaveLength(4)
   })
 
   it('selecting an ancestor then clicking elsewhere makes a sibling branch', () => {
-    const { e, trail, tea, matcha } = teaTrail()
+    const { e, path, tea, matcha } = teaPath()
     e.select(tea.id)
-    const gyokuro = e.addNode(trail.id, tea.id, 'https://en.wikipedia.org/wiki/Gyokuro', { focus: true })
-    expect(e.children(tea.id, trail.id).map((n) => n.id)).toEqual([matcha.id, gyokuro.id])
+    const gyokuro = e.addNode(path.id, tea.id, 'https://en.wikipedia.org/wiki/Gyokuro', { focus: true })
+    expect(e.children(tea.id, path.id).map((n) => n.id)).toEqual([matcha.id, gyokuro.id])
   })
 
   it('background nodes do not steal focus', () => {
-    const { e, trail, sencha } = teaTrail()
-    e.addNode(trail.id, sencha.id, 'https://x/bg', { focus: false })
+    const { e, path, sencha } = teaPath()
+    e.addNode(path.id, sencha.id, 'https://x/bg', { focus: false })
     expect(e.currentNode?.id).toBe(sencha.id)
   })
 
   it('closing a page hands its place to its oldest child', () => {
-    const { e, trail, google, tea, matcha, sencha } = teaTrail()
-    const genmaicha = e.addNode(trail.id, tea.id, 'https://en.wikipedia.org/wiki/Genmaicha', { focus: false })
+    const { e, path, google, tea, matcha, sencha } = teaPath()
+    const genmaicha = e.addNode(path.id, tea.id, 'https://en.wikipedia.org/wiki/Genmaicha', { focus: false })
     e.closeNode(tea.id, 'page')
     expect(e.node(tea.id)).toBeUndefined()
     expect(e.node(matcha.id)?.parentId).toBe(google.id)
@@ -69,40 +69,40 @@ describe('TrailEngine', () => {
     expect(e.currentNode?.id).toBe(sencha.id)
   })
 
-  it('closing the top page keeps the trail and makes the next page its top', () => {
-    const { e, trail, google, tea } = teaTrail()
+  it('closing the top page keeps the path and makes the next page its top', () => {
+    const { e, path, google, tea } = teaPath()
     e.select(google.id)
     e.closeNode(google.id, 'page')
-    expect(e.trails.has(trail.id)).toBe(true)
-    expect(e.children(null, trail.id).map((n) => n.id)).toEqual([tea.id])
+    expect(e.paths.has(path.id)).toBe(true)
+    expect(e.children(null, path.id).map((n) => n.id)).toEqual([tea.id])
     expect(e.currentNode?.id).toBe(tea.id)
-    expect(e.trails.get(trail.id)?.title).toBe(tea.title)
+    expect(e.paths.get(path.id)?.title).toBe(tea.title)
   })
 
   it('closing the current page moves to its parent', () => {
-    const { e, matcha, sencha } = teaTrail()
+    const { e, matcha, sencha } = teaPath()
     e.closeNode(sencha.id, 'page')
     expect(e.currentNode?.id).toBe(matcha.id)
   })
 
   it('closing a branch removes the node and everything under it', () => {
-    const { e, trail, google, tea } = teaTrail()
+    const { e, path, google, tea } = teaPath()
     e.closeNode(tea.id, 'branch')
-    expect(e.trailNodes(trail.id).map((n) => n.id)).toEqual([google.id])
+    expect(e.pathNodes(path.id).map((n) => n.id)).toEqual([google.id])
     expect(e.currentNode?.id).toBe(google.id)
   })
 
   it('undo restores a closed branch and the current page', () => {
-    const { e, trail, tea, sencha } = teaTrail()
+    const { e, path, tea, sencha } = teaPath()
     e.closeNode(tea.id, 'branch')
     expect(e.undoClose()).toBe(sencha.id)
-    expect(e.trailNodes(trail.id)).toHaveLength(4)
+    expect(e.pathNodes(path.id)).toHaveLength(4)
     expect(e.currentNode?.id).toBe(sencha.id)
   })
 
   it('undo restores the hand-over to the old parents', () => {
-    const { e, trail, google, tea, matcha } = teaTrail()
-    const genmaicha = e.addNode(trail.id, tea.id, 'https://en.wikipedia.org/wiki/Genmaicha', { focus: false })
+    const { e, path, google, tea, matcha } = teaPath()
+    const genmaicha = e.addNode(path.id, tea.id, 'https://en.wikipedia.org/wiki/Genmaicha', { focus: false })
     e.closeNode(google.id, 'page')
     e.closeNode(tea.id, 'page')
     e.undoClose()
@@ -110,22 +110,22 @@ describe('TrailEngine', () => {
     expect(e.node(tea.id)?.parentId).toBe(google.id)
     expect(e.node(matcha.id)?.parentId).toBe(tea.id)
     expect(e.node(genmaicha.id)?.parentId).toBe(tea.id)
-    expect(e.children(null, trail.id).map((n) => n.id)).toEqual([google.id])
+    expect(e.children(null, path.id).map((n) => n.id)).toEqual([google.id])
   })
 
-  it('closing and undoing a whole trail', () => {
-    const { e, trail } = teaTrail()
-    e.closeTrail(trail.id)
-    expect(e.trails.size).toBe(0)
+  it('closing and undoing a whole path', () => {
+    const { e, path } = teaPath()
+    e.closePath(path.id)
+    expect(e.paths.size).toBe(0)
     expect(e.nodes.size).toBe(0)
     e.undoClose()
-    expect(e.trails.size).toBe(1)
+    expect(e.paths.size).toBe(1)
     expect(e.nodes.size).toBe(4)
-    expect(e.currentTrailId).toBe(trail.id)
+    expect(e.currentPathId).toBe(path.id)
   })
 
   it('reports dirty rows and deletions for persistence', () => {
-    const { e, tea } = teaTrail()
+    const { e, tea } = teaPath()
     e.drainChanges()
     e.closeNode(tea.id, 'branch')
     const c = e.drainChanges()
@@ -134,8 +134,8 @@ describe('TrailEngine', () => {
   })
   describe('detours', () => {
     it('keeps the original row while signing in, then becomes the landing page', () => {
-      const { e, trail } = setup()
-      const login = e.addNode(trail.id, null, 'https://example.com/login', { focus: true })
+      const { e, path } = setup()
+      const login = e.addNode(path.id, null, 'https://example.com/login', { focus: true })
       e.updateNode(login.id, { title: 'Log in or sign up', favicon: 'a.png' })
       e.startDetour(login.id)
       e.updateNode(login.id, { url: 'https://accounts.google.com/signin', title: 'Sign in', favicon: 'g.png' })
@@ -144,12 +144,12 @@ describe('TrailEngine', () => {
       e.endDetour(login.id)
       e.updateNode(login.id, { title: 'Example' })
       expect(e.node(login.id)).toMatchObject({ url: 'https://app.example.com/dashboard', title: 'Example' })
-      expect(e.trailNodes(trail.id)).toHaveLength(1)
+      expect(e.pathNodes(path.id)).toHaveLength(1)
     })
 
     it('reverts to the original page when abandoned', () => {
-      const { e, trail } = setup()
-      const login = e.addNode(trail.id, null, 'https://example.com/login', { focus: true })
+      const { e, path } = setup()
+      const login = e.addNode(path.id, null, 'https://example.com/login', { focus: true })
       e.startDetour(login.id)
       e.updateNode(login.id, { url: 'https://accounts.google.com/signin' })
       expect(e.revertDetour(login.id)).toBe('https://example.com/login')
@@ -158,9 +158,9 @@ describe('TrailEngine', () => {
     })
 
     it('closing mid-flow and undoing restores the original page', () => {
-      const { e, trail } = setup()
-      const home = e.addNode(trail.id, null, 'https://example.com/', { focus: true })
-      const login = e.addNode(trail.id, home.id, 'https://example.com/login', { focus: true })
+      const { e, path } = setup()
+      const home = e.addNode(path.id, null, 'https://example.com/', { focus: true })
+      const login = e.addNode(path.id, home.id, 'https://example.com/login', { focus: true })
       e.startDetour(login.id)
       e.updateNode(login.id, { url: 'https://accounts.google.com/signin' })
       e.closeNode(login.id, 'branch')
@@ -170,28 +170,28 @@ describe('TrailEngine', () => {
   })
 
   describe('spaces', () => {
-    it('each space remembers its own current trail', () => {
-      const { e, trail } = setup()
+    it('each space remembers its own current path', () => {
+      const { e, path } = setup()
       const home = e.activeSpace
-      e.addNode(trail.id, null, 'https://a.com', { focus: true })
+      e.addNode(path.id, null, 'https://a.com', { focus: true })
       const work = e.createSpace('Work')
       e.switchSpace(work.id)
-      expect(e.currentTrailId).toBeNull()
-      const wt = e.createTrail(work.id)
+      expect(e.currentPathId).toBeNull()
+      const wt = e.createPath(work.id)
       expect(e.activeSpaceId).toBe(work.id)
       e.switchSpace(home.id)
-      expect(e.currentTrailId).toBe(trail.id)
+      expect(e.currentPathId).toBe(path.id)
       e.switchSpace(work.id)
-      expect(e.currentTrailId).toBe(wt.id)
+      expect(e.currentPathId).toBe(wt.id)
     })
 
     it('selecting a node in another space switches to that space', () => {
-      const { e, trail } = setup()
-      const n = e.addNode(trail.id, null, 'https://a.com', { focus: true })
+      const { e, path } = setup()
+      const n = e.addNode(path.id, null, 'https://a.com', { focus: true })
       const work = e.createSpace('Work')
       e.switchSpace(work.id)
       e.select(n.id)
-      expect(e.activeSpaceId).toBe(trail.spaceId)
+      expect(e.activeSpaceId).toBe(path.spaceId)
     })
 
     it('cycles hues and orders new spaces last', () => {
@@ -202,31 +202,31 @@ describe('TrailEngine', () => {
       expect(b.hue).not.toBe(c.hue)
     })
 
-    it('moving the current trail away keeps you in your space', () => {
-      const { e, trail } = setup()
-      const other = e.createTrail(trail.spaceId)
+    it('moving the current path away keeps you in your space', () => {
+      const { e, path } = setup()
+      const other = e.createPath(path.spaceId)
       e.addNode(other.id, null, 'https://b.com', { focus: false })
-      e.selectTrail(trail.id)
+      e.selectPath(path.id)
       const work = e.createSpace('Work')
-      e.moveTrail(trail.id, work.id)
+      e.movePath(path.id, work.id)
       expect(e.activeSpaceId).toBe(other.spaceId)
-      expect(e.currentTrailId).toBe(other.id)
+      expect(e.currentPathId).toBe(other.id)
       e.switchSpace(work.id)
-      expect(e.currentTrailId).toBe(trail.id)
+      expect(e.currentPathId).toBe(path.id)
     })
 
-    it('deleting a space removes its trails and moves to a neighbour', () => {
-      const { e, trail } = setup()
-      e.addNode(trail.id, null, 'https://a.com', { focus: true })
+    it('deleting a space removes its paths and moves to a neighbour', () => {
+      const { e, path } = setup()
+      e.addNode(path.id, null, 'https://a.com', { focus: true })
       const home = e.activeSpace
       const work = e.createSpace('Work')
       e.switchSpace(work.id)
-      const wt = e.createTrail(work.id)
+      const wt = e.createPath(work.id)
       const n = e.addNode(wt.id, null, 'https://w.com', { focus: true })
       expect(e.deleteSpace(work.id)).toEqual([n.id])
-      expect(e.trails.has(wt.id)).toBe(false)
+      expect(e.paths.has(wt.id)).toBe(false)
       expect(e.activeSpaceId).toBe(home.id)
-      expect(e.currentTrailId).toBe(trail.id)
+      expect(e.currentPathId).toBe(path.id)
       expect(e.drainChanges().deletedSpaceIds).toEqual([work.id])
     })
 
@@ -236,70 +236,70 @@ describe('TrailEngine', () => {
       expect(e.spaces.size).toBe(1)
     })
 
-    it('undo of a trail closed in another space brings you back there', () => {
-      const { e, trail } = setup()
-      e.addNode(trail.id, null, 'https://a.com', { focus: true })
-      e.closeTrail(trail.id)
+    it('undo of a path closed in another space brings you back there', () => {
+      const { e, path } = setup()
+      e.addNode(path.id, null, 'https://a.com', { focus: true })
+      e.closePath(path.id)
       const work = e.createSpace('Work')
       e.switchSpace(work.id)
       e.undoClose()
-      expect(e.activeSpaceId).toBe(trail.spaceId)
+      expect(e.activeSpaceId).toBe(path.spaceId)
     })
   })
 })
 
-describe('closing an empty trail', () => {
+describe('closing an empty path', () => {
   it('leaves nothing to undo', () => {
-    const { e, trail } = setup()
-    e.closeTrail(trail.id)
-    expect(e.trails.has(trail.id)).toBe(false)
+    const { e, path } = setup()
+    e.closePath(path.id)
+    expect(e.paths.has(path.id)).toBe(false)
     expect(e.canUndoClose).toBe(false)
   })
 })
 
-describe('trail order', () => {
-  it('using a trail does not move it', () => {
-    const { e, trail: first } = setup()
+describe('path order', () => {
+  it('using a path does not move it', () => {
+    const { e, path: first } = setup()
     const a = e.addNode(first.id, null, 'https://a.com', { focus: true })
-    const second = e.createTrail(e.activeSpaceId!)
+    const second = e.createPath(e.activeSpaceId!)
     e.addNode(second.id, null, 'https://b.com', { focus: true })
     e.select(a.id)
-    expect(e.trailsInSpace(e.activeSpaceId!).map((t) => t.id)).toEqual([second.id, first.id])
+    expect(e.pathsInSpace(e.activeSpaceId!).map((t) => t.id)).toEqual([second.id, first.id])
   })
 
-  it('after closing a trail, falls back to the most recently used one', () => {
-    const { e, trail: first } = setup()
+  it('after closing a path, falls back to the most recently used one', () => {
+    const { e, path: first } = setup()
     const a = e.addNode(first.id, null, 'https://a.com', { focus: true })
-    const second = e.createTrail(e.activeSpaceId!)
+    const second = e.createPath(e.activeSpaceId!)
     e.addNode(second.id, null, 'https://b.com', { focus: true })
-    const third = e.createTrail(e.activeSpaceId!)
+    const third = e.createPath(e.activeSpaceId!)
     e.addNode(third.id, null, 'https://c.com', { focus: true })
     e.select(a.id)
     e.select(e.children(null, third.id)[0].id)
-    e.closeTrail(third.id)
-    expect(e.currentTrailId).toBe(first.id)
+    e.closePath(third.id)
+    expect(e.currentPathId).toBe(first.id)
   })
 })
 
 describe('moving pages', () => {
-  function twoTrails() {
-    const { e, google, tea, matcha, sencha, trail } = teaTrail()
-    const other = e.createTrail(e.activeSpaceId!)
+  function twoPaths() {
+    const { e, google, tea, matcha, sencha, path } = teaPath()
+    const other = e.createPath(e.activeSpaceId!)
     const coffee = e.addNode(other.id, null, 'https://en.wikipedia.org/wiki/Coffee', { focus: true })
-    return { e, trail, google, tea, matcha, sencha, other, coffee }
+    return { e, path, google, tea, matcha, sencha, other, coffee }
   }
 
-  it('moves a page and its branch under a page in another trail', () => {
-    const { e, trail, google, tea, matcha, sencha, other, coffee } = twoTrails()
+  it('moves a page and its branch under a page in another path', () => {
+    const { e, path, google, tea, matcha, sencha, other, coffee } = twoPaths()
     expect(e.moveNode(tea.id, coffee.id)).toBe(true)
-    expect(e.node(tea.id)).toMatchObject({ parentId: coffee.id, trailId: other.id })
-    expect(e.node(matcha.id)?.trailId).toBe(other.id)
-    expect(e.node(sencha.id)?.trailId).toBe(other.id)
-    expect(e.trailNodes(trail.id).map((n) => n.id)).toEqual([google.id])
+    expect(e.node(tea.id)).toMatchObject({ parentId: coffee.id, pathId: other.id })
+    expect(e.node(matcha.id)?.pathId).toBe(other.id)
+    expect(e.node(sencha.id)?.pathId).toBe(other.id)
+    expect(e.pathNodes(path.id).map((n) => n.id)).toEqual([google.id])
   })
 
-  it('moves within a trail', () => {
-    const { e, google, tea, sencha } = teaTrail()
+  it('moves within a path', () => {
+    const { e, google, tea, sencha } = teaPath()
     e.moveNode(sencha.id, tea.id)
     expect(e.node(sencha.id)?.parentId).toBe(tea.id)
     e.moveNode(sencha.id, google.id)
@@ -307,131 +307,131 @@ describe('moving pages', () => {
   })
 
   it('refuses to move a page under itself or its own branch', () => {
-    const { e, tea, sencha } = teaTrail()
+    const { e, tea, sencha } = teaPath()
     expect(e.moveNode(tea.id, sencha.id)).toBe(false)
     expect(e.moveNode(tea.id, tea.id)).toBe(false)
     expect(e.node(tea.id)?.parentId).not.toBe(sencha.id)
   })
 
-  it('moving the page on screen keeps it on screen in its new trail', () => {
-    const { e, trail, google, sencha, other, coffee } = twoTrails()
+  it('moving the page on screen keeps it on screen in its new path', () => {
+    const { e, path, google, sencha, other, coffee } = twoPaths()
     e.select(sencha.id)
     e.moveNode(sencha.id, coffee.id)
-    expect(e.currentTrailId).toBe(other.id)
+    expect(e.currentPathId).toBe(other.id)
     expect(e.currentNode?.id).toBe(sencha.id)
-    expect(e.trails.get(trail.id)?.currentNodeId).not.toBe(sencha.id)
-    expect(e.node(e.trails.get(trail.id)!.currentNodeId!)).toBeDefined()
+    expect(e.paths.get(path.id)?.currentNodeId).not.toBe(sencha.id)
+    expect(e.node(e.paths.get(path.id)!.currentNodeId!)).toBeDefined()
     void google
   })
 
-  it('a page dropped on no page becomes its own trail', () => {
-    const { e, trail, tea, matcha } = teaTrail()
+  it('a page dropped on no page becomes its own path', () => {
+    const { e, path, tea, matcha } = teaPath()
     expect(e.moveNode(tea.id, null)).toBe(true)
-    const t = e.trails.get(e.node(tea.id)!.trailId)!
-    expect(t.id).not.toBe(trail.id)
+    const t = e.paths.get(e.node(tea.id)!.pathId)!
+    expect(t.id).not.toBe(path.id)
     expect(e.node(tea.id)?.parentId).toBeNull()
-    expect(e.node(matcha.id)?.trailId).toBe(t.id)
+    expect(e.node(matcha.id)?.pathId).toBe(t.id)
     expect(t.title).toBe(tea.title)
   })
 
-  it('moving the last pages out of a trail removes the empty trail', () => {
-    const { e, trail, google, coffee } = twoTrails()
+  it('moving the last pages out of a path removes the empty path', () => {
+    const { e, path, google, coffee } = twoPaths()
     e.moveNode(google.id, coffee.id)
-    expect(e.trails.has(trail.id)).toBe(false)
-    expect(e.drainChanges().deletedTrailIds).toContain(trail.id)
+    expect(e.paths.has(path.id)).toBe(false)
+    expect(e.drainChanges().deletedPathIds).toContain(path.id)
   })
 })
 
-describe('reordering trails', () => {
+describe('reordering paths', () => {
   function three() {
-    const { e, trail: a } = setup()
+    const { e, path: a } = setup()
     e.addNode(a.id, null, 'https://a.com', { focus: true })
-    const b = e.createTrail(e.activeSpaceId!)
+    const b = e.createPath(e.activeSpaceId!)
     e.addNode(b.id, null, 'https://b.com', { focus: true })
-    const c = e.createTrail(e.activeSpaceId!)
+    const c = e.createPath(e.activeSpaceId!)
     e.addNode(c.id, null, 'https://c.com', { focus: true })
-    const ids = () => e.trailsInSpace(e.activeSpaceId!).map((t) => t.id)
+    const ids = () => e.pathsInSpace(e.activeSpaceId!).map((t) => t.id)
     return { e, a, b, c, ids }
   }
 
-  it('new trails go on top', () => {
+  it('new paths go on top', () => {
     const { a, b, c, ids } = three()
     expect(ids()).toEqual([c.id, b.id, a.id])
   })
 
-  it('moves a trail before another, or to the end', () => {
+  it('moves a path before another, or to the end', () => {
     const { e, a, b, c, ids } = three()
-    e.reorderTrail(a.id, c.id)
+    e.reorderPath(a.id, c.id)
     expect(ids()).toEqual([a.id, c.id, b.id])
-    e.reorderTrail(a.id, null)
+    e.reorderPath(a.id, null)
     expect(ids()).toEqual([c.id, b.id, a.id])
-    e.reorderTrail(c.id, a.id)
+    e.reorderPath(c.id, a.id)
     expect(ids()).toEqual([b.id, c.id, a.id])
   })
 
   it('persists the new order', () => {
     const { e, a, c } = three()
     e.drainChanges()
-    const before = new Map([...e.trails.values()].map((t) => [t.id, t.order]))
-    e.reorderTrail(a.id, c.id)
-    const saved = new Map(e.drainChanges().trails.map((t) => [t.id, t.order]))
-    // Every trail whose position value changed is written out.
-    for (const t of e.trails.values()) if (t.order !== before.get(t.id)) expect(saved.get(t.id)).toBe(t.order)
+    const before = new Map([...e.paths.values()].map((t) => [t.id, t.order]))
+    e.reorderPath(a.id, c.id)
+    const saved = new Map(e.drainChanges().paths.map((t) => [t.id, t.order]))
+    // Every path whose position value changed is written out.
+    for (const t of e.paths.values()) if (t.order !== before.get(t.id)) expect(saved.get(t.id)).toBe(t.order)
     expect(saved.size).toBeGreaterThan(0)
   })
 
-  it('a page pulled out becomes a trail where it was dropped', () => {
+  it('a page pulled out becomes a path where it was dropped', () => {
     const { e, a, b, c, ids } = three()
     const child = e.addNode(c.id, e.children(null, c.id)[0].id, 'https://c.com/x', { focus: true })
     e.moveNode(child.id, null, a.id)
-    const t = e.node(child.id)!.trailId
+    const t = e.node(child.id)!.pathId
     expect(ids()).toEqual([c.id, b.id, t, a.id])
   })
 
-  it('a trail moved to another space goes on top there', () => {
+  it('a path moved to another space goes on top there', () => {
     const { e, a } = three()
     const work = e.createSpace('Work')
-    const w = e.createTrail(work.id)
-    e.moveTrail(a.id, work.id)
-    expect(e.trailsInSpace(work.id).map((t) => t.id)).toEqual([a.id, w.id])
+    const w = e.createPath(work.id)
+    e.movePath(a.id, work.id)
+    expect(e.pathsInSpace(work.id).map((t) => t.id)).toEqual([a.id, w.id])
   })
 
-  it('afterTrailId finds the next trail or null at the end', () => {
+  it('afterPathId finds the next path or null at the end', () => {
     const { e, a, b, c } = three()
-    expect(e.afterTrailId(c.id)).toBe(b.id)
-    expect(e.afterTrailId(b.id)).toBe(a.id)
-    expect(e.afterTrailId(a.id)).toBeNull()
-    expect(e.afterTrailId('missing')).toBeNull()
+    expect(e.afterPathId(c.id)).toBe(b.id)
+    expect(e.afterPathId(b.id)).toBe(a.id)
+    expect(e.afterPathId(a.id)).toBeNull()
+    expect(e.afterPathId('missing')).toBeNull()
   })
 
-  it('duplicating a top page opens a new trail right below it', () => {
+  it('duplicating a top page opens a new path right below it', () => {
     const { e, a, b, c, ids } = three()
     const bRoot = e.children(null, b.id)[0]
     e.updateNode(bRoot.id, { title: 'B Page', favicon: 'b.ico' })
     const copy = e.duplicateNode(bRoot.id)!
-    expect(copy.trailId).not.toBe(b.id)
+    expect(copy.pathId).not.toBe(b.id)
     expect(copy.parentId).toBeNull()
     expect(copy).toMatchObject({ url: 'https://b.com', title: 'B Page', favicon: 'b.ico' })
-    expect(ids()).toEqual([c.id, b.id, copy.trailId, a.id])
+    expect(ids()).toEqual([c.id, b.id, copy.pathId, a.id])
     expect(e.currentNode?.id).toBe(copy.id)
-    expect(e.trails.get(copy.trailId)?.title).toBe('B Page')
+    expect(e.paths.get(copy.pathId)?.title).toBe('B Page')
   })
 
-  it('duplicating the last trail places the copy at the end', () => {
+  it('duplicating the last path places the copy at the end', () => {
     const { e, a, b, c, ids } = three()
     const aRoot = e.children(null, a.id)[0]
     const copy = e.duplicateNode(aRoot.id)!
-    expect(ids()).toEqual([c.id, b.id, a.id, copy.trailId])
+    expect(ids()).toEqual([c.id, b.id, a.id, copy.pathId])
   })
 
   it('duplicating a child page adds a sibling under the same parent', () => {
-    const { e, trail, tea, matcha } = teaTrail()
+    const { e, path, tea, matcha } = teaPath()
     e.updateNode(matcha.id, { title: 'Matcha', favicon: 'm.ico' })
     const copy = e.duplicateNode(matcha.id)!
-    expect(copy.trailId).toBe(trail.id)
+    expect(copy.pathId).toBe(path.id)
     expect(copy.parentId).toBe(tea.id)
     expect(copy).toMatchObject({ url: matcha.url, title: 'Matcha', favicon: 'm.ico' })
-    expect(e.children(tea.id, trail.id).map((n) => n.id)).toEqual([matcha.id, copy.id])
+    expect(e.children(tea.id, path.id).map((n) => n.id)).toEqual([matcha.id, copy.id])
     expect(e.currentNode?.id).toBe(copy.id)
   })
 
@@ -445,24 +445,24 @@ describe('folders', () => {
   function sample() {
     let t = 1000
     let id = 0
-    const e = new TrailEngine(undefined, () => ++t, () => `id${++id}`)
+    const e = new PathEngine(undefined, () => ++t, () => `id${++id}`)
     const space = e.ensureSpace()
-    const a = e.createTrail(space.id)
+    const a = e.createPath(space.id)
     const aRoot = e.addNode(a.id, null, 'https://a.com', { focus: true })
-    const b = e.createTrail(space.id)
+    const b = e.createPath(space.id)
     const bRoot = e.addNode(b.id, null, 'https://b.com', { focus: true })
-    const c = e.createTrail(space.id)
+    const c = e.createPath(space.id)
     const cRoot = e.addNode(c.id, null, 'https://c.com', { focus: true })
     const topIds = () => e.topItems(space.id).map((x) => `${x.kind}:${x.item.id}`)
     return { e, space, a, b, c, aRoot, bRoot, cRoot, topIds }
   }
 
-  it('creates, renames, toggles, and orders folders alongside trails', () => {
+  it('creates, renames, toggles, and orders folders alongside paths', () => {
     const { e, space, a, b, c, topIds } = sample()
     const f = e.createFolder(space.id, 'Research')
     expect(f.name).toBe('Research')
     expect(f.collapsed).toBe(false)
-    expect(topIds()).toEqual([`folder:${f.id}`, `trail:${c.id}`, `trail:${b.id}`, `trail:${a.id}`])
+    expect(topIds()).toEqual([`folder:${f.id}`, `path:${c.id}`, `path:${b.id}`, `path:${a.id}`])
 
     e.renameFolder(f.id, '  Tea Notes  ')
     expect(e.folders.get(f.id)?.name).toBe('Tea Notes')
@@ -476,134 +476,134 @@ describe('folders', () => {
     e.toggleFolder(f.id)
     expect(e.folders.get(f.id)?.collapsed).toBe(true)
 
-    e.reorderFolder(f.id, { kind: 'trail', id: a.id })
-    expect(topIds()).toEqual([`trail:${c.id}`, `trail:${b.id}`, `folder:${f.id}`, `trail:${a.id}`])
+    e.reorderFolder(f.id, { kind: 'path', id: a.id })
+    expect(topIds()).toEqual([`path:${c.id}`, `path:${b.id}`, `folder:${f.id}`, `path:${a.id}`])
     e.reorderFolder(f.id, null)
-    expect(topIds()).toEqual([`trail:${c.id}`, `trail:${b.id}`, `trail:${a.id}`, `folder:${f.id}`])
+    expect(topIds()).toEqual([`path:${c.id}`, `path:${b.id}`, `path:${a.id}`, `folder:${f.id}`])
   })
 
-  it('createFolderWithTrail places the folder where the trail stood', () => {
+  it('createFolderWithPath places the folder where the path stood', () => {
     const { e, a, b, c, topIds } = sample()
-    const f = e.createFolderWithTrail(b.id, 'Docs')!
-    expect(topIds()).toEqual([`trail:${c.id}`, `folder:${f.id}`, `trail:${a.id}`])
-    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([b.id])
-    expect(e.trails.get(b.id)?.folderId).toBe(f.id)
+    const f = e.createFolderWithPath(b.id, 'Docs')!
+    expect(topIds()).toEqual([`path:${c.id}`, `folder:${f.id}`, `path:${a.id}`])
+    expect(e.pathsInFolder(f.id).map((t) => t.id)).toEqual([b.id])
+    expect(e.paths.get(b.id)?.folderId).toBe(f.id)
   })
 
-  it('moves trails into, within, and out of folders', () => {
+  it('moves paths into, within, and out of folders', () => {
     const { e, space, a, b, c, topIds } = sample()
     const f = e.createFolder(space.id, 'Work')
-    e.moveTrailToFolder(a.id, f.id, null)
-    e.moveTrailToFolder(b.id, f.id, null)
-    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([a.id, b.id])
+    e.movePathToFolder(a.id, f.id, null)
+    e.movePathToFolder(b.id, f.id, null)
+    expect(e.pathsInFolder(f.id).map((t) => t.id)).toEqual([a.id, b.id])
 
     // Reorder inside folder
-    e.reorderTrail(b.id, a.id)
-    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([b.id, a.id])
+    e.reorderPath(b.id, a.id)
+    expect(e.pathsInFolder(f.id).map((t) => t.id)).toEqual([b.id, a.id])
 
     // Pull out before c
-    e.moveTrailToFolder(b.id, null, { kind: 'trail', id: c.id })
-    expect(e.trails.get(b.id)?.folderId).toBeNull()
-    expect(topIds()).toEqual([`folder:${f.id}`, `trail:${b.id}`, `trail:${c.id}`])
-    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([a.id])
+    e.movePathToFolder(b.id, null, { kind: 'path', id: c.id })
+    expect(e.paths.get(b.id)?.folderId).toBeNull()
+    expect(topIds()).toEqual([`folder:${f.id}`, `path:${b.id}`, `path:${c.id}`])
+    expect(e.pathsInFolder(f.id).map((t) => t.id)).toEqual([a.id])
   })
 
-  it('pulls a nested page into a folder or before a folder as a new trail', () => {
+  it('pulls a nested page into a folder or before a folder as a new path', () => {
     const { e, space, c, cRoot, topIds } = sample()
     const f = e.createFolder(space.id, 'Saved')
     const child1 = e.addNode(c.id, cRoot.id, 'https://c.com/1', { focus: false })
     const child2 = e.addNode(c.id, cRoot.id, 'https://c.com/2', { focus: false })
 
     expect(e.moveNode(child1.id, null, null, { folderId: f.id })).toBe(true)
-    const t1 = e.node(child1.id)!.trailId
-    expect(e.trails.get(t1)?.folderId).toBe(f.id)
-    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([t1])
+    const t1 = e.node(child1.id)!.pathId
+    expect(e.paths.get(t1)?.folderId).toBe(f.id)
+    expect(e.pathsInFolder(f.id).map((t) => t.id)).toEqual([t1])
 
     expect(e.moveNode(child2.id, null, null, { beforeFolderId: f.id })).toBe(true)
-    const t2 = e.node(child2.id)!.trailId
-    expect(e.trails.get(t2)?.folderId).toBeNull()
-    expect(topIds()[0]).toBe(`trail:${t2}`)
+    const t2 = e.node(child2.id)!.pathId
+    expect(e.paths.get(t2)?.folderId).toBeNull()
+    expect(topIds()[0]).toBe(`path:${t2}`)
     expect(topIds()[1]).toBe(`folder:${f.id}`)
   })
 
   it('duplicating a top page inside a folder keeps the copy right below it in the same folder', () => {
     const { e, space, a, b, aRoot } = sample()
     const f = e.createFolder(space.id, 'Tea')
-    e.moveTrailToFolder(a.id, f.id, null)
-    e.moveTrailToFolder(b.id, f.id, null)
+    e.movePathToFolder(a.id, f.id, null)
+    e.movePathToFolder(b.id, f.id, null)
     const copy = e.duplicateNode(aRoot.id)!
-    expect(e.trails.get(copy.trailId)?.folderId).toBe(f.id)
-    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([a.id, copy.trailId, b.id])
+    expect(e.paths.get(copy.pathId)?.folderId).toBe(f.id)
+    expect(e.pathsInFolder(f.id).map((t) => t.id)).toEqual([a.id, copy.pathId, b.id])
   })
 
   it('selecting a node inside a collapsed folder expands that folder', () => {
     const { e, space, a, aRoot } = sample()
     const f = e.createFolder(space.id, 'Archive')
-    e.moveTrailToFolder(a.id, f.id, null)
+    e.movePathToFolder(a.id, f.id, null)
     e.setFolderCollapsed(f.id, true)
     expect(e.folders.get(f.id)?.collapsed).toBe(true)
     e.select(aRoot.id)
     expect(e.folders.get(f.id)?.collapsed).toBe(false)
   })
 
-  it('ungroupFolder puts trails back at top level right where the folder stood', () => {
+  it('ungroupFolder puts paths back at top level right where the folder stood', () => {
     const { e, a, b, c, topIds } = sample()
-    const f = e.createFolderWithTrail(b.id, 'Group')!
-    e.moveTrailToFolder(a.id, f.id, null)
-    expect(topIds()).toEqual([`trail:${c.id}`, `folder:${f.id}`])
+    const f = e.createFolderWithPath(b.id, 'Group')!
+    e.movePathToFolder(a.id, f.id, null)
+    expect(topIds()).toEqual([`path:${c.id}`, `folder:${f.id}`])
     e.ungroupFolder(f.id)
     expect(e.folders.has(f.id)).toBe(false)
-    expect(topIds()).toEqual([`trail:${c.id}`, `trail:${b.id}`, `trail:${a.id}`])
-    expect(e.trails.get(b.id)?.folderId).toBeNull()
-    expect(e.trails.get(a.id)?.folderId).toBeNull()
+    expect(topIds()).toEqual([`path:${c.id}`, `path:${b.id}`, `path:${a.id}`])
+    expect(e.paths.get(b.id)?.folderId).toBeNull()
+    expect(e.paths.get(a.id)?.folderId).toBeNull()
   })
 
-  it('closeFolder and undoClose remove and restore the folder and all its trails together', () => {
+  it('closeFolder and undoClose remove and restore the folder and all its paths together', () => {
     const { e, a, b, c, bRoot } = sample()
-    const f = e.createFolderWithTrail(b.id, 'Project')!
-    e.moveTrailToFolder(a.id, f.id, null)
+    const f = e.createFolderWithPath(b.id, 'Project')!
+    e.movePathToFolder(a.id, f.id, null)
     e.select(bRoot.id)
 
     const removed = e.closeFolder(f.id)
     expect(removed).toHaveLength(2)
     expect(e.folders.has(f.id)).toBe(false)
-    expect(e.trails.has(a.id)).toBe(false)
-    expect(e.trails.has(b.id)).toBe(false)
-    expect(e.currentTrailId).toBe(c.id)
+    expect(e.paths.has(a.id)).toBe(false)
+    expect(e.paths.has(b.id)).toBe(false)
+    expect(e.currentPathId).toBe(c.id)
 
     expect(e.undoClose()).toBe(bRoot.id)
     expect(e.folders.has(f.id)).toBe(true)
-    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([b.id, a.id])
+    expect(e.pathsInFolder(f.id).map((t) => t.id)).toEqual([b.id, a.id])
     expect(e.currentNode?.id).toBe(bRoot.id)
   })
 
-  it('undoing a closed trail whose folder was deleted restores it at top level', () => {
+  it('undoing a closed path whose folder was deleted restores it at top level', () => {
     const { e, a } = sample()
-    const f = e.createFolderWithTrail(a.id, 'Temp')!
-    e.closeTrail(a.id)
+    const f = e.createFolderWithPath(a.id, 'Temp')!
+    e.closePath(a.id)
     e.closeFolder(f.id) // empty folder: quiet delete, doesn't push undo
     e.undoClose()
-    expect(e.trails.get(a.id)?.folderId).toBeNull()
+    expect(e.paths.get(a.id)?.folderId).toBeNull()
   })
 
-  it('moving a folder to another profile moves its trails; moving a single trail clears folderId', () => {
+  it('moving a folder to another profile moves its paths; moving a single path clears folderId', () => {
     const { e, space, a, b, c, bRoot } = sample()
     const work = e.createSpace('Work')
-    const f = e.createFolderWithTrail(b.id, 'Client')!
-    e.moveTrailToFolder(a.id, f.id, null)
+    const f = e.createFolderWithPath(b.id, 'Client')!
+    e.movePathToFolder(a.id, f.id, null)
     e.select(bRoot.id)
 
-    // Move single trail out of folder to another profile
-    e.moveTrail(a.id, work.id)
-    expect(e.trails.get(a.id)?.spaceId).toBe(work.id)
-    expect(e.trails.get(a.id)?.folderId).toBeNull()
+    // Move single path out of folder to another profile
+    e.movePath(a.id, work.id)
+    expect(e.paths.get(a.id)?.spaceId).toBe(work.id)
+    expect(e.paths.get(a.id)?.folderId).toBeNull()
 
     // Move remaining folder to another profile
     e.moveFolder(f.id, work.id)
     expect(e.folders.get(f.id)?.spaceId).toBe(work.id)
-    expect(e.trails.get(b.id)?.spaceId).toBe(work.id)
-    expect(e.trails.get(b.id)?.folderId).toBe(f.id)
-    expect(e.currentTrailId).toBe(c.id)
+    expect(e.paths.get(b.id)?.spaceId).toBe(work.id)
+    expect(e.paths.get(b.id)?.folderId).toBe(f.id)
+    expect(e.currentPathId).toBe(c.id)
     expect(e.foldersInSpace(space.id)).toHaveLength(0)
     expect(e.foldersInSpace(work.id).map((x) => x.id)).toEqual([f.id])
   })
@@ -621,27 +621,27 @@ describe('folders', () => {
     expect(e.activeSpaceId).toBe(space.id)
   })
 
-  it('creates new trails at the bottom when position is bottom', () => {
+  it('creates new paths at the bottom when position is bottom', () => {
     const { e, space, a, b, c, topIds } = sample()
-    const d = e.createTrail(space.id, null, { position: 'bottom' })
-    expect(topIds()).toEqual([`trail:${c.id}`, `trail:${b.id}`, `trail:${a.id}`, `trail:${d.id}`])
+    const d = e.createPath(space.id, null, { position: 'bottom' })
+    expect(topIds()).toEqual([`path:${c.id}`, `path:${b.id}`, `path:${a.id}`, `path:${d.id}`])
 
     const f = e.createFolder(space.id, 'Log')
-    const t1 = e.createTrail(space.id, f.id, { position: 'bottom' })
-    const t2 = e.createTrail(space.id, f.id, { position: 'bottom' })
-    expect(e.trailsInFolder(f.id).map((t) => t.id)).toEqual([t1.id, t2.id])
+    const t1 = e.createPath(space.id, f.id, { position: 'bottom' })
+    const t2 = e.createPath(space.id, f.id, { position: 'bottom' })
+    expect(e.pathsInFolder(f.id).map((t) => t.id)).toEqual([t1.id, t2.id])
   })
 })
 
 describe('sections (sidebar spaces) & before/after placement', () => {
   function sample() {
-    const e = new TrailEngine()
+    const e = new PathEngine()
     const space = e.createSpace('Personal')
-    const a = e.createTrail(space.id)
+    const a = e.createPath(space.id)
     const aRoot = e.addNode(a.id, null, 'https://a.com', { focus: true })
-    const b = e.createTrail(space.id)
+    const b = e.createPath(space.id)
     const bRoot = e.addNode(b.id, null, 'https://b.com', { focus: true })
-    const c = e.createTrail(space.id)
+    const c = e.createPath(space.id)
     const cRoot = e.addNode(c.id, null, 'https://c.com', { focus: true })
     // Top-level order is [c, b, a] (newest first).
     const topIds = () => e.topItems(space.id).map((x) => `${x.kind}:${x.item.id}`)
@@ -653,7 +653,7 @@ describe('sections (sidebar spaces) & before/after placement', () => {
     const { e, space, a, b, c, topIds } = sample()
     const s1 = e.createSection(space.id, 'Design')
     expect(s1.icon).toBe('')
-    expect(topIds()).toEqual([`section:${s1.id}`, `trail:${c.id}`, `trail:${b.id}`, `trail:${a.id}`])
+    expect(topIds()).toEqual([`section:${s1.id}`, `path:${c.id}`, `path:${b.id}`, `path:${a.id}`])
 
     e.renameSection(s1.id, 'Studio')
     e.setSectionIcon(s1.id, '🎨')
@@ -662,52 +662,52 @@ describe('sections (sidebar spaces) & before/after placement', () => {
     expect(e.sections.get(s1.id)?.icon).toBe('🎨')
     expect(e.sections.get(s1.id)?.collapsed).toBe(true)
 
-    // Place section right after trail b
-    e.placeSection(s1.id, { kind: 'trail', id: b.id }, 'after')
-    expect(topIds()).toEqual([`trail:${c.id}`, `trail:${b.id}`, `section:${s1.id}`, `trail:${a.id}`])
+    // Place section right after path b
+    e.placeSection(s1.id, { kind: 'path', id: b.id }, 'after')
+    expect(topIds()).toEqual([`path:${c.id}`, `path:${b.id}`, `section:${s1.id}`, `path:${a.id}`])
 
-    // Place section right before trail c
-    e.placeSection(s1.id, { kind: 'trail', id: c.id }, 'before')
-    expect(topIds()).toEqual([`section:${s1.id}`, `trail:${c.id}`, `trail:${b.id}`, `trail:${a.id}`])
+    // Place section right before path c
+    e.placeSection(s1.id, { kind: 'path', id: c.id }, 'before')
+    expect(topIds()).toEqual([`section:${s1.id}`, `path:${c.id}`, `path:${b.id}`, `path:${a.id}`])
   })
 
-  it('places trails and folders before/after siblings at top level, inside folders, and inside sections', () => {
+  it('places paths and folders before/after siblings at top level, inside folders, and inside sections', () => {
     const { e, space, a, b, c, topIds, secIds } = sample()
-    // Reorder top-level trail c right after trail a (to the very end)
-    e.placeTrail(c.id, { folderId: null, sectionId: null, ref: { kind: 'trail', id: a.id }, pos: 'after' })
-    expect(topIds()).toEqual([`trail:${b.id}`, `trail:${a.id}`, `trail:${c.id}`])
+    // Reorder top-level path c right after path a (to the very end)
+    e.placePath(c.id, { folderId: null, sectionId: null, ref: { kind: 'path', id: a.id }, pos: 'after' })
+    expect(topIds()).toEqual([`path:${b.id}`, `path:${a.id}`, `path:${c.id}`])
 
-    // Create a section and move a folder + trail inside it
+    // Create a section and move a folder + path inside it
     const sec = e.createSection(space.id, 'Work')
     const f1 = e.createFolder(space.id, 'Docs')
     const f2 = e.createFolder(space.id, 'Specs')
 
     e.placeFolder(f1.id, { sectionId: sec.id, ref: null })
-    e.placeTrail(b.id, { folderId: null, sectionId: sec.id, ref: null })
+    e.placePath(b.id, { folderId: null, sectionId: sec.id, ref: null })
     e.placeFolder(f2.id, { sectionId: sec.id, ref: { kind: 'folder', id: f1.id }, pos: 'after' })
-    expect(secIds(sec.id)).toEqual([`folder:${f1.id}`, `folder:${f2.id}`, `trail:${b.id}`])
+    expect(secIds(sec.id)).toEqual([`folder:${f1.id}`, `folder:${f2.id}`, `path:${b.id}`])
 
-    // Move trail b before f2 inside the section
-    e.placeTrail(b.id, { folderId: null, sectionId: sec.id, ref: { kind: 'folder', id: f2.id }, pos: 'before' })
-    expect(secIds(sec.id)).toEqual([`folder:${f1.id}`, `trail:${b.id}`, `folder:${f2.id}`])
+    // Move path b before f2 inside the section
+    e.placePath(b.id, { folderId: null, sectionId: sec.id, ref: { kind: 'folder', id: f2.id }, pos: 'before' })
+    expect(secIds(sec.id)).toEqual([`folder:${f1.id}`, `path:${b.id}`, `folder:${f2.id}`])
 
-    // Move trail a into f1, then pull f1 out to top level after trail c
-    e.placeTrail(a.id, { folderId: f1.id, sectionId: null, ref: null })
-    expect(e.trails.get(a.id)?.folderId).toBe(f1.id)
-    expect(e.trails.get(a.id)?.sectionId).toBeNull()
-    expect(e.sectionOfTrail(e.trails.get(a.id)!)).toBe(sec.id)
+    // Move path a into f1, then pull f1 out to top level after path c
+    e.placePath(a.id, { folderId: f1.id, sectionId: null, ref: null })
+    expect(e.paths.get(a.id)?.folderId).toBe(f1.id)
+    expect(e.paths.get(a.id)?.sectionId).toBeNull()
+    expect(e.sectionOfPath(e.paths.get(a.id)!)).toBe(sec.id)
 
-    e.placeFolder(f1.id, { sectionId: null, ref: { kind: 'trail', id: c.id }, pos: 'after' })
+    e.placeFolder(f1.id, { sectionId: null, ref: { kind: 'path', id: c.id }, pos: 'after' })
     expect(e.folders.get(f1.id)?.sectionId).toBeNull()
-    expect(topIds()).toEqual([`section:${sec.id}`, `trail:${c.id}`, `folder:${f1.id}`])
-    expect(e.sectionOfTrail(e.trails.get(a.id)!)).toBeNull()
+    expect(topIds()).toEqual([`section:${sec.id}`, `path:${c.id}`, `folder:${f1.id}`])
+    expect(e.sectionOfPath(e.paths.get(a.id)!)).toBeNull()
   })
 
   it('selecting a node inside a collapsed folder inside a collapsed section expands both', () => {
     const { e, space, a, aRoot } = sample()
     const sec = e.createSection(space.id, 'Deep')
     const f = e.createFolder(space.id, 'Inner', sec.id)
-    e.placeTrail(a.id, { folderId: f.id, sectionId: null, ref: null })
+    e.placePath(a.id, { folderId: f.id, sectionId: null, ref: null })
     e.setFolderCollapsed(f.id, true)
     e.setSectionCollapsed(sec.id, true)
 
@@ -716,61 +716,61 @@ describe('sections (sidebar spaces) & before/after placement', () => {
     expect(e.sections.get(sec.id)?.collapsed).toBe(false)
   })
 
-  it('ungroupSection lifts its folders and direct trails to top level where the section stood', () => {
+  it('ungroupSection lifts its folders and direct paths to top level where the section stood', () => {
     const { e, space, a, b, c, topIds } = sample()
-    const sec = e.createSectionWith({ trailId: b.id }, 'Group')!
+    const sec = e.createSectionWith({ pathId: b.id }, 'Group')!
     const f = e.createFolder(space.id, 'Nested', sec.id)
-    e.placeTrail(a.id, { folderId: f.id, sectionId: null, ref: null })
-    expect(topIds()).toEqual([`trail:${c.id}`, `section:${sec.id}`])
+    e.placePath(a.id, { folderId: f.id, sectionId: null, ref: null })
+    expect(topIds()).toEqual([`path:${c.id}`, `section:${sec.id}`])
 
     e.ungroupSection(sec.id)
     expect(e.sections.has(sec.id)).toBe(false)
     expect(e.folders.get(f.id)?.sectionId).toBeNull()
-    expect(e.trails.get(b.id)?.sectionId).toBeNull()
-    expect(e.trails.get(a.id)?.folderId).toBe(f.id)
-    expect(topIds()).toEqual([`trail:${c.id}`, `folder:${f.id}`, `trail:${b.id}`])
+    expect(e.paths.get(b.id)?.sectionId).toBeNull()
+    expect(e.paths.get(a.id)?.folderId).toBe(f.id)
+    expect(topIds()).toEqual([`path:${c.id}`, `folder:${f.id}`, `path:${b.id}`])
   })
 
-  it('closeSection and undoClose remove and restore the section, its folders, and all trails', () => {
+  it('closeSection and undoClose remove and restore the section, its folders, and all paths', () => {
     const { e, space, a, b, c, aRoot } = sample()
-    const sec = e.createSectionWith({ trailId: b.id }, 'Launch')!
+    const sec = e.createSectionWith({ pathId: b.id }, 'Launch')!
     const f = e.createFolder(space.id, 'Docs', sec.id)
-    e.placeTrail(a.id, { folderId: f.id, sectionId: null, ref: null })
+    e.placePath(a.id, { folderId: f.id, sectionId: null, ref: null })
     e.select(aRoot.id)
 
     const removed = e.closeSection(sec.id)
     expect(removed).toHaveLength(2)
     expect(e.sections.has(sec.id)).toBe(false)
     expect(e.folders.has(f.id)).toBe(false)
-    expect(e.trails.has(a.id)).toBe(false)
-    expect(e.trails.has(b.id)).toBe(false)
-    expect(e.currentTrailId).toBe(c.id)
+    expect(e.paths.has(a.id)).toBe(false)
+    expect(e.paths.has(b.id)).toBe(false)
+    expect(e.currentPathId).toBe(c.id)
 
     expect(e.undoClose()).toBe(aRoot.id)
     expect(e.sections.has(sec.id)).toBe(true)
     expect(e.folders.get(f.id)?.sectionId).toBe(sec.id)
-    expect(e.trails.get(b.id)?.sectionId).toBe(sec.id)
-    expect(e.trails.get(a.id)?.folderId).toBe(f.id)
+    expect(e.paths.get(b.id)?.sectionId).toBe(sec.id)
+    expect(e.paths.get(a.id)?.folderId).toBe(f.id)
     expect(e.currentNode?.id).toBe(aRoot.id)
   })
 
-  it('moves a section with its folders and trails to another profile and cleans up on deleteSpace', () => {
+  it('moves a section with its folders and paths to another profile and cleans up on deleteSpace', () => {
     const { e, space, a, b, c, aRoot } = sample()
     const work = e.createSpace('Work')
-    const sec = e.createSectionWith({ trailId: b.id }, 'Habits')!
+    const sec = e.createSectionWith({ pathId: b.id }, 'Habits')!
     const f = e.createFolder(space.id, 'Daily', sec.id)
-    e.placeTrail(a.id, { folderId: f.id, sectionId: null, ref: null })
+    e.placePath(a.id, { folderId: f.id, sectionId: null, ref: null })
     e.select(aRoot.id)
 
     e.moveSection(sec.id, work.id)
     expect(e.sections.get(sec.id)?.spaceId).toBe(work.id)
     expect(e.folders.get(f.id)?.spaceId).toBe(work.id)
     expect(e.folders.get(f.id)?.sectionId).toBe(sec.id)
-    expect(e.trails.get(b.id)?.spaceId).toBe(work.id)
-    expect(e.trails.get(b.id)?.sectionId).toBe(sec.id)
-    expect(e.trails.get(a.id)?.spaceId).toBe(work.id)
-    expect(e.trails.get(a.id)?.folderId).toBe(f.id)
-    expect(e.currentTrailId).toBe(c.id)
+    expect(e.paths.get(b.id)?.spaceId).toBe(work.id)
+    expect(e.paths.get(b.id)?.sectionId).toBe(sec.id)
+    expect(e.paths.get(a.id)?.spaceId).toBe(work.id)
+    expect(e.paths.get(a.id)?.folderId).toBe(f.id)
+    expect(e.currentPathId).toBe(c.id)
 
     const changed = e.drainChanges()
     expect(changed.sections.some((x) => x.id === sec.id)).toBe(true)
@@ -786,7 +786,7 @@ describe('sections (sidebar spaces) & before/after placement', () => {
     const { e, space, a } = sample()
     const otherProfile = e.createSpace('Work')
     const s1 = e.createSection(space.id, 'One', '🚀')
-    const s2 = e.createSectionWith({ trailId: a.id }, 'Two', 'icon:code')!
+    const s2 = e.createSectionWith({ pathId: a.id }, 'Two', 'icon:code')!
     const sOther = e.createSection(otherProfile.id, 'External')
 
     expect(s1.icon).toBe('🚀')
@@ -804,7 +804,7 @@ describe('sections (sidebar spaces) & before/after placement', () => {
 
 describe('pinned favorite tabs', () => {
   it('creates, updates, renames, resets, reorders, moves, and deletes pins with persistence tracking', () => {
-    const e = new TrailEngine()
+    const e = new PathEngine()
     const personal = e.createSpace('Personal')
     const work = e.createSpace('Work')
 
@@ -853,18 +853,18 @@ describe('pinned favorite tabs', () => {
     expect(e.drainChanges().deletedPinIds).toEqual([mail.id])
   })
 
-  it('orders ⌘-number tabs as pins, then trails in sidebar order, skipping empty trails', () => {
-    const { e, trail } = setup()
+  it('orders ⌘-number tabs as pins, then paths in sidebar order, skipping empty paths', () => {
+    const { e, path } = setup()
     const space = e.activeSpace
-    e.addNode(trail.id, null, 'https://a.com', { focus: true })
+    e.addNode(path.id, null, 'https://a.com', { focus: true })
     const pin = e.createPin(space.id, 'https://mail.com')
     const f = e.createFolder(space.id, 'Research')
-    const inFolder = e.createTrail(space.id, f.id)
+    const inFolder = e.createPath(space.id, f.id)
     e.addNode(inFolder.id, null, 'https://b.com', { focus: true })
-    e.createTrail(space.id) // empty, skipped
+    e.createPath(space.id) // empty, skipped
     const ids = e.tabOrder(space.id).map((x) => x.id)
     expect(ids[0]).toBe(pin.id)
     expect(ids).toHaveLength(3)
-    expect(new Set(ids.slice(1))).toEqual(new Set([trail.id, inFolder.id]))
+    expect(new Set(ids.slice(1))).toEqual(new Set([path.id, inFolder.id]))
   })
 })

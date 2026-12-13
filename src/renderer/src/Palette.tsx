@@ -17,7 +17,7 @@ function looksLikeAddress(q: string): boolean {
   return !/\s/.test(q) && (/^[a-z][a-z0-9+.-]*:\/\//i.test(q) || /^[^/]+\.[a-z]{2,}(\/|:|$)/i.test(q) || /^localhost/i.test(q))
 }
 
-/** The ⌘K overlay: search every page in every trail, or open something new. */
+/** The ⌘K overlay: search every page in every path, or open something new. */
 export function Palette() {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -90,11 +90,11 @@ export function Palette() {
     void api.closePalette()
   }
 
-  const choose = (row: Row | undefined, newTrail: boolean, altEngine?: SearchEngineId) => {
+  const choose = (row: Row | undefined, newPath: boolean, altEngine?: SearchEngineId) => {
     if (!row) return
     setOpen(false)
     if (row.kind === 'web') void api.openInput(row.text, altEngine)
-    else void api.openResult(row.hit.nodeId, newTrail)
+    else void api.openResult(row.hit.nodeId, newPath)
   }
 
   return (
@@ -113,7 +113,7 @@ export function Palette() {
               <m.div
                 className="palette"
                 role="dialog"
-                aria-label="Search trails"
+                aria-label="Search Paths"
                 initial={{ opacity: 0, scale: 0.97, y: -6 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={{ duration: 0.18, ease }}
@@ -124,7 +124,7 @@ export function Palette() {
                   ref={input}
                   autoFocus
                   className="palette-input"
-                  placeholder="Search trails or type an address"
+                  placeholder="Search paths or type an address"
                   value={query}
                   spellCheck={false}
                   autoComplete="off"
@@ -180,7 +180,7 @@ export function Palette() {
                               ? `Open ${row.text}`
                               : `Search the web for “${row.text}”`}
                         </span>
-                        <span className="palette-meta">new trail</span>
+                        <span className="palette-meta">new path</span>
                       </>
                     ) : (
                       <HitRow
@@ -191,11 +191,11 @@ export function Palette() {
                     )}
                   </div>
                 ))}
-                {q && hits.length === 0 && <div className="palette-empty">No pages in your trails match.</div>}
+                {q && hits.length === 0 && <div className="palette-empty">No pages in your paths match.</div>}
               </div>
               <div className="palette-foot">
                 <ShortcutHint keys={isMac() ? ['↵'] : ['Enter']} label="open" />
-                <ShortcutHint keys={isMac() ? ['⌘', '↵'] : ['Ctrl', 'Enter']} label="in new trail" />
+                <ShortcutHint keys={isMac() ? ['⌘', '↵'] : ['Ctrl', 'Enter']} label="in new path" />
                 <ShortcutHint keys={[isMac() ? 'esc' : 'Esc']} label="close" />
               </div>
               </m.div>
@@ -210,7 +210,7 @@ const HitRow = memo(function HitRow({ hit, otherSpace, query }: { hit: SearchHit
   const [broken, setBroken] = useState(false)
   const site = siteLabel(hit.url)
   const title = hit.title || site || hit.url
-  const trail = hit.trailTitle && hit.trailTitle !== hit.title ? hit.trailTitle : ''
+  const path = hit.pathTitle && hit.pathTitle !== hit.title ? hit.pathTitle : ''
   return (
     <>
       <span className="favicon">
@@ -225,9 +225,9 @@ const HitRow = memo(function HitRow({ hit, otherSpace, query }: { hit: SearchHit
       </span>
       <span className="palette-meta">
         {hit.source === 'history'
-          ? `${site} · ${hit.trailTitle || 'History'}`
-          : trail
-            ? `${site} · in ${trail}`
+          ? `${site} · ${hit.pathTitle || 'History'}`
+          : path
+            ? `${site} · in ${path}`
             : site}
       </span>
       {otherSpace && (

@@ -141,8 +141,8 @@ describe('countCustomFilterRules & buildProxyConfig', () => {
 })
 
 describe('history export formatters', () => {
-  const spaces = [{ id: 's1', name: 'Personal', icon: '', hue: 110, vivid: 1, isolated: false, currentTrailId: null, order: 0, createdAt: 1 }]
-  const trails = [
+  const spaces = [{ id: 's1', name: 'Personal', icon: '', hue: 110, vivid: 1, isolated: false, currentPathId: null, order: 0, createdAt: 1 }]
+  const paths = [
     {
       id: 't1',
       spaceId: 's1',
@@ -160,7 +160,7 @@ describe('history export formatters', () => {
   const nodes = [
     {
       id: 'n1',
-      trailId: 't1',
+      pathId: 't1',
       parentId: null,
       url: 'https://en.wikipedia.org/wiki/Matcha',
       title: 'Matcha & Tea',
@@ -172,15 +172,15 @@ describe('history export formatters', () => {
   ]
 
   it('formats Netscape HTML bookmarks safely', () => {
-    const html = formatHistoryHtml(spaces, trails, nodes)
+    const html = formatHistoryHtml(spaces, paths, nodes)
     expect(html).toContain('NETSCAPE-Bookmark-file-1')
     expect(html).toContain('Matcha &amp; Tea')
     expect(html).toContain('https://en.wikipedia.org/wiki/Matcha')
   })
 
   it('formats structured JSON', () => {
-    const parsed = JSON.parse(formatHistoryJson(spaces, trails, nodes))
+    const parsed = JSON.parse(formatHistoryJson(spaces, paths, nodes))
     expect(parsed.browser).toBe('Cooper')
-    expect(parsed.profiles[0].trails[0].pages[0].url).toBe('https://en.wikipedia.org/wiki/Matcha')
+    expect(parsed.profiles[0].paths[0].pages[0].url).toBe('https://en.wikipedia.org/wiki/Matcha')
   })
 })

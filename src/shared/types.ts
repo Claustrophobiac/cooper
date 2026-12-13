@@ -20,13 +20,13 @@ export interface Space {
   vivid: number
   /** Opt-in: separate cookies/storage for this space. */
   isolated: boolean
-  /** The trail you were on last time you were in this space. */
-  currentTrailId: string | null
+  /** The path you were on last time you were in this space. */
+  currentPathId: string | null
   order: number
   createdAt: number
 }
 
-/** A sidebar Space (section / habit) inside a profile, above folders and trails. */
+/** A sidebar Space (section / habit) inside a profile, above folders and paths. */
 export interface Section {
   id: string
   spaceId: string
@@ -69,12 +69,12 @@ export interface Pin {
   createdAt: number
 }
 
-export interface Trail {
+export interface Path {
   id: string
   spaceId: string
-  /** Sidebar Space this trail lives in when not inside a folder, or null. */
+  /** Sidebar Space this path lives in when not inside a folder, or null. */
   sectionId: string | null
-  /** Folder this trail lives in, or null if not inside a folder. */
+  /** Folder this path lives in, or null if not inside a folder. */
   folderId: string | null
   title: string
   /** True once the user renamed it; auto-titling stops. */
@@ -87,12 +87,12 @@ export interface Trail {
   order: number
 }
 
-export type ItemRef = { kind: 'section' | 'folder' | 'trail'; id: string }
+export type ItemRef = { kind: 'section' | 'folder' | 'path'; id: string }
 export type PlacePos = 'before' | 'after'
 
-export interface TrailNode {
+export interface PathNode {
   id: string
-  trailId: string
+  pathId: string
   parentId: string | null
   url: string
   title: string
@@ -104,8 +104,8 @@ export interface TrailNode {
   lastVisitedAt: number
 }
 
-export interface TrailWithNodes extends Trail {
-  nodes: TrailNode[]
+export interface PathWithNodes extends Path {
+  nodes: PathNode[]
 }
 
 export interface DownloadInfo {
@@ -148,18 +148,18 @@ export interface FindResult {
 
 export interface SearchHit {
   nodeId: string
-  trailId: string
+  pathId: string
   spaceId: string
   title: string
   url: string
   favicon: string | null
-  trailTitle: string
+  pathTitle: string
   spaceName: string
   spaceHue: number
   lastSeen: number
   score: number
-  /** 'history' when matched from imported browser history rather than a sidebar trail node. */
-  source?: 'trail' | 'history'
+  /** 'history' when matched from imported browser history rather than a sidebar path node. */
+  source?: 'path' | 'history'
 }
 
 export interface ImportedHistoryItem {
@@ -181,10 +181,12 @@ export interface DetectedBrowserProfile {
   profilePath: string
   kind: 'chromium' | 'arc' | 'firefox'
   capabilities: {
+    openTabs: boolean
     bookmarks: boolean
     pins: boolean
     history: boolean
     searchShortcuts: boolean
+    passwords: boolean
     extensions: boolean
   }
 }
@@ -201,10 +203,12 @@ export interface DetectedExtension {
 
 export interface ImportRequest {
   profileId: string
+  openTabs?: boolean
   bookmarks: boolean
   pins: boolean
   history: boolean
   searchShortcuts: boolean
+  passwords?: boolean
   targetSpaceId?: string | 'new'
   newSpaceName?: string
 }
@@ -220,19 +224,21 @@ export interface ImportRecord {
 export interface ImportResult {
   browserName: string
   profileName: string
+  openTabsAdded: number
   pinsAdded: number
   foldersAdded: number
-  trailsAdded: number
+  pathsAdded: number
   historyAdded: number
   shortcutsAdded: number
   searchEngineUpdated: boolean
   passwordsAdded: number
+  passwordsNote?: string
   detectedExtensions: DetectedExtension[]
   batchId: string | null
   error?: string
 }
 
-/** Below a new trail's address row: query completions, then known pages. */
+/** Below a new path's address row: query completions, then known pages. */
 export interface Suggestions {
   searches: string[]
   pages: SearchHit[]
@@ -249,7 +255,7 @@ export interface PeekBackdrop {
 
 export interface SectionSummary extends Section {
   folderCount: number
-  trailCount: number
+  pathCount: number
 }
 
 export type ReleaseChannel = 'stable' | 'beta' | 'dev'
@@ -285,7 +291,7 @@ export interface AppInfo {
   chrome: string
   node: string
   isDefaultBrowser: boolean
-  counts: { spaces: number; sections: number; folders: number; trails: number; nodes: number }
+  counts: { spaces: number; sections: number; folders: number; paths: number; nodes: number }
 }
 
 export interface PrivacyStats {
@@ -328,7 +334,7 @@ export interface SavePasswordInput {
 export type SettingsSection =
   | 'general'
   | 'appearance'
-  | 'trails'
+  | 'paths'
   | 'browsing'
   | 'profiles'
   | 'privacy'
@@ -373,7 +379,7 @@ export interface Snapshot {
   activeSpaceId: string
   /** Pinned favorite tabs at the top of the active profile's sidebar, in display order. */
   pins: Pin[]
-  /** Currently active pinned tab, or null when viewing a trail page. */
+  /** Currently active pinned tab, or null when viewing a path page. */
   activePinId: string | null
   livePinIds: string[]
   loadingPinIds: string[]
@@ -383,9 +389,9 @@ export interface Snapshot {
   sections: Section[]
   /** Folders of the active space, in display order. */
   folders: Folder[]
-  /** Trails of the active space, in display order. */
-  trails: TrailWithNodes[]
-  currentTrailId: string | null
+  /** Paths of the active space, in display order. */
+  paths: PathWithNodes[]
+  currentPathId: string | null
   currentNodeId: string | null
   liveNodeIds: string[]
   loadingNodeIds: string[]
@@ -413,9 +419,9 @@ export interface Snapshot {
     | 'alwaysShowDownloadsButton'
     | 'downloadsClickMode'
     | 'swipeSpaces'
-    | 'roomierTrails'
+    | 'roomierPaths'
     | 'highContrastText'
-    | 'trailIcons'
+    | 'pathIcons'
     | 'snappySpaces'
     | 'reduceMotion'
     | 'siteShortcuts'
@@ -476,7 +482,7 @@ export interface FloatingVideoState {
   colorway: Colorway
 }
 
-export type TrailMenuIcon =
+export type PathMenuIcon =
   | 'pin' | 'reload' | 'duplicate' | 'mute' | 'unmute' | 'unload' | 'copy' | 'edit'
   | 'collapse' | 'expand' | 'branch' | 'rename' | 'reset' | 'folder' | 'space'
   | 'cookies' | 'settings' | 'icons' | 'ungroup' | 'peek' | 'image' | 'download' | 'save'
@@ -485,30 +491,30 @@ export type TrailMenuIcon =
   | 'history' | 'privacy' | 'zoomIn' | 'zoomOut' | 'zoomReset' | 'pip' | 'sidebar' | 'world'
   | 'import' | 'help' | 'shortcuts' | 'welcome' | 'info' | 'view'
 
-export type TrailMenuItem =
+export type PathMenuItem =
   | { type: 'separator' }
   | {
       type: 'item'
       label: string
-      icon: TrailMenuIcon
+      icon: PathMenuIcon
       profileHue?: number
       shortcut?: string
       disabled: boolean
       id: number
       check?: 'radio' | 'checkbox'
       checked?: boolean
-      submenu?: TrailMenuItem[]
+      submenu?: PathMenuItem[]
     }
 
 /** Commands main asks the sidebar UI to perform. */
 export type UiCommand =
   | { type: 'tab-cycle'; forward: string[]; back: string[]; rows: { title: string; subtitle: string; pinned: boolean; favicon: string | null }[]
       index: number; start: number; total: number; hue: number; vivid: number; colorway: Colorway; highContrast: boolean }
-  | { type: 'trail-menu'; request: number; items: TrailMenuItem[]; x: number; y: number; label?: string;
+  | { type: 'path-menu'; request: number; items: PathMenuItem[]; x: number; y: number; label?: string;
       hue: number; vivid: number; colorway: Colorway; highContrast: boolean; reduceMotion: boolean }
-  | { type: 'trail-menu-dismiss' }
-  | { type: 'edit-trail'; trailId: string }
-  | { type: 'rename-trail'; trailId: string }
+  | { type: 'path-menu-dismiss' }
+  | { type: 'edit-path'; pathId: string }
+  | { type: 'rename-path'; pathId: string }
   | { type: 'rename-folder'; folderId: string }
   | { type: 'rename-section'; sectionId: string }
   | { type: 'pick-folder-icon'; folderId: string }
@@ -541,43 +547,43 @@ export type UiCommand =
 export interface CooperApi {
   /** Host OS platform (`'darwin'`, `'win32'`, `'linux'`, ...). */
   platform: string
-  newTrail(): Promise<void>
-  submitTrail(trailId: string, input: string, engine?: SearchEngineId): Promise<void>
+  newPath(): Promise<void>
+  submitPath(pathId: string, input: string, engine?: SearchEngineId): Promise<void>
   selectNode(nodeId: string): Promise<void>
   navigateNode(nodeId: string, input: string): Promise<void>
   closeNode(nodeId: string, mode: CloseMode): Promise<void>
-  /** Drag and drop: under another page, or `null` for a new trail placed in a container / before or after a sibling. */
+  /** Drag and drop: under another page, or `null` for a new path placed in a container / before or after a sibling. */
   moveNode(
     nodeId: string,
     parentId: string | null,
-    beforeTrailId?: string | null,
+    beforePathId?: string | null,
     opts?: { folderId?: string | null; sectionId?: string | null; beforeFolderId?: string | null; ref?: ItemRef | null; pos?: PlacePos }
   ): Promise<void>
-  /** Drag and drop: put a trail before another, or last when null. */
-  reorderTrail(trailId: string, beforeTrailId: string | null): Promise<void>
-  placeTrail(
-    trailId: string,
+  /** Drag and drop: put a path before another, or last when null. */
+  reorderPath(pathId: string, beforePathId: string | null): Promise<void>
+  placePath(
+    pathId: string,
     target: { folderId: string | null; sectionId?: string | null; ref?: ItemRef | null; pos?: PlacePos }
   ): Promise<void>
   /** Folders */
-  createFolder(trailId?: string, sectionId?: string | null): Promise<void>
-  newTrailInFolder(folderId: string): Promise<void>
+  createFolder(pathId?: string, sectionId?: string | null): Promise<void>
+  newPathInFolder(folderId: string): Promise<void>
   renameFolder(folderId: string, name: string): Promise<void>
   toggleFolder(folderId: string): Promise<void>
-  moveTrailToFolder(
-    trailId: string,
+  movePathToFolder(
+    pathId: string,
     folderId: string | null,
-    before?: { kind: 'folder' | 'trail'; id: string } | null
+    before?: { kind: 'folder' | 'path'; id: string } | null
   ): Promise<void>
-  reorderFolder(folderId: string, before: { kind: 'folder' | 'trail'; id: string } | null): Promise<void>
+  reorderFolder(folderId: string, before: { kind: 'folder' | 'path'; id: string } | null): Promise<void>
   placeFolder(folderId: string, target: { sectionId: string | null; ref?: ItemRef | null; pos?: PlacePos }): Promise<void>
   moveFolder(folderId: string, spaceId: string): Promise<void>
   /** Opens the native right-click menu for a folder. */
   folderMenu(folderId: string): Promise<void>
   /** Sidebar Spaces (sections) */
-  createSection(initial?: { trailId?: string; folderId?: string; spaceId?: string; stay?: boolean }): Promise<void>
+  createSection(initial?: { pathId?: string; folderId?: string; spaceId?: string; stay?: boolean }): Promise<void>
   listSections(): Promise<SectionSummary[]>
-  newTrailInSection(sectionId: string): Promise<void>
+  newPathInSection(sectionId: string): Promise<void>
   renameSection(sectionId: string, name: string): Promise<void>
   setSectionIcon(sectionId: string, icon: string): Promise<void>
   setFolderIcon(folderId: string, icon: string): Promise<void>
@@ -589,7 +595,7 @@ export interface CooperApi {
   /** Opens the native right-click menu for a sidebar Space. */
   sectionMenu(sectionId: string): Promise<void>
   /** Pinned favorite tabs at the top of the sidebar. */
-  pinNode(nodeId: string, opts?: { removeTrail?: boolean; beforePinId?: string | null }): Promise<void>
+  pinNode(nodeId: string, opts?: { removePath?: boolean; beforePinId?: string | null }): Promise<void>
   pinUrl(url: string, opts?: { title?: string; favicon?: string | null; beforePinId?: string | null }): Promise<void>
   selectPin(pinId: string): Promise<void>
   resetPin(pinId: string): Promise<void>
@@ -598,16 +604,16 @@ export interface CooperApi {
   reloadPin(pinId: string): Promise<void>
   unloadPin(pinId: string): Promise<void>
   toggleMutePin(pinId: string): Promise<void>
-  unpin(pinId: string, asTrail?: boolean): Promise<void>
+  unpin(pinId: string, asPath?: boolean): Promise<void>
   reorderPin(pinId: string, beforePinId: string | null): Promise<void>
   movePin(pinId: string, spaceId: string): Promise<void>
   pinMenu(pinId: string): Promise<void>
-  /** Middle-click: unload the page (goes to the trail's top page if it is on screen). */
+  /** Middle-click: unload the page (goes to the path's top page if it is on screen). */
   hoverPage(nodeId: string | null): Promise<void>
   unloadNode(nodeId: string): Promise<void>
-  closeTrail(trailId: string): Promise<void>
-  renameTrail(trailId: string, title: string): Promise<void>
-  toggleTrail(trailId: string): Promise<void>
+  closePath(pathId: string): Promise<void>
+  renamePath(pathId: string, title: string): Promise<void>
+  togglePath(pathId: string): Promise<void>
   back(): Promise<void>
   forward(): Promise<void>
   reload(): Promise<void>
@@ -620,26 +626,26 @@ export interface CooperApi {
   renameSpace(spaceId: string, name: string): Promise<void>
   /** Opens the native right-click menu for a space. */
   spaceMenu(spaceId: string): Promise<void>
-  /** Opens the native right-click menu for a page row in a trail. */
-  chooseTrailMenu(request: number, id?: number): void
+  /** Opens the native right-click menu for a page row in a path. */
+  choosePathMenu(request: number, id?: number): void
   nodeMenu(nodeId: string, opts: { open: boolean }): Promise<void>
-  /** Opens the native right-click menu for an empty trail row, downloads row, or trails list background. */
-  trailMenu(target: { kind: 'empty'; trailId: string } | { kind: 'downloads' } | { kind: 'list' }): Promise<void>
+  /** Opens the native right-click menu for an empty path row, downloads row, or paths list background. */
+  pathMenu(target: { kind: 'empty'; pathId: string } | { kind: 'downloads' } | { kind: 'list' }): Promise<void>
   /** Opens the Windows top-left application menu anchored below its trigger button. */
   appMenu(anchor?: { x: number; y: number }): Promise<void>
-  moveTrail(trailId: string, spaceId: string): Promise<void>
+  movePath(pathId: string, spaceId: string): Promise<void>
   setSpaceIsolated(spaceId: string, isolated: boolean): Promise<void>
   /** Sets a profile's color. Hue wraps round the wheel; vivid is clamped to its range. */
   setSpaceColor(spaceId: string, hue: number, vivid: number): Promise<void>
-  /** Asks to confirm, then deletes the space and its trails. */
+  /** Asks to confirm, then deletes the space and its paths. */
   deleteSpace(spaceId: string): Promise<void>
   openPalette(): Promise<void>
   closePalette(): Promise<void>
   search(query: string): Promise<SearchHit[]>
   suggest(query: string): Promise<Suggestions>
-  /** Opens a search result; `newTrail` opens its page as a fresh trail. */
-  openResult(nodeId: string, newTrail: boolean): Promise<void>
-  /** Opens typed text (address or search) as a new trail. */
+  /** Opens a search result; `newPath` opens its page as a fresh path. */
+  openResult(nodeId: string, newPath: boolean): Promise<void>
+  /** Opens typed text (address or search) as a new path. */
   openInput(input: string, engine?: SearchEngineId): Promise<void>
 
   // find in page
@@ -710,7 +716,7 @@ export interface CooperApi {
   reloadExtension(id: string): Promise<UnpackedExtensionResult>
   revealExtension(id: string): Promise<void>
   removeExtension(id: string): Promise<ExtensionInfo[]>
-  /** Opens the Chrome Web Store (or a specific store listing URL) in a new trail. */
+  /** Opens the Chrome Web Store (or a specific store listing URL) in a new path. */
   openWebStore(url?: string): Promise<void>
 
   setSidebarWidth(width: number): Promise<void>
@@ -727,7 +733,7 @@ export interface CooperApi {
   raisePeek(): Promise<void>
   // link peek (Shift+Click preview)
   closeLinkPeek(): Promise<void>
-  expandLinkPeek(asNewTrail?: boolean): Promise<void>
+  expandLinkPeek(asNewPath?: boolean): Promise<void>
   linkPeekBack(): Promise<void>
   linkPeekForward(): Promise<void>
   linkPeekReload(): Promise<void>

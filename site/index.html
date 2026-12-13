@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cooper browser</title>
+<meta name="description" content="Cooper is a browser where every click shapes your path. Each page keeps its own history, and the sidebar shows how you got there.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
+<style>
+/* Same token model as the app: every colour derives from the space hue (--h). */
+@property --h { syntax: '<number>'; inherits: true; initial-value: 110; }
+@property --tint { syntax: '<number>'; inherits: true; initial-value: 1; }
+
+:root {
+  --h: 110;
+  --tint: 1;
+  --bg: oklch(0.915 calc(0.055 * var(--tint)) var(--h));
+  --bg-deep: oklch(0.885 calc(0.06 * var(--tint)) var(--h));
+  --text: oklch(0.27 calc(0.025 * var(--tint)) var(--h));
+  --text-2: oklch(0.4 calc(0.035 * var(--tint)) var(--h));
+  --muted: oklch(0.5 calc(0.045 * var(--tint)) var(--h));
+  --faint: oklch(0.76 calc(0.045 * var(--tint)) var(--h));
+  --icon: oklch(0.72 calc(0.03 * var(--tint)) var(--h));
+  --hover: oklch(0.35 calc(0.06 * var(--tint)) var(--h) / 0.06);
+  --active: oklch(0.35 calc(0.06 * var(--tint)) var(--h) / 0.11);
+  --line: oklch(0.35 calc(0.06 * var(--tint)) var(--h) / 0.12);
+  --focus: oklch(0.52 calc(0.13 * var(--tint)) var(--h));
+  --on-focus: oklch(0.98 calc(0.02 * var(--tint)) var(--h));
+  --raised: oklch(from var(--bg) calc(l + 0.045) c h);
+  --page: oklch(0.99 0.004 var(--h));
+  --skel: oklch(0.35 calc(0.03 * var(--tint)) var(--h) / 0.1);
+  --popover-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 5%),
+    0 2px 6px -2px rgb(0 0 0 / 7%),
+    0 8px 20px -6px rgb(0 0 0 / 10%),
+    0 16px 44px -12px rgb(0 0 0 / 13%);
+  --film-shadow: 0 0 0 1px var(--line), 0 30px 70px -30px rgb(0 0 0 / 0.35);
+  color-scheme: light;
+  transition: --h 450ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: oklch(0.255 calc(0.018 * var(--tint)) var(--h));
+    --bg-deep: oklch(0.225 calc(0.016 * var(--tint)) var(--h));
+    --text: oklch(0.93 calc(0.03 * var(--tint)) var(--h));
+    --text-2: oklch(0.8 calc(0.03 * var(--tint)) var(--h));
+    --muted: oklch(0.68 calc(0.04 * var(--tint)) var(--h));
+    --faint: oklch(0.47 calc(0.035 * var(--tint)) var(--h));
+    --icon: oklch(0.53 calc(0.025 * var(--tint)) var(--h));
+    --hover: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.05);
+    --active: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.1);
+    --line: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.08);
+    --focus: oklch(0.82 calc(0.13 * var(--tint)) var(--h));
+    --on-focus: oklch(0.22 calc(0.02 * var(--tint)) var(--h));
+    --page: oklch(0.18 0.006 var(--h));
+    --skel: oklch(0.95 calc(0.03 * var(--tint)) var(--h) / 0.1);
+    --popover-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 5%),
+      0 2px 6px -2px rgb(0 0 0 / 12%),
+      0 8px 20px -6px rgb(0 0 0 / 16%),
+      0 16px 44px -12px rgb(0 0 0 / 24%);
+    --film-shadow: 0 0 0 1px var(--line), 0 30px 70px -30px rgb(0 0 0 / 0.7);
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --bg: oklch(0.255 calc(0.018 * var(--tint)) var(--h));
+  --bg-deep: oklch(0.225 calc(0.016 * var(--tint)) var(--h));
+  --text: oklch(0.93 calc(0.03 * var(--tint)) var(--h));
+  --text-2: oklch(0.8 calc(0.03 * var(--tint)) var(--h));
+  --muted: oklch(0.68 calc(0.04 * var(--tint)) var(--h));
+  --faint: oklch(0.47 calc(0.035 * var(--tint)) var(--h));
+  --icon: oklch(0.53 calc(0.025 * var(--tint)) var(--h));
+  --hover: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.05);
+  --active: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.1);
+  --line: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.08);
+  --focus: oklch(0.82 calc(0.13 * var(--tint)) var(--h));
+  --on-focus: oklch(0.22 calc(0.02 * var(--tint)) var(--h));
+  --page: oklch(0.18 0.006 var(--h));
+  --skel: oklch(0.95 calc(0.03 * var(--tint)) var(--h) / 0.1);
+  --popover-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 5%),
+    0 2px 6px -2px rgb(0 0 0 / 12%),
+    0 8px 20px -6px rgb(0 0 0 / 16%),
+    0 16px 44px -12px rgb(0 0 0 / 24%);
+  --film-shadow: 0 0 0 1px var(--line), 0 30px 70px -30px rgb(0 0 0 / 0.7);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--bg-deep); }
+body {
+  margin: 0;
+  min-height: 100svh;
+  background: linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%);
+  color: var(--text-2);
+  font: 400 15px/25px 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+h1, h2, h3, p, ul, figure { margin: 0; padding: 0; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+
+/* ── Shell: one narrow column; media breaks out of it ── */
+.shell {
+  width: min(640px, 100%);
+  margin: 0 auto;
+  padding: 40px 24px 24px;
+}
+@media (max-width: 480px) { .shell { padding-inline: 16px; } }
+
+.top {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  font-size: 14px; line-height: 22px;
+}
+.brand { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; }
+.brand svg { width: 24px; height: 24px; display: block; }
+.top nav { display: flex; align-items: center; gap: 16px; color: var(--muted); font-size: 13px; }
+.top nav a:hover { color: var(--text); }
+@media (max-width: 480px) { .top nav .hide-sm { display: none; } }
+
+.intro { display: grid; gap: 16px; padding: 72px 0 0; }
+.intro h1 { font: inherit; font-weight: 500; color: var(--text); }
+.intro p { max-width: 540px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 8px 18px; border-radius: 999px;
+  background: var(--focus); color: var(--on-focus);
+  font-size: 13px; font-weight: 560; line-height: 18px; letter-spacing: -0.005em; white-space: nowrap;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.btn:hover { opacity: .92; }
+.btn:active { transform: scale(.97); }
+.btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+.btn-soft { background: var(--raised); color: var(--text); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 6%); }
+.meta { font-size: 13px; line-height: 20px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ── Film: wider than the column ── */
+.film {
+  position: relative;
+  width: min(1040px, 100vw - 32px);
+  margin: 72px 0 80px 50%;
+  transform: translateX(-50%);
+}
+.film figcaption {
+  width: min(592px, 100%); margin: 16px auto 0; font-size: 13px; line-height: 20px; color: var(--muted);
+}
+
+section { padding-top: 24px; }
+section + section { padding-top: 88px; }
+.lede { display: grid; gap: 12px; }
+.lede h2 { font: inherit; font-weight: 500; color: var(--text); }
+.lede p { max-width: 540px; }
+
+/* ── Window mock, built from the app's own sidebar rules ── */
+.window {
+  aspect-ratio: 16 / 10;
+  display: flex;
+  border-radius: 22px;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%);
+  box-shadow: var(--film-shadow);
+  font-size: 13px; line-height: 1.3; color: var(--text);
+  user-select: none;
+}
+.sb { width: 272px; flex-shrink: 0; display: flex; flex-direction: column; padding: 0 8px 8px; }
+.sb-top { height: 44px; display: flex; align-items: center; gap: 8px; padding-left: 8px; }
+.lights { display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: var(--line); box-shadow: inset 0 0 0 1px var(--line); }
+.sb-top .grow { flex: 1; }
+.sb-ico { width: 28px; height: 28px; display: grid; place-items: center; color: var(--icon); border-radius: 8px; }
+.sb-ico svg { width: 16px; height: 16px; }
+.addr {
+  height: 32px; margin: 4px 0 10px; border-radius: 9px; background: rgb(255 255 255 / 0.55);
+  display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--muted);
+}
+:root[data-theme='dark'] .addr { background: rgb(0 0 0 / 0.25); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .addr { background: rgb(0 0 0 / 0.25); } }
+.addr svg { width: 14px; height: 14px; flex-shrink: 0; }
+.addr span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tree { flex: 1; overflow: hidden; }
+.row {
+  position: relative; display: flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 6px 0 4px; border-radius: 8px;
+  transition: background-color 160ms ease, opacity 300ms ease, transform 300ms cubic-bezier(.23,1,.32,1);
+}
+.row[data-active] { background: var(--active); }
+.row.enter { opacity: 0; transform: translateY(-4px); }
+.row.path { font-weight: 500; padding-left: 0; }
+.chev { width: 16px; height: 16px; flex-shrink: 0; display: grid; place-items: center; color: var(--muted); }
+.chev svg { width: 12px; height: 12px; }
+.fav { width: 16px; height: 16px; flex-shrink: 0; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--muted); }
+.fav.g { color: var(--focus); }
+.row .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.row .site { color: var(--muted); font-size: 12px; flex-shrink: 0; }
+.row[data-asleep] .t, .row[data-asleep] .fav { opacity: .45; }
+.sb-foot { display: flex; align-items: center; gap: 8px; padding: 6px 4px 0; color: var(--muted); }
+.orb { width: 18px; height: 18px; border-radius: 50%; background: var(--focus); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%); flex-shrink: 0; }
+
+.view { flex: 1; min-width: 0; padding: 8px 8px 8px 0; display: flex; }
+.page {
+  flex: 1; min-width: 0; border-radius: 10px; background: var(--page);
+  box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgb(0 0 0 / 6%);
+  padding: 44px 52px; overflow: hidden; color: var(--text);
+  transition: opacity 180ms ease;
+}
+.page.swap { opacity: 0; }
+.page .kicker { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.page h3 { font-size: 26px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 20px; font-family: Georgia, 'Times New Roman', serif; }
+.para { display: flex; flex-wrap: wrap; gap: 9px 6px; margin-bottom: 22px; align-items: center; }
+.para .b { height: 8px; border-radius: 4px; background: var(--skel); }
+.para .lk {
+  font-size: 13px; line-height: 16px; color: var(--focus); border-radius: 4px; padding: 0 2px; margin: 0 -2px;
+  transition: background-color 160ms ease;
+}
+.para .lk.hot { background: oklch(from var(--focus) l c h / 0.16); }
+
+@media (max-width: 760px) {
+  .window { aspect-ratio: auto; height: 420px; }
+  .page { padding: 28px 24px; }
+  .page h3 { font-size: 20px; }
+}
+@media (max-width: 600px) {
+  .window { height: auto; }
+  .sb { width: 100%; min-height: 340px; }
+  .view { display: none; }
+  .film { width: calc(100vw - 32px); }
+}
+
+/* ── Tiles: two up, a touch wider than the column ── */
+.tiles {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 28px 14px;
+  width: min(760px, 100vw - 32px); margin: 32px 0 0 50%; transform: translateX(-50%);
+}
+.tiles figure { min-width: 0; }
+.tile {
+  position: relative; height: 240px; border-radius: 22px; overflow: hidden;
+  background: var(--raised); box-shadow: var(--popover-shadow); color: var(--text);
+  font-size: 13px; line-height: 1.3;
+}
+.tiles figcaption { padding: 14px 4px 0; font-size: 14px; line-height: 22px; }
+.tiles figcaption b { display: block; color: var(--text); font-weight: 500; }
+.tiles figcaption span { color: var(--muted); }
+@media (max-width: 600px) { .tiles { grid-template-columns: 1fr; width: 100%; margin-left: 0; transform: none; } }
+
+/* Tile: branch */
+.t-branch { padding: 28px 24px; }
+.t-branch .row { margin-bottom: 0; }
+.branch-hint { margin-left: auto; font-size: 11px; color: var(--muted); display: inline-flex; gap: 4px; align-items: center; }
+
+/* Tile: palette */
+.t-search { padding: 24px 20px; display: grid; place-items: start stretch; }
+.pal { border-radius: 14px; background: oklch(from var(--bg) calc(l + 0.07) c h); box-shadow: var(--popover-shadow); overflow: hidden; }
+.pal-in { height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.pal-in svg { width: 15px; height: 15px; color: var(--muted); }
+.caret { width: 1.5px; height: 16px; background: var(--focus); margin-left: -6px; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.pal .list { padding: 6px; }
+.pal .row { height: 32px; }
+.pal mark { background: none; color: var(--text); font-weight: 650; }
+.pal .crumb { color: var(--muted); font-size: 12px; flex-shrink: 0; }
+
+/* Tile: spaces */
+.t-spaces { padding: 28px 24px; display: flex; flex-direction: column; justify-content: space-between; }
+.orbs { display: flex; gap: 10px; }
+.orbs button {
+  width: 36px; height: 36px; border-radius: 50%;
+  background: oklch(0.6 0.13 var(--oh));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 10%);
+  transition: transform .18s cubic-bezier(.23,1,.32,1);
+}
+.orbs button:hover { transform: scale(1.06); }
+.orbs button:active { transform: scale(.94); }
+.orbs button[aria-pressed='true'] { box-shadow: inset 0 0 0 1px rgb(0 0 0 / 10%), 0 0 0 2px var(--raised), 0 0 0 4px oklch(0.6 0.13 var(--oh)); }
+.space-list .row { height: 30px; }
+.space-list kbd, .keys kbd {
+  display: inline-flex; align-items: center; justify-content: center; height: 18px; min-width: 18px; padding: 0 4px;
+  border-radius: 5px; background: oklch(from var(--text) l c h / 0.09); box-shadow: inset 0 -1px oklch(from var(--text) l c h / 0.17);
+  font-family: inherit; font-size: 12px; line-height: 14px; font-weight: 600; color: var(--text);
+}
+.space-list .keys { margin-left: auto; display: inline-flex; gap: 2px; color: var(--muted); }
+.hint { font-size: 12px; color: var(--muted); }
+
+/* Tile: memory */
+.t-memory { padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+.seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--active); align-self: flex-start; font-size: 12px; }
+.seg span { padding: 4px 10px; border-radius: 7px; color: var(--muted); }
+.seg span[aria-current] { background: var(--raised); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
+.zz { margin-left: auto; font-size: 11px; color: var(--muted); }
+
+/* Tile: privacy */
+.t-privacy { padding: 24px; display: grid; gap: 8px; align-content: start; }
+.opt { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--hover); }
+.opt .t { flex: 1; }
+.opt .t b { display: block; font-weight: 500; }
+.opt .t span { color: var(--muted); font-size: 12px; }
+.sw { width: 32px; height: 20px; border-radius: 999px; background: var(--focus); position: relative; flex-shrink: 0; }
+.sw::after { content: ''; position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--on-focus); box-shadow: 0 1px 2px rgb(0 0 0 / 20%); }
+.count { font-size: 32px; font-weight: 600; letter-spacing: -0.03em; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* Tile: extensions */
+.t-ext { padding: 24px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; align-content: center; }
+.ext { aspect-ratio: 1; border-radius: 14px; background: var(--hover); display: grid; place-items: center; color: var(--muted); }
+.ext svg { width: 22px; height: 22px; }
+.ext.on { background: var(--active); color: var(--text); }
+
+/* ── Rest of the list ── */
+.rest { margin-top: 24px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; list-style: none; }
+.rest li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 22px; color: var(--text); }
+.rest .keys { display: inline-flex; gap: 2px; flex-shrink: 0; }
+@media (max-width: 520px) { .rest { grid-template-columns: 1fr; } }
+
+/* ── Close + footer ── */
+.close { display: grid; gap: 16px; }
+.close p:first-child { color: var(--text); font-weight: 500; }
+footer {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+  padding-top: 96px; font-size: 13px; line-height: 18px; color: var(--muted);
+}
+footer nav { display: flex; flex-wrap: wrap; gap: 16px; }
+footer a:hover, .theme:hover { color: var(--text); }
+.theme { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.theme svg { width: 14px; height: 14px; }
+.wordmark { padding-top: 32px; color: var(--focus); }
+.wordmark svg { width: 100%; height: auto; display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .001ms !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <a class="brand" href="#" aria-label="Cooper home">
+      <svg viewBox="0 0 436 436" aria-hidden="true"><rect width="436" height="436" rx="102" fill="var(--focus)"/><g transform="translate(38.687 121.171)" fill="var(--bg-deep)"><path d="M179.722 43.035C212.138 43.035 239.127 53.044 247.872 67.671C249.380 70.077 250.284 72.578 250.284 74.599C250.284 81.528 241.840 85.569 231.437 85.569C222.692 85.569 217.415 83.356 212.892 78.256C204.901 69.210 195.101 65.072 181.079 65.072C158.765 65.072 145.044 76.812 145.044 96.732C145.044 117.037 158.765 128.586 180.778 128.586C196.156 128.586 205.655 123.774 212.439 116.461C218.320 110.591 223.145 108.184 232.493 108.184C242.745 108.184 251.038 112.515 251.038 119.444C251.038 121.657 250.133 123.966 248.174 126.757C238.524 140.807 210.932 150.623 180.023 150.623C131.324 150.623 100.415 130.221 100.415 96.829C100.415 63.821 131.173 43.035 179.722 43.035Z"/><path fill-rule="evenodd" d="M179.313 0.000C278.345 0.000 358.626 43.352 358.626 96.829C358.626 150.306 278.345 193.658 179.313 193.658C80.281 193.658 0.000 150.306 0.000 96.829C0.000 43.352 80.281 0.000 179.313 0.000ZM179.313 28.690C115.933 28.690 64.553 59.197 64.553 96.829C64.553 134.461 115.933 164.968 179.313 164.968C242.693 164.968 294.073 134.461 294.073 96.829C294.073 59.197 242.693 28.690 179.313 28.690Z"/></g></svg>
+      Cooper
+    </a>
+    <nav aria-label="Main">
+      <a class="hide-sm" href="#features">Features</a>
+      <a class="hide-sm" href="#shortcuts">Shortcuts</a>
+      <a href="https://github.com/Claustrophobiac/cooper">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="intro" id="download">
+      <h1>Cooper is a browser where every click shapes your path.</h1>
+      <p>Each page keeps its own history. The sidebar shows how you reached it, so you can go back to any parent and explore another branch without losing the first.</p>
+      <div class="actions">
+        <a class="btn" href="https://github.com/Claustrophobiac/cooper/releases/latest">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg>
+          Download for Mac
+        </a>
+        <a class="btn btn-soft" href="https://github.com/Claustrophobiac/cooper/releases/latest">Windows</a>
+      </div>
+      <p class="meta">Version 0.1.3 · Apple Silicon, Intel and Windows x64 · Free and MIT licensed</p>
+    </section>
+
+    <figure class="film" aria-label="Cooper building a path as links are followed">
+      <div class="window" id="demo">
+        <aside class="sb">
+          <div class="sb-top">
+            <div class="lights"><i></i><i></i><i></i></div>
+            <span class="grow"></span>
+            <span class="sb-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></span>
+            <span class="sb-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+          </div>
+          <div class="addr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span id="addr">en.wikipedia.org</span></div>
+          <div class="tree" id="tree"></div>
+          <div class="sb-foot"><span class="orb"></span><span>Reading</span></div>
+        </aside>
+        <div class="view"><article class="page" id="page"></article></div>
+      </div>
+      <figcaption>Follow a link and it becomes a child. Select a parent and follow another link, and you have a branch.</figcaption>
+    </figure>
+
+    <section id="features">
+      <div class="lede">
+        <h2>Tabs, but they remember where they came from.</h2>
+        <p>Back and forward stay inside the page you are on. Closing a page hands its place to its oldest child, so a path survives its first page. Drag a page onto another to move it with its whole branch.</p>
+      </div>
+
+      <div class="tiles">
+        <figure>
+          <div class="tile t-branch" aria-hidden="true">
+            <div class="row path"><span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span><span class="t">Japanese Green Teas</span></div>
+            <div class="row" style="padding-left:20px"><span class="fav">W</span><span class="t">Japanese Green Tea</span></div>
+            <div class="row" style="padding-left:36px"><span class="fav">W</span><span class="t">Matcha</span></div>
+            <div class="row" style="padding-left:52px"><span class="fav">W</span><span class="t">Sencha</span></div>
+            <div class="row" data-active style="padding-left:36px"><span class="fav">W</span><span class="t">Gyokuro</span><span class="branch-hint">new branch</span></div>
+          </div>
+          <figcaption><b>Branch from any page</b><span>Select a parent and follow another link. The first path stays where you left it.</span></figcaption>
+        </figure>
+
+        <figure>
+          <div class="tile t-search" aria-hidden="true">
+            <div class="pal">
+              <div class="pal-in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>matcha<span class="caret"></span></div>
+              <div class="list">
+                <div class="row" data-active><span class="fav">W</span><span class="t"><mark>Matcha</mark> — Wikipedia</span><span class="crumb">Green Teas</span></div>
+                <div class="row"><span class="fav g">G</span><span class="t"><mark>matcha</mark> whisk bamboo</span><span class="crumb">Kitchen</span></div>
+                <div class="row"><span class="fav">Y</span><span class="t">How to make <mark>matcha</mark></span><span class="crumb">Reading</span></div>
+              </div>
+            </div>
+          </div>
+          <figcaption><b>⌘K finds any page</b><span>Search every page in every path and space, then jump straight to it.</span></figcaption>
+        </figure>
+
+        <figure>
+          <div class="tile t-spaces">
+            <div class="space-list" aria-hidden="true">
+              <div class="row" data-active><span class="orb"></span><span class="t" id="space-name">Reading</span><span class="keys"><kbd>⌃</kbd><kbd>1</kbd></span></div>
+            </div>
+            <div>
+              <div class="orbs" role="group" aria-label="Try a space colour">
+                <button style="--oh:110" data-h="110" data-name="Reading" aria-pressed="true" aria-label="Olive"></button>
+                <button style="--oh:250" data-h="250" data-name="Work" aria-pressed="false" aria-label="Blue"></button>
+                <button style="--oh:25" data-h="25" data-name="Travel" aria-pressed="false" aria-label="Red"></button>
+                <button style="--oh:300" data-h="300" data-name="Side project" aria-pressed="false" aria-label="Violet"></button>
+                <button style="--oh:175" data-h="175" data-name="Home" aria-pressed="false" aria-label="Teal"></button>
+              </div>
+              <p class="hint" style="margin-top:12px">Pick one. This page re-tints like the sidebar does.</p>
+            </div>
+          </div>
+          <figcaption><b>Spaces, each in its own colour</b><span>Keep work and reading apart. Sessions can be isolated per space.</span></figcaption>
+        </figure>
+
+        <figure>
+          <div class="tile t-memory" aria-hidden="true">
+            <div class="seg"><span>Memory Saver</span><span aria-current="true">Balanced</span><span>Performance</span></div>
+            <div>
+              <div class="row" data-active><span class="fav">W</span><span class="t">Gyokuro</span></div>
+              <div class="row"><span class="fav">W</span><span class="t">Sencha</span></div>
+              <div class="row" data-asleep><span class="fav">W</span><span class="t">Matcha</span><span class="zz">asleep</span></div>
+              <div class="row" data-asleep><span class="fav">G</span><span class="t">tea kettle temperature</span><span class="zz">asleep</span></div>
+            </div>
+          </div>
+          <figcaption><b>Pages rest when you don't need them</b><span>Cooper watches memory and path activity, then unloads quiet pages. They keep their title and history.</span></figcaption>
+        </figure>
+
+        <figure>
+          <div class="tile t-privacy" aria-hidden="true">
+            <div class="opt"><div class="t"><b>Block ads and trackers</b><span>Built in, no extension needed</span></div><span class="sw"></span></div>
+            <div class="opt"><div class="t"><b>Strip tracking links</b><span>Removes utm_ and friends</span></div><span class="sw"></span></div>
+          </div>
+          <figcaption><b>Ads and trackers blocked</b><span>On from the first launch, with per-site exceptions when you need them.</span></figcaption>
+        </figure>
+
+        <figure>
+          <div class="tile t-ext" aria-hidden="true">
+            <div class="ext on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6l-7-3Z"/></svg></div>
+            <div class="ext on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/></svg></div>
+            <div class="ext"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></div>
+            <div class="ext on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v10H9l-4 4V5Z"/></svg></div>
+            <div class="ext"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h6"/></svg></div>
+            <div class="ext on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+            <div class="ext"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18"/></svg></div>
+            <div class="ext"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 4 2.4 5 5.6.8-4 3.9 1 5.5-5-2.7-5 2.7 1-5.5-4-3.9 5.6-.8L12 4Z"/></svg></div>
+          </div>
+          <figcaption><b>Chrome extensions</b><span>Install from the Chrome Web Store. They work in every space.</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="shortcuts">
+      <div class="lede">
+        <h2>And the rest of the day.</h2>
+        <p>The small things, mostly a keystroke away.</p>
+      </div>
+      <ul class="rest">
+        <li>New Path <span class="keys"><kbd>⌘</kbd><kbd>T</kbd></span></li>
+        <li>Search every page <span class="keys"><kbd>⌘</kbd><kbd>K</kbd></span></li>
+        <li>Back within the page <span class="keys"><kbd>⌘</kbd><kbd>[</kbd></span></li>
+        <li>Toggle the sidebar <span class="keys"><kbd>⌘</kbd><kbd>S</kbd></span></li>
+        <li>Recent pages <span class="keys"><kbd>⌃</kbd><kbd>Tab</kbd></span></li>
+        <li>Reopen closed page <span class="keys"><kbd>⇧</kbd><kbd>⌘</kbd><kbd>T</kbd></span></li>
+        <li>Close page and branch <span class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>W</kbd></span></li>
+        <li>Find in page <span class="keys"><kbd>⌘</kbd><kbd>F</kbd></span></li>
+        <li>Zoom, remembered per site <span class="keys"><kbd>⌘</kbd><kbd>+</kbd></span></li>
+        <li>Switch space <span class="keys"><kbd>⌃</kbd><kbd>1</kbd></span></li>
+        <li>Floating video</li>
+        <li>Import from Safari and Chrome</li>
+      </ul>
+    </section>
+
+    <section class="close">
+      <p>Open a page. Follow a link. Find your way back.</p>
+      <div class="actions">
+        <a class="btn" href="https://github.com/Claustrophobiac/cooper/releases/latest">Download for Mac</a>
+        <a class="btn btn-soft" href="https://github.com/Claustrophobiac/cooper">View source</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <nav aria-label="Footer">
+      <a href="https://github.com/Claustrophobiac/cooper">GitHub</a>
+      <a href="https://github.com/Claustrophobiac/cooper/releases">Releases</a>
+      <a href="https://github.com/Claustrophobiac/cooper/blob/main/LICENSE">MIT licence</a>
+    </nav>
+    <button class="theme" id="theme" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/></svg>
+      <span id="theme-label">Dark mode</span>
+    </button>
+  </footer>
+
+  <div class="wordmark" aria-hidden="true">
+    <svg viewBox="0 0 1374.51 191.85"><path fill="currentColor" fill-rule="evenodd" d="M683.766 116.772C685.265 115.821 686.857 115.051 688.508 114.461C699.852 139.663 726.275 166.216 761.779 186.304C768.015 189.365 775.552 186.791 778.613 180.555C780.083 177.561 780.303 174.105 779.225 170.948C778.147 167.791 775.859 165.191 772.864 163.721C766.275 158.959 759.936 154.095 750.710 149.433C748.997 146.548 749.267 142.901 751.385 140.299C753.502 137.697 757.019 136.693 760.191 137.784C776.441 139.971 792.836 141.750 810.000 141.750C850.068 141.750 885.942 132.055 910.016 116.772C917.890 111.774 928.360 111.774 936.234 116.772C960.308 132.055 996.182 141.750 1036.250 141.750C1076.318 141.750 1112.192 132.055 1136.266 116.772C1144.140 111.774 1154.610 111.774 1162.484 116.772C1183.734 130.262 1214.178 139.398 1248.584 141.356C1255.561 141.753 1261.250 136.064 1261.250 129.076C1261.250 122.160 1255.659 116.605 1248.782 115.870C1212.801 112.029 1185.500 93.345 1185.500 70.875C1185.500 45.625 1219.974 25.156 1262.500 25.156C1288.637 25.156 1311.732 32.888 1325.651 44.710C1333.446 51.330 1342.581 57.500 1352.807 57.500C1371.649 57.500 1382.582 39.111 1367.247 28.162C1343.286 11.054 1305.284 0.000 1262.500 0.000C1222.432 0.000 1186.558 9.695 1162.484 24.978C1154.610 29.976 1144.140 29.976 1136.266 24.978C1112.192 9.695 1076.318 0.000 1036.250 0.000C996.182 0.000 960.308 9.695 936.234 24.978C928.360 29.976 917.890 29.976 910.016 24.978C885.942 9.695 850.068 0.000 810.000 0.000C769.932 0.000 734.058 9.695 709.984 24.978C702.110 29.976 691.640 29.976 683.766 24.978C659.692 9.695 623.818 0.000 583.750 0.000C543.682 0.000 507.808 9.695 483.734 24.978C475.860 29.976 465.390 29.976 457.516 24.978C433.442 9.695 397.568 0.000 357.500 0.000C317.432 0.000 281.558 9.695 257.484 24.978C249.610 29.976 239.140 29.976 231.266 24.978C207.192 9.695 171.318 0.000 131.250 0.000C58.763 0.000 0.000 31.732 0.000 70.875C0.000 110.018 58.763 141.750 131.250 141.750C171.318 141.750 207.192 132.055 231.266 116.772C239.140 111.774 249.610 111.774 257.484 116.772C281.558 132.055 317.432 141.750 357.500 141.750C397.568 141.750 433.442 132.055 457.516 116.772C465.390 111.774 475.860 111.774 483.734 116.772C507.808 132.055 543.682 141.750 583.750 141.750C623.818 141.750 659.692 132.055 683.766 116.772ZM1129.940 57.500C1129.940 57.500 1120.053 57.500 1120.053 57.500C1113.820 57.500 1108.270 53.835 1104.081 49.220C1091.080 34.893 1065.580 25.156 1036.250 25.156C1011.532 25.156 989.534 32.072 975.445 42.822C968.305 48.270 973.285 57.500 982.266 57.500C982.266 57.500 1036.250 57.500 1036.250 57.500C1043.430 57.500 1049.250 63.320 1049.250 70.500C1049.250 77.680 1043.430 83.500 1036.250 83.500C1036.250 83.500 981.344 83.500 981.344 83.500C972.495 83.500 967.448 92.544 974.354 98.076C988.383 109.311 1010.884 116.594 1036.250 116.594C1065.931 116.594 1091.689 106.623 1104.542 92.014C1108.701 87.288 1114.277 83.500 1120.573 83.500C1120.573 83.500 1130.476 83.500 1130.476 83.500C1136.799 83.500 1141.250 77.198 1141.250 70.875C1141.250 64.217 1136.599 57.500 1129.940 57.500ZM224.940 57.500C224.940 57.500 215.053 57.500 215.053 57.500C208.820 57.500 203.270 53.835 199.081 49.220C186.080 34.893 160.580 25.156 131.250 25.156C88.724 25.156 54.250 45.625 54.250 70.875C54.250 96.125 88.724 116.594 131.250 116.594C160.931 116.594 186.689 106.623 199.542 92.014C203.701 87.288 209.277 83.500 215.573 83.500C215.573 83.500 225.476 83.500 225.476 83.500C231.799 83.500 236.250 77.198 236.250 70.875C236.250 64.217 231.599 57.500 224.940 57.500ZM434.500 70.875C434.500 96.125 400.026 116.594 357.500 116.594C314.974 116.594 280.500 96.125 280.500 70.875C280.500 45.625 314.974 25.156 357.500 25.156C400.026 25.156 434.500 45.625 434.500 70.875ZM660.750 70.875C660.750 96.125 626.276 116.594 583.750 116.594C541.224 116.594 506.750 96.125 506.750 70.875C506.750 45.625 541.224 25.156 583.750 25.156C626.276 25.156 660.750 45.625 660.750 70.875ZM810.000 116.594C852.526 116.594 887.000 96.125 887.000 70.875C887.000 45.625 852.526 25.156 810.000 25.156C767.474 25.156 733.000 45.625 733.000 70.875C733.000 96.125 767.474 116.594 810.000 116.594Z"/></svg>
+  </div>
+</div>
+
+<script>
+(() => {
+  /* ── Theme toggle ── */
+  const root = document.documentElement;
+  const label = document.getElementById('theme-label');
+  const sysDark = matchMedia('(prefers-color-scheme: dark)');
+  const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : sysDark.matches;
+  const sync = () => { label.textContent = isDark() ? 'Light mode' : 'Dark mode'; };
+  try { const t = localStorage.getItem('cooper-theme'); if (t) root.dataset.theme = t; } catch {}
+  sync();
+  sysDark.addEventListener('change', sync);
+  document.getElementById('theme').addEventListener('click', () => {
+    root.dataset.theme = isDark() ? 'light' : 'dark';
+    try { localStorage.setItem('cooper-theme', root.dataset.theme); } catch {}
+    sync();
+  });
+
+  /* ── Space orbs re-tint the page ── */
+  const orbs = document.querySelectorAll('.orbs button');
+  orbs.forEach((b) => b.addEventListener('click', () => {
+    root.style.setProperty('--h', b.dataset.h);
+    orbs.forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+    document.getElementById('space-name').textContent = b.dataset.name;
+    document.querySelector('.sb-foot span:last-child').textContent = b.dataset.name;
+  }));
+
+  /* ── Path demo ── */
+  const pages = {
+    path: null,
+    tea: { title: 'Japanese Green Tea', site: 'en.wikipedia.org/wiki/Japanese_tea', links: ['matcha', 'gyokuro'] },
+    matcha: { title: 'Matcha', site: 'en.wikipedia.org/wiki/Matcha', links: ['sencha'] },
+    sencha: { title: 'Sencha', site: 'en.wikipedia.org/wiki/Sencha', links: [] },
+    gyokuro: { title: 'Gyokuro', site: 'en.wikipedia.org/wiki/Gyokuro', links: [] },
+  };
+  const nodes = {
+    path: { title: 'Japanese Green Teas', parent: null, path: true },
+    tea: { title: 'Japanese Green Tea', parent: 'path' },
+    matcha: { title: 'Matcha', parent: 'tea' },
+    sencha: { title: 'Sencha', parent: 'matcha' },
+    gyokuro: { title: 'Gyokuro', parent: 'tea' },
+  };
+  // Each step: which nodes exist, which is active, which link is about to be clicked.
+  const steps = [
+    { show: ['path', 'tea'], active: 'tea', hot: 'matcha' },
+    { show: ['path', 'tea', 'matcha'], active: 'matcha', hot: 'sencha' },
+    { show: ['path', 'tea', 'matcha', 'sencha'], active: 'sencha' },
+    { show: ['path', 'tea', 'matcha', 'sencha'], active: 'tea', hot: 'gyokuro' },
+    { show: ['path', 'tea', 'matcha', 'sencha', 'gyokuro'], active: 'gyokuro' },
+  ];
+  const tree = document.getElementById('tree');
+  const page = document.getElementById('page');
+  const addr = document.getElementById('addr');
+  const els = {};
+  const depth = (id) => { let d = 0, n = nodes[id]; while (n.parent) { d++; n = nodes[n.parent]; } return d; };
+  const order = (show) => {
+    const out = [];
+    const walk = (id) => { out.push(id); Object.keys(nodes).filter((k) => nodes[k].parent === id && show.includes(k)).forEach(walk); };
+    walk('path');
+    return out;
+  };
+  const chev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+  const makeRow = (id) => {
+    const n = nodes[id];
+    const el = document.createElement('div');
+    el.className = 'row' + (n.path ? ' path' : '');
+    el.innerHTML = n.path
+      ? `<span class="chev">${chev}</span><span class="t">${n.title}</span>`
+      : `<span class="fav">W</span><span class="t">${n.title}</span><span class="site">Wikipedia</span>`;
+    if (!n.path) el.style.paddingLeft = (4 + depth(id) * 16) + 'px';
+    return el;
+  };
+  const bar = (w) => `<span class="b" style="width:${w}%"></span>`;
+  const renderPage = (id, hot) => {
+    const p = pages[id];
+    const links = p.links.map((l) => `<span class="lk${l === hot ? ' hot' : ''}">${pages[l].title.toLowerCase()}</span>`);
+    page.innerHTML = `
+      <div class="kicker">From Wikipedia, the free encyclopedia</div>
+      <h3>${p.title}</h3>
+      <div class="para">${bar(92)}${bar(70)}${links[0] ? bar(18) + links[0] + bar(40) : bar(64)}${bar(85)}${bar(48)}</div>
+      <div class="para">${bar(88)}${links[1] ? bar(36) + links[1] + bar(30) : bar(76)}${bar(94)}${bar(60)}</div>
+      <div class="para">${bar(80)}${bar(90)}${bar(42)}</div>`;
+    addr.textContent = p.site;
+  };
+  const apply = (s, first) => {
+    const ids = order(s.show);
+    Object.keys(els).forEach((id) => { if (!ids.includes(id)) { els[id].remove(); delete els[id]; } });
+    ids.forEach((id, i) => {
+      let el = els[id];
+      if (!el) {
+        el = els[id] = makeRow(id);
+        if (!first) { el.classList.add('enter'); requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('enter'))); }
+      }
+      if (tree.children[i] !== el) tree.insertBefore(el, tree.children[i] || null);
+      el.toggleAttribute('data-active', id === s.active);
+    });
+    if (first) { renderPage(s.active, s.hot); return; }
+    page.classList.add('swap');
+    setTimeout(() => { renderPage(s.active); page.classList.remove('swap'); }, 180);
+    if (s.hot) setTimeout(() => { const l = [...page.querySelectorAll('.lk')].find((x) => x.textContent === pages[s.hot].title.toLowerCase()); l && l.classList.add('hot'); }, 1300);
+  };
+
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) { apply(steps[steps.length - 1], true); return; }
+  let i = 0, timer = null, visible = false;
+  apply(steps[0], true);
+  const tick = () => {
+    i = (i + 1) % (steps.length + 1);
+    if (i === steps.length) { // pause on the full tree, then start over
+      timer = setTimeout(() => { Object.keys(els).forEach((k) => { els[k].remove(); delete els[k]; }); i = 0; apply(steps[0], false); timer = setTimeout(tick, 2400); }, 1600);
+      return;
+    }
+    apply(steps[i], false);
+    timer = setTimeout(tick, 2400);
+  };
+  new IntersectionObserver(([e]) => {
+    if (e.isIntersecting && !visible) { visible = true; timer = setTimeout(tick, 2000); }
+    else if (!e.isIntersecting && visible) { visible = false; clearTimeout(timer); }
+  }).observe(document.getElementById('demo'));
+})();
+</script>
+</body>
+</html>

@@ -22,7 +22,7 @@ export interface Candidate {
   id: string
   idleMs: number
   visits: number
-  sameTrail: boolean
+  samePath: boolean
   neighbor: boolean
   collapsed: boolean
   size: number
@@ -37,9 +37,9 @@ export function evictionBatch(mode: MemoryMode, pressure: Pressure, pages: Candi
     const recent = age < grace
     if (recent && pressure !== 'critical') return []
     const affinity = (page.neighbor ? 2 : 0) + Math.min(3, Math.max(0, page.visits - 1))
-    const threshold = idle * (1 + affinity / 4 + (page.sameTrail ? 0.5 : 0))
+    const threshold = idle * (1 + affinity / 4 + (page.samePath ? 0.5 : 0))
     if (pressure === 'normal' && age < threshold) return []
-    const priority = (recent ? 100 : 0) + (page.sameTrail ? 10 : 0) + affinity - (page.collapsed ? 1 : 0)
+    const priority = (recent ? 100 : 0) + (page.samePath ? 10 : 0) + affinity - (page.collapsed ? 1 : 0)
     return [{ ...page, priority, ageBand: Math.floor(age / 5) }]
   })
   // Re-sample between small batches instead of clearing the entire working set.

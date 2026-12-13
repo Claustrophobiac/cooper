@@ -17,24 +17,27 @@ const api = window.cooper
 const ease = [0.23, 1, 0.32, 1] as const
 
 type Step = 0 | 1 | 2
-type ImportField = 'bookmarks' | 'pins' | 'history' | 'searchShortcuts'
+type ImportField = 'openTabs' | 'bookmarks' | 'pins' | 'history' | 'searchShortcuts' | 'passwords'
 
 function summarizeImport(res: ImportResult): string {
   if (res.error) return res.error
   const bits: string[] = []
+  if (res.openTabsAdded > 0) bits.push(`${res.openTabsAdded} ${res.openTabsAdded === 1 ? 'open tab' : 'open tabs'}`)
   if (res.pinsAdded > 0) bits.push(`${res.pinsAdded} ${res.pinsAdded === 1 ? 'pin' : 'pins'}`)
   if (res.foldersAdded > 0) {
     bits.push(
-      `${res.foldersAdded} ${res.foldersAdded === 1 ? 'folder' : 'folders'} (${res.trailsAdded} ${res.trailsAdded === 1 ? 'page' : 'pages'})`
+      `${res.foldersAdded} ${res.foldersAdded === 1 ? 'folder' : 'folders'} (${res.pathsAdded} ${res.pathsAdded === 1 ? 'page' : 'pages'})`
     )
-  } else if (res.trailsAdded > 0) {
-    bits.push(`${res.trailsAdded} ${res.trailsAdded === 1 ? 'page' : 'pages'}`)
+  } else if (res.pathsAdded > 0) {
+    bits.push(`${res.pathsAdded} ${res.pathsAdded === 1 ? 'page' : 'pages'}`)
   }
   if (res.historyAdded > 0) bits.push(`${res.historyAdded.toLocaleString()} searchable pages`)
   if (res.shortcutsAdded > 0) bits.push(`${res.shortcutsAdded} ${res.shortcutsAdded === 1 ? 'shortcut' : 'shortcuts'}`)
   if (res.searchEngineUpdated) bits.push('search engine')
   if (res.passwordsAdded > 0) bits.push(`${res.passwordsAdded} ${res.passwordsAdded === 1 ? 'password' : 'passwords'}`)
-  if (bits.length === 0) return `Everything from ${res.browserName} is already here.`
+  if (bits.length === 0) {
+    return res.passwordsNote ? 'No passwords were imported.' : `Everything from ${res.browserName} is already here.`
+  }
   return `Brought over ${bits.join(', ')}.`
 }
 
@@ -193,15 +196,28 @@ export function WelcomeView() {
     void api.updateSettings(patch).then((saved) => setSettings(saved))
   }
 
-  const options = [
-    { key: 'bookmarks', label: activeProfile?.kind === 'arc' ? 'Spaces & folders' : 'Bookmarks' },
-    { key: 'pins', label: activeProfile?.kind === 'firefox' ? 'Toolbar bookmarks as Pins' : 'Favorites as Pins' },
-    { key: 'history', label: 'History' },
-    { key: 'searchShortcuts', label: 'Search & site shortcuts' }
-  ] as const
+  const options: ReadonlyArray<{ key: ImportField; label: string; sub?: string; defaultOn: boolean }> = [
+    { key: 'openTabs', label: 'Open tabs', defaultOn: true },
+    { key: 'bookmarks', label: activeProfile?.kind === 'arc' ? 'Spaces & folders' : 'Bookmarks', defaultOn: true },
+    { key: 'pins', label: activeProfile?.kind === 'firefox' ? 'Toolbar bookmarks as Pins' : 'Favorites as Pins', defaultOn: true },
+    { key: 'history', label: 'History', defaultOn: true },
+    { key: 'searchShortcuts', label: 'Search & site shortcuts', defaultOn: true },
+    {
+      key: 'passwords',
+      label: 'Passwords',
+      sub: isMac()
+        ? 'Asks your Keychain before reading saved logins'
+        : 'Copies saved logins into Cooper’s encrypted vault',
+      defaultOn: false
+    }
+  ]
   const availableOptions = options.filter(({ key }) => activeProfile?.capabilities[key])
-  const selected = (key: ImportField) =>
-    !!activeProfile?.capabilities[key] && choices[activeProfile.id]?.[key] !== false
+  const selected = (key: ImportField) => {
+    if (!activeProfile?.capabilities[key]) return false
+    const choice = choices[activeProfile.id]?.[key]
+    if (choice !== undefined) return choice
+    return options.find((o) => o.key === key)?.defaultOn ?? true
+  }
 
   const runImport = async () => {
     if (importing) return
@@ -212,10 +228,12 @@ export function WelcomeView() {
       const res = activeProfile
         ? await api.importFromBrowser({
             profileId: activeProfile.id,
+            openTabs: selected('openTabs'),
             bookmarks: selected('bookmarks'),
             pins: selected('pins'),
             history: selected('history'),
             searchShortcuts: selected('searchShortcuts'),
+            passwords: selected('passwords'),
             targetSpaceId,
             newSpaceName: targetSpace === 'new'
               ? activeProfile.profileName === 'Default' ? activeProfile.browserName : activeProfile.profileName
@@ -310,7 +328,7 @@ export function WelcomeView() {
                       <span className="sr-only">Cooper</span>
                     </h1>
                     <p className="welcome-lead welcome-lead-center">
-                      A browser where every click continues a trail. No tabs to lose — every link branches
+                      A browser where every click shapes your path. No tabs to lose — every link branches
                       beneath where you came from, and stays quiet until you need it.
                     </p>
 
@@ -365,7 +383,7 @@ export function WelcomeView() {
                         <h1 className="welcome-title">Choose a browser.</h1>
                         <p className="welcome-lead">
                           {loadingBrowsers ? 'Looking for browsers…' : browserGroups.length
-                            ? 'Next, choose which bookmarks, favorites, history, and shortcuts to copy.'
+                            ? 'Next, choose which open tabs, bookmarks, history, shortcuts, or passwords to copy.'
                             : 'No browsers found. You can still import from an exported file.'}
                         </p>
                         {!loadingBrowsers && browserGroups.length > 0 && (
@@ -428,9 +446,16 @@ export function WelcomeView() {
                                 </select>
                               </label>
                             )}
-                            {availableOptions.map(({ key, label }) => (
+                            {availableOptions.map(({ key, label, sub }) => (
                               <div className="welcome-card-row" key={key}>
-                                <span className="welcome-row-title">{label}</span>
+                                {sub ? (
+                                  <div className="welcome-row-copy">
+                                    <span className="welcome-row-title">{label}</span>
+                                    <span className="welcome-row-sub">{sub}</span>
+                                  </div>
+                                ) : (
+                                  <span className="welcome-row-title">{label}</span>
+                                )}
                                 <WelcomeToggle
                                   label={label}
                                   checked={selected(key)}
@@ -505,6 +530,10 @@ export function WelcomeView() {
                               </button>
                             )}
                           </div>
+
+                          {!undone && result.passwordsNote && (
+                            <p className="welcome-ext-note">{result.passwordsNote}</p>
+                          )}
 
                           {!undone && detectedPasswordExt && settings?.passwordManager === 'cooper' && (
                             <div className="welcome-ext-banner">

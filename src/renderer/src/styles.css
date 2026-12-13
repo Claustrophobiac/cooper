@@ -89,7 +89,7 @@
     --icon: var(--muted);
   }
 }
-:root[data-roomy] .trails .row {
+:root[data-roomy] .paths .row {
   height: 36px;
   font-size: 13.5px;
 }
@@ -235,13 +235,13 @@ button {
   display: flex;
   flex-direction: column;
 }
-.trails {
+.paths {
   flex: 1;
   overflow-y: auto;
   /* 4px here + 4px inside each row = content 8px in, highlight 4px in. */
   padding: 2px 4px 64px;
   scrollbar-width: none;
-  /* Trails fade out under the pinned tiles instead of being cut at their
+  /* Paths fade out under the pinned tiles instead of being cut at their
      edge. The fade grows in over the first 20px of scroll, so nothing is
      dimmed at rest. (--top-fade and its keyframes live with Settings.) */
   mask-image: linear-gradient(to bottom, transparent 0, #000 var(--top-fade));
@@ -251,7 +251,7 @@ button {
 /* Kept in its own block so the minifier can't fold the timeline into the
    animation shorthand, which Chromium rejects outright. */
 @supports (animation-timeline: scroll()) {
-  .trails {
+  .paths {
     animation-timeline: scroll(self);
   }
 }
@@ -383,13 +383,13 @@ button {
   text-align: left;
   font-weight: 500;
 }
-.space-option-trail {
+.space-option-path {
   min-width: 24px;
   display: grid;
   place-items: center;
   color: var(--muted);
 }
-.space-option[aria-selected='true'] .space-option-trail {
+.space-option[aria-selected='true'] .space-option-path {
   color: var(--focus);
 }
 /* No hairline before New space: a little space does it. */
@@ -408,7 +408,7 @@ button {
   border-radius: 6px;
   color: var(--muted);
 }
-.space-option-trail kbd {
+.space-option-path kbd {
   font: inherit;
   font-size: 11px;
   color: var(--faint);
@@ -419,18 +419,18 @@ button {
     transition: none;
   }
 }
-.trail-wrap {
+.path-wrap {
   overflow: hidden;
 }
-.trail-wrap + .trail-wrap {
+.path-wrap + .path-wrap {
   margin-top: 2px;
 }
 /* Sidebar Spaces (sections): extra breathing room above each section. */
-.trail-wrap + .section-wrap,
+.path-wrap + .section-wrap,
 .section-wrap + .section-wrap {
   margin-top: var(--space-gap, 14px);
 }
-.section-wrap + .trail-wrap {
+.section-wrap + .path-wrap {
   margin-top: 8px;
 }
 :root[data-space-spacing='compact'] {
@@ -442,48 +442,48 @@ button {
 :root[data-space-spacing='spacious'] {
   --space-gap: 22px;
 }
-/* New trail: a row after the last trail. It sticks to the bottom of the list
+/* New Path: a row after the last path. It sticks to the bottom of the list
    when the list is longer than the sidebar, on a band of the sidebar's own
-   color that fades into the trails scrolling under it. */
-.new-trail-dock {
+   color that fades into the paths scrolling under it. */
+.new-path-dock {
   position: sticky;
-  /* The list's bottom padding (room to drop below the last trail) counts
+  /* The list's bottom padding (room to drop below the last path) counts
      against sticking: reach past it to the list's real bottom edge. */
   bottom: -64px;
   z-index: 1;
   margin: 2px -4px 0;
   container-type: scroll-state;
 }
-.new-trail-band {
+.new-path-band {
   position: relative;
   padding: 0 4px;
 }
 @container scroll-state(stuck: bottom) {
   /* The sidebar's own background, pinned to the window so it lines up with
-     what's around it exactly; its top 16px fade out over the trails. */
-  .new-trail-band {
+     what's around it exactly; its top 16px fade out over the paths. */
+  .new-path-band {
     margin-top: -16px;
     padding: 16px 4px 6px;
     background: var(--bg-deep);
     mask-image: linear-gradient(to bottom, transparent, #000 16px);
   }
-  :root[data-peek] .new-trail-band {
+  :root[data-peek] .new-path-band {
     background: oklch(from var(--bg) calc(l + 0.025) calc(c * 0.85) calc(h + 8));
   }
 }
-.new-trail-btn {
+.new-path-btn {
   width: 100%;
   color: var(--faint);
   text-align: left;
 }
-.new-trail-btn .favicon-btn {
+.new-path-btn .favicon-btn {
   color: inherit;
 }
 /* ── folders ── */
 .folder-title {
   font-weight: 500;
 }
-/* A Space is a quiet heading over its folders and trails: no icon, small
+/* A Space is a quiet heading over its folders and paths: no icon, small
    caps in a soft tint, so the rows under it lead. */
 .section-title {
   font-size: 11.5px;
@@ -598,7 +598,7 @@ button {
 .icon-picker-input::placeholder {
   color: var(--muted);
 }
-.folder-trail-wrap {
+.folder-path-wrap {
   overflow: hidden;
 }
 .folder-empty {
@@ -612,19 +612,19 @@ button {
   font-size: 12px;
   transition: background-color 120ms ease;
 }
-/* The downloads page's own trail: its icon reads like a favicon. */
-.downloads-trail-icon {
+/* The downloads page's own path: its icon reads like a favicon. */
+.downloads-path-icon {
   color: var(--text);
 }
-/* Its dot keeps the trails' spacing but isn't drawn. */
-.new-trail-btn .dot {
+/* Its dot keeps the paths' spacing but isn't drawn. */
+.new-path-btn .dot {
   visibility: hidden;
 }
-.new-trail-btn:hover {
+.new-path-btn:hover {
   color: var(--muted);
 }
 /* Drag a page: onto a page to move it under that page; onto the top edge of a
-   trail or folder to put it above; onto a folder to file it inside; onto the
+   path or folder to put it above; onto a folder to file it inside; onto the
    open list space to put it last. */
 .node-row[data-drop='into'],
 .folder-row[data-drop='into'],
@@ -660,7 +660,7 @@ button {
   background: var(--focus);
   pointer-events: none;
 }
-.trails[data-drop]::after {
+.paths[data-drop]::after {
   display: block;
   margin-top: 8px;
   padding: 10px;
@@ -670,16 +670,16 @@ button {
   font-size: 12px;
   text-align: center;
 }
-.trails[data-drop='new']::after {
-  content: 'Drop here for a new trail';
+.paths[data-drop='new']::after {
+  content: 'Drop here for a new path';
 }
-.trails[data-drop='end']::after {
+.paths[data-drop='end']::after {
   content: 'Move to the end';
 }
-.trails[data-drop='unpin']::after {
-  content: 'Drop here to unpin into a trail';
+.paths[data-drop='unpin']::after {
+  content: 'Drop here to unpin into a path';
 }
-.trails:has([data-drop])::after {
+.paths:has([data-drop])::after {
   display: none;
 }
 
@@ -705,7 +705,7 @@ button {
 .folder-row[data-drop='into'],
 .section-row[data-drop='into'],
 .folder-empty[data-drop='into'],
-.trails[data-drop]::after {
+.paths[data-drop]::after {
   animation: drop-zone-in 140ms ease-out;
 }
 @keyframes drop-line-in {
@@ -755,7 +755,7 @@ button {
   }
 }
 
-.trails .trail > div {
+.paths .path > div {
   overflow: hidden;
 }
 
@@ -769,12 +769,12 @@ button {
   border-radius: 8px;
   transition: background-color 120ms ease;
 }
-/* Trail rows: the hover/active background reaches 4px further out on both
+/* Path rows: the hover/active background reaches 4px further out on both
    sides than the content, so the chevron has breathing room without the
-   content moving. No negative margins: trail wrappers clip overflow (for the
+   content moving. No negative margins: path wrappers clip overflow (for the
    fold animation) and would cut the rounded corners. Node rows add their
    depth indent inline. */
-.trails .row {
+.paths .row {
   padding-left: 4px;
   /* The title runs to the row's right edge and fades out there. */
   padding-right: 0;
@@ -792,27 +792,27 @@ button {
   inherits: true;
   initial-value: 0px;
 }
-.trails .row {
+.paths .row {
   --fade: 20px;
   --clear: 0px;
   transition: background-color 120ms ease, --clear 150ms ease;
 }
-.trails .row:hover,
-.trails .row:focus-within,
-.trails .row:has(> .branch-hint) {
+.paths .row:hover,
+.paths .row:focus-within,
+.paths .row:has(> .branch-hint) {
   --clear: 26px;
 }
-.trails .node-text {
+.paths .node-text {
   mask-image: linear-gradient(
     to right,
     #000 calc(100% - var(--clear) - var(--fade)),
     transparent calc(100% - var(--clear))
   );
 }
-.trails .node-title {
+.paths .node-title {
   text-overflow: clip;
 }
-.trails .row > .close-btn {
+.paths .row > .close-btn {
   position: absolute;
   right: 6px;
   top: 50%;
@@ -820,7 +820,7 @@ button {
 }
 /* The chevron sits 1px further in (8px from the highlight's edge) by
    borrowing from the gap before the favicon, which stays put. */
-.trails .row > .chevron {
+.paths .row > .chevron {
   margin-left: 1px;
   margin-right: -1px;
 }
@@ -832,11 +832,11 @@ button {
   background: var(--active);
 }
 
-.trail-row {
+.path-row {
   padding-left: 0;
   font-weight: 500;
 }
-.trail-badge {
+.path-badge {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
@@ -848,7 +848,7 @@ button {
   font-size: 10px;
   font-weight: 700;
 }
-.trail-title {
+.path-title {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -1204,7 +1204,7 @@ button:focus-visible {
   color: var(--muted);
   font-weight: 400;
 }
-/* Rows, label and spacing match the sidebar's trails. */
+/* Rows, label and spacing match the sidebar's paths. */
 .palette-list {
   flex: 1;
   overflow-y: auto;
@@ -1228,7 +1228,7 @@ button:focus-visible {
   animation: palette-fade-in linear both;
   animation-range: 0 18px;
 }
-/* Separate block: see the note under .trails. */
+/* Separate block: see the note under .paths. */
 @supports (animation-timeline: scroll()) {
   .palette-list::before {
     animation-timeline: scroll(nearest);
@@ -1672,7 +1672,7 @@ kbd {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-/* In the popover each download is one line, like a trail: name, then its
+/* In the popover each download is one line, like a path: name, then its
    size (or %, or what went wrong) where the close button lands on hover. */
 .download-line {
   height: 30px;
@@ -2005,7 +2005,7 @@ kbd {
   animation: settings-top-fade linear both;
   animation-range: 0 28px;
 }
-/* Separate block: see the note under .trails. */
+/* Separate block: see the note under .paths. */
 @supports (animation-timeline: scroll()) {
   .settings-body {
     animation-timeline: scroll(self);
@@ -3377,43 +3377,43 @@ kbd {
   transform-origin: left center;
 }
 
-/* ── new trail: suggestions under the address row ── */
-/* While the address row has focus, the other trails step back so the list
+/* ── new path: suggestions under the address row ── */
+/* While the address row has focus, the other paths step back so the list
    reads as the address bar's dropdown. */
-/* (On the inner trail: Motion keeps an inline opacity on the wrapper.) */
-.trails > .trail-wrap > .trail,
-.trails > .trail-wrap > .folder,
-.trails > .trail-wrap > .section,
-.folder-trail-wrap > .trail,
-.folder-trail-wrap > .folder {
+/* (On the inner path: Motion keeps an inline opacity on the wrapper.) */
+.paths > .path-wrap > .path,
+.paths > .path-wrap > .folder,
+.paths > .path-wrap > .section,
+.folder-path-wrap > .path,
+.folder-path-wrap > .folder {
   transition: opacity 150ms ease-out;
 }
-.trails:has(.new-trail:focus-within) > .trail-wrap:not(:has(.new-trail:focus-within)) > .trail,
-.trails:has(.new-trail:focus-within) > .trail-wrap:not(:has(.new-trail:focus-within)) > .folder,
-.trails:has(.new-trail:focus-within) > .trail-wrap:not(:has(.new-trail:focus-within)) > .section,
-.folder:has(.new-trail:focus-within) .folder-trail-wrap:not(:has(.new-trail:focus-within)) > .trail,
-.section:has(.new-trail:focus-within) .folder-trail-wrap:not(:has(.new-trail:focus-within)) > .trail,
-.section:has(.new-trail:focus-within) .folder-trail-wrap:not(:has(.new-trail:focus-within)) > .folder {
+.paths:has(.new-path:focus-within) > .path-wrap:not(:has(.new-path:focus-within)) > .path,
+.paths:has(.new-path:focus-within) > .path-wrap:not(:has(.new-path:focus-within)) > .folder,
+.paths:has(.new-path:focus-within) > .path-wrap:not(:has(.new-path:focus-within)) > .section,
+.folder:has(.new-path:focus-within) .folder-path-wrap:not(:has(.new-path:focus-within)) > .path,
+.section:has(.new-path:focus-within) .folder-path-wrap:not(:has(.new-path:focus-within)) > .path,
+.section:has(.new-path:focus-within) .folder-path-wrap:not(:has(.new-path:focus-within)) > .folder {
   opacity: 0;
   pointer-events: none;
   /* Going away waits a beat; coming back doesn't. */
   transition-delay: 150ms;
 }
-/* The list floats over the faded trails rather than pushing them down, so
+/* The list floats over the faded paths rather than pushing them down, so
    nothing below it moves as it comes and goes. */
-.trail-wrap:has(.new-trail:focus-within),
-.trail-wrap:has(.suggest-list),
-.folder-body:has(.new-trail:focus-within),
+.path-wrap:has(.new-path:focus-within),
+.path-wrap:has(.suggest-list),
+.folder-body:has(.new-path:focus-within),
 .folder-body:has(.suggest-list),
-.section-body:has(.new-trail:focus-within),
+.section-body:has(.new-path:focus-within),
 .section-body:has(.suggest-list),
-.folder-trail-wrap:has(.new-trail:focus-within),
-.folder-trail-wrap:has(.suggest-list) {
+.folder-path-wrap:has(.new-path:focus-within),
+.folder-path-wrap:has(.suggest-list) {
   position: relative;
   z-index: 2;
   overflow: visible;
 }
-.new-trail {
+.new-path {
   position: relative;
 }
 .suggest-list {
@@ -3449,15 +3449,15 @@ kbd {
   color: var(--faint);
 }
 @media (prefers-reduced-motion: reduce) {
-  .trails > .trail-wrap > .trail,
-  .trails > .trail-wrap > .folder,
-  .folder-trail-wrap > .trail {
+  .paths > .path-wrap > .path,
+  .paths > .path-wrap > .folder,
+  .folder-path-wrap > .path {
     transition: none;
   }
 }
 
 /* ── page loading: a second highlight layer fills across the row ── */
-.trails .row {
+.paths .row {
   isolation: isolate;
 }
 .load-layer {
@@ -3535,7 +3535,7 @@ kbd {
 }
 /* Sound: a speaker at the row's right end. On hover the close button takes
    that spot and the speaker steps one slot left, still clickable to mute. */
-.trails .row > .row-sound {
+.paths .row > .row-sound {
   position: absolute;
   right: 6px;
   top: 50%;
@@ -3548,21 +3548,21 @@ kbd {
   color: var(--muted);
   transition: translate 150ms ease, background-color 100ms ease, color 100ms ease;
 }
-.trails .row:hover > .row-sound,
-.trails .row:focus-within > .row-sound,
-.trails .row:has(> .branch-hint) > .row-sound {
+.paths .row:hover > .row-sound,
+.paths .row:focus-within > .row-sound,
+.paths .row:has(> .branch-hint) > .row-sound {
   translate: -20px -50%;
 }
-.trails .row[data-sound] {
+.paths .row[data-sound] {
   --clear: 26px;
 }
-.trails .row[data-sound]:hover,
-.trails .row[data-sound]:focus-within,
-.trails .row[data-sound]:has(> .branch-hint) {
+.paths .row[data-sound]:hover,
+.paths .row[data-sound]:focus-within,
+.paths .row[data-sound]:has(> .branch-hint) {
   --clear: 46px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .trails .row > .row-sound:hover {
+  .paths .row > .row-sound:hover {
     background: var(--active);
     color: var(--text);
   }
@@ -3826,7 +3826,7 @@ kbd {
   }
 }
 .pin-tile[data-unloaded] .pin-favicon {
-  /* Same as an unloaded trail page. */
+  /* Same as an unloaded path page. */
   filter: grayscale(1);
   opacity: 0.5;
 }
@@ -3869,7 +3869,7 @@ kbd {
   opacity: 0.85;
   pointer-events: none;
 }
-/* Loading: the favicon breathes, same as a loading trail row. */
+/* Loading: the favicon breathes, same as a loading path row. */
 .pin-tile[data-loading] .pin-favicon {
   animation: pulse 1s ease-in-out infinite alternate;
 }
@@ -3965,7 +3965,7 @@ kbd {
   animation: peek-spin 0.9s linear infinite;
 }
 
-/* ── Playing: one trail-style row per playing tab, above the footer ── */
+/* ── Playing: one path-style row per playing tab, above the footer ── */
 .media-dock {
   flex-shrink: 0;
   overflow: hidden;
@@ -3982,7 +3982,7 @@ kbd {
   padding-right: 0;
   overflow: hidden;
   isolation: isolate;
-  /* At rest a faint tint sets it apart from the trails; hover deepens it. */
+  /* At rest a faint tint sets it apart from the paths; hover deepens it. */
   background: oklch(from var(--text) l c h / 0.03);
   transition: background-color 120ms ease, --clear 150ms ease;
 }
@@ -3997,7 +3997,7 @@ kbd {
   outline: 1.5px solid var(--focus);
   outline-offset: -1.5px;
 }
-/* Progress is the row's own fill, like a page loading in a trail. */
+/* Progress is the row's own fill, like a page loading in a path. */
 .media-row-fill {
   position: absolute;
   inset: 0;
@@ -4501,12 +4501,12 @@ kbd {
 }
 
 
-/* Trail commands share the space popover's surface and row geometry. */
-.trail-menu-layer {
+/* Path commands share the space popover's surface and row geometry. */
+.path-menu-layer {
   position: fixed;
   inset: 0;
 }
-.trail-menu {
+.path-menu {
   width: max-content;
   min-width: min(216px, calc(100vw - 16px));
   max-width: min(340px, calc(100vw - 16px));
@@ -4514,20 +4514,20 @@ kbd {
   overflow-y: auto;
   outline: none;
 }
-.trail-menu .space-option {
+.path-menu .space-option {
   gap: 10px;
   padding: 0 9px;
   text-align: left;
-  /* Same weight as the space menu, settings nav and trail rows. */
+  /* Same weight as the space menu, settings nav and path rows. */
   font-weight: 500;
 }
-.trail-menu .space-option span:not(.space-orb) {
+.path-menu .space-option span:not(.space-orb) {
   flex: 1;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.trail-menu .trail-menu-kbd {
+.path-menu .path-menu-kbd {
   flex: none;
   margin-left: 12px;
   font: inherit;
@@ -4535,53 +4535,53 @@ kbd {
   font-weight: 400;
   color: var(--faint);
 }
-.trail-menu button > svg {
+.path-menu button > svg {
   flex: none;
   color: var(--icon);
 }
 /* Close's red hover tints its icon too. */
-.trail-menu-layer:not([data-keyboard]) button[data-icon='close']:enabled:hover > svg,
-.trail-menu-layer[data-keyboard] button[data-icon='close']:focus > svg {
+.path-menu-layer:not([data-keyboard]) button[data-icon='close']:enabled:hover > svg,
+.path-menu-layer[data-keyboard] button[data-icon='close']:focus > svg {
   color: inherit;
 }
-.trail-menu .space-menu-sep {
+.path-menu .space-menu-sep {
   display: grid;
   align-items: center;
   margin-inline: 9px;
 }
-.trail-menu .space-menu-sep::before {
+.path-menu .space-menu-sep::before {
   content: '';
   height: 1px;
   background: var(--text);
   opacity: 0.12;
 }
-.trail-menu button:disabled {
+.path-menu button:disabled {
   opacity: 0.42;
 }
-.trail-menu .space-orb {
+.path-menu .space-orb {
   width: 17px;
   height: 17px;
 }
-.trail-menu button {
+.path-menu button {
   outline: none;
 }
-.trail-menu-layer:not([data-keyboard]) .trail-menu:not(:has(button:hover)) button[aria-expanded='true'],
-.trail-menu-layer[data-keyboard] .trail-menu:not(:focus-within) button[aria-expanded='true'],
-.trail-menu-layer:not([data-keyboard]) button:enabled:hover,
-.trail-menu-layer[data-keyboard] button:focus {
+.path-menu-layer:not([data-keyboard]) .path-menu:not(:has(button:hover)) button[aria-expanded='true'],
+.path-menu-layer[data-keyboard] .path-menu:not(:focus-within) button[aria-expanded='true'],
+.path-menu-layer:not([data-keyboard]) button:enabled:hover,
+.path-menu-layer[data-keyboard] button:focus {
   background: var(--active);
 }
-.trail-menu-layer:not([data-keyboard]) button[data-icon='close']:enabled:hover,
-.trail-menu-layer[data-keyboard] button[data-icon='close']:focus {
+.path-menu-layer:not([data-keyboard]) button[data-icon='close']:enabled:hover,
+.path-menu-layer[data-keyboard] button[data-icon='close']:focus {
   color: light-dark(#a33321, #ffad96);
   background: #db533515;
 }
-@keyframes trail-menu-in {
+@keyframes path-menu-in {
   from { opacity: 0; transform: scale(0.96); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .trail-menu {
-    animation: trail-menu-in 140ms cubic-bezier(0.23, 1, 0.32, 1);
+  .path-menu {
+    animation: path-menu-in 140ms cubic-bezier(0.23, 1, 0.32, 1);
   }
 }
 

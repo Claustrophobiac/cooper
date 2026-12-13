@@ -13,12 +13,12 @@ export type SearchEngineId = keyof typeof SEARCH_ENGINES
 export type ThemeMode = 'system' | 'light' | 'dark'
 /** How strongly the space's hue tints the UI. Hue stays per space. */
 export type Colorway = 'vivid' | 'soft'
-export type StartupMode = 'restore' | 'new-trail'
+export type StartupMode = 'restore' | 'new-path'
 export type DownloadsClickMode = 'popover' | 'page'
-export type TrailIconMode = 'favicons' | 'letters'
+export type PathIconMode = 'favicons' | 'letters'
 export type AutoFoldMode = 'never' | 'older' | 'inactive'
-export type NewTrailPosition = 'top' | 'bottom'
-export type CmdClickLinkMode = 'background' | 'foreground' | 'new-trail'
+export type NewPathPosition = 'top' | 'bottom'
+export type CmdClickLinkMode = 'background' | 'foreground' | 'new-path'
 export type SameSiteLinksMode = 'branch' | 'replace'
 
 export function linkHost(url: string): string {
@@ -109,18 +109,18 @@ export const DEFAULT_ZOOM_OPTIONS = [75, 80, 90, 100, 110, 125, 150] as const
 
 export interface Settings {
   searchEngine: SearchEngineId
-  /** Live query completions from the search engine while typing in a new trail. */
+  /** Live query completions from the search engine while typing in a new path. */
   searchSuggestions: boolean
   /** Keyword search shortcuts, e.g. "yt cats" → YouTube search. */
   siteShortcuts: SiteShortcut[]
   /** Alternate search engine used when pressing Shift+Return, or null when off. */
   shiftReturnEngine: SearchEngineId | null
-  /** Pressing Return in a new trail opens the top suggestion instead of searching typed text. */
+  /** Pressing Return in a new path opens the top suggestion instead of searching typed text. */
   returnTakesTopSuggestion: boolean
   /** Space that links from other apps open in; null = whichever is active. */
   externalLinksSpaceId: string | null
-  /** Links from other apps switch to an existing page with the same URL instead of opening a new trail. */
-  reuseExistingTrail: boolean
+  /** Links from other apps switch to an existing page with the same URL instead of opening a new path. */
+  reuseExistingPath: boolean
   /** Require pressing Escape twice to exit full screen. */
   doubleEscFullscreen: boolean
   /** Shift-clicking a link opens a floating Peek preview over the current page. */
@@ -133,7 +133,7 @@ export interface Settings {
   mailtoHandler: MailtoHandlerId
   /** Ask for confirmation before ⌘Q / Quit closes Cooper. */
   confirmQuit: boolean
-  /** What Cooper opens on launch: last trails or a fresh trail. */
+  /** What Cooper opens on launch: last paths or a fresh path. */
   startupMode: StartupMode
   /** Extra hosts treated as sign-in pages (detours), e.g. "sso.acme.com". */
   signInHosts: string[]
@@ -144,7 +144,7 @@ export interface Settings {
   autoOpenDownloads: boolean
   /** Keep the downloads button visible even when the downloads list is empty. */
   alwaysShowDownloadsButton: boolean
-  /** Clicking the downloads button opens the quick popover or the full Downloads trail. */
+  /** Clicking the downloads button opens the quick popover or the full Downloads path. */
   downloadsClickMode: DownloadsClickMode
   /** Built-in ad and tracker blocking. */
   adBlock: boolean
@@ -202,12 +202,12 @@ export interface Settings {
   pageCard: boolean
   /** Show a thin loading progress line along the top edge of the page. */
   loadingLine: boolean
-  /** Taller trail rows and slightly larger titles in the sidebar. */
-  roomierTrails: boolean
-  /** Crisp black or white trail text instead of softly tinted text. */
+  /** Taller path rows and slightly larger titles in the sidebar. */
+  roomierPaths: boolean
+  /** Crisp black or white path text instead of softly tinted text. */
   highContrastText: boolean
-  /** Show site favicons or initial letters on trail rows. */
-  trailIcons: TrailIconMode
+  /** Show site favicons or initial letters on path rows. */
+  pathIcons: PathIconMode
   /** Faster, shorter slide transitions when switching profiles. */
   snappySpaces: boolean
   /** Minimize UI animations across the app. */
@@ -215,10 +215,10 @@ export interface Settings {
   sidebarWidth: number
   /** Hovering the left edge floats the sidebar out when it's hidden. */
   peekSidebar: boolean
-  /** Fold trails automatically: never, older than today, or any inactive trail. */
+  /** Fold paths automatically: never, older than today, or any inactive path. */
   autoFoldMode: AutoFoldMode
-  /** Where new trails appear in the sidebar or folder. */
-  newTrailPosition: NewTrailPosition
+  /** Where new paths appear in the sidebar or folder. */
+  newPathPosition: NewPathPosition
   /** What ⌘-click / middle-click on a web page link does. */
   cmdClickLink: CmdClickLinkMode
   /** Whether clicking a link on the same site branches or stays on the current page. */
@@ -228,15 +228,15 @@ export interface Settings {
   defaultCloseMode: 'page' | 'branch'
   /** What middle-clicking a page row in the sidebar does. */
   middleClickRow: MiddleClickRowMode
-  /** When pressing ⌘T inside a folder, open the new trail in that folder. */
-  newTrailInActiveFolder: boolean
-  /** When pressing ⌘T inside a sidebar Space, open the new trail in that Space. */
-  newTrailInActiveSpace: boolean
+  /** When pressing ⌘T inside a folder, open the new path in that folder. */
+  newPathInActiveFolder: boolean
+  /** When pressing ⌘T inside a sidebar Space, open the new path in that Space. */
+  newPathInActiveSpace: boolean
   /** Accordion mode: expanding a sidebar Space collapses the other Spaces in that profile. */
   singleOpenSpace: boolean
   /** Extra vertical separation above each sidebar Space. */
   spaceSpacing: SpaceSpacingMode
-  /** Show trail counts on collapsed sidebar Spaces. */
+  /** Show path counts on collapsed sidebar Spaces. */
   showSpaceCounts: boolean
   /** Show the New Space button beside Downloads in the sidebar footer. */
   showNewSpaceButton: boolean
@@ -264,7 +264,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shiftReturnEngine: null,
   returnTakesTopSuggestion: false,
   externalLinksSpaceId: null,
-  reuseExistingTrail: false,
+  reuseExistingPath: false,
   doubleEscFullscreen: false,
   shiftClickPeek: true,
   pictureInPicture: false,
@@ -306,22 +306,22 @@ export const DEFAULT_SETTINGS: Settings = {
   forceDarkPages: false,
   pageCard: true,
   loadingLine: false,
-  roomierTrails: false,
+  roomierPaths: false,
   highContrastText: false,
-  trailIcons: 'favicons',
+  pathIcons: 'favicons',
   snappySpaces: false,
   reduceMotion: false,
   sidebarWidth: 280,
   peekSidebar: true,
   autoFoldMode: 'older',
-  newTrailPosition: 'top',
+  newPathPosition: 'top',
   cmdClickLink: 'background',
   sameSiteLinks: 'branch',
   linkExceptions: {},
   defaultCloseMode: 'page',
   middleClickRow: 'unload',
-  newTrailInActiveFolder: false,
-  newTrailInActiveSpace: true,
+  newPathInActiveFolder: false,
+  newPathInActiveSpace: true,
   singleOpenSpace: false,
   spaceSpacing: 'comfortable',
   showSpaceCounts: true,
@@ -341,7 +341,7 @@ export const SIDEBAR_MAX = 420
 
 /** Fills in anything missing or malformed from an older/edited settings blob. */
 export function normalizeSettings(raw: unknown): Settings {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings> & { autoFoldTrails?: boolean }
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings> & { autoFoldPaths?: boolean }
   const { warmPages, keepAudibleLoaded: _legacyAudio, ...current } = r as typeof r & {
     warmPages?: unknown
     keepAudibleLoaded?: unknown
@@ -351,12 +351,12 @@ export function normalizeSettings(raw: unknown): Settings {
     s.memoryMode = warmPages === 1 ? 'saver' : warmPages === 8 || warmPages === 12 ? 'performance' : 'balanced'
   }
   s.pictureInPicture = r.pictureInPicture === true
-  if (r.autoFoldMode === undefined && r.autoFoldTrails === false) s.autoFoldMode = 'never'
+  if (r.autoFoldMode === undefined && r.autoFoldPaths === false) s.autoFoldMode = 'never'
   if (s.autoFoldMode !== 'never' && s.autoFoldMode !== 'older' && s.autoFoldMode !== 'inactive') {
     s.autoFoldMode = DEFAULT_SETTINGS.autoFoldMode
   }
-  if (s.newTrailPosition !== 'top' && s.newTrailPosition !== 'bottom') s.newTrailPosition = DEFAULT_SETTINGS.newTrailPosition
-  if (s.cmdClickLink !== 'background' && s.cmdClickLink !== 'foreground' && s.cmdClickLink !== 'new-trail') {
+  if (s.newPathPosition !== 'top' && s.newPathPosition !== 'bottom') s.newPathPosition = DEFAULT_SETTINGS.newPathPosition
+  if (s.cmdClickLink !== 'background' && s.cmdClickLink !== 'foreground' && s.cmdClickLink !== 'new-path') {
     s.cmdClickLink = DEFAULT_SETTINGS.cmdClickLink
   }
   if (s.sameSiteLinks !== 'branch' && s.sameSiteLinks !== 'replace') s.sameSiteLinks = DEFAULT_SETTINGS.sameSiteLinks
@@ -387,13 +387,13 @@ export function normalizeSettings(raw: unknown): Settings {
       .filter((x) => x.keyword && x.url)
   }
   if (!(s.mailtoHandler in MAILTO_HANDLERS)) s.mailtoHandler = DEFAULT_SETTINGS.mailtoHandler
-  if (s.startupMode !== 'restore' && s.startupMode !== 'new-trail') s.startupMode = DEFAULT_SETTINGS.startupMode
+  if (s.startupMode !== 'restore' && s.startupMode !== 'new-path') s.startupMode = DEFAULT_SETTINGS.startupMode
   if (s.downloadsClickMode !== 'popover' && s.downloadsClickMode !== 'page') {
     s.downloadsClickMode = DEFAULT_SETTINGS.downloadsClickMode
   }
   if (s.theme !== 'system' && s.theme !== 'light' && s.theme !== 'dark') s.theme = DEFAULT_SETTINGS.theme
   if (s.colorway !== 'vivid' && s.colorway !== 'soft') s.colorway = DEFAULT_SETTINGS.colorway
-  if (s.trailIcons !== 'favicons' && s.trailIcons !== 'letters') s.trailIcons = DEFAULT_SETTINGS.trailIcons
+  if (s.pathIcons !== 'favicons' && s.pathIcons !== 'letters') s.pathIcons = DEFAULT_SETTINGS.pathIcons
   if (!Array.isArray(s.signInHosts)) s.signInHosts = []
   s.signInHosts = s.signInHosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean)
   if (!Array.isArray(s.adBlockAllowlist)) s.adBlockAllowlist = []

@@ -41,7 +41,7 @@ import {
   type DownloadsClickMode,
   type MailtoHandlerId,
   type MiddleClickRowMode,
-  type NewTrailPosition,
+  type NewPathPosition,
   type PasswordManagerMode,
   type ProxyMode,
   type ProxyProtocol,
@@ -55,7 +55,7 @@ import {
   type StartupMode,
   type Colorway,
   type ThemeMode,
-  type TrailIconMode
+  type PathIconMode
 } from '../../shared/settings'
 import {
   altClickLabel,
@@ -114,7 +114,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'general', label: 'General', icon: IconSettingsFilled },
   { id: 'appearance', label: 'Appearance', icon: IconPaletteFilled },
-  { id: 'trails', label: 'Trails', icon: IconBinaryTreeFilled },
+  { id: 'paths', label: 'Paths', icon: IconBinaryTreeFilled },
   { id: 'browsing', label: 'Browsing', icon: IconWorldFilled },
   { id: 'profiles', label: 'Profiles & Spaces', icon: IconUserFilled },
   { id: 'privacy', label: 'Privacy', icon: IconShieldFilled, divide: true },
@@ -578,7 +578,7 @@ export function SettingsView() {
                   <Row
                     label="Email links open in"
                     hint="Where mailto links take you."
-                    info={`Pick a webmail like Gmail to write emails in a new trail, instead of opening ${isMac() ? "your Mac’s" : "the default"} mail app.`}
+                    info={`Pick a webmail like Gmail to write emails in a new path, instead of opening ${isMac() ? "your Mac’s" : "the default"} mail app.`}
                   >
                     <select
                       value={s.mailtoHandler}
@@ -593,7 +593,7 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Bring things over"
-                    hint="Bookmarks, pins, and history from another browser."
+                    hint="Open tabs, bookmarks, pins, history, and passwords from another browser."
                     info="Reads locally from Chrome, Arc, Brave, Edge, Firefox, Zen, or exported HTML, CSV, JSON, and Safari files. Nothing in the other browser changes."
                   >
                     <div className="settings-inline">
@@ -640,7 +640,7 @@ export function SettingsView() {
                   title="Advanced"
                   collapsible
                   count={5}
-                  keywords="quit confirm startup downloads button popover trail"
+                  keywords="quit confirm startup downloads button popover path"
                 >
                   <Row
                     label="Confirm before quitting"
@@ -653,8 +653,8 @@ export function SettingsView() {
                       value={s.startupMode}
                       onChange={(e) => update({ startupMode: e.target.value as StartupMode })}
                     >
-                      <option value="restore">Restore last trail</option>
-                      <option value="new-trail">Start a new trail</option>
+                      <option value="restore">Restore last path</option>
+                      <option value="new-path">Start a new path</option>
                     </select>
                   </Row>
                   <Row
@@ -684,7 +684,7 @@ export function SettingsView() {
                       onChange={(e) => update({ downloadsClickMode: e.target.value as DownloadsClickMode })}
                     >
                       <option value="popover">In a popover</option>
-                      <option value="page">As a trail</option>
+                      <option value="page">As a path</option>
                     </select>
                   </Row>
                 </Group>
@@ -809,35 +809,35 @@ export function SettingsView() {
                   </Row>
                 </Group>
 
-                <Group title="Trails" keywords="roomier taller rows high contrast text black white letters site icons favicons">
+                <Group title="Paths" keywords="roomier taller rows high contrast text black white letters site icons favicons">
                   <Row
-                    label="Roomier trails"
+                    label="Roomier paths"
                     hint="Taller rows in the sidebar."
                     info="Taller rows and slightly larger titles in the sidebar."
                   >
-                    <Toggle checked={s.roomierTrails} onChange={(v) => update({ roomierTrails: v })} />
+                    <Toggle checked={s.roomierPaths} onChange={(v) => update({ roomierPaths: v })} />
                   </Row>
                   <Row
                     label="High contrast text"
-                    hint="Black or white trail titles."
-                    info="Trail titles in black or white, instead of the soft tint of the profile color."
+                    hint="Black or white path titles."
+                    info="Path titles in black or white, instead of the soft tint of the profile color."
                   >
                     <Toggle checked={s.highContrastText} onChange={(v) => update({ highContrastText: v })} />
                   </Row>
-                  <Row label="Trails show" hint="A letter or the site's icon.">
-                    <div className="settings-segmented" role="radiogroup" aria-label="Trails show">
+                  <Row label="Paths show" hint="A letter or the site's icon.">
+                    <div className="settings-segmented" role="radiogroup" aria-label="Paths show">
                       {(
                         [
                           { id: 'letters', label: 'Letters' },
                           { id: 'favicons', label: 'Site icons' }
-                        ] as { id: TrailIconMode; label: string }[]
+                        ] as { id: PathIconMode; label: string }[]
                       ).map((opt) => (
                         <button
                           key={opt.id}
                           role="radio"
-                          aria-checked={s.trailIcons === opt.id}
+                          aria-checked={s.pathIcons === opt.id}
                           className="settings-seg-btn"
-                          onClick={() => update({ trailIcons: opt.id })}
+                          onClick={() => update({ pathIcons: opt.id })}
                         >
                           {opt.label}
                         </button>
@@ -865,27 +865,27 @@ export function SettingsView() {
               </SettingsPage>
             )}
 
-            {show('trails') && (
-              <SettingsPage id="trails" q={q.trim()}>
-                <Group title="Opening & branching" keywords="new trail position top bottom cmd command click link same site folder">
+            {show('paths') && (
+              <SettingsPage id="paths" q={q.trim()}>
+                <Group title="Opening & branching" keywords="new path position top bottom cmd command click link same site folder">
                   <Row
-                    label="New trails appear at"
-                    hint="Where new trails are added."
-                    info="Where newly opened trails are added in the sidebar or folder."
+                    label="New paths appear at"
+                    hint="Where new paths are added."
+                    info="Where newly opened paths are added in the sidebar or folder."
                   >
-                    <div className="settings-segmented" role="radiogroup" aria-label="New trails appear at">
+                    <div className="settings-segmented" role="radiogroup" aria-label="New paths appear at">
                       {(
                         [
                           { id: 'top', label: 'Top' },
                           { id: 'bottom', label: 'Bottom' }
-                        ] as { id: NewTrailPosition; label: string }[]
+                        ] as { id: NewPathPosition; label: string }[]
                       ).map((opt) => (
                         <button
                           key={opt.id}
                           role="radio"
-                          aria-checked={s.newTrailPosition === opt.id}
+                          aria-checked={s.newPathPosition === opt.id}
                           className="settings-seg-btn"
-                          onClick={() => update({ newTrailPosition: opt.id })}
+                          onClick={() => update({ newPathPosition: opt.id })}
                         >
                           {opt.label}
                         </button>
@@ -903,12 +903,12 @@ export function SettingsView() {
                     >
                       <option value="background">Background branch</option>
                       <option value="foreground">Open and switch to it</option>
-                      <option value="new-trail">New trail</option>
+                      <option value="new-path">New Path</option>
                     </select>
                   </Row>
                   <Row
                     label="Links within a website"
-                    hint={s.sameSiteLinks === 'branch' ? 'Open links as child pages in your trail.' : 'Open links within the current page.'}
+                    hint={s.sameSiteLinks === 'branch' ? 'Open links as child pages in your path.' : 'Open links within the current page.'}
                     info="Choose how same-site links open. Right-click a page in the sidebar to set an exception for its website."
                   >
                     <select
@@ -916,18 +916,18 @@ export function SettingsView() {
                       value={s.sameSiteLinks}
                       onChange={(e) => update({ sameSiteLinks: e.target.value as SameSiteLinksMode })}
                     >
-                      <option value="branch">Add to trail</option>
+                      <option value="branch">Add to path</option>
                       <option value="replace">Stay on same page</option>
                     </select>
                   </Row>
                   <Row
                     label={`${modCombo('T')} inside a folder`}
-                    hint="Start new trails in the current folder."
-                    info="When you’re viewing a trail inside a folder, start new trails in that same folder."
+                    hint="Start new paths in the current folder."
+                    info="When you’re viewing a path inside a folder, start new paths in that same folder."
                   >
                     <Toggle
-                      checked={s.newTrailInActiveFolder}
-                      onChange={(v) => update({ newTrailInActiveFolder: v })}
+                      checked={s.newPathInActiveFolder}
+                      onChange={(v) => update({ newPathInActiveFolder: v })}
                     />
                   </Row>
                 </Group>
@@ -948,8 +948,8 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Middle-click a sidebar row"
-                    hint="Middle-click on a page in the trails list."
-                    info="What happens when you middle-click a page in the trails list."
+                    hint="Middle-click on a page in the paths list."
+                    info="What happens when you middle-click a page in the paths list."
                   >
                     <select
                       value={s.middleClickRow}
@@ -964,9 +964,9 @@ export function SettingsView() {
 
                 <Group title="Folding" keywords="collapse fold today inactive accordion history">
                   <Row
-                    label="Auto-collapse trails"
-                    hint="Fold trails down to their top page."
-                    info="Folds trails down to their top page automatically to keep the sidebar calm."
+                    label="Auto-collapse paths"
+                    hint="Fold paths down to their top page."
+                    info="Folds paths down to their top page automatically to keep the sidebar calm."
                   >
                     <select
                       value={s.autoFoldMode}
@@ -974,7 +974,7 @@ export function SettingsView() {
                     >
                       <option value="never">Never</option>
                       <option value="older">Not used today</option>
-                      <option value="inactive">Inactive trails</option>
+                      <option value="inactive">Inactive paths</option>
                     </select>
                   </Row>
                 </Group>
@@ -994,7 +994,7 @@ export function SettingsView() {
                         void update({ linkExceptions: next })
                       }}>
                         <option value="">Use default</option>
-                        <option value="branch">Add to trail</option>
+                        <option value="branch">Add to path</option>
                         <option value="replace">Stay on same page</option>
                       </select>
                     </Row>
@@ -1050,15 +1050,15 @@ export function SettingsView() {
                 <Group title="Links" keywords="external mail slack profile branch command hint shift peek preview">
                   <Row
                     label="Shift-click links to peek"
-                    hint="Preview a link without leaving your trail."
-                    info={`Opens a floating preview over the current page without leaving your trail. Press Esc to dismiss or ${modCombo('O')} to expand.`}
+                    hint="Preview a link without leaving your path."
+                    info={`Opens a floating preview over the current page without leaving your path. Press Esc to dismiss or ${modCombo('O')} to expand.`}
                   >
                     <Toggle checked={s.shiftClickPeek} onChange={(v) => update({ shiftClickPeek: v })} />
                   </Row>
                   <Row
                     label="Open links from other apps in"
                     hint="Profile for links from Mail, Slack and more."
-                    info="Links you click in Mail, Slack and other apps start a new trail in this profile."
+                    info="Links you click in Mail, Slack and other apps start a new path in this profile."
                   >
                     <select
                       value={s.externalLinksSpaceId ?? ''}
@@ -1108,7 +1108,7 @@ export function SettingsView() {
                 <Group
                   title="Sign-in sites"
                   keywords="sso login auth hosts detour oauth"
-                  hint="One per line, e.g. sso.yourcompany.com. Steps on these sites won't add pages to your trail."
+                  hint="One per line, e.g. sso.yourcompany.com. Steps on these sites won't add pages to your path."
                 >
                   <Block label="Treat these sites as sign-in">
                     <textarea
@@ -1127,7 +1127,7 @@ export function SettingsView() {
                   title="Advanced"
                   collapsible
                   count={4}
-                  keywords="shift return alternate engine suggestion existing trail fullscreen esc escape"
+                  keywords="shift return alternate engine suggestion existing path fullscreen esc escape"
                 >
                   <Row
                     label="Shift-Return searches with"
@@ -1158,11 +1158,11 @@ export function SettingsView() {
                     />
                   </Row>
                   <Row
-                    label="Go to a trail that has the page"
+                    label="Go to a path that has the page"
                     hint="Switch to an open page instead."
-                    info="A link from another app switches to that page if it’s already open, instead of opening a new trail."
+                    info="A link from another app switches to that page if it’s already open, instead of opening a new path."
                   >
-                    <Toggle checked={s.reuseExistingTrail} onChange={(v) => update({ reuseExistingTrail: v })} />
+                    <Toggle checked={s.reuseExistingPath} onChange={(v) => update({ reuseExistingPath: v })} />
                   </Row>
                   <Row
                     label="Picture-in-Picture"
@@ -1209,16 +1209,16 @@ export function SettingsView() {
                 <Group
                   title="Spaces"
                   keywords="space section accordion default icon emoji spacing count button sidebar"
-                  hint="Spaces organize folders and trails into distinct areas inside each profile."
+                  hint="Spaces organize folders and paths into distinct areas inside each profile."
                 >
                   <Row
-                    label="New trails stay in the active space"
+                    label="New paths stay in the active space"
                     hint={`${modCombo('T')} opens in the current space.`}
-                    info={`Pressing ${modCombo('T')} while viewing a page inside a space opens the new trail in that space.`}
+                    info={`Pressing ${modCombo('T')} while viewing a page inside a space opens the new path in that space.`}
                   >
                     <Toggle
-                      checked={s.newTrailInActiveSpace}
-                      onChange={(v) => update({ newTrailInActiveSpace: v })}
+                      checked={s.newPathInActiveSpace}
+                      onChange={(v) => update({ newPathInActiveSpace: v })}
                     />
                   </Row>
                   <Row
@@ -1254,9 +1254,9 @@ export function SettingsView() {
                     </div>
                   </Row>
                   <Row
-                    label="Show trail count when collapsed"
-                    hint="Trail count on collapsed spaces."
-                    info="Displays how many trails are tucked inside a collapsed space."
+                    label="Show path count when collapsed"
+                    hint="Path count on collapsed spaces."
+                    info="Displays how many paths are tucked inside a collapsed space."
                   >
                     <Toggle checked={s.showSpaceCounts} onChange={(v) => update({ showSpaceCounts: v })} />
                   </Row>
@@ -1271,7 +1271,7 @@ export function SettingsView() {
 
                 <div className="settings-foot" hidden={searching}>
                   <p className="settings-hint">
-                    Each profile keeps its own spaces, folders and trails. Separate logins gives a profile its own
+                    Each profile keeps its own spaces, folders and paths. Separate logins gives a profile its own
                     cookies, so you can stay signed in to different accounts.
                   </p>
                 </div>
@@ -1425,7 +1425,7 @@ export function SettingsView() {
                   <Row
                     label="Two-finger swipe to navigate"
                     hint="Swipe to go back and forward."
-                    info="Swipe left or right on a page to go back and forward along its trail."
+                    info="Swipe left or right on a page to go back and forward along its path."
                   >
                     <Toggle checked={s.swipeNavigation} onChange={(v) => update({ swipeNavigation: v })} />
                   </Row>
@@ -1519,7 +1519,7 @@ export function SettingsView() {
             {show('about') && (
               <SettingsPage id="about" q={q.trim()}>
                 <Group title={info?.channel === 'beta' ? 'Cooper Beta' : 'Cooper'} keywords="version update updates beta channel electron chromium node license">
-                  <Row label="Version" detail="A browser where every click continues a trail.">
+                  <Row label="Version" detail="A browser where every click shapes your path.">
                     <span className="settings-value">
                       {info
                         ? `v${info.version}${info.channel === 'beta' ? ' · Beta' : info.channel === 'dev' ? ' · Dev' : ''}`
@@ -1605,13 +1605,13 @@ export function SettingsView() {
                   {info && (
                     <Row
                       label="Saved library"
-                      detail={`${info.counts.spaces} ${info.counts.spaces === 1 ? 'profile' : 'profiles'} · ${info.counts.sections} ${info.counts.sections === 1 ? 'space' : 'spaces'} · ${info.counts.folders} ${info.counts.folders === 1 ? 'folder' : 'folders'} · ${info.counts.trails} ${info.counts.trails === 1 ? 'trail' : 'trails'} · ${info.counts.nodes} ${info.counts.nodes === 1 ? 'page' : 'pages'}`}
+                      detail={`${info.counts.spaces} ${info.counts.spaces === 1 ? 'profile' : 'profiles'} · ${info.counts.sections} ${info.counts.sections === 1 ? 'space' : 'spaces'} · ${info.counts.folders} ${info.counts.folders === 1 ? 'folder' : 'folders'} · ${info.counts.paths} ${info.counts.paths === 1 ? 'path' : 'paths'} · ${info.counts.nodes} ${info.counts.nodes === 1 ? 'page' : 'pages'}`}
                     />
                   )}
                   <Row
                     label="Local data folder"
                     hint={`Everything is stored on this ${deviceNoun()}.`}
-                    info={`Trails, folders, settings and extensions are stored locally on this ${deviceNoun()}.`}
+                    info={`Paths, folders, settings and extensions are stored locally on this ${deviceNoun()}.`}
                   >
                     <button className="settings-btn" onClick={() => api.openDataFolder()}>
                       Open folder
@@ -1741,8 +1741,8 @@ function ProfileSpaceItem({
   }
   const counts: string[] = []
   if (section.folderCount > 0) counts.push(`${section.folderCount} ${section.folderCount === 1 ? 'folder' : 'folders'}`)
-  if (section.trailCount > 0) counts.push(`${section.trailCount} ${section.trailCount === 1 ? 'trail' : 'trails'}`)
-  const hasItems = section.folderCount > 0 || section.trailCount > 0
+  if (section.pathCount > 0) counts.push(`${section.pathCount} ${section.pathCount === 1 ? 'path' : 'paths'}`)
+  const hasItems = section.folderCount > 0 || section.pathCount > 0
 
   return (
     <div className="profile-space-item">
@@ -1785,7 +1785,7 @@ function ProfileSpaceItem({
       {hasItems && (
         <button
           className="settings-btn profile-space-ungroup"
-          title="Remove space wrapper and keep all folders and trails"
+          title="Remove space wrapper and keep all folders and paths"
           onClick={() => void api.ungroupSection(section.id)}
         >
           Ungroup
@@ -1794,7 +1794,7 @@ function ProfileSpaceItem({
       <button
         className="icon-btn shortcut-reset-btn"
         aria-label={`Delete ${section.name} space`}
-        title={hasItems ? 'Delete space and its trails' : 'Delete empty space'}
+        title={hasItems ? 'Delete space and its paths' : 'Delete empty space'}
         onClick={() => void api.deleteSection(section.id)}
       >
         <IconTrashFilled size={13} aria-hidden />
@@ -2586,7 +2586,7 @@ function PrivacySection({
 
       <Group
         title="Browsing data"
-        keywords="clear history trails export html json cookies sign out cache storage quit profile"
+        keywords="clear history paths export html json cookies sign out cache storage quit profile"
       >
         {hasMultipleProfiles && (
           <Row
@@ -2617,7 +2617,7 @@ function PrivacySection({
             </div>
           </Row>
         )}
-        <Row label="History & trails" hint="Every page saved across your trails.">
+        <Row label="History & paths" hint="Every page saved across your paths.">
           <div className="settings-inline">
             {exportOpen ? (
               <>

@@ -68,9 +68,9 @@ describe('normalizeSettings', () => {
     expect(s.defaultZoom).toBe(50)
   })
 
-  it('migrates legacy autoFoldTrails=false to autoFoldMode=never', () => {
-    expect(normalizeSettings({ autoFoldTrails: false }).autoFoldMode).toBe('never')
-    expect(normalizeSettings({ autoFoldTrails: false, autoFoldMode: 'inactive' }).autoFoldMode).toBe('inactive')
+  it('migrates legacy autoFoldPaths=false to autoFoldMode=never', () => {
+    expect(normalizeSettings({ autoFoldPaths: false }).autoFoldMode).toBe('never')
+    expect(normalizeSettings({ autoFoldPaths: false, autoFoldMode: 'inactive' }).autoFoldMode).toBe('inactive')
   })
 })
 
