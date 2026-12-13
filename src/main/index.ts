@@ -4470,7 +4470,7 @@ const actions = {
     } else items.push(...websiteMenu(node.url))
     items.push({
       type: 'checkbox',
-      icon: 'pin',
+      icon: 'hourglass',
       label: 'Keep Loaded',
       checked: !!node.keepLoaded,
       click: () => {

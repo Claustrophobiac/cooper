@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   IconAppWindowFilled, IconBoxMultipleFilled, IconCheckFilled, IconCircleArrowLeftFilled, IconCircleArrowRightFilled,
   IconClipboardFilled, IconClockFilled, IconCookieFilled, IconDeviceFloppyFilled, IconDownloadFilled,
-  IconEyeFilled, IconFileArrowRightFilled, IconHelpCircleFilled, IconInfoCircleFilled, IconKeyboardFilled,
+  IconEyeFilled, IconFileArrowRightFilled, IconHelpCircleFilled, IconHourglassFilled, IconInfoCircleFilled, IconKeyboardFilled,
   IconLayoutGridFilled, IconLayoutSidebarFilled, IconPhotoFilled, IconPictureInPictureFilled, IconPuzzleFilled,
   IconSelectFilled, IconSettingsFilled, IconShieldFilled, IconSparklesFilled, IconWorldFilled,
   IconZoomCodeFilled, IconZoomInFilled, IconZoomOutFilled, IconZoomScanFilled,
@@ -16,7 +16,7 @@ import { paintRoot } from './tint'
 
 // Solid paths for commands without a matching filled Tabler glyph.
 const icons = {
-  pin: IconPinFilled, duplicate: IconCopyFilled, unload: IconMoonFilled,
+  pin: IconPinFilled, duplicate: IconCopyFilled, unload: IconMoonFilled, hourglass: IconHourglassFilled,
   copy: IconLinkFilled, edit: IconEditFilled, rename: IconPencilFilled,
   collapse: IconChevronDownFilled, expand: IconChevronRightFilled,
   folder: IconFolderFilled, space: IconStackFilled, close: IconXFilled,

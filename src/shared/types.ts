@@ -491,7 +491,7 @@ export interface FloatingVideoState {
 }
 
 export type PathMenuIcon =
-  | 'pin' | 'reload' | 'duplicate' | 'mute' | 'unmute' | 'unload' | 'copy' | 'edit'
+  | 'pin' | 'reload' | 'duplicate' | 'mute' | 'unmute' | 'unload' | 'hourglass' | 'copy' | 'edit'
   | 'collapse' | 'expand' | 'branch' | 'rename' | 'reset' | 'folder' | 'space'
   | 'cookies' | 'settings' | 'icons' | 'ungroup' | 'peek' | 'image' | 'download' | 'save'
   | 'cut' | 'paste' | 'select' | 'back' | 'forward' | 'inspect' | 'extension'
