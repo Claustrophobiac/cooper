@@ -469,6 +469,8 @@ export type TrailMenuItem =
 
 /** Commands main asks the sidebar UI to perform. */
 export type UiCommand =
+  | { type: 'tab-cycle'; forward: string; back: string; rows: { title: string; subtitle: string; pinned: boolean; favicon: string | null }[]
+      index: number; start: number; total: number; hue: number; vivid: number; colorway: Colorway; highContrast: boolean }
   | { type: 'trail-menu'; request: number; items: TrailMenuItem[]; x: number; y: number;
       hue: number; vivid: number; colorway: Colorway; highContrast: boolean; reduceMotion: boolean }
   | { type: 'trail-menu-dismiss' }

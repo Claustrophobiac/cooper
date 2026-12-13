@@ -4862,3 +4862,38 @@ kbd {
   color: var(--muted);
   opacity: 0.85;
 }
+
+.palette-backdrop.tab-switcher {
+  align-items: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 0.14);
+}
+.tab-switcher .palette {
+  width: min(400px, 100%);
+  max-height: calc(100vh - 32px);
+}
+.tab-switcher-list {
+  padding: 0 6px 6px;
+}
+.tab-switcher-heading {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 16px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.tab-switcher .palette-row {
+  height: 48px;
+  gap: 12px;
+  padding: 0 10px;
+}
+.tab-switcher-copy {
+  min-width: 0;
+  flex: 1;
+  line-height: 1.4;
+}
+.tab-switcher .palette-meta,
+.tab-switcher-heading {
+  color: color-mix(in oklab, var(--text) 76%, transparent);
+}

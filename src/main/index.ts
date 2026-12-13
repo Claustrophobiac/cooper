@@ -30,7 +30,7 @@ import {
   type Settings,
   type SitePermissionKind
 } from '../shared/settings'
-import { eventToAccelerator, resolveShortcut, type ShortcutId } from '../shared/shortcuts'
+import { eventToAccelerator, resolveShortcut, shortcutHint, type ShortcutId } from '../shared/shortcuts'
 import type {
   AppInfo,
   ClearDataScope,
@@ -61,7 +61,7 @@ import type {
   WelcomeMode
 } from '../shared/types'
 import { searchSuggestions } from './suggest'
-import { extractExternalUrls, resolveInput as resolveRaw, resolveMailto } from '../shared/url'
+import { extractExternalUrls, resolveInput as resolveRaw, resolveMailto, siteLabel } from '../shared/url'
 import { decideInPageNavigation, decideNavigation, isAuthUrl, siteOf } from './detour'
 import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
@@ -102,6 +102,7 @@ import {
 } from './importer'
 import { historyUrlFromHitId, searchNodes } from './search'
 import { Store } from './store'
+import { RecentTabs, tabProfile, type TabCycle } from './tab-cycle'
 import { SPACE_HUES, TrailEngine, type TabRef, type TopRef } from './trails'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
 import stableIcon from './assets/cooper.png?asset'
@@ -509,6 +510,7 @@ function layout(): void {
   // Room beside the card for its shadow.
   sidebar.setBounds(peekRaised ? { x: 0, y: 0, width: PEEK_W + PEEK_MARGIN + 32, height } : { x: 0, y: 0, width, height })
   if (pendingTrailMenu) trailMenuView?.setBounds({ x: 0, y: 0, width, height })
+  if (cycleVisible) cycleView?.setBounds({ x: 0, y: 0, width, height })
   if (paletteOpen) palette?.setBounds({ x: 0, y: 0, width, height })
   if (settingsOpen) settingsView?.setBounds({ x: 0, y: 0, width, height })
   if (welcomeOpen) welcomeView?.setBounds({ x: 0, y: 0, width, height })
@@ -1469,7 +1471,10 @@ function rekey(from: string, to: string): void {
   pages.set(to, view)
   metaOf.get(view.webContents)!.nodeId = to
   lru = lru.map((id) => (id === from ? to : id))
-  if (attached === from) attached = to
+  if (attached === from) {
+    attached = to
+    recentTabs.visit('node', to)
+  }
   if (loading.delete(from)) loading.add(to)
   if (audible.delete(from)) audible.add(to)
   if (muted.delete(from)) muted.add(to)
@@ -1704,6 +1709,7 @@ function showPin(pinId: string): void {
   if (engine.activeSpaceId !== pin.spaceId) engine.switchSpace(pin.spaceId)
   const view = ensurePinView(pinId)
   if (!view) return
+  recentTabs.visit('pin', pinId)
   if (activePinId !== pinId) {
     closeFind()
     detach()
@@ -1754,6 +1760,7 @@ function showNode(nodeId: string): void {
   closeLinkPeek(false, true)
   const node = engine.select(nodeId)
   if (!node) return
+  recentTabs.visit('node', nodeId)
   if (settings.singleOpenSpace) {
     const trail = engine.trails.get(node.trailId)
     const secId = trail ? engine.sectionOfTrail(trail) : null
@@ -1834,12 +1841,79 @@ function goToTab(n: number): void {
   if (tab) showTab(tab)
 }
 
-function cycleTab(direction: 1 | -1): void {
-  if (settingsOpen || welcomeOpen || recordingShortcut) return
-  const tab = engine.adjacentTab(activePinId, direction)
-  if (!tab) return
+let recentTabs: RecentTabs
+let cycle: TabCycle | null = null
+let cycleView: WebContentsView | null = null
+let cycleVisible = false
+let cycleInput: WebContents | null = null
+let cycleTimer: NodeJS.Timeout | undefined
+
+function renderCycle(): void {
+  if (!cycle || !cycleView) return
+  const { tabs, index } = cycle
+  // Send only the visible rows, even for profiles with thousands of pages.
+  const start = Math.max(0, Math.min(index - 2, tabs.length - 5))
+  const rows = tabs.slice(start, start + 5).map(({ kind, targetId }) => {
+    const pin = kind === 'pin' ? engine.pins.get(targetId) : undefined
+    const node = kind === 'node' ? engine.node(targetId) : undefined
+    const page = pin ?? node
+    const title = page?.title || page?.url || 'Closed page'
+    const trail = node && engine.trails.get(node.trailId)?.title
+    return {
+      title,
+      favicon: page?.favicon ?? null,
+      subtitle: pin ? 'Pinned' : trail && trail !== title ? trail : siteLabel(page?.url ?? '') || 'Trail',
+      pinned: !!pin
+    }
+  })
+  sendOverlay(cycleView, {
+    type: 'tab-cycle', rows, index, start, total: tabs.length, ...activeTint(),
+    forward: shortcutHint('nextTab', settings.shortcuts),
+    back: shortcutHint('previousTab', settings.shortcuts),
+    highContrast: settings.highContrastText
+  })
+}
+
+function finishCycle(commit: boolean): void {
+  if (!cycle) return
+  const { tabs, index, profile } = cycle
+  cycle = null
+  clearTimeout(cycleTimer)
+  if (cycleInput && !cycleInput.isDestroyed()) cycleInput.setIgnoreMenuShortcuts(false)
+  cycleInput = null
+  if (cycleVisible && cycleView) win.contentView.removeChildView(cycleView)
+  cycleVisible = false
+  const target = tabs[index]
+  if (!commit || engine.activeSpace.id !== profile || tabProfile(engine, target) !== profile) return
+  if (samePipTarget(target, activeTabTarget())) return
   closePalette()
-  showTab(tab)
+  if (target.kind === 'pin') showPin(target.targetId)
+  else showNode(target.targetId)
+  focusPage()
+}
+
+function cycleTab(direction: 1 | -1, held = false): void {
+  if (settingsOpen || welcomeOpen || recordingShortcut || (cycle && !held)) return
+  if (!cycle) {
+    cycle = recentTabs.start(engine, activeTabTarget())
+    if (!cycle) return
+    if (held) {
+      cycleTimer = setTimeout(() => {
+        if (!cycle || win.isDestroyed()) return
+        if (!cycleView || cycleView.webContents.isDestroyed()) {
+          cycleView = overlayView('tab-cycle', renderCycle)
+        }
+        cycleVisible = true
+        const { width, height } = win.getContentBounds()
+        cycleView.setBounds({ x: 0, y: 0, width, height })
+        renderCycle()
+        win.contentView.addChildView(cycleView)
+      }, 180)
+    }
+  }
+  cycle.step(direction)
+  if (!held) finishCycle(true)
+  else if (cycleVisible) renderCycle()
 }
 
 function showTab(tab: TabRef): void {
@@ -4696,8 +4770,20 @@ app.on('web-contents-created', (_e, wc) => {
     if (!win || win.isDestroyed() || BaseWindow.getFocusedWindow() !== win) return
     setCmdHeld(i.key === PRIMARY_MOD_KEY ? i.type !== 'keyUp' : IS_MAC ? i.meta : i.control)
     setShiftHeld(i.key === 'Shift' ? i.type !== 'keyUp' : i.shift)
-    // Handle Tab before the focused page can use it for focus traversal.
-    // preventDefault also suppresses the matching native menu accelerator.
+    if (cycle) {
+      if ((i.type === 'keyUp' && i.key === 'Control') || !i.control) {
+        finishCycle(i.type === 'keyUp')
+        return
+      }
+      if (i.type === 'keyDown' && i.key === 'Escape') {
+        event.preventDefault()
+        finishCycle(false)
+        return
+      }
+      if (i.type === 'keyDown' && !['Shift', 'Control', 'Tab'].includes(i.key)) finishCycle(false)
+    }
+    // Preventing a held Tab keydown in Electron also drops subsequent keyups,
+    // including Control. Suppress the native menu shortcut instead until release.
     if (i.type !== 'keyDown' || i.code !== 'Tab' || recordingShortcut || settingsOpen || welcomeOpen) return
     const key = eventToAccelerator({
       key: i.key, code: i.code, ctrlKey: i.control, shiftKey: i.shift, altKey: i.alt, metaKey: i.meta
@@ -4705,8 +4791,14 @@ app.on('web-contents-created', (_e, wc) => {
     if (!key) return
     for (const id of ['nextTab', 'previousTab'] as const) {
       if (key !== resolveShortcut(id, settings.shortcuts)) continue
-      event.preventDefault()
-      cycleTab(id === 'nextTab' ? 1 : -1)
+      cycleTab(id === 'nextTab' ? 1 : -1, i.control)
+      if (cycle && i.control) {
+        if (cycleInput !== wc) {
+          if (cycleInput && !cycleInput.isDestroyed()) cycleInput.setIgnoreMenuShortcuts(false)
+          cycleInput = wc
+          wc.setIgnoreMenuShortcuts(true)
+        }
+      } else event.preventDefault()
       return
     }
   })
@@ -5311,6 +5403,7 @@ app.whenReady().then(() => {
   nativeTheme.themeSource = settings.theme
   engine = new TrailEngine(store.load())
   engine.ensureSpace()
+  recentTabs = new RecentTabs(engine)
   // Spaces are called profiles now: carry over the old default names.
   for (const sp of engine.spaces.values()) {
     const m = /^Space (\d+)$/.exec(sp.name)
@@ -5405,6 +5498,7 @@ app.whenReady().then(() => {
   })
   // A ⌘/⇧ let go of elsewhere never comes back up here.
   win.on('blur', () => {
+    finishCycle(false)
     dismissTrailMenu()
     setCmdHeld(false)
     setShiftHeld(false)
@@ -5462,6 +5556,7 @@ app.whenReady().then(() => {
     else if (dir === 'left') actions.forward()
   })
   win.on('closed', () => {
+    clearTimeout(cycleTimer)
     appQuitting = true
     if (pipWin && !pipWin.isDestroyed()) pipWin.destroy()
     pipWin = null

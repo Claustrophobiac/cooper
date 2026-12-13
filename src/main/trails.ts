@@ -334,17 +334,6 @@ export class TrailEngine {
     return out
   }
 
-  adjacentTab(activePinId: string | null, direction: 1 | -1): TabRef | undefined {
-    const tabs = this.tabOrder(this.activeSpace.id)
-    const index = tabs.findIndex((tab) =>
-      activePinId ? tab.kind === 'pin' && tab.id === activePinId
-        : tab.kind === 'trail' && tab.id === this.currentTrailId
-    )
-    if (index < 0) return direction === 1 ? tabs[0] : tabs.at(-1)
-    if (tabs.length === 1) return
-    return tabs[(index + direction + tabs.length) % tabs.length]
-  }
-
   /** An order value that puts an item above every other top-level item in the space. */
   private topOrder(spaceId: string, except?: string): number {
     let min = Infinity

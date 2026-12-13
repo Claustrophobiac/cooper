@@ -865,33 +865,6 @@ describe('pinned favorite tabs', () => {
     expect(e.drainChanges().deletedPinIds).toEqual([mail.id])
   })
 
-  it('cycles once per trail, wraps through pins and stays in the active profile', () => {
-    const { e, trail, sencha } = teaTrail()
-    const space = e.activeSpace
-    const pin = e.createPin(space.id, 'https://mail.com')
-    e.createPin(e.createSpace('Work').id, 'https://work.com')
-    const next = e.createTrail(space.id, null, { position: 'bottom' })
-    e.addNode(next.id, null, 'https://b.com', { focus: true })
-    expect(e.adjacentTab(null, 1)?.id).toBe(pin.id)
-    expect(e.adjacentTab(null, -1)?.id).toBe(trail.id)
-    expect(e.adjacentTab(pin.id, -1)?.id).toBe(next.id)
-    expect(e.adjacentTab(pin.id, 1)?.id).toBe(trail.id)
-    e.select(sencha.id)
-    expect(e.adjacentTab(null, 1)?.id).toBe(next.id)
-    expect(e.adjacentTab(null, -1)?.id).toBe(pin.id)
-  })
-
-  it('skips empty trails and avoids reselecting the only tab', () => {
-    const { e, trail } = setup()
-    expect(e.adjacentTab(null, 1)).toBeUndefined()
-    e.addNode(trail.id, null, 'https://a.com', { focus: true })
-    expect(e.adjacentTab(null, -1)).toBeUndefined()
-    const pin = e.createPin(e.activeSpace.id, 'https://mail.com')
-    e.createTrail(e.activeSpace.id)
-    expect(e.adjacentTab(null, 1)?.id).toBe(pin.id)
-    expect(e.adjacentTab(null, -1)?.id).toBe(trail.id)
-  })
-
   it('orders ⌘-number tabs as pins, then trails in sidebar order, skipping empty trails', () => {
     const { e, trail } = setup()
     const space = e.activeSpace
