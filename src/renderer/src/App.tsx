@@ -988,48 +988,72 @@ export function App() {
           )}
         </AnimatePresence>
 
-        <footer className="spacebar" data-speaking={toast ? '' : undefined}>
-          <SpaceSwitcher
-            spaces={s.spaces}
-            activeId={activeSpace.id}
-            renamingId={renamingSpace}
-            setRenamingId={setRenamingSpace}
-          />
-          <div className="spacebar-end">
-            <UpdatePill update={s.update} />
-            <ExtensionsButton partition={actionPartition} />
-            {s.prefs.showNewSpaceButton && (
-              <IconButton
-                label={(() => {
-                  const k = shortcutHint('newSpace', s.prefs.shortcuts)
-                  return k ? `New space (${k})` : 'New space'
-                })()}
-                onClick={() => api.createSection()}
-              >
-                <NewSpaceIcon />
-              </IconButton>
-            )}
-            <DownloadsButton
-              items={s.downloads}
-              autoOpen={s.prefs.autoOpenDownloads}
-              alwaysShow={s.prefs.alwaysShowDownloadsButton}
-              clickMode={s.prefs.downloadsClickMode}
-            />
-          </div>
-          <SpacebarToast
-            toast={toast}
-            undoHint={shortcutHint('reopenClosed', s.prefs.shortcuts)}
-            onUndo={() => {
-              setToast(null)
-              void api.undoClose()
-            }}
-            onDone={clearToast}
-          />
-        </footer>
+        <SidebarFooter
+          snapshot={s}
+          activeId={activeSpace.id}
+          actionPartition={actionPartition}
+          renamingSpace={renamingSpace}
+          setRenamingSpace={setRenamingSpace}
+          toast={toast}
+          clearToast={clearToast}
+        />
 
       </div>
       </MotionConfig>
     </LazyMotion>
+  )
+}
+
+export function SidebarFooter({
+  snapshot: s, activeId, actionPartition, renamingSpace, setRenamingSpace, toast, clearToast
+}: {
+  snapshot: Pick<Snapshot, 'spaces' | 'prefs' | 'update' | 'downloads'>
+  activeId: string
+  actionPartition?: string
+  renamingSpace: string | null
+  setRenamingSpace: (id: string | null) => void
+  toast: ToastMessage | null
+  clearToast: () => void
+}) {
+  return (
+    <footer className="spacebar" data-speaking={toast ? '' : undefined}>
+      <SpaceSwitcher
+        spaces={s.spaces}
+        activeId={activeId}
+        renamingId={renamingSpace}
+        setRenamingId={setRenamingSpace}
+      />
+      <div className="spacebar-end">
+        <ExtensionsButton partition={actionPartition} />
+        {s.prefs.showNewSpaceButton && (
+          <IconButton
+            label={(() => {
+              const k = shortcutHint('newSpace', s.prefs.shortcuts)
+              return k ? `New space (${k})` : 'New space'
+            })()}
+            onClick={() => api.createSection()}
+          >
+            <NewSpaceIcon />
+          </IconButton>
+        )}
+        <UpdatePill update={s.update} />
+        <DownloadsButton
+          items={s.downloads}
+          autoOpen={s.prefs.autoOpenDownloads}
+          alwaysShow={s.prefs.alwaysShowDownloadsButton}
+          clickMode={s.prefs.downloadsClickMode}
+        />
+      </div>
+      <SpacebarToast
+        toast={toast}
+        undoHint={shortcutHint('reopenClosed', s.prefs.shortcuts)}
+        onUndo={() => {
+          clearToast()
+          void api.undoClose()
+        }}
+        onDone={clearToast}
+      />
+    </footer>
   )
 }
 

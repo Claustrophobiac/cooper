@@ -100,7 +100,7 @@ export function progressOf(d: DownloadInfo): number {
 }
 
 /**
- * The downloads button at the bottom-left of the sidebar: just the icon at
+ * The downloads button at the bottom-right of the sidebar: just the icon at
  * rest; while something downloads it names it and fills as it goes. Its list
  * pops up above it, opens by itself when a download starts, and closes on Esc
  * or a click anywhere else (including the page, which blurs this window).
@@ -155,7 +155,7 @@ export const DownloadsButton = memo(function DownloadsButton({
         className="downloads-pill"
         aria-label="Downloads"
         aria-expanded={clickMode === 'popover' ? open : undefined}
-        title="Downloads"
+        title={label ? `Downloads · ${label} · ${Math.round(pct * 100)}%` : 'Downloads'}
         data-active={active.length > 0 || undefined}
         data-label={label ? '' : undefined}
         onClick={() => {
