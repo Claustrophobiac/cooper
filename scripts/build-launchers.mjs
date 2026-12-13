@@ -15,7 +15,7 @@ function buildIcns(destIcns) {
   const iconset = `${destIcns}.iconset`
   rmSync(iconset, { recursive: true, force: true })
   mkdirSync(iconset, { recursive: true })
-  const basePng = join(iconset, 'icon_512x512.png')
+  const basePng = join(iconset, 'icon_512x512@2x.png')
   copyFileSync(APP_ICON, basePng)
   const targets = [
     ['icon_16x16.png', 16],
@@ -26,7 +26,7 @@ function buildIcns(destIcns) {
     ['icon_128x128@2x.png', 256],
     ['icon_256x256.png', 256],
     ['icon_256x256@2x.png', 512],
-    ['icon_512x512@2x.png', 512]
+    ['icon_512x512.png', 512]
   ]
   for (const [name, px] of targets) {
     execFileSync('/usr/bin/sips', ['-z', String(px), String(px), basePng, '--out', join(iconset, name)], {

@@ -10,7 +10,7 @@ import type {
   Space,
   WelcomeMode
 } from '../../shared/types'
-import { SpaceOrb } from './SpaceOrb'
+import { CooperLogotype, CooperMarkBadge } from './CooperLogo'
 import { paintRoot } from './tint'
 
 const api = window.cooper
@@ -71,7 +71,6 @@ function WelcomeToggle({
 export function WelcomeView() {
   const [mode, setMode] = useState<WelcomeMode>('welcome')
   const [step, setStep] = useState<Step>(0)
-  const [hue, setHue] = useState(110)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [spaces, setSpaces] = useState<Space[]>([])
@@ -107,7 +106,6 @@ export function WelcomeView() {
         setActiveSpaceId(snap.activeSpaceId)
         const sp = snap.spaces.find((x) => x.id === snap.activeSpaceId) ?? snap.spaces[0]
         if (sp) {
-          setHue(sp.hue)
           syncTheme(s, sp.hue, sp.vivid)
         }
         setBrowsers(detected)
@@ -126,7 +124,6 @@ export function WelcomeView() {
       setTargetSpace('active')
       setMode(c.mode)
       setStep(c.mode === 'import' ? 1 : 0)
-      setHue(c.hue)
       setResult(null)
       setUndone(false)
       paintRoot(c.hue, c.colorway, c.vivid)
@@ -137,7 +134,6 @@ export function WelcomeView() {
       setActiveSpaceId(snap.activeSpaceId)
       const sp = snap.spaces.find((x) => x.id === snap.activeSpaceId)
       if (sp) {
-        setHue(sp.hue)
         paintRoot(sp.hue, snap.prefs.colorway, sp.vivid)
       }
     })
@@ -309,10 +305,10 @@ export function WelcomeView() {
                     exit={{ opacity: 0, y: -8 }}
                     transition={{ duration: 0.2, ease }}
                   >
-                    <div className="welcome-emblem" aria-hidden>
-                      <SpaceOrb hue={hue} />
-                    </div>
-                    <h1 className="welcome-title welcome-title-hero">Cooper</h1>
+                    <h1 className="welcome-logo-heading">
+                      <CooperLogotype className="welcome-logotype" />
+                      <span className="sr-only">Cooper</span>
+                    </h1>
                     <p className="welcome-lead welcome-lead-center">
                       A browser where every click continues a trail. No tabs to lose — every link branches
                       beneath where you came from, and stays quiet until you need it.
@@ -582,7 +578,7 @@ export function WelcomeView() {
                     transition={{ duration: 0.2, ease }}
                   >
                     <div className="welcome-emblem" aria-hidden>
-                      <SpaceOrb hue={hue} />
+                      <CooperMarkBadge className="welcome-mark-badge" />
                     </div>
                     <h1 className="welcome-title">Make Cooper your default?</h1>
                     <p className="welcome-lead">Links from other apps will open in Cooper.</p>
