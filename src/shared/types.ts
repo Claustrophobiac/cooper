@@ -40,6 +40,7 @@ export interface Section {
 }
 
 export interface Folder {
+  domains?: string[]
   id: string
   spaceId: string
   /** Sidebar Space this folder lives in, or null if at the profile's top level. */
@@ -70,6 +71,7 @@ export interface Pin {
 }
 
 export interface Path {
+  manualPlacement?: boolean
   id: string
   spaceId: string
   /** Sidebar Space this path lives in when not inside a folder, or null. */
@@ -542,7 +544,8 @@ export type UiCommand =
   | { type: 'edit-node'; nodeId: string }
   | { type: 'toggle-fold'; nodeId: string }
   | { type: 'closed'; label: string }
-  | { type: 'toast'; label: string }
+  | { type: 'auto-file'; folderId: string }
+  | { type: 'toast'; label: string; filingId?: string }
   | { type: 'find-open'; text: string }
   | { type: 'find-result'; result: FindResult }
   | { type: 'vault-locked' }
@@ -599,6 +602,8 @@ export interface CooperApi {
   reorderFolder(folderId: string, before: { kind: 'folder' | 'path'; id: string } | null): Promise<void>
   placeFolder(folderId: string, target: { sectionId: string | null; ref?: ItemRef | null; pos?: PlacePos }): Promise<void>
   moveFolder(folderId: string, spaceId: string): Promise<void>
+  saveFolderDomains(folderId: string, domains: string[], moveExisting: boolean): Promise<string | null>
+  undoFiling(id: string): Promise<void>
   /** Opens the native right-click menu for a folder. */
   folderMenu(folderId: string): Promise<void>
   /** Sidebar Spaces (sections) */

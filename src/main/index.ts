@@ -1895,13 +1895,19 @@ function manageMemory(): void {
   }
 }
 
-function showNode(nodeId: string): void {
+function autoFileRoot(node: PathNode): void {
+  const move = engine.autoFile(node, settings.newPathPosition)
+  if (move) command({ type: 'toast', label: 'Moved to ' + move.name, filingId: move.id }, false)
+}
+
+function showNode(nodeId: string, newRoot = false): void {
   const leaving = activeTabTarget()
   const nextTarget: PipTarget = { kind: 'node', targetId: nodeId }
   handleTabTransitionBeforeAttach(nextTarget)
   closeLinkPeek(false, true)
   const node = engine.select(nodeId)
   if (!node) return
+  if (newRoot) autoFileRoot(node)
   recentTabs.visit('node', nodeId)
   if (settings.singleOpenSpace) {
     const path = engine.paths.get(node.pathId)
@@ -2100,6 +2106,7 @@ function newPath(folderId?: string | null, sectionId?: string | null): void {
     engine.pathNodes(cur.id).length === 0
       ? cur
       : engine.createPath(space.id, targetFolder, { position: settings.newPathPosition, sectionId: targetSection })
+  if (folderId !== undefined || sectionId !== undefined) engine.markManualPlacement(path)
   if (settings.singleOpenSpace) {
     const activeSec = engine.sectionOfPath(path)
     if (activeSec) engine.collapseOtherSections(space.id, activeSec)
@@ -2116,7 +2123,7 @@ function openInNewPath(input: string, engineId?: SearchEngineId): void {
   const url = resolveInput(input, engineId)
   if (!url) return
   const path = engine.createPath(engine.activeSpace.id, null, { position: settings.newPathPosition })
-  showNode(engine.addNode(path.id, null, url, { focus: true }).id)
+  showNode(engine.addNode(path.id, null, url, { focus: true }).id, true)
 }
 
 function loadUi(view: WebContentsView, hash?: string): void {
@@ -2875,7 +2882,7 @@ async function expandLinkPeek(asNewPath = false): Promise<void> {
   // Temporarily clear flag so showNode doesn't detach our expanding shell.
   const wasAttached = linkPeekShellAttached
   if (keepShell) linkPeekShellAttached = false
-  showNode(newNodeId)
+  showNode(newNodeId, !parent)
 
   if (!keepShell) return
 
@@ -3026,8 +3033,9 @@ const tabHost = {
           url,
           { focus: false }
         )
-    if (active) showNode(node.id)
+    if (active) showNode(node.id, !parent)
     else {
+      if (!parent) autoFileRoot(node)
       ensureView(node.id)
       changed()
     }
@@ -3847,7 +3855,7 @@ const actions = {
   submitPath(pathId: string, input: string, engineId?: SearchEngineId) {
     const url = resolveInput(input, engineId)
     if (!url || !engine.paths.has(pathId)) return
-    showNode(engine.addNode(pathId, null, url, { focus: true }).id)
+    showNode(engine.addNode(pathId, null, url, { focus: true }).id, true)
   },
   selectNode(nodeId: string) {
     showNode(nodeId)
@@ -4790,6 +4798,15 @@ const actions = {
 
     return popupMenu(items)
   },
+  saveFolderDomains(folderId: string, domains: string[], moveExisting: boolean) {
+    const error = engine.saveFolderDomains(folderId, domains, moveExisting)
+    if (!error) changed()
+    return error
+  },
+  undoFiling(id: string) {
+    engine.undoFiling(id)
+    changed()
+  },
   folderMenu(folderId: string) {
     const folder = engine.folders.get(folderId)
     if (!folder) return Promise.resolve()
@@ -4806,6 +4823,7 @@ const actions = {
         click: () => actions.toggleFolder(folderId)
       },
       { type: 'separator' },
+      { icon: 'world', label: 'Auto-file Sites…', click: () => command({ type: 'auto-file', folderId }) },
       { icon: 'rename', label: 'Rename Folder…', click: () => command({ type: 'rename-folder', folderId }) },
       { icon: 'icons', label: 'Choose Icon…', click: () => command({ type: 'pick-folder-icon', folderId }) }
     ]

@@ -5051,3 +5051,50 @@ kbd {
 .tab-switcher-heading {
   color: color-mix(in oklab, var(--text) 76%, transparent);
 }
+
+.auto-file {
+  position: fixed;
+  inset: auto auto auto 8px;
+  margin: 0;
+  max-width: none;
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 13px;
+  background: oklch(from var(--bg) calc(l + 0.045) c h);
+  color: var(--text);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: var(--popover-shadow);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  -webkit-app-region: no-drag;
+}
+.auto-file::backdrop { background: transparent; }
+.auto-file strong { font-size: 14px; }
+.auto-file p { margin: 5px 0 11px; line-height: 1.45; }
+.auto-file button, .auto-file label, .auto-file-entry, .auto-file-actions, .auto-file-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.auto-file button {
+  max-width: 100%;
+  padding: 6px;
+  border-radius: 7px;
+}
+.auto-file button > span:nth-child(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.auto-file button svg { flex-shrink: 0; }
+.auto-file button:disabled { opacity: 0.45; }
+.auto-file-entry input { min-width: 0; }
+.auto-file-chips { flex-wrap: wrap; margin-top: 9px; }
+.auto-file-chips button, .auto-file-entry button { background: var(--active); }
+.auto-file-suggestions, .auto-file label, .auto-file-actions { margin-top: 13px; }
+.auto-file-suggestions button { width: 100%; }
+.auto-file-suggestions svg { margin-left: auto; }
+.auto-file label input { margin: 0; }
+.auto-file-actions { justify-content: flex-end; }
+.auto-file-actions button { padding: 6px 12px; font-weight: 600; }
+.auto-file button:enabled:hover { background: var(--hover); }
+.auto-file-actions button:last-child { background: var(--text); color: var(--bg); }
+.auto-file-actions button:last-child:hover { background: var(--text); opacity: 0.85; }
+.auto-file [role=alert] { margin-top: 7px; color: light-dark(#a12421, #ffaca6); }

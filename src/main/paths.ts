@@ -1,3 +1,4 @@
+import { destination, existingMatches, ruleError } from '../shared/auto-file'
 import { randomUUID } from 'node:crypto'
 import {
   SPACE_HUES,
@@ -462,6 +463,7 @@ export class PathEngine {
       if (!sec || sec.spaceId !== path.spaceId) return
     }
 
+    this.markManualPlacement(path)
     if (path.folderId !== folderId || path.sectionId !== sectionId) {
       path.folderId = folderId
       path.sectionId = sectionId
@@ -718,6 +720,7 @@ export class PathEngine {
     const target = this.spaces.get(spaceId)
     if (!path || !target || path.spaceId === spaceId) return
     const from = path.spaceId
+    path.manualPlacement = true
     path.folderId = null
     path.sectionId = null
     path.order = this.topOrder(spaceId)
@@ -953,6 +956,7 @@ export class PathEngine {
     this.markSection(sec)
     for (const f of folders) {
       this.indexDel(this.foldersBySpace, from, f)
+      this.removeConflictingDomains(f, spaceId)
       f.spaceId = spaceId
       this.indexAdd(this.foldersBySpace, spaceId, f)
       this.markFolder(f)
@@ -1089,6 +1093,68 @@ export class PathEngine {
     return folder
   }
 
+  private removeConflictingDomains(folder: Folder, spaceId: string): void {
+    const taken = new Set(this.foldersInSpace(spaceId).flatMap(f => f.domains ?? []))
+    if (folder.domains) folder.domains = folder.domains.filter(domain => !taken.has(domain))
+  }
+
+  markManualPlacement(path: Path): void {
+    path.manualPlacement = true
+    this.markPath(path)
+  }
+
+  saveFolderDomains(folderId: string, domains: string[], moveExisting: boolean): string | null {
+    const folder = this.folders.get(folderId)
+    if (!folder || folder.spaceId !== this.activeSpace.id) return 'Folder is no longer available.'
+    const folders = this.foldersInSpace(folder.spaceId)
+    const error = ruleError(domains, folders, folder)
+    if (error) return error
+    folder.domains = [...new Set(domains)]
+    this.markFolder(folder)
+    if (moveExisting) {
+      const paths = this.pathsInSpace(folder.spaceId).map(path => ({
+        ...path, nodes: this.pathNodes(path.id).map(n => this.pathEntry(n))
+      }))
+      for (const path of existingMatches(paths, folders, folder)) {
+        this.filePath(this.paths.get(path.id)!, folder, 'bottom')
+      }
+    }
+    return null
+  }
+
+  private filePath(path: Path, folder: Folder, position: 'top' | 'bottom'): void {
+    path.order = position === 'top' ? this.topOrderInFolder(folder.id) : this.bottomOrderInFolder(folder.id)
+    path.folderId = folder.id
+    path.sectionId = null
+    this.markPath(path)
+  }
+
+  private lastFiling?: { id: string; path: Path; folder: Folder; previous: Pick<Path, 'folderId' | 'sectionId' | 'order'> }
+
+  // Only called when opening a new root, never on subsequent navigation or restore.
+  autoFile(node: PathNode, position: 'top' | 'bottom') {
+    const path = this.paths.get(node.pathId)
+    if (!path || path.manualPlacement || node.parentId || this.pathNodes(path.id).length !== 1) return
+    const folder = destination(node.url, this.foldersInSpace(path.spaceId))
+    if (!folder || path.folderId === folder.id) return
+    const { folderId, sectionId, order } = path
+    const id = this.newId()
+    this.lastFiling = { id, path, folder, previous: { folderId, sectionId, order } }
+    this.filePath(path, folder, position)
+    return { id, name: folder.name }
+  }
+
+  undoFiling(id: string): void {
+    if (this.lastFiling?.id !== id) return
+    const { path, folder, previous } = this.lastFiling
+    this.lastFiling = undefined
+    if (this.paths.get(path.id) !== path || path.manualPlacement || path.folderId !== folder.id) return
+    if (previous.folderId && this.folders.get(previous.folderId)?.spaceId !== path.spaceId) previous.folderId = null
+    if (previous.sectionId && this.sections.get(previous.sectionId)?.spaceId !== path.spaceId) previous.sectionId = null
+    Object.assign(path, previous)
+    this.markManualPlacement(path)
+  }
+
   renameFolder(folderId: string, name: string): void {
     const folder = this.folders.get(folderId)
     if (!folder) return
@@ -1129,6 +1195,7 @@ export class PathEngine {
     folder.sectionId = null
     folder.order = this.topOrder(spaceId)
     this.indexDel(this.foldersBySpace, from, folder)
+    this.removeConflictingDomains(folder, spaceId)
     folder.spaceId = spaceId
     this.indexAdd(this.foldersBySpace, spaceId, folder)
     this.markFolder(folder)
@@ -1675,6 +1742,7 @@ export class PathEngine {
     }
     for (const f of r.folders) {
       if (f.sectionId && !this.sections.has(f.sectionId)) f.sectionId = null
+      this.removeConflictingDomains(f, f.spaceId)
       this.folders.set(f.id, f)
       this.indexAdd(this.foldersBySpace, f.spaceId, f)
       this.deletedFolders.delete(f.id)

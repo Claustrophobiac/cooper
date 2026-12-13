@@ -39,6 +39,8 @@ const api: CooperApi = {
   reorderFolder: call('reorderFolder'),
   placeFolder: call('placeFolder'),
   moveFolder: call('moveFolder'),
+  saveFolderDomains: call('saveFolderDomains'),
+  undoFiling: call('undoFiling'),
   folderMenu: call('folderMenu'),
   createSection: call('createSection'),
   listSections: call('listSections') as CooperApi['listSections'],

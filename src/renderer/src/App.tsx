@@ -37,6 +37,8 @@ import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { DownloadsButton } from './Downloads'
 import { ExtensionsButton } from './ExtensionsButton'
+import { AutoFileSites } from './AutoFileSites'
+import { Favicon } from './Favicon'
 import { FolderIconButton } from './IconPicker'
 import { MediaPlayer } from './MediaPlayer'
 import { SpacebarToast, type ToastMessage } from './SpacebarToast'
@@ -170,6 +172,7 @@ export function App() {
   const [menuSectionId, setMenuSectionId] = useState<string | null>(null)
   const [menuPinId, setMenuPinId] = useState<string | null>(null)
   const [appMenuOpen, setAppMenuOpen] = useState(false)
+  const [ruleFolderId, setRuleFolderId] = useState<string | null>(null)
   const [iconPickerFolderId, setIconPickerFolderId] = useState<string | null>(null)
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set())
   const selectionAnchorRef = useRef<string | null>(null)
@@ -191,6 +194,7 @@ export function App() {
 
   useEffect(() => {
     setSelectedPaths(new Set())
+    setRuleFolderId(null)
     selectionAnchorRef.current = null
   }, [s?.activeSpaceId])
 
@@ -286,10 +290,11 @@ export function App() {
       if (c.type === 'rename-section') setEditing({ kind: 'rename-section', sectionId: c.sectionId })
       if (c.type === 'rename-pin') setEditing({ kind: 'rename-pin', pinId: c.pinId })
       if (c.type === 'edit-pin-url') setEditing({ kind: 'edit-pin-url', pinId: c.pinId })
+      if (c.type === 'auto-file') setRuleFolderId(c.folderId)
       if (c.type === 'pick-folder-icon') setIconPickerFolderId(c.folderId)
       if (c.type === 'toggle-fold') toggleFold(c.nodeId)
       if (c.type === 'closed') setToast({ label: `Closed “${c.label || 'page'}”`, key: Date.now(), undo: true })
-      if (c.type === 'toast') setToast({ label: c.label, key: Date.now(), undo: false })
+      if (c.type === 'toast') setToast({ label: c.label, key: Date.now(), undo: !!c.filingId, filingId: c.filingId })
       if (c.type === 'rename-space') setRenamingSpace(c.spaceId)
       if (c.type === 'cmd-held') setCmdHeld(c.held)
       if (c.type === 'shift-held') setShiftHeld(c.held)
@@ -540,7 +545,7 @@ export function App() {
     clearPeekTimer()
     peekTimer.current = setTimeout(() => {
       // An open menu or popover inside the card keeps it out.
-      if (contextMenuOpen.current || document.querySelector('.space-menu, .downloads-pop, .icon-picker-pop')) return endPeekSoon()
+      if (contextMenuOpen.current || document.querySelector('.space-menu, .downloads-pop, .icon-picker-pop, .auto-file')) return endPeekSoon()
       setPeekPhase('closing')
       const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
       peekTimer.current = setTimeout(() => api.peekSidebar(false), reduce ? 0 : 160)
@@ -988,6 +993,10 @@ export function App() {
           )}
         </AnimatePresence>
 
+        {ruleFolderId && s.folders.filter(f => f.id === ruleFolderId).map(folder => (
+          <AutoFileSites key={folder.id} folder={folder} snapshot={s} width={sidebarW}
+            onClose={() => setRuleFolderId(null)} />
+        ))}
         <SidebarFooter
           snapshot={s}
           activeId={activeSpace.id}
@@ -1046,10 +1055,11 @@ export function SidebarFooter({
       </div>
       <SpacebarToast
         toast={toast}
-        undoHint={shortcutHint('reopenClosed', s.prefs.shortcuts)}
+        undoHint={toast?.filingId ? '' : shortcutHint('reopenClosed', s.prefs.shortcuts)}
         onUndo={() => {
           clearToast()
-          void api.undoClose()
+          if (toast?.filingId) void api.undoFiling(toast.filingId)
+          else if (toast?.undo) void api.undoClose()
         }}
         onDone={clearToast}
       />
@@ -1491,6 +1501,7 @@ function FolderRow({
     <div className="folder">
       <div
         className="row folder-row"
+        data-folder-id={folder.id}
         style={{ paddingLeft: 4 + depth * 16 }}
         draggable={!renaming}
         data-menu-open={ctx.menuFolderId === folder.id || ctx.iconPickerFolderId === folder.id || undefined}
@@ -2644,27 +2655,6 @@ function LoadLayer({ loading, progress }: { loading: boolean; progress: number |
     />
   )
 }
-
-const Favicon = memo(function Favicon({
-  src,
-  url,
-  loading,
-  lettersOnly = false
-}: {
-  src: string | null
-  url: string
-  loading: boolean
-  lettersOnly?: boolean
-}) {
-  const [broken, setBroken] = useState(false)
-  useEffect(() => setBroken(false), [src])
-  const showImg = !lettersOnly && !!src && !broken
-  return (
-    <span className="favicon" data-loading={loading || undefined} aria-hidden>
-      {showImg ? <img src={src!} alt="" onError={() => setBroken(true)} /> : <span>{(siteLabel(url) || '?').slice(0, 1).toUpperCase()}</span>}
-    </span>
-  )
-})
 
 function IconButton({
   label,

@@ -14,17 +14,18 @@ export interface ToastMessage {
   label: string
   key: number
   undo: boolean
+  filingId?: string
 }
 
 /** Closes stay up long enough to reach Undo; confirmations get out of the way. */
 const lifeFor = (t: ToastMessage) => (t.undo ? 5000 : t.label.startsWith('Press') ? 3000 : 2500)
 
 /** The kind of message, read from its first word: picks the icon. */
-const groupOf = (t: ToastMessage) => (t.undo ? 'closed' : t.label.split(' ')[0])
+const groupOf = (t: ToastMessage) => (t.undo && !t.filingId ? 'closed' : t.label.split(' ')[0])
 
 function ToastIcon({ t }: { t: ToastMessage }) {
   const p = { size: 15, stroke: 1.8, 'aria-hidden': true } as const
-  if (t.undo) return <IconArrowBackUp {...p} />
+  if (t.undo && !t.filingId) return <IconArrowBackUp {...p} />
   const g = groupOf(t)
   if (g === 'Zoom') return <IconZoomIn {...p} />
   if (g === 'Copied') return <IconLink {...p} />

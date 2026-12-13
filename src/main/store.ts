@@ -119,13 +119,13 @@ export class Store {
       ),
       delSection: this.db.prepare('DELETE FROM sections WHERE id = ?'),
       upFolder: this.db.prepare(
-        `INSERT OR REPLACE INTO folders (id, space_id, section_id, name, icon, collapsed, sort_order, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT OR REPLACE INTO folders (id, space_id, section_id, name, icon, collapsed, sort_order, created_at, domains)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ),
       delFolder: this.db.prepare('DELETE FROM folders WHERE id = ?'),
       upPath: this.db.prepare(
-        `INSERT OR REPLACE INTO paths (id, space_id, section_id, folder_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT OR REPLACE INTO paths (id, space_id, section_id, folder_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order, manual_placement)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ),
       upNode: this.db.prepare(
         `INSERT OR REPLACE INTO nodes (id, path_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at, keep_loaded)
@@ -232,6 +232,8 @@ export class Store {
     if (!pathCols.has('folder_id')) this.db.exec('ALTER TABLE paths ADD COLUMN folder_id TEXT')
     if (!pathCols.has('section_id')) this.db.exec('ALTER TABLE paths ADD COLUMN section_id TEXT')
     if (!folderCols.has('section_id')) this.db.exec('ALTER TABLE folders ADD COLUMN section_id TEXT')
+    if (!folderCols.has('domains')) this.db.exec("ALTER TABLE folders ADD COLUMN domains TEXT NOT NULL DEFAULT '[]'")
+    if (!pathCols.has('manual_placement')) this.db.exec('ALTER TABLE paths ADD COLUMN manual_placement INTEGER NOT NULL DEFAULT 0')
     if (!folderCols.has('icon')) this.db.exec("ALTER TABLE folders ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
     if (!nodeCols.has('keep_loaded')) this.db.exec('ALTER TABLE nodes ADD COLUMN keep_loaded INTEGER NOT NULL DEFAULT 0')
     if (!nodeCols.has('scroll_y')) this.db.exec('ALTER TABLE nodes ADD COLUMN scroll_y REAL NOT NULL DEFAULT 0')
@@ -440,6 +442,7 @@ export class Store {
     )
     const folders = (this.db.prepare('SELECT * FROM folders').all() as Row[]).map(
       (r): Folder => ({
+        domains: JSON.parse(r.domains as string),
         id: r.id as string,
         spaceId: r.space_id as string,
         sectionId: (r.section_id as string) ?? null,
@@ -452,6 +455,7 @@ export class Store {
     )
     const paths = (this.db.prepare('SELECT * FROM paths').all() as Row[]).map(
       (r): Path => ({
+        manualPlacement: !!r.manual_placement,
         id: r.id as string,
         spaceId: r.space_id as string,
         sectionId: (r.section_id as string) ?? null,
@@ -519,7 +523,7 @@ export class Store {
       for (const id of c.deletedPinIds) delPin.run(id)
       for (const sec of c.sections) upSection.run(sec.id, sec.spaceId, sec.name, sec.icon, +sec.collapsed, sec.order, sec.createdAt)
       for (const id of c.deletedSectionIds) delSection.run(id)
-      for (const f of c.folders) upFolder.run(f.id, f.spaceId, f.sectionId, f.name, f.icon, +f.collapsed, f.order, f.createdAt)
+      for (const f of c.folders) upFolder.run(f.id, f.spaceId, f.sectionId, f.name, f.icon, +f.collapsed, f.order, f.createdAt, JSON.stringify(f.domains ?? []))
       for (const id of c.deletedFolderIds) delFolder.run(id)
       for (const t of c.paths)
         upPath.run(
@@ -533,7 +537,8 @@ export class Store {
           t.currentNodeId,
           t.createdAt,
           t.lastUsedAt,
-          t.order
+          t.order,
+          t.manualPlacement ? 1 : 0
         )
       for (const n of c.nodes)
         upNode.run(n.id, n.pathId, n.parentId, n.url, n.title, n.favicon, n.scrollY, n.createdAt, n.lastVisitedAt, n.keepLoaded ? 1 : 0)
