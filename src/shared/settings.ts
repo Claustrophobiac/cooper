@@ -92,7 +92,12 @@ export const DEFAULT_SITE_SHORTCUTS: SiteShortcut[] = [
   { keyword: 'gh', name: 'GitHub', url: 'https://github.com/search?q=%s' }
 ]
 
-export const WARM_OPTIONS = [1, 3, 5, 8, 12] as const
+export const MEMORY_MODES = {
+  saver: { label: 'Memory Saver', hint: 'Frees memory sooner by unloading inactive pages.' },
+  balanced: { label: 'Balanced', hint: 'Automatically manages inactive pages to keep browsing responsive.' },
+  performance: { label: 'Performance', hint: 'Keeps more pages ready for faster switching.' }
+} as const
+export type MemoryMode = keyof typeof MEMORY_MODES
 export const DEFAULT_ZOOM_OPTIONS = [75, 80, 90, 100, 110, 125, 150] as const
 
 export interface Settings {
@@ -227,10 +232,7 @@ export interface Settings {
   showSpaceCounts: boolean
   /** Show the New Space button beside Downloads in the sidebar footer. */
   showNewSpaceButton: boolean
-  /** Number of background pages kept alive in memory besides the visible one. */
-  warmPages: number
-  /** Exempt pages currently playing audio from background unloading. */
-  keepAudibleLoaded: boolean
+  memoryMode: MemoryMode
   /** Show branch hint on the current row and cursor when holding ⌘ over a link. */
   showCmdHint: boolean
   /** Restore scroll position when reloading an unloaded page. */
@@ -315,8 +317,7 @@ export const DEFAULT_SETTINGS: Settings = {
   spaceSpacing: 'comfortable',
   showSpaceCounts: true,
   showNewSpaceButton: true,
-  warmPages: 3,
-  keepAudibleLoaded: true,
+  memoryMode: 'balanced',
   showCmdHint: true,
   restoreScroll: true,
   swipeNavigation: true,
@@ -332,7 +333,14 @@ export const SIDEBAR_MAX = 420
 /** Fills in anything missing or malformed from an older/edited settings blob. */
 export function normalizeSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings> & { autoFoldTrails?: boolean }
-  const s = { ...DEFAULT_SETTINGS, ...r }
+  const { warmPages, keepAudibleLoaded: _legacyAudio, ...current } = r as typeof r & {
+    warmPages?: unknown
+    keepAudibleLoaded?: unknown
+  }
+  const s = { ...DEFAULT_SETTINGS, ...current }
+  if (typeof r.memoryMode !== 'string' || !Object.hasOwn(MEMORY_MODES, r.memoryMode)) {
+    s.memoryMode = warmPages === 1 ? 'saver' : warmPages === 8 || warmPages === 12 ? 'performance' : 'balanced'
+  }
   s.pictureInPicture = r.pictureInPicture === true
   if (r.autoFoldMode === undefined && r.autoFoldTrails === false) s.autoFoldMode = 'never'
   if (s.autoFoldMode !== 'never' && s.autoFoldMode !== 'older' && s.autoFoldMode !== 'inactive') {
@@ -424,8 +432,6 @@ export function normalizeSettings(raw: unknown): Settings {
   }
   if (typeof s.sidebarWidth !== 'number' || !Number.isFinite(s.sidebarWidth)) s.sidebarWidth = 280
   s.sidebarWidth = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(s.sidebarWidth)))
-  if (typeof s.warmPages !== 'number' || !Number.isFinite(s.warmPages)) s.warmPages = DEFAULT_SETTINGS.warmPages
-  s.warmPages = Math.min(12, Math.max(1, Math.round(s.warmPages)))
   if (typeof s.defaultZoom !== 'number' || !Number.isFinite(s.defaultZoom)) s.defaultZoom = 100
   s.defaultZoom = Math.min(200, Math.max(50, Math.round(s.defaultZoom)))
   if (!s.zoom || typeof s.zoom !== 'object') s.zoom = {}

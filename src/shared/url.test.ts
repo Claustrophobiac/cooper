@@ -64,7 +64,7 @@ describe('normalizeSettings', () => {
     expect(s.mailtoHandler).toBe('system')
     expect(s.startupMode).toBe('restore')
     expect(s.downloadsClickMode).toBe('popover')
-    expect(s.warmPages).toBe(12)
+    expect(s.memoryMode).toBe('balanced')
     expect(s.defaultZoom).toBe(50)
   })
 

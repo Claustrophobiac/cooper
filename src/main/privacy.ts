@@ -1,3 +1,4 @@
+import { captureRequested, finishRequest, trackRequest } from './page-activity'
 import { dialog, type BaseWindow, type Session, type WebContents } from 'electron'
 import type { PermissionDecision, ProxySettings, Settings, SitePermissionKind } from '../shared/settings'
 import type { PrivacyStats } from '../shared/types'
@@ -207,8 +208,11 @@ export class PrivacyManager {
 
     const httpUrls = ['http://*/*', 'https://*/*']
 
+    ses.webRequest.onCompleted({ urls: httpUrls }, finishRequest)
+    ses.webRequest.onErrorOccurred({ urls: httpUrls }, finishRequest)
     // 1. onBeforeRequest: HTTPS-First, click-tracker stripping, and AdBlock
     ses.webRequest.onBeforeRequest({ urls: httpUrls }, (details, callback) => {
+      trackRequest(details)
       const wcId = details.webContentsId
       if (wcId !== undefined && this.ignoredWebContents.has(wcId)) {
         callback({})
@@ -287,7 +291,11 @@ export class PrivacyManager {
     })
 
     // 5. Permission requests (interactive prompt + persistence)
-    ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    ses.setPermissionRequestHandler((wc, permission, respond, details) => {
+      const callback = (allowed: boolean) => {
+        if (allowed && permission === 'media') captureRequested.add(wc)
+        respond(allowed)
+      }
       const mediaTypes = 'mediaTypes' in details && Array.isArray(details.mediaTypes) ? details.mediaTypes : undefined
       const mapped = mapElectronPermission(permission, mediaTypes)
       if (mapped === 'allow') {

@@ -15,6 +15,8 @@ import {
   WebContentsView,
   type WebContents
 } from 'electron'
+import { evictionBatch, pressureLevel, type Pressure, type Candidate } from './memory'
+import { cacheableDocument, captureRequested, editing, uploading } from './page-activity'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -57,6 +59,7 @@ import type {
   Suggestions,
   TrailMenuIcon,
   TrailMenuItem,
+  TrailNode,
   UiCommand,
   WelcomeMode
 } from '../shared/types'
@@ -294,8 +297,8 @@ function resolveInput(input: string, engineId?: SearchEngineId): string {
 
 /** nodeId → live page. A node without a view is "unloaded". */
 const pages = new Map<string, WebContentsView>()
-/** Most recently shown first. */
-let lru: string[] = []
+const activity = new WeakMap<TrailNode, { since: number; visits: number }>()
+const prefetchable = new WeakMap<TrailNode, string>()
 let attached: string | null = null
 /** The page on screen that was middle-clicked: stays current but unloaded until opened again. */
 let parked: string | null = null
@@ -1285,6 +1288,8 @@ function createPage(nodeId: string): WebContentsView {
     if (isMainFrame && !isSameDocument) meta.pendingGesture = Date.now() - meta.lastGesture < GESTURE_MS
   })
   wc.on('did-navigate', (_e, url) => {
+    editing.delete(wc)
+    captureRequested.delete(wc)
     if (isFloatingTarget('node', meta.nodeId)) closeFloatingVideo({ pause: false, dismiss: false })
     pipDismissals.clear({ kind: 'node', targetId: meta.nodeId })
     media.onNavigated('node', meta.nodeId)
@@ -1337,10 +1342,7 @@ function createPage(nodeId: string): WebContentsView {
   })
   wc.on('audio-state-changed', (e) => {
     if (e.audible) audible.add(meta.nodeId)
-    else {
-      audible.delete(meta.nodeId)
-      evictWarm()
-    }
+    else audible.delete(meta.nodeId)
     media.onAudioState('node', meta.nodeId, wc, e.audible)
     changed()
   })
@@ -1514,7 +1516,8 @@ function rekey(from: string, to: string): void {
   pages.delete(from)
   pages.set(to, view)
   metaOf.get(view.webContents)!.nodeId = to
-  lru = lru.map((id) => (id === from ? to : id))
+  const target = engine.node(to)
+  if (target) activity.set(target, { since: Date.now(), visits: (activity.get(target)?.visits ?? 0) + 1 })
   if (attached === from) {
     attached = to
     recentTabs.visit('node', to)
@@ -1542,9 +1545,10 @@ function destroyView(nodeId: string): void {
   if (!view) return
   if (isFloatingTarget('node', nodeId)) closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true })
   pipDismissals.clear({ kind: 'node', targetId: nodeId })
-  closing.add(view.webContents)
+  // After an automatic close Electron has already cleared view.webContents.
+  const wc = view.webContents
+  if (wc) closing.add(wc)
   pages.delete(nodeId)
-  lru = lru.filter((id) => id !== nodeId)
   loading.delete(nodeId)
   progress.delete(nodeId)
   audible.delete(nodeId)
@@ -1555,10 +1559,12 @@ function destroyView(nodeId: string): void {
     removePipPlaceholder()
     attached = null
   }
-  view.webContents.close()
+  if (wc && !wc.isDestroyed()) wc.close()
 }
 
 function detach(): void {
+  const leaving = attached && engine.node(attached)
+  if (leaving) activity.set(leaving, { since: Date.now(), visits: activity.get(leaving)?.visits ?? 1 })
   abandonDetour(attached)
   removePipPlaceholder()
   const view = attached ? pages.get(attached) : undefined
@@ -1760,7 +1766,6 @@ function showPin(pinId: string): void {
     win.contentView.addChildView(view)
     activePinId = pinId
     extensions.selectTab(view.webContents)
-    evictWarm()
   }
   layout()
   syncLoadBar()
@@ -1780,20 +1785,110 @@ function ensureView(nodeId: string): WebContentsView | null {
     metaOf.get(view.webContents)!.programmatic = true
     restoreScroll(view.webContents, node.scrollY)
     void view.webContents.loadURL(node.url)
-    // Warm but not visible: keep it just behind the current page in the LRU.
-    if (!lru.includes(nodeId)) lru.splice(1, 0, nodeId)
+    prefetchable.delete(node)
+    activity.set(node, { since: Date.now(), visits: activity.get(node)?.visits ?? 0 })
   }
   return view
 }
 
-function evictWarm(): void {
-  let kept = 0
-  for (const id of [...lru]) {
-    if (id === attached) continue
-    if (isFloatingTarget('node', id)) continue
-    if (settings.keepAudibleLoaded && (audible.has(id) || media.isPlaying('node', id))) continue
-    kept++
-    if (kept > settings.warmPages) destroyView(id)
+let pressure: Pressure = 'normal'
+let hoverTimer: NodeJS.Timeout | undefined
+let prefetch: AbortController | undefined
+
+function cancelPrefetch(): void {
+  clearTimeout(hoverTimer)
+  prefetch?.abort()
+  prefetch = undefined
+}
+
+function hoverPage(id: string | null): void {
+  cancelPrefetch()
+  if (!id || pressure !== 'normal' || settings.memoryMode === 'saver') return
+  const node = engine.node(id)
+  if (!node || pages.has(id) || prefetchable.get(node) !== node.url || isAuthUrl(node.url, settings.signInHosts)) return
+  hoverTimer = setTimeout(async () => {
+    if (engine.node(id) !== node || pages.has(id) || prefetchable.get(node) !== node.url || !win.isFocused()) return
+    const partition = partitionFor(id)
+    const ses = partition ? session.fromPartition(partition) : session.defaultSession
+    const controller = new AbortController()
+    prefetch = controller
+    const timeout = setTimeout(() => controller.abort(), 5000)
+    try {
+      // Warm the HTTP cache without running scripts, opening a tab or sending credentials.
+      const response = await ses.fetch(node.url, {
+        credentials: 'omit', redirect: 'error', signal: controller.signal, headers: { Purpose: 'prefetch' }
+      })
+      const reader = response.body?.getReader()
+      if (!reader) return
+      let bytes = 0
+      while (bytes < 2 * 1024 * 1024) {
+        const { done, value } = await reader.read()
+        if (done) return
+        bytes += value.byteLength
+      }
+      await reader.cancel()
+    } catch {
+      // Hover cancellation, redirects and offline pages use normal navigation on click.
+    } finally {
+      clearTimeout(timeout)
+      if (prefetch === controller) prefetch = undefined
+    }
+  }, 300)
+}
+
+function manageMemory(): void {
+  if (appQuitting || win.isDestroyed() || !pages.size) return
+  const info = process.getSystemMemoryInfo()
+  const available = info.available || info.free + (info.fileBacked || 0)
+  const sizes = new Map(app.getAppMetrics().map((p) => [p.pid, p.memory.workingSetSize]))
+  const footprint = [...sizes.values()].reduce((a, b) => a + b, 0)
+  pressure = pressureLevel(info.total, available, footprint, pressure)
+  if (pressure !== 'normal' || settings.memoryMode === 'saver') cancelPrefetch()
+  const current = attached ? engine.node(attached) : null
+  const now = Date.now()
+  const candidates: Candidate[] = []
+  for (const [id, view] of pages) {
+    const node = engine.node(id)
+    const wc = view.webContents
+    if (!node || wc.isDestroyed()) continue
+    const history = activity.get(node)
+    const trail = engine.trails.get(node.trailId)
+    const sameTrail = current?.trailId === node.trailId
+    candidates.push({
+      id, sameTrail,
+      neighbor: sameTrail && (current?.parentId === id || node.parentId === current?.id || node.parentId === current?.parentId),
+      collapsed: !!trail?.collapsed,
+      visits: history?.visits ?? 0,
+      idleMs: now - (history?.since ?? node.lastVisitedAt),
+      size: sizes.get(wc.getOSProcessId()) ?? 0,
+      protected: id === attached || !!node.keepLoaded || closing.has(wc) || isFloatingTarget('node', id) ||
+        editing.has(wc) || captureRequested.has(wc) || uploading(wc) || wc.isBeingCaptured() ||
+        audible.has(id) || wc.isCurrentlyAudible() || media.isPlaying('node', id)
+    })
+  }
+  for (const id of evictionBatch(settings.memoryMode, pressure, candidates)) {
+    const view = pages.get(id)!
+    const wc = view.webContents
+    const node = engine.node(id)!
+    const eligible = cacheableDocument.get(wc) === node.url
+    closing.add(wc)
+    // Keep the row live until Chromium confirms the close. Honor beforeunload vetoes.
+    const veto = () => {
+      closing.delete(wc)
+      editing.add(wc)
+      wc.off('destroyed', complete)
+    }
+    const complete = () => {
+      if (pages.get(id) !== view || appQuitting) return
+      if (eligible) prefetchable.set(node, node.url)
+      const selectedWhileClosing = attached === id
+      destroyView(id)
+      if (selectedWhileClosing) showNode(id)
+      else changed()
+    }
+    wc.once('will-prevent-unload', veto)
+    wc.once('destroyed', complete)
+    wc.close({ waitForBeforeUnload: true })
   }
 }
 
@@ -1822,8 +1917,8 @@ function showNode(nodeId: string): void {
   }
   layout()
 
-  lru = [nodeId, ...lru.filter((id) => id !== nodeId)]
-  evictWarm()
+  cancelPrefetch()
+  activity.set(node, { since: Date.now(), visits: (activity.get(node)?.visits ?? 0) + 1 })
   syncLoadBar()
   changed()
   maybeAutoFloatTarget(leaving, 'tab-switch')
@@ -2105,6 +2200,7 @@ function saveSettings(patch: Partial<Settings>): Settings {
   const prevZoom = settings.zoom
   settings = normalizeSettings({ ...settings, ...patch })
   store.saveSettings(settings)
+  if (settings.memoryMode === 'saver') cancelPrefetch()
   if (pipTarget && (!settings.pictureInPicture || (!settings.floatingVideo && pipTrigger !== 'manual'))) {
     closeFloatingVideo({ pause: false })
   }
@@ -2139,7 +2235,6 @@ function saveSettings(patch: Partial<Settings>): Settings {
   if (!settings.showCmdHint) setCmdHeld(false)
   if (!settings.shiftClickPeek) setShiftHeld(false)
   if (patch.shortcuts !== undefined || prevPip !== settings.pictureInPicture) buildMenu()
-  evictWarm()
   const liveWcs: WebContents[] = []
   for (const v of pages.values()) liveWcs.push(v.webContents)
   for (const v of pinViews.values()) liveWcs.push(v.webContents)
@@ -2837,7 +2932,6 @@ const tabHost = {
     if (active) showNode(node.id)
     else {
       ensureView(node.id)
-      evictWarm()
       changed()
     }
     return pages.get(node.id)?.webContents ?? null
@@ -3551,7 +3645,6 @@ const actions = {
     }
     if (action === 'dismiss') {
       media.dismiss(target.kind, target.targetId)
-      evictWarm()
       return
     }
     if (action === 'float') {
@@ -3972,6 +4065,7 @@ const actions = {
     )
     return popupMenu(items)
   },
+  hoverPage,
   /** Middle-click: frees the page's memory; it reloads when next opened. */
   unloadNode(nodeId: string) {
     if (!engine.node(nodeId)) return
@@ -4234,6 +4328,20 @@ const actions = {
         click: () => actions.toggleMute(nodeId)
       })
     }
+    items.push({
+      type: 'checkbox',
+      icon: 'pin',
+      label: 'Keep Loaded',
+      checked: !!node.keepLoaded,
+      click: () => {
+        engine.setKeepLoaded(nodeId, !node.keepLoaded)
+        if (node.keepLoaded && !pages.has(nodeId)) {
+          if (parked === nodeId) showNode(nodeId)
+          else ensureView(nodeId)
+        }
+        changed()
+      }
+    })
     items.push({
       icon: 'unload',
       label: 'Unload Page',
@@ -4908,6 +5016,10 @@ ipcMain.on('cooper:tip', (e, y: number | null) => {
   tipOpen = true
   win.contentView.addChildView(view)
   sendOverlay(view, { type: 'tip-show', ...activeTint() })
+})
+
+ipcMain.on('cooper:editing', (e) => {
+  if (metaOf.has(e.sender)) editing.add(e.sender)
 })
 
 ipcMain.on('cooper:scroll', (e, y: number) => {
@@ -5784,6 +5896,7 @@ app.whenReady().then(() => {
 
   sidebar.webContents.once('did-finish-load', async () => {
     await extensionsReady
+    setInterval(manageMemory, 15_000).unref()
     if (settings.startupMode === 'new-trail') newTrail()
     else showCurrent()
     // Rows opened in the background before titles were peeked: name them now (active space first).

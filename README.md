@@ -86,7 +86,9 @@ land in `release-beta/`.
 
 A node is created for a link click or form submit to a new document. Redirects merge into the final page. `#hash` and SPA route changes update the same node. Real popups (OAuth, payments) open as popup windows.
 
-Only the visible page and the 3 most recently visited pages stay loaded. Every other node keeps its URL, title and favicon, and reloads when you click it.
+In Settings → Trails → Memory, choose Memory Saver, Balanced (default), or Performance. Cooper uses system memory, recent visits and trail activity to decide which inactive pages to unload. Unloaded pages keep their URL, title and favicon and reload when opened. Right-click a page and choose **Keep Loaded** to exempt it from automatic unloading.
+
+Balanced and Performance can prefetch public HTML after a brief hover over an automatically unloaded page. Manually unloaded pages wait for you to open them.
 
 ## Architecture
 

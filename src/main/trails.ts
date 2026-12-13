@@ -1368,6 +1368,13 @@ export class TrailEngine {
     this.setCurrentTrail(trailId)
   }
 
+  setKeepLoaded(nodeId: string, keep: boolean): void {
+    const node = this.nodes.get(nodeId)
+    if (!node) return
+    node.keepLoaded = keep
+    this.dirtyNodes.add(nodeId)
+  }
+
   updateNode(nodeId: string, patch: Partial<Pick<TrailNode, 'url' | 'title' | 'favicon' | 'scrollY'>>): void {
     const node = this.nodes.get(nodeId)
     if (!node) return

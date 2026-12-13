@@ -612,3 +612,16 @@ window.addEventListener('pagehide', () => {
   if (lastDraftCredential) flushSubmittedCredential(null)
 })
 
+
+// A trusted edit is a conservative reason to keep this document until navigation.
+// Report only the first edit, without inspecting or serializing the field value.
+let reportedEdit = false
+function reportEdit(event: Event): void {
+  if (reportedEdit || !event.isTrusted) return
+  const target = event.composedPath()[0]
+  if (!(target instanceof HTMLElement) || !(target.isContentEditable || target.matches('input, textarea, select'))) return
+  reportedEdit = true
+  ipcRenderer.send('cooper:editing')
+}
+window.addEventListener('input', reportEdit, true)
+window.addEventListener('change', reportEdit, true)

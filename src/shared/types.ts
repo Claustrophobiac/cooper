@@ -97,6 +97,7 @@ export interface TrailNode {
   url: string
   title: string
   favicon: string | null
+  keepLoaded?: boolean
   /** Where you'd scrolled to, restored when an unloaded page reloads. */
   scrollY: number
   createdAt: number
@@ -602,6 +603,7 @@ export interface CooperApi {
   movePin(pinId: string, spaceId: string): Promise<void>
   pinMenu(pinId: string): Promise<void>
   /** Middle-click: unload the page (goes to the trail's top page if it is on screen). */
+  hoverPage(nodeId: string | null): Promise<void>
   unloadNode(nodeId: string): Promise<void>
   closeTrail(trailId: string): Promise<void>
   renameTrail(trailId: string, title: string): Promise<void>

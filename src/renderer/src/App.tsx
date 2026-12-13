@@ -2174,6 +2174,10 @@ function NodeRow({
         data-menu-open={ctx.menuNodeId === node.id || undefined}
         data-unloaded={!live || undefined}
         data-sound={sound || undefined}
+        onMouseEnter={() => {
+          if (!live && !editingThis && !draggingNode) void api.hoverPage(node.id)
+        }}
+        onMouseLeave={() => { if (!live) void api.hoverPage(null) }}
         onClick={() => !editingThis && api.selectNode(node.id)}
         onContextMenu={(e) => {
           if ((e.target as HTMLElement).closest('input')) return

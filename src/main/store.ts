@@ -127,8 +127,8 @@ export class Store {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ),
       upNode: this.db.prepare(
-        `INSERT OR REPLACE INTO nodes (id, trail_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT OR REPLACE INTO nodes (id, trail_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at, keep_loaded)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ),
       delTrail: this.db.prepare('DELETE FROM trails WHERE id = ?'),
       delNode: this.db.prepare('DELETE FROM nodes WHERE id = ?'),
@@ -176,6 +176,7 @@ export class Store {
     if (!trailCols.has('section_id')) this.db.exec('ALTER TABLE trails ADD COLUMN section_id TEXT')
     if (!folderCols.has('section_id')) this.db.exec('ALTER TABLE folders ADD COLUMN section_id TEXT')
     if (!folderCols.has('icon')) this.db.exec("ALTER TABLE folders ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
+    if (!nodeCols.has('keep_loaded')) this.db.exec('ALTER TABLE nodes ADD COLUMN keep_loaded INTEGER NOT NULL DEFAULT 0')
     if (!nodeCols.has('scroll_y')) this.db.exec('ALTER TABLE nodes ADD COLUMN scroll_y REAL NOT NULL DEFAULT 0')
   }
 
@@ -410,6 +411,7 @@ export class Store {
         url: r.url as string,
         title: r.title as string,
         favicon: (r.favicon as string) ?? null,
+        ...(r.keep_loaded ? { keepLoaded: true } : {}),
         scrollY: (r.scroll_y as number) ?? 0,
         createdAt: r.created_at as number,
         lastVisitedAt: r.last_visited_at as number
@@ -472,7 +474,7 @@ export class Store {
           t.order
         )
       for (const n of c.nodes)
-        upNode.run(n.id, n.trailId, n.parentId, n.url, n.title, n.favicon, n.scrollY, n.createdAt, n.lastVisitedAt)
+        upNode.run(n.id, n.trailId, n.parentId, n.url, n.title, n.favicon, n.scrollY, n.createdAt, n.lastVisitedAt, n.keepLoaded ? 1 : 0)
       for (const id of c.deletedTrailIds) delTrail.run(id)
       for (const id of c.deletedNodeIds) delNode.run(id)
       if (trailMetaChanged) setMeta.run('currentTrailId', currentTrailId)

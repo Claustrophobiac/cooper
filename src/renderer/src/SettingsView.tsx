@@ -32,7 +32,8 @@ import {
   DEFAULT_ZOOM_OPTIONS,
   MAILTO_HANDLERS,
   SEARCH_ENGINES,
-  WARM_OPTIONS,
+  MEMORY_MODES,
+  type MemoryMode,
   type AutoFoldMode,
   type ClearOnQuitMode,
   type CmdClickLinkMode,
@@ -979,24 +980,15 @@ export function SettingsView() {
 
                 <Group title="Memory" keywords="unload ram warm background sleep audio music sound">
                   <Row
-                    label="Background pages kept loaded"
-                    hint="Extra pages unload to save memory."
-                    info="Pages beyond this limit unload to save memory and reload when you return."
+                    label="Memory usage"
+                    hint={MEMORY_MODES[s.memoryMode].hint}
+                    info="Inactive pages may reload when you return. Pages playing audio stay loaded. Choose Keep Loaded in a page’s menu to keep it ready."
                   >
-                    <select value={s.warmPages} onChange={(e) => update({ warmPages: Number(e.target.value) })}>
-                      {WARM_OPTIONS.map((n) => (
-                        <option key={n} value={n}>
-                          {n === 3 ? '3 (Default)' : `${n} ${n === 1 ? 'page' : 'pages'}`}
-                        </option>
+                    <select value={s.memoryMode} onChange={(e) => update({ memoryMode: e.target.value as MemoryMode })}>
+                      {Object.entries(MEMORY_MODES).map(([value, mode]) => (
+                        <option key={value} value={value}>{mode.label}</option>
                       ))}
                     </select>
-                  </Row>
-                  <Row
-                    label="Keep pages playing audio loaded"
-                    hint="Keep music and calls from unloading."
-                    info="Prevents music, podcasts and calls from unloading while you browse other trails."
-                  >
-                    <Toggle checked={s.keepAudibleLoaded} onChange={(v) => update({ keepAudibleLoaded: v })} />
                   </Row>
                 </Group>
               </SettingsPage>
