@@ -1,11 +1,9 @@
+import { PasswordManager } from './PasswordManager'
 import {
   IconArrowRight,
   IconBinaryTreeFilled,
   IconChevronDown,
   IconChevronRight,
-  IconCopy,
-  IconEye,
-  IconEyeOff,
   IconFolder,
   IconInfoCircle,
   IconInfoCircleFilled,
@@ -91,7 +89,6 @@ import {
   type ImportRecord,
   type PasswordVaultStatus,
   type PrivacyStats,
-  type SavedPasswordSummary,
   type SectionSummary,
   type SettingsSection,
   type Space,
@@ -433,7 +430,7 @@ export function SettingsView() {
     if (!open) return
     // Esc clears a search first, then closes (ignored while recording a shortcut).
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && document.querySelector('select:open')) return
+      if (e.key === 'Escape' && document.querySelector('select:open, dialog.vault[open]')) return
       if (recordingIdRef.current || e.key !== 'Escape') return
       if (qRef.current) setQ('')
       else closeRef.current()
@@ -1355,6 +1352,8 @@ export function SettingsView() {
             {show('passwords') && (
               <SettingsPage id="passwords" q={q.trim()}>
                 <PasswordsSection
+                  spaces={spaces}
+                  sections={sections}
                   s={s}
                   status={vaultStatus}
                   extensions={exts}
@@ -3195,6 +3194,8 @@ const RECOMMENDED_PASSWORD_EXTENSIONS = [
 ] as const
 
 function PasswordsSection({
+  spaces,
+  sections,
   s,
   status,
   extensions,
@@ -3203,6 +3204,8 @@ function PasswordsSection({
   onOpenExtensions
 }: {
   s: Settings
+  spaces: Space[]
+  sections: SectionSummary[]
   status: PasswordVaultStatus | null
   extensions: ExtensionInfo[]
   onUpdate: (patch: Partial<Settings>) => Promise<Settings>
@@ -3212,7 +3215,6 @@ function PasswordsSection({
   const activeExtensions = extensions.filter((x) => !x.error)
   const passwordExtensions = activeExtensions.filter((x) => PASSWORD_EXTENSION_PATTERN.test(x.name))
   const installedIds = new Set(activeExtensions.map((x) => x.id))
-  const touchIdAvailable = status?.touchIdAvailable ?? false
   const usingExtension = s.passwordManager === 'extension'
 
   return (
@@ -3236,7 +3238,7 @@ function PasswordsSection({
           hint={
             usingExtension
               ? 'Cooper’s own popups are paused.'
-              : `Saved in ${keychainName()}.`
+              : `Protected with ${keychainName()} when available.`
           }
         >
           <div className="settings-segmented" role="radiogroup" aria-label="Manage passwords with">
@@ -3309,7 +3311,9 @@ function PasswordsSection({
         title="Your passwords"
         keywords="vault keychain touch id save autofill sign-in passkeys webauthn never asked import export csv generate"
       >
-        <PasswordVaultRow
+        <PasswordManager
+          spaces={spaces}
+          sections={sections}
           status={status}
           paused={usingExtension}
           onRefreshStatus={onRefreshStatus}
@@ -3317,8 +3321,8 @@ function PasswordsSection({
         <Reveal show={!usingExtension} gap={2} className="settings-reveal-rows">
             <Row
               label="Offer to save passwords"
-              hint="Asked once per site."
-              info="Asked once per site, never again for a site you refuse."
+              hint="Prompt after submitting a sign-in form."
+              info="Choose Never for this site to stop future prompts."
             >
               <Toggle
                 checked={s.offerSavePasswords}
@@ -3335,34 +3339,16 @@ function PasswordsSection({
                 onChange={(v) => void onUpdate({ autofillPasswords: v })}
               />
             </Row>
-            {isMac() && (
-              <Row
-                label="Ask for Touch ID before filling"
-                info="Requires Touch ID before a saved password goes into a page."
-                hint={
-                  touchIdAvailable
-                    ? 'Touch ID before a password is filled.'
-                    : 'Touch ID isn’t available on this Mac.'
-                }
-              >
-                <Toggle
-                  checked={touchIdAvailable && s.requireTouchIdToFill}
-                  disabled={!touchIdAvailable}
-                  onChange={(v) => void onUpdate({ requireTouchIdToFill: v })}
-                />
-              </Row>
-            )}
-            <Row
-              label="Clear copied passwords automatically"
-              hint="Clear the clipboard after 30 seconds."
-              info="Erases a password from your clipboard 30 seconds after you copy it."
-            >
-              <Toggle
-                checked={s.autoClearCopiedPassword}
-                onChange={(v) => void onUpdate({ autoClearCopiedPassword: v })}
-              />
+            <Row label="Verify before every fill" hint="Require device authentication even when unlocked.">
+              <Toggle checked={s.requireTouchIdToFill} onChange={v => void onUpdate({ requireTouchIdToFill: v })} />
             </Row>
         </Reveal>
+        <Row label="Lock after inactivity" hint="Locks immediately on sleep or screen lock. Copied passwords clear after 30 seconds.">
+          <select aria-label="Lock after inactivity" className="settings-btn" value={s.passwordLockMinutes ?? 5}
+            onChange={e => void onUpdate({ passwordLockMinutes: Number(e.target.value) }).then(() => api.passwordActivity())}>
+            {[1, 5, 15, 30].map(n => <option key={n} value={n}>{n} min</option>)}
+          </select>
+        </Row>
         <Row
           label="Offer passkeys"
           hint={`${isMac() ? 'Touch ID' : isWin() ? 'Windows Hello' : 'Biometrics'} or security keys on supported sites.`}
@@ -3433,314 +3419,6 @@ function RecommendedExtensionsRow({ installedIds }: { installedIds: ReadonlySet<
           )
         })}
       </div>
-    </div>
-  )
-}
-
-/** Built-in encrypted password vault drawer inside Passwords settings. */
-function PasswordVaultRow({
-  status,
-  paused,
-  onRefreshStatus
-}: {
-  status: PasswordVaultStatus | null
-  paused?: boolean
-  onRefreshStatus: () => Promise<void>
-}) {
-  const [unlocked, setUnlocked] = useState(false)
-  const [entries, setEntries] = useState<SavedPasswordSummary[]>([])
-  const [filter, setFilter] = useState('')
-  const [revealed, setRevealed] = useState<Record<string, string>>({})
-  const [editing, setEditing] = useState<{
-    id?: string
-    url: string
-    username: string
-    password: string
-    notes: string
-    showPassword: boolean
-  } | null>(null)
-
-  const m = useMatch(
-    'Your passwords',
-    'Kept encrypted on your Mac Keychain Touch ID vault open import export csv add'
-  )
-  if (!m.show) return null
-
-  const count = unlocked ? entries.length : (status?.count ?? 0)
-  const touchId = status?.touchIdAvailable ?? false
-
-  const openVault = async () => {
-    const list = await api.unlockPasswords()
-    if (!list) return
-    setEntries(list)
-    setUnlocked(true)
-    await onRefreshStatus()
-  }
-
-  const lockVault = async () => {
-    await api.lockPasswords()
-    setUnlocked(false)
-    setEntries([])
-    setRevealed({})
-    setEditing(null)
-    setFilter('')
-  }
-
-  const toggleReveal = async (id: string) => {
-    if (id in revealed) {
-      const next = { ...revealed }
-      delete next[id]
-      setRevealed(next)
-      return
-    }
-    const pw = await api.revealPassword(id)
-    if (pw !== null) setRevealed((r) => ({ ...r, [id]: pw }))
-  }
-
-  const startEdit = async (entry: SavedPasswordSummary) => {
-    const pw = revealed[entry.id] ?? (await api.revealPassword(entry.id)) ?? ''
-    setEditing({
-      id: entry.id,
-      url: entry.origin,
-      username: entry.username,
-      password: pw,
-      notes: entry.notes,
-      showPassword: false
-    })
-  }
-
-  const saveEdit = async () => {
-    if (!editing || !editing.url.trim() || !editing.password) return
-    const next = await api.savePassword({
-      id: editing.id,
-      url: editing.url,
-      username: editing.username,
-      password: editing.password,
-      notes: editing.notes
-    })
-    setEntries(next)
-    setEditing(null)
-    setRevealed({})
-    await onRefreshStatus()
-  }
-
-  const filtered = entries.filter((e) => {
-    const q = filter.trim().toLowerCase()
-    if (!q) return true
-    return e.host.toLowerCase().includes(q) || e.username.toLowerCase().includes(q) || e.notes.toLowerCase().includes(q)
-  })
-
-  return (
-    <div className="settings-row settings-row-visual">
-      <div className="shortcut-head">
-        <div className="settings-row-text">
-          <span className="settings-row-label">
-            Your passwords
-            {count > 0 && <span className="settings-badge">{count} saved</span>}
-          </span>
-          <span className="settings-row-hint">
-            {paused
-              ? 'Autofill is paused while using an extension. Open anytime to view or export your saved logins.'
-              : touchId
-                ? 'Kept safe in your Mac’s Keychain, shown with Touch ID.'
-                : `Kept encrypted on this ${deviceNoun()} with ${keychainName()}.`}
-          </span>
-        </div>
-        {unlocked ? (
-          <button className="settings-btn" onClick={() => void lockVault()}>
-            Lock
-          </button>
-        ) : (
-          <button className="settings-btn" onClick={() => void openVault()}>
-            Open…
-          </button>
-        )}
-      </div>
-
-      <Reveal show={unlocked} gap={12}>
-        <div className="pw-vault-panel">
-          <div className="pw-vault-bar">
-            <input
-              className="shortcut-input pw-vault-search"
-              value={filter}
-              placeholder="Filter sites or usernames…"
-              spellCheck={false}
-              aria-label="Filter saved passwords"
-              onChange={(e) => setFilter(e.target.value)}
-            />
-            <button
-              className="settings-btn"
-              onClick={() =>
-                setEditing({ url: '', username: '', password: '', notes: '', showPassword: true })
-              }
-            >
-              Add
-            </button>
-            <button
-              className="settings-btn"
-              onClick={async () => {
-                const res = await api.importPasswordsCsv()
-                if (res && res.imported > 0) {
-                  const list = await api.unlockPasswords()
-                  if (list) setEntries(list)
-                  await onRefreshStatus()
-                }
-              }}
-            >
-              Import…
-            </button>
-            <button
-              className="settings-btn"
-              disabled={entries.length === 0}
-              onClick={() => void api.exportPasswordsCsv()}
-            >
-              Export…
-            </button>
-          </div>
-
-          <Reveal show={!!editing} gap={8}>
-            {editing && (
-              <div className="pw-editor">
-                <div className="pw-editor-grid">
-                  <input
-                    className="shortcut-input"
-                    value={editing.url}
-                    placeholder="Website (example.com)"
-                    spellCheck={false}
-                    aria-label="Website"
-                    onChange={(e) => setEditing({ ...editing, url: e.target.value })}
-                  />
-                  <input
-                    className="shortcut-input"
-                    value={editing.username}
-                    placeholder="Username or email"
-                    spellCheck={false}
-                    aria-label="Username or email"
-                    onChange={(e) => setEditing({ ...editing, username: e.target.value })}
-                  />
-                </div>
-                <div className="pw-editor-pass-row">
-                  <input
-                    className="shortcut-input"
-                    type={editing.showPassword ? 'text' : 'password'}
-                    value={editing.password}
-                    placeholder="Password"
-                    spellCheck={false}
-                    aria-label="Password"
-                    onChange={(e) => setEditing({ ...editing, password: e.target.value })}
-                    onKeyDown={(e) => e.key === 'Enter' && void saveEdit()}
-                  />
-                  <button
-                    className="icon-btn"
-                    title={editing.showPassword ? 'Hide password' : 'Show password'}
-                    aria-label={editing.showPassword ? 'Hide password' : 'Show password'}
-                    onClick={() => setEditing({ ...editing, showPassword: !editing.showPassword })}
-                  >
-                    {editing.showPassword ? <IconEyeOff size={14} stroke={1.75} /> : <IconEye size={14} stroke={1.75} />}
-                  </button>
-                  <button
-                    className="settings-btn settings-btn-icon"
-                    title="Generate a strong 20-character password"
-                    onClick={async () => {
-                      const pw = await api.generatePassword(20)
-                      setEditing((cur) => (cur ? { ...cur, password: pw, showPassword: true } : cur))
-                    }}
-                  >
-                    <IconRefresh size={12} stroke={2} aria-hidden />
-                    Generate
-                  </button>
-                </div>
-                <div className="pw-editor-foot">
-                  <input
-                    className="shortcut-input pw-editor-notes"
-                    value={editing.notes}
-                    placeholder="Notes (optional)"
-                    aria-label="Notes"
-                    onChange={(e) => setEditing({ ...editing, notes: e.target.value })}
-                    onKeyDown={(e) => e.key === 'Enter' && void saveEdit()}
-                  />
-                  <div className="settings-inline">
-                    <button className="settings-btn" onClick={() => setEditing(null)}>
-                      Cancel
-                    </button>
-                    <button
-                      className="settings-btn settings-btn-primary"
-                      disabled={!editing.url.trim() || !editing.password}
-                      onClick={() => void saveEdit()}
-                    >
-                      Save
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </Reveal>
-
-          {filtered.length === 0 ? (
-            <p className="pw-empty">
-              {entries.length === 0
-                ? 'No saved passwords yet. Sign in to a website, click Add, or import a CSV.'
-                : `No saved passwords match “${filter.trim()}”.`}
-            </p>
-          ) : (
-            <div className="pw-list">
-              {filtered.map((item) => {
-                const shown = revealed[item.id]
-                return (
-                  <div key={item.id} className="pw-item">
-                    <div className="pw-item-info">
-                      <span className="pw-item-host">
-                        {item.host}
-                        {item.weak && <span className="pw-health">Weak</span>}
-                        {item.reused && <span className="pw-health">Reused</span>}
-                      </span>
-                      <span className="pw-item-user">{item.username || 'No username'}</span>
-                      {shown !== undefined && <span className="pw-item-secret">{shown}</span>}
-                    </div>
-                    <div className="pw-item-actions">
-                      <button
-                        className="icon-btn"
-                        title={shown !== undefined ? 'Hide password' : 'Show password'}
-                        aria-label={`Reveal password for ${item.host}`}
-                        onClick={() => void toggleReveal(item.id)}
-                      >
-                        {shown !== undefined ? (
-                          <IconEyeOff size={13} stroke={1.75} aria-hidden />
-                        ) : (
-                          <IconEye size={13} stroke={1.75} aria-hidden />
-                        )}
-                      </button>
-                      <button
-                        className="icon-btn"
-                        title="Copy password"
-                        aria-label={`Copy password for ${item.host}`}
-                        onClick={() => void api.copyPassword(item.id)}
-                      >
-                        <IconCopy size={13} stroke={1.75} aria-hidden />
-                      </button>
-                      <button className="settings-btn profile-space-ungroup" onClick={() => void startEdit(item)}>
-                        Edit
-                      </button>
-                      <button
-                        className="icon-btn"
-                        title="Delete saved password"
-                        aria-label={`Delete password for ${item.host}`}
-                        onClick={async () => {
-                          const next = await api.deletePassword(item.id)
-                          setEntries(next)
-                          await onRefreshStatus()
-                        }}
-                      >
-                        <IconTrashFilled size={13} aria-hidden />
-                      </button>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
-      </Reveal>
     </div>
   )
 }

@@ -286,6 +286,7 @@ interface ContactProfile {
   country: string
 }
 interface AutofillQuery {
+  locked?: boolean
   accounts: AutofillAccount[]
   contact: ContactProfile | null
   allowGenerate: boolean
@@ -302,7 +303,7 @@ function setInputValue(el: HTMLInputElement, value: string): void {
 }
 
 function isVisibleInput(el: HTMLInputElement): boolean {
-  if (el.disabled || el.readOnly) return false
+  if (el.disabled || el.readOnly || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
   const r = el.getBoundingClientRect()
   return r.width > 12 && r.height > 12
 }
@@ -320,7 +321,8 @@ function isPasswordInput(el: HTMLInputElement): boolean {
 
 function isNewPasswordInput(el: HTMLInputElement, hints = fieldHints(el)): boolean {
   if (el.type !== 'password') return false
-  return hints.includes('new-password') || hints.includes('confirm') || hints.includes('signup') || hints.includes('register')
+  if (hints.includes('current-password')) return false
+  return /new[-_ ]?pass|repeat[-_ ]?pass/.test(hints) || hints.includes('new-password') || hints.includes('confirm') || hints.includes('signup') || hints.includes('register')
 }
 
 function isUsernameInput(el: HTMLInputElement, hints = fieldHints(el)): boolean {
@@ -395,7 +397,7 @@ function findPairedPassword(userInput: HTMLInputElement): HTMLInputElement | nul
   if (raw.length === 0) return null
   for (let i = 0; i < raw.length; i++) {
     const cand = raw[i] as HTMLInputElement
-    if (isVisibleInput(cand)) return cand
+    if (isVisibleInput(cand) && !isNewPasswordInput(cand)) return cand
   }
   return null
 }
@@ -404,22 +406,46 @@ function findPairedPassword(userInput: HTMLInputElement): HTMLInputElement | nul
 let autofillHost: HTMLDivElement | null = null
 let autofillTarget: HTMLInputElement | null = null
 let autofillDismissAttached = false
+let selected = -1
+let queryGeneration = 0
+let choices: { button: HTMLButtonElement; action: () => void }[] = []
+ipcRenderer.on('cooper:vault-locked', () => hideAutofill())
 
 const onAutofillMouseDown = (e: MouseEvent) => {
   if (autofillHost && e.target !== autofillTarget && e.target !== autofillHost) hideAutofill()
 }
 const onAutofillKeyDown = (e: KeyboardEvent) => {
-  if (e.key === 'Escape' && autofillHost) hideAutofill()
+  if (!e.isTrusted || !autofillHost) return
+  if (e.key === 'Escape' || e.key === 'Tab') return hideAutofill()
+  if (e.target !== autofillTarget) return
+  if (choices[0]?.button.parentElement?.hidden) return
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    const n = choices.length
+    selected = selected < 0 ? (e.key === 'ArrowDown' ? 0 : n - 1) : (selected + (e.key === 'ArrowDown' ? 1 : -1) + n) % n
+    choices.forEach(({ button }, i) => button.classList.toggle('selected', selected === i))
+    choices[selected].button.scrollIntoView({ block: 'nearest' })
+  } else if (e.key === 'Enter' && selected >= 0) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    const action = choices[selected].action
+    hideAutofill()
+    action()
+  }
 }
 const onAutofillScroll = () => {
   if (autofillHost) hideAutofill()
 }
 
 function hideAutofill(): void {
+  queryGeneration++
   if (autofillHost) {
     autofillHost.remove()
     autofillHost = null
   }
+  choices = []
+  selected = -1
   autofillTarget = null
   if (autofillDismissAttached) {
     autofillDismissAttached = false
@@ -435,7 +461,7 @@ interface MenuItem {
   action: () => void
 }
 
-function showAutofillMenu(target: HTMLInputElement, items: MenuItem[]): void {
+function showAutofillMenu(target: HTMLInputElement, items: MenuItem[], login: boolean): void {
   hideAutofill()
   if (items.length === 0 || !document.documentElement) return
   autofillTarget = target
@@ -443,9 +469,11 @@ function showAutofillMenu(target: HTMLInputElement, items: MenuItem[]): void {
   const rect = target.getBoundingClientRect()
   const host = document.createElement('div')
   host.style.position = 'fixed'
-  host.style.left = `${Math.max(8, Math.min(window.innerWidth - 268, rect.left))}px`
+  const width = Math.min(innerWidth - 16, Math.max(220, Math.min(320, rect.width)))
+  const left = Math.max(8, Math.min(innerWidth - width - 8, rect.left))
+  host.style.left = left + 'px'
   host.style.top = `${Math.min(window.innerHeight - 160, rect.bottom + 4)}px`
-  host.style.width = `${Math.max(220, Math.min(320, rect.width))}px`
+  host.style.width = width + 'px'
   host.style.zIndex = '2147483647'
   host.style.pointerEvents = 'auto'
 
@@ -483,7 +511,12 @@ function showAutofillMenu(target: HTMLInputElement, items: MenuItem[]): void {
       flex-direction: column;
       gap: 1px;
     }
-    .item:hover { background: rgba(0, 0, 0, 0.06); }
+    .item:hover, .item.selected { background: rgba(120, 130, 150, 0.18); }
+    .box { max-height: 270px; overflow: auto }
+    .item { flex-shrink: 0 }
+    .key { position: absolute; width: 21px; height: 21px; padding: 2px; border: none; border-radius: 6px; background: Canvas; color: CanvasText; cursor: pointer; opacity: .8; }
+    .key:hover { opacity: 1 }
+    @media (prefers-color-scheme: dark) { .sub { color: #b5b5bf } }
     .title { font-size: 12.5px; font-weight: 500; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sub { font-size: 11px; color: #6e6e73; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   `
@@ -504,7 +537,9 @@ function showAutofillMenu(target: HTMLInputElement, items: MenuItem[]): void {
       sub.textContent = item.subtitle
       btn.appendChild(sub)
     }
+    choices.push({ button: btn, action: item.action })
     btn.addEventListener('mousedown', (e) => {
+      if (!e.isTrusted || e.button !== 0 || document.activeElement !== target) return
       e.preventDefault()
       e.stopPropagation()
       hideAutofill()
@@ -516,6 +551,37 @@ function showAutofillMenu(target: HTMLInputElement, items: MenuItem[]): void {
   shadow.appendChild(style)
   shadow.appendChild(box)
   document.documentElement.appendChild(host)
+  const height = box.getBoundingClientRect().height
+  const top = Math.max(4, rect.bottom + height + 8 > innerHeight ? rect.top - height - 4 : rect.bottom + 4)
+  host.style.top = top + 'px'
+  if (login && rect.width > 110 && rect.height >= 24) {
+    const key = document.createElement('button')
+    key.type = 'button'
+    key.className = 'key'
+    key.title = 'Cooper Passwords'
+    key.setAttribute('aria-label', key.title)
+    key.style.left = rect.right - left - 28 + 'px'
+    key.style.top = rect.top - top + rect.height / 2 - 10 + 'px'
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', '0 0 24 24')
+    const path = document.createElementNS(svg.namespaceURI, 'path')
+    path.setAttribute('d', 'M10 14a6 6 0 1 1 2 2l-5 5H3v-4l7-7M16 8h.1')
+    path.setAttribute('fill', 'none')
+    path.setAttribute('stroke', 'currentColor')
+    path.setAttribute('stroke-width', '2')
+    path.setAttribute('stroke-linecap', 'round')
+    svg.appendChild(path)
+    key.appendChild(svg)
+    key.addEventListener('mousedown', e => {
+      if (!e.isTrusted) return
+      e.preventDefault()
+      box.hidden = !box.hidden
+      box.style.display = box.hidden ? 'none' : 'flex'
+      selected = -1
+      choices.forEach(c => c.button.classList.remove('selected'))
+    })
+    shadow.appendChild(key)
+  }
   autofillHost = host
   if (!autofillDismissAttached) {
     autofillDismissAttached = true
@@ -526,31 +592,41 @@ function showAutofillMenu(target: HTMLInputElement, items: MenuItem[]): void {
 }
 
 async function handleFocusForAutofill(target: HTMLInputElement): Promise<void> {
+  hideAutofill()
+  const generation = queryGeneration
   if (!isVisibleInput(target)) return
   const isPw = isPasswordInput(target)
+  if (target.form?.action && new URL(target.form.action, location.href).protocol !== 'https:') return
   const hints = fieldHints(target)
   const isUser = !isPw && isUsernameInput(target, hints)
   const contactKind = !isPw ? contactKindOf(target, hints) : null
   if (!isPw && !isUser && !contactKind) return
 
   const data = (await ipcRenderer.invoke('cooper:autofill-query')) as AutofillQuery | null
-  if (!data || document.activeElement !== target) return
+  if (!data || generation !== queryGeneration || document.activeElement !== target) return
 
   const items: MenuItem[] = []
   const hasLoginContext = isPw || (isUser && (data.accounts.length > 0 || findPairedPassword(target) !== null))
 
   if (hasLoginContext) {
-    for (const acc of data.accounts.slice(0, 5)) {
+    if (data.locked && !isNewPasswordInput(target)) {
+      items.push({ title: 'Unlock Cooper Passwords', subtitle: location.host, action: () => {
+        void ipcRenderer.invoke('cooper:autofill-unlock').then(ok => {
+          if (ok && target === document.activeElement) void handleFocusForAutofill(target)
+        })
+      } })
+    }
+    for (const acc of isNewPasswordInput(target) ? [] : data.accounts) {
       items.push({
         title: acc.username || acc.host,
         subtitle: `Fill password for ${acc.host}`,
         action: () => {
           void ipcRenderer.invoke('cooper:autofill-fill', acc.id).then((cred: { username: string; password: string } | null) => {
-            if (!cred) return
+            if (!cred || !target.isConnected || !isVisibleInput(target) || target !== document.activeElement) return
             if (isPw) {
               const userEl = findPairedUsername(target)
               if (userEl && cred.username) setInputValue(userEl, cred.username)
-              setInputValue(target, cred.password)
+              if (target.type === 'password' && !isNewPasswordInput(target)) setInputValue(target, cred.password)
             } else {
               if (cred.username) setInputValue(target, cred.username)
               const pwEl = findPairedPassword(target)
@@ -566,10 +642,9 @@ async function handleFocusForAutofill(target: HTMLInputElement): Promise<void> {
         subtitle: 'Generate a 20-character random password',
         action: () => {
           void ipcRenderer.invoke('cooper:autofill-generate').then((pw: string) => {
-            if (!pw) return
-            const inputs = findScopeInputs(target).filter((x) => x.type === 'password')
+            if (!pw || !target.isConnected || !isNewPasswordInput(target)) return
+            const inputs = target.form ? findScopeInputs(target).filter(x => isNewPasswordInput(x)) : [target]
             for (const pwEl of inputs) setInputValue(pwEl, pw)
-            trackDraftPassword(target)
           })
         }
       })
@@ -597,76 +672,28 @@ async function handleFocusForAutofill(target: HTMLInputElement): Promise<void> {
     })
   }
 
-  if (items.length > 0) showAutofillMenu(target, items)
+  if (items.length > 0) showAutofillMenu(target, items, hasLoginContext && !!(data.locked || data.accounts.length || data.allowGenerate))
 }
 
-// Track entered password credentials for save prompt on submit / navigation
-let lastDraftCredential: { username: string; password: string } | null = null
-let reportedCredentialKey = ''
+// Only a submitted form can initiate a save. Never retain drafts across navigation.
+window.addEventListener('focusin', e => {
+  if (e.target instanceof HTMLInputElement) void handleFocusForAutofill(e.target)
+}, true)
 
-function trackDraftPassword(pwInput: HTMLInputElement): void {
-  const password = pwInput.value
-  if (!password) return
-  const userEl = findPairedUsername(pwInput, true)
-  lastDraftCredential = { username: userEl?.value.trim() ?? '', password }
-}
-
-function flushSubmittedCredential(form?: HTMLFormElement | null): void {
-  let username = ''
-  let password = ''
-  if (form) {
-    const inputs = Array.from(form.querySelectorAll('input'))
-    const pw = inputs.find((x) => x.type === 'password' && x.value)
-    if (pw) {
-      password = pw.value
-      const user = findPairedUsername(pw)
-      username = user?.value.trim() ?? ''
-    }
-  }
-  if (!password && lastDraftCredential) {
-    username = lastDraftCredential.username
-    password = lastDraftCredential.password
-  }
-  if (!password) return
-  const key = `${location.origin}|${username}|${password}`
-  if (key === reportedCredentialKey) return
-  reportedCredentialKey = key
-  lastDraftCredential = null
-  ipcRenderer.send('cooper:login-submitted', { username, password })
-}
-
-window.addEventListener(
-  'focusin',
-  (e) => {
-    if (e.target instanceof HTMLInputElement) void handleFocusForAutofill(e.target)
-  },
-  { capture: true, passive: true }
-)
-
-window.addEventListener(
-  'input',
-  (e) => {
-    if (e.target instanceof HTMLInputElement && e.target.type === 'password') {
-      trackDraftPassword(e.target)
-    }
-  },
-  { capture: true, passive: true }
-)
-
-window.addEventListener(
-  'submit',
-  (e) => {
-    hideAutofill()
-    if (e.target instanceof HTMLFormElement) flushSubmittedCredential(e.target)
-  },
-  { capture: true, passive: true }
-)
-
-window.addEventListener('pagehide', () => {
+window.addEventListener('submit', e => {
   hideAutofill()
-  if (lastDraftCredential) flushSubmittedCredential(null)
-})
+  if (!e.isTrusted || !navigator.userActivation.isActive || !(e.target instanceof HTMLFormElement)) return
+  if (e.target.action && new URL(e.target.action, location.href).protocol !== 'https:') return
+  const fields = Array.from(e.target.querySelectorAll('input')).filter(x => x.type === 'password' && x.value && !x.disabled)
+  const next = fields.filter(x => isNewPasswordInput(x))
+  if (next.length && next.some(x => x.value !== next[0].value)) return
+  const pw = next[0] ?? (fields.length === 1 ? fields[0] : null)
+  if (!pw || location.protocol !== 'https:') return
+  const username = findPairedUsername(pw)?.value.trim() ?? ''
+  ipcRenderer.send('cooper:login-submitted', { username, password: pw.value })
+}, true)
 
+window.addEventListener('pagehide', hideAutofill)
 
 // A trusted edit is a conservative reason to keep this document until navigation.
 // Report only the first edit, without inspecting or serializing the field value.

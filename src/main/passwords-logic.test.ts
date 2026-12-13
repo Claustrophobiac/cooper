@@ -25,10 +25,13 @@ describe('normalizeCredentialOrigin', () => {
 })
 
 describe('matchesSiteForAutofill', () => {
-  it('matches exact hosts and sibling subdomains on the same registrable domain', () => {
-    expect(matchesSiteForAutofill('github.com', 'github.com')).toBe(true)
-    expect(matchesSiteForAutofill('accounts.example.com', 'app.example.com')).toBe(true)
-    expect(matchesSiteForAutofill('example.com', 'evil-example.com')).toBe(false)
+  it('requires exact HTTPS origins unless explicitly linked', () => {
+    const site = 'https://example.com'
+    expect(matchesSiteForAutofill(site, site)).toBe(true)
+    for (const other of ['http://example.com', 'https://example.com:8080', 'https://app.example.com']) {
+      expect(matchesSiteForAutofill(site, other)).toBe(false)
+    }
+    expect(matchesSiteForAutofill(site, 'https://app.example.com', ['https://app.example.com'])).toBe(true)
   })
 })
 

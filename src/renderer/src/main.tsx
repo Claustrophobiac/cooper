@@ -9,6 +9,7 @@ const loaders: Record<string, () => Promise<ReactNode>> = {
   'path-menu': () => import('./PathMenu').then((m) => <m.PathMenu />),
   palette: () => import('./Palette').then((m) => <m.Palette />),
   find: () => import('./Find').then((m) => <m.FindBar />),
+  'password-prompt': () => import('./PasswordManager').then((m) => <m.PasswordPrompt />),
   settings: () => import('./SettingsView').then((m) => <m.SettingsView />),
   welcome: () => import('./WelcomeView').then((m) => <m.WelcomeView />),
   downloads: () => import('./DownloadsPage').then((m) => <m.DownloadsPage />),

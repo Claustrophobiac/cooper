@@ -311,7 +311,16 @@ export interface PrivacyStats {
 
 export type ClearDataScope = 'active' | 'all'
 
-export interface SavedPasswordSummary {
+export interface PasswordOptions {
+  favorite?: boolean
+  scope?: string
+  related?: string[]
+}
+
+export type VaultChange = 'trash' | 'restore' | 'erase' | 'favorite' | 'clearHistory'
+export interface SavedPasswordSummary extends PasswordOptions {
+  historyCount: number
+  deletedAt?: number
   id: string
   origin: string
   host: string
@@ -325,13 +334,15 @@ export interface SavedPasswordSummary {
 }
 
 export interface PasswordVaultStatus {
+  unlocked: boolean
+  unavailable: number
   count: number
   touchIdAvailable: boolean
   encryptionAvailable: boolean
   applePasswordsAvailable: boolean
 }
 
-export interface SavePasswordInput {
+export interface SavePasswordInput extends PasswordOptions {
   id?: string
   url: string
   username: string
@@ -534,6 +545,7 @@ export type UiCommand =
   | { type: 'toast'; label: string }
   | { type: 'find-open'; text: string }
   | { type: 'find-result'; result: FindResult }
+  | { type: 'vault-locked' }
   | { type: 'settings-open'; section?: SettingsSection }
   | { type: 'welcome-open'; mode: WelcomeMode; hue: number; vivid: number; colorway: Colorway }
   | { type: 'default-browser-changed'; isDefaultBrowser: boolean }
@@ -712,13 +724,18 @@ export interface CooperApi {
   getPasswordVaultStatus(): Promise<PasswordVaultStatus>
   unlockPasswords(): Promise<SavedPasswordSummary[] | null>
   lockPasswords(): Promise<void>
-  revealPassword(id: string): Promise<string | null>
+  passwordActivity(): Promise<void>
+  passwordPrompt(): Promise<{ origin: string; username: string; update: boolean } | null>
+  answerPasswordPrompt(choice: 'save' | 'never' | 'cancel', username: string): Promise<void>
+  changePasswordEntry(id: string, action: VaultChange): Promise<SavedPasswordSummary[]>
+  passwordBackup(mode: 'backup' | 'restore', passphrase: string): Promise<string>
+  revealPassword(id: string, historyIndex?: number): Promise<string | null>
   copyPassword(id: string): Promise<boolean>
   savePassword(input: SavePasswordInput): Promise<SavedPasswordSummary[]>
   deletePassword(id: string): Promise<SavedPasswordSummary[]>
   importPasswordsCsv(): Promise<{ imported: number; skipped: number } | null>
   exportPasswordsCsv(): Promise<boolean>
-  generatePassword(length?: number): Promise<string>
+  generatePassword(length?: number, mode?: 'random' | 'letters' | 'phrase'): Promise<string>
   openApplePasswords(): Promise<void>
   openDataFolder(): Promise<void>
 

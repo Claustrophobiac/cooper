@@ -180,10 +180,10 @@ export interface Settings {
   offerSavePasswords: boolean
   /** Offer saved sign-ins in a dropdown when focusing a login field. */
   autofillPasswords: boolean
-  /** Require Touch ID (when available) before autofilling a saved password into a page. */
+  /** Vault inactivity timeout, in minutes. */
+  passwordLockMinutes: number
+  /** Legacy setting name. Requires device verification before every fill. */
   requireTouchIdToFill: boolean
-  /** Automatically clear a copied password from the clipboard after 30 seconds. */
-  autoClearCopiedPassword: boolean
   /** Allow websites to invoke passkeys / WebAuthn prompts. */
   allowPasskeys: boolean
   /** Hostnames where Cooper will never offer to save passwords. */
@@ -295,8 +295,8 @@ export const DEFAULT_SETTINGS: Settings = {
   passwordManager: 'cooper',
   offerSavePasswords: true,
   autofillPasswords: true,
+  passwordLockMinutes: 5,
   requireTouchIdToFill: false,
-  autoClearCopiedPassword: true,
   allowPasskeys: true,
   passwordNeverSaveHosts: [],
   autofillContactDetails: false,
@@ -427,6 +427,7 @@ export function normalizeSettings(raw: unknown): Settings {
     bypass: typeof rawProxy.bypass === 'string' ? rawProxy.bypass : DEFAULT_PROXY.bypass,
     pacUrl: typeof rawProxy.pacUrl === 'string' ? rawProxy.pacUrl.trim() : ''
   }
+  if (![1, 5, 15, 30].includes(s.passwordLockMinutes)) s.passwordLockMinutes = DEFAULT_SETTINGS.passwordLockMinutes
   if (s.passwordManager !== 'cooper' && s.passwordManager !== 'extension') {
     s.passwordManager = DEFAULT_SETTINGS.passwordManager
   }

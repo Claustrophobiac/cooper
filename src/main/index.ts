@@ -7,6 +7,7 @@ import {
   Menu,
   type MenuItem,
   nativeTheme,
+  powerMonitor,
   net,
   shell,
   screen,
@@ -59,6 +60,7 @@ import type {
   PeekBackdrop,
   PlacePos,
   PasswordVaultStatus,
+  VaultChange,
   PrivacyStats,
   SavedPasswordSummary,
   SavePasswordInput,
@@ -2311,7 +2313,7 @@ function closeWelcome(markDone = true): void {
   focusPage()
 }
 
-function applyImportPayload(
+async function applyImportPayload(
   payload: BrowserImportPayload,
   opts: {
     openTabs?: boolean
@@ -2323,7 +2325,7 @@ function applyImportPayload(
     targetSpaceId?: string | 'new'
     newSpaceName?: string
   }
-): ImportResult {
+): Promise<ImportResult> {
   const prevPathId = engine.currentPathId
   const prevSpaceId = engine.activeSpaceId
   const batchId = randomUUID()
@@ -2473,7 +2475,7 @@ function applyImportPayload(
   let passwordsAdded = 0
   let createdPasswordIds: string[] = []
   if (opts.passwords && payload.passwords.length > 0) {
-    const pw = passwords.importEntries(payload.passwords)
+    const pw = await passwords.importEntries(payload.passwords)
     passwordsAdded = pw.imported
     createdPasswordIds = pw.createdIds
   }
@@ -3357,9 +3359,10 @@ const actions = {
       { bookmarks: true, pins: true, history: false, searchShortcuts: false, targetSpaceId }
     )
   },
-  undoImport(batchId: string): boolean {
+  async undoImport(batchId: string): Promise<boolean> {
     const batch = importBatches.get(batchId)
     if (!batch) return false
+    if (batch.passwordIds?.length && !await passwords.removeByIds(batch.passwordIds)) return false
     importBatches.delete(batchId)
     saveImportBatches()
     for (const pid of batch.pinIds) {
@@ -3376,9 +3379,7 @@ const actions = {
       for (const n of engine.pathNodes(pathId)) destroyView(n.id)
       engine.closePath(pathId)
     }
-    if (batch.passwordIds && batch.passwordIds.length > 0) {
-      passwords.removeByIds(batch.passwordIds)
-    }
+
     if (batch.sectionId && engine.sections.has(batch.sectionId)) {
       const removedNodes = engine.closeSection(batch.sectionId)
       for (const nid of removedNodes) destroyView(nid)
@@ -3610,17 +3611,24 @@ const actions = {
   lockPasswords(): void {
     passwords.lock()
   },
-  revealPassword(id: string): Promise<string | null> {
-    return passwords.reveal(id)
+  passwordActivity() { passwords.activity() },
+  passwordPrompt() { return passwords.prompt() },
+  answerPasswordPrompt(choice: 'save' | 'never' | 'cancel', username: string) {
+    return passwords.answer(choice, username)
+  },
+  changePasswordEntry(id: string, change: VaultChange) { return passwords.change(id, change) },
+  passwordBackup(mode: 'backup' | 'restore', passphrase: string) { return passwords.backup(mode, passphrase) },
+  revealPassword(id: string, historyIndex?: number): Promise<string | null> {
+    return passwords.reveal(id, historyIndex)
   },
   copyPassword(id: string): Promise<boolean> {
     return passwords.copy(id)
   },
-  savePassword(input: SavePasswordInput): SavedPasswordSummary[] {
+  savePassword(input: SavePasswordInput): Promise<SavedPasswordSummary[]> {
     return passwords.save(input)
   },
-  deletePassword(id: string): SavedPasswordSummary[] {
-    return passwords.delete(id)
+  deletePassword(id: string): Promise<SavedPasswordSummary[]> {
+    return passwords.change(id, 'trash')
   },
   importPasswordsCsv(): Promise<{ imported: number; skipped: number } | null> {
     return passwords.importCsv()
@@ -3628,8 +3636,8 @@ const actions = {
   exportPasswordsCsv(): Promise<boolean> {
     return passwords.exportCsv()
   },
-  generatePassword(length?: number): string {
-    return passwords.generate(length)
+  generatePassword(length?: number, mode?: 'random' | 'letters' | 'phrase'): string {
+    return passwords.generate(length, mode)
   },
   openApplePasswords(): Promise<void> {
     return passwords.openApplePasswords()
@@ -5507,29 +5515,58 @@ ipcMain.on('cooper:page-flags', (e) => {
   }
 })
 
+let passwordBubble: WebContentsView | null = null
+function displayPasswordPrompt(visible: boolean): void {
+  if (passwordBubble) {
+    const old = passwordBubble
+    passwordBubble = null
+    if (!win.isDestroyed()) win.contentView.removeChildView(old)
+    if (!old.webContents.isDestroyed()) old.webContents.close()
+  }
+  if (!visible || win.isDestroyed()) return
+  passwordBubble = overlayView('password-prompt')
+  const width = Math.min(354, win.getContentBounds().width)
+  passwordBubble.setBounds({ x: Math.max(0, win.getContentBounds().width - width - 12), y: 40, width, height: 268 })
+  win.contentView.addChildView(passwordBubble)
+}
+
+function credentialPage(e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) {
+  if (!passwords || e.sender.isDestroyed() || e.sender !== activeWebContents() ||
+      e.senderFrame !== e.sender.mainFrame || settingsOpen || welcomeOpen) return null
+  const path = !activePinId && attached ? engine.paths.get(engine.node(attached)?.pathId ?? '') : undefined
+  const context = { profile: path?.spaceId ?? engine.activeSpaceId ?? '', section: path ? engine.sectionOfPath(path) : null }
+  return { url: e.sender.mainFrame.url, context }
+}
+
 ipcMain.handle('cooper:autofill-query', (e) => {
-  if (!passwords || e.sender.isDestroyed()) return { accounts: [], contact: null, allowGenerate: false }
-  const url = e.senderFrame?.url || e.sender.getURL()
-  return passwords.queryForPage(url)
+  const page = credentialPage(e)
+  return page && passwords.queryForPage(page.url, page.context)
+})
+
+ipcMain.handle('cooper:autofill-unlock', async (e) => {
+  const page = credentialPage(e)
+  if (!page || !passwords.queryForPage(page.url, page.context).locked) return false
+  return !!await passwords.unlock()
 })
 
 ipcMain.handle('cooper:autofill-fill', (e, id: unknown) => {
-  if (!passwords || typeof id !== 'string' || e.sender.isDestroyed()) return null
-  const url = e.senderFrame?.url || e.sender.getURL()
-  return passwords.fillCredential(id, url)
+  const page = credentialPage(e)
+  if (!page || typeof id !== 'string') return null
+  return passwords.fillCredential(id, page.url, page.context, () =>
+    JSON.stringify(credentialPage(e)) === JSON.stringify(page))
 })
 
-ipcMain.handle('cooper:autofill-generate', () => {
-  return passwords ? passwords.generate(20) : ''
+ipcMain.handle('cooper:autofill-generate', (e) => {
+  const page = credentialPage(e)
+  return page && passwords.queryForPage(page.url, page.context).allowGenerate ? passwords.generate(20) : ''
 })
 
 ipcMain.on('cooper:login-submitted', (e, payload: unknown) => {
-  if (!passwords || e.sender.isDestroyed() || !payload || typeof payload !== 'object') return
+  const page = credentialPage(e)
+  if (!page || !payload || typeof payload !== 'object') return
   const p = payload as { username?: unknown; password?: unknown }
   if (typeof p.password !== 'string' || !p.password) return
-  const username = typeof p.username === 'string' ? p.username : ''
-  const url = e.senderFrame?.url || e.sender.getURL()
-  void passwords.onLoginSubmitted(url, username, p.password)
+  passwords.onLoginSubmitted(page.url, typeof p.username === 'string' ? p.username : '', p.password, page.context)
 })
 
 ipcMain.on('cooper:video-ended', (event) => {
@@ -5599,6 +5636,12 @@ ipcMain.on('cooper:peek-link', (e, url: unknown) => {
 })
 
 ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
+  if (typeof name !== 'string' || !Object.hasOwn(actions, name)) throw new Error('Unknown action')
+  if (/password/i.test(name)) {
+    const prompt = name === 'passwordPrompt' || name === 'answerPasswordPrompt'
+    const expected = prompt ? passwordBubble : settingsOpen ? settingsView : null
+    if (_e.sender !== expected?.webContents || _e.senderFrame !== _e.sender.mainFrame) throw new Error('Access denied')
+  }
   const fn = actions[name] as ((...a: unknown[]) => unknown) | undefined
   if (!fn) throw new Error(`Unknown action ${String(name)}`)
   return fn(...args)
@@ -6137,8 +6180,18 @@ app.whenReady().then(() => {
     },
     () => win ?? null,
     () => settings.downloadsDir || app.getPath('downloads'),
-    (label) => command({ type: 'toast', label }, false)
+    (label) => command({ type: 'toast', label }, false),
+    () => {
+      if (settingsView && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('command', { type: 'vault-locked' })
+      for (const view of [...pages.values(), ...pinViews.values()]) {
+        if (!view.webContents.isDestroyed()) view.webContents.send('cooper:vault-locked')
+      }
+    },
+    displayPasswordPrompt
   )
+  powerMonitor.on('lock-screen', () => passwords.lock())
+  powerMonitor.on('suspend', () => passwords.lock())
+  powerMonitor.on('user-did-resign-active', () => passwords.lock())
   privacy.hookSession(session.defaultSession)
   for (const sp of engine.spaces.values()) {
     if (sp.isolated) privacy.hookSession(session.fromPartition(`persist:space-${sp.id}`))

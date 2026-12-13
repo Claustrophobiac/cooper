@@ -1,11 +1,9 @@
 import { randomInt } from 'node:crypto'
-import { registrableDomain } from './privacy-rules'
 
 const LOWER = 'abcdefghijkmnopqrstuvwxyz'
 const UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
 const DIGITS = '23456789'
 const SYMBOLS = '!@#$%^&*-_+='
-const ALL_CHARS = LOWER + UPPER + DIGITS + SYMBOLS
 
 const COMMON_WEAK = new Set([
   'password',
@@ -43,32 +41,23 @@ export function normalizeCredentialOrigin(rawUrl: string): { origin: string; hos
   }
 }
 
-/**
- * True when a saved credential's host should be offered on `pageHost`.
- * Matches exact host or same registrable domain (e.g. `accounts.example.com` and `app.example.com`).
- */
-export function matchesSiteForAutofill(savedHost: string, pageHost: string): boolean {
-  const a = savedHost.trim().toLowerCase()
-  const b = pageHost.trim().toLowerCase()
-  if (!a || !b) return false
-  if (a === b) return true
-  const regA = registrableDomain(a)
-  const regB = registrableDomain(b)
-  return Boolean(regA && regA === regB)
+export function matchesSiteForAutofill(saved: string, site: string, related: string[] = []): boolean {
+  return site.startsWith('https://') && (saved === site || related.includes(site))
 }
 
-/** Generates a cryptographically random strong password with guaranteed character variety. */
-export function generateStrongPassword(length = 20): string {
-  const len = Math.max(12, Math.min(64, Math.round(length)))
-  const chars: string[] = [
-    LOWER[randomInt(LOWER.length)],
-    UPPER[randomInt(UPPER.length)],
-    DIGITS[randomInt(DIGITS.length)],
-    SYMBOLS[randomInt(SYMBOLS.length)]
-  ]
-  while (chars.length < len) {
-    chars.push(ALL_CHARS[randomInt(ALL_CHARS.length)])
-  }
+// Ten independently selected words from a fixed local vocabulary.
+const words =
+  `acorn amber apple arch arrow ash atlas autumn baker bamboo bay beach bean bear bell berry bird blade bloom blue boat book breeze brick brook brush bubble cabin cactus cake camel candle canyon cedar cherry chest circle clay cliff cloud clover coast coffee comet coral cotton crane cream creek crown dawn deer delta desert dew diamond dock dolphin door dream drum dune eagle earth east echo elm ember fern field fire fish flame flower foam forest fox frost garden gate gem glass globe gold grape grass green grove harbor hawk hazel hill honey horse ice island ivory jade jazz jewel kite lake lamp leaf lemon light lily lime lion maple marble meadow melon mint moon moss mountain mouse navy night north oak ocean olive orange otter owl palm panda paper peach pearl pine pink planet plum pond rain raven reef river rock rose ruby sail sand sea seed shadow shell silver sky snow solar song south spring star stone storm sugar sun tea tiger toast tree valley wave west wind winter wood yellow zebra`.split(
+    ' '
+  )
+
+export function generateStrongPassword(length = 20, mode: 'random' | 'letters' | 'phrase' = 'random'): string {
+  if (mode === 'phrase') return Array.from({ length: 10 }, () => words[randomInt(words.length)]).join('-')
+  const len = Number.isFinite(length) ? Math.max(12, Math.min(64, Math.round(length))) : 20
+  const groups = mode === 'letters' ? [LOWER, UPPER, DIGITS] : [LOWER, UPPER, DIGITS, SYMBOLS]
+  const pool = groups.join('')
+  const chars = groups.map((group) => group[randomInt(group.length)])
+  while (chars.length < len) chars.push(pool[randomInt(pool.length)])
   // Fisher-Yates shuffle using crypto.randomInt
   for (let i = chars.length - 1; i > 0; i--) {
     const j = randomInt(i + 1)
@@ -90,9 +79,10 @@ export function isWeakPassword(password: string): boolean {
 }
 
 /** Returns IDs of entries whose password is weak or reused across 2+ distinct sites/accounts. */
-export function analyzePasswordHealth(
-  entries: readonly { id: string; password: string }[]
-): { weakIds: Set<string>; reusedIds: Set<string> } {
+export function analyzePasswordHealth(entries: readonly { id: string; password: string }[]): {
+  weakIds: Set<string>
+  reusedIds: Set<string>
+} {
   const weakIds = new Set<string>()
   const byPassword = new Map<string, string[]>()
   for (const e of entries) {

@@ -98,7 +98,7 @@ export class Store {
 
   constructor(path: string) {
     this.db = new DatabaseSync(path)
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+    this.db.exec('PRAGMA secure_delete = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
     this.migratePaths()
     this.db.exec(SCHEMA)
     this.migrate()
@@ -314,6 +314,11 @@ export class Store {
       this.db.exec('ROLLBACK')
       throw err
     }
+  }
+
+  checkpointPasswords(): void {
+    // Truncate old WAL pages after migrating plaintext metadata.
+    this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
   }
 
   deletePassword(id: string): void {
