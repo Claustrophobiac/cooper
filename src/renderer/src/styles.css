@@ -34,6 +34,12 @@
   --toast-bg: oklch(0.27 calc(0.025 * var(--tint)) var(--h));
   --toast-text: oklch(0.96 calc(0.02 * var(--tint)) var(--h));
   --toast-accent: oklch(0.87 calc(0.13 * var(--tint)) var(--h));
+  --popover-inset: inset 0 0 0 1px light-dark(rgb(0 0 0 / 5%), rgb(255 255 255 / 5%));
+  --popover-shadow:
+    var(--popover-inset),
+    0 2px 6px -2px light-dark(rgb(0 0 0 / 7%), rgb(0 0 0 / 12%)),
+    0 8px 20px -6px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 16%)),
+    0 16px 44px -12px light-dark(rgb(0 0 0 / 13%), rgb(0 0 0 / 24%));
   color-scheme: light;
   transition:
     --h 450ms cubic-bezier(0.23, 1, 0.32, 1),
@@ -345,9 +351,7 @@ button {
   /* Raised, like the downloads list: lighter than the sidebar, lifted by a
      soft shadow, no border. */
   background: oklch(from var(--bg) calc(l + 0.045) c h);
-  box-shadow:
-    0 16px 40px -12px rgb(0 0 0 / 0.55),
-    0 4px 10px -4px rgb(0 0 0 / 0.25);
+  box-shadow: var(--popover-shadow);
   transform-origin: 80px top;
   z-index: 20;
 }
@@ -540,9 +544,7 @@ button {
   padding: 8px;
   border-radius: 14px;
   background: oklch(from var(--bg) calc(l + 0.045) c h);
-  box-shadow:
-    0 16px 40px -12px rgb(0 0 0 / 0.55),
-    0 4px 10px -4px rgb(0 0 0 / 0.25);
+  box-shadow: var(--popover-shadow);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1174,9 +1176,7 @@ button:focus-visible {
      the sidebar, lifted by a soft shadow, no outline. */
   background: oklch(from var(--bg) calc(l + 0.045) c h);
   color: var(--text);
-  box-shadow:
-    0 16px 40px -12px rgb(0 0 0 / 0.55),
-    0 4px 10px -4px rgb(0 0 0 / 0.25);
+  box-shadow: var(--popover-shadow);
   overflow: hidden;
 }
 .palette-input-row {
@@ -1585,9 +1585,7 @@ kbd {
   padding: 6px;
   border-radius: 14px;
   background: oklch(from var(--bg) calc(l + 0.045) c h);
-  box-shadow:
-    0 16px 40px -12px rgb(0 0 0 / 0.55),
-    0 4px 10px -4px rgb(0 0 0 / 0.25);
+  box-shadow: var(--popover-shadow);
   transform-origin: bottom right;
 }
 .downloads-head {
@@ -2797,10 +2795,7 @@ kbd {
   padding: 12px;
   border-radius: 14px;
   background: oklch(from var(--bg) calc(l + 0.045) c h);
-  box-shadow:
-    0 0 0 1px oklch(from var(--text) l c h / 0.1),
-    0 12px 32px oklch(0.2 0.04 var(--h) / 0.18),
-    0 2px 6px oklch(0.2 0.04 var(--h) / 0.1);
+  box-shadow: var(--popover-shadow);
   transform-origin: calc(100% - 18px) -6px;
 }
 .color-pop-head {
@@ -3361,8 +3356,9 @@ kbd {
   border-radius: 999px;
   background: oklch(from var(--bg) calc(l + 0.045) c h);
   box-shadow:
-    0 6px 14px -6px rgb(0 0 0 / 0.45),
-    0 1px 3px rgb(0 0 0 / 0.18);
+    var(--popover-inset),
+    0 1px 3px -1px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 12%)),
+    0 2px 6px -3px light-dark(rgb(0 0 0 / 14%), rgb(0 0 0 / 22%));
 }
 .link-hint-view svg {
   color: var(--muted);
