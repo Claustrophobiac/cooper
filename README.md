@@ -2,6 +2,24 @@
 
 A browser where every click continues a trail.
 
+[**Download Cooper for macOS or Windows**](https://github.com/Claustrophobiac/cooper/releases/latest)
+
+## Install Cooper
+
+Open the [latest stable release](https://github.com/Claustrophobiac/cooper/releases/latest) and expand **Assets**. Download one file for your computer. You don't need Node.js or the source code.
+
+| Computer | File to choose | How to install |
+|---|---|---|
+| Mac with Apple silicon (M-series) | Ends in `-arm64.dmg` | Open the DMG, drag Cooper to Applications, then open Cooper from there. |
+| Mac with Intel processor | Ends in `-x64.dmg` | Open the DMG, drag Cooper to Applications, then open Cooper from there. |
+| Windows (x64) | Starts with `Cooper-Setup-` and ends in `.exe` | Run the installer, then open Cooper from the Start menu. |
+
+On a Mac, check **Apple menu → About This Mac** for the chip or processor. You can skip the ZIP, `.blockmap`, and `.yml` files.
+
+**First launch** — The v0.1.4 Mac builds are ad hoc signed and lack Apple notarization. The Windows installer is unsigned. Your system may warn you or block the app.
+
+## How Cooper works
+
 Each page has its own history. The sidebar shows how you reached it, so you can return to a parent and explore another branch.
 
 ```
@@ -12,7 +30,7 @@ Japanese Green Teas        ← trail (type here to start one)
    └ Gyokuro           Wikipedia   ← you selected the parent and branched
 ```
 
-## Run
+## Run from source (development)
 
 ```sh
 npm install
@@ -25,8 +43,7 @@ npm run build && node scripts/navigation-smoke.cjs  # isolated Electron navigati
 ## Desktop versions
 
 Use **Cooper** for everyday browsing, or **Cooper Beta** to test upcoming builds
-side-by-side without touching your main profile. Install the DMG for your Mac
-(arm64 for Apple Silicon, x64 for Intel) or run the x64 Windows setup executable.
+side-by-side without touching your main profile.
 Packaged builds check for updates in the background and show an **Update** button
 in the sidebar footer when ready. Local Mac builds use an ad hoc signature without
 notarization; signed Mac builds auto-update in place, while unsigned Mac builds
