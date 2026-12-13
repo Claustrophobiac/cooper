@@ -8,7 +8,7 @@ import {
   IconZoomCodeFilled, IconZoomInFilled, IconZoomOutFilled, IconZoomScanFilled,
   IconChevronDownFilled, IconChevronRightFilled, IconCopyFilled, IconEditFilled,
   IconFolderFilled, IconLinkFilled, IconMoonFilled, IconPencilFilled, IconPinFilled,
-  IconPlusFilled, IconSearchFilled, IconStackFilled, IconXFilled
+  IconPlusFilled, IconSearch, IconStackFilled, IconXFilled
 } from '@tabler/icons-react'
 import type { TrailMenuIcon, TrailMenuItem, UiCommand } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
@@ -20,7 +20,7 @@ const icons = {
   copy: IconLinkFilled, edit: IconEditFilled, rename: IconPencilFilled,
   collapse: IconChevronDownFilled, expand: IconChevronRightFilled,
   folder: IconFolderFilled, space: IconStackFilled, close: IconXFilled,
-  add: IconPlusFilled, search: IconSearchFilled,
+  add: IconPlusFilled, search: IconSearch,
   cookies: IconCookieFilled, settings: IconSettingsFilled, icons: IconLayoutGridFilled,
   ungroup: IconBoxMultipleFilled, peek: IconEyeFilled, image: IconPhotoFilled,
   download: IconDownloadFilled, save: IconDeviceFloppyFilled, paste: IconClipboardFilled,
