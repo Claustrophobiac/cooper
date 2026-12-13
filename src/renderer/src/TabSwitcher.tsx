@@ -1,6 +1,7 @@
 import { IconGlobe, IconPin } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import type { UiCommand } from '../../shared/types'
+import { ShortcutHint } from './ShortcutHint'
 import { paintRoot } from './tint'
 
 function SiteIcon({ src }: { src: string | null }) {
@@ -40,8 +41,8 @@ export function TabSwitcher() {
           ))}
         </div>
         <div className="palette-foot">
-          {state.forward && <span><kbd>{state.forward}</kbd> forward</span>}
-          {state.back && <span><kbd>{state.back}</kbd> back</span>}
+          <ShortcutHint keys={state.forward} label="forward" />
+          <ShortcutHint keys={state.back} label="back" />
         </div>
       </div>
     </div>

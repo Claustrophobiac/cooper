@@ -5,6 +5,7 @@ import type { SearchEngineId, SiteShortcut } from '../../shared/settings'
 import type { SearchHit } from '../../shared/types'
 import { hasPrimaryMod, isMac } from '../../shared/platform'
 import { matchSiteShortcut, siteLabel } from '../../shared/url'
+import { ShortcutHint } from './ShortcutHint'
 import { paintRoot } from './tint'
 
 const api = window.cooper
@@ -38,6 +39,7 @@ export function Palette() {
         setSel(0)
         setOpen(true)
         void api.ready().then((s) => {
+          document.documentElement.toggleAttribute('data-high-contrast', s.prefs.highContrastText)
           setActiveSpace(s.activeSpaceId)
           setSiteShortcuts(s.prefs.siteShortcuts)
           setShiftEngine(s.prefs.shiftReturnEngine)
@@ -192,15 +194,9 @@ export function Palette() {
                 {q && hits.length === 0 && <div className="palette-empty">No pages in your trails match.</div>}
               </div>
               <div className="palette-foot">
-                <span>
-                  <kbd>{isMac() ? '↵' : 'Enter'}</kbd> open
-                </span>
-                <span>
-                  <kbd>{isMac() ? '⌘↵' : 'Ctrl+Enter'}</kbd> in new trail
-                </span>
-                <span>
-                  <kbd>esc</kbd> close
-                </span>
+                <ShortcutHint keys={isMac() ? ['↵'] : ['Enter']} label="open" />
+                <ShortcutHint keys={isMac() ? ['⌘', '↵'] : ['Ctrl', 'Enter']} label="in new trail" />
+                <ShortcutHint keys={[isMac() ? 'esc' : 'Esc']} label="close" />
               </div>
               </m.div>
             </m.div>

@@ -301,22 +301,24 @@ export function resolveShortcut(
 
 /** Formats an Electron accelerator for display (macOS symbols on darwin, Ctrl+Alt+Shift+Key elsewhere). */
 export function formatAccelerator(accel: string, platform = currentPlatform()): string {
-  if (!accel) return 'Not set'
+  const keys = acceleratorKeys(accel, platform)
+  return keys.length ? keys.join(isMac(platform) ? '' : '+') : 'Not set'
+}
+
+/** Return display labels before joining, so a literal plus or a named key stays intact. */
+export function acceleratorKeys(accel: string, platform = currentPlatform()): string[] {
   const norm = normalizeAccelerator(accel)
-  if (!norm) return 'Not set'
+  if (!norm) return []
   const parts = norm.split('+')
   const key = parts.pop()!
   if (isMac(platform)) {
-    const modStr = parts.map((m) => MOD_DISPLAY_MAC[m as CanonicalMod] ?? m).join('')
-    const keyStr = KEY_DISPLAY_MAC[key] ?? key
-    return modStr + keyStr
+    return [...parts.map((m) => MOD_DISPLAY_MAC[m as CanonicalMod] ?? m), KEY_DISPLAY_MAC[key] ?? key]
   }
   const mods: string[] = []
   if (parts.includes('Ctrl') || parts.includes('CmdOrCtrl')) mods.push('Ctrl')
   if (parts.includes('Alt')) mods.push('Alt')
   if (parts.includes('Shift')) mods.push('Shift')
-  const keyStr = KEY_DISPLAY_WIN[key] ?? key
-  return [...mods, keyStr].join('+')
+  return [...mods, KEY_DISPLAY_WIN[key] ?? key]
 }
 
 /** Formats a shortcut action's effective binding for tooltips/labels; returns `''` when unbound. */

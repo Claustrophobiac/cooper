@@ -30,7 +30,7 @@ import {
   type Settings,
   type SitePermissionKind
 } from '../shared/settings'
-import { eventToAccelerator, resolveShortcut, shortcutHint, type ShortcutId } from '../shared/shortcuts'
+import { acceleratorKeys, eventToAccelerator, resolveShortcut, type ShortcutId } from '../shared/shortcuts'
 import type {
   AppInfo,
   ClearDataScope,
@@ -1868,8 +1868,8 @@ function renderCycle(): void {
   })
   sendOverlay(cycleView, {
     type: 'tab-cycle', rows, index, start, total: tabs.length, ...activeTint(),
-    forward: shortcutHint('nextTab', settings.shortcuts),
-    back: shortcutHint('previousTab', settings.shortcuts),
+    forward: acceleratorKeys(resolveShortcut('nextTab', settings.shortcuts)),
+    back: acceleratorKeys(resolveShortcut('previousTab', settings.shortcuts)),
     highContrast: settings.highContrastText
   })
 }
