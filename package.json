@@ -1,7 +1,7 @@
 {
   "name": "cooper",
   "productName": "Cooper",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A browser where every click continues a trail.",
   "license": "MIT",
   "private": true,
