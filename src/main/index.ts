@@ -107,6 +107,7 @@ import { SPACE_HUES, TrailEngine, type TabRef, type TopRef } from './trails'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
 import stableMacIcon from './assets/cooper.png?asset'
 import devMacIcon from './assets/cooper-dev.png?asset'
+import devDockIcon from './assets/cooper-dev-dock.png?asset'
 import stableWinIcon from './assets/cooper-win.png?asset'
 import devWinIcon from './assets/cooper-dev-win.png?asset'
 
@@ -115,7 +116,7 @@ const cooperWindowIcon =
   process.platform === 'win32'
     ? app.isPackaged ? stableWinIcon : devWinIcon
     : app.isPackaged ? stableMacIcon : devMacIcon
-const cooperDevDockIcon = devWinIcon
+const cooperDevDockIcon = devDockIcon
 if (!app.isPackaged) {
   app.setName('Cooper Dev')
   if (!app.commandLine.hasSwitch('user-data-dir')) {
