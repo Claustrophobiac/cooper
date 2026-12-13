@@ -4602,15 +4602,41 @@ kbd {
   text-align: center;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.welcome-logo-heading {
+  margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.welcome-logotype {
+  width: 224px;
+  height: auto;
+  display: block;
+  color: var(--focus);
+}
+
 .welcome-emblem {
   display: grid;
   place-items: center;
   margin-bottom: 18px;
 }
-.welcome-emblem .space-orb {
-  width: 46px;
-  height: 46px;
-  filter: drop-shadow(0 8px 20px rgb(0 0 0 / 0.2));
+.welcome-emblem .welcome-mark-badge {
+  width: 48px;
+  height: 48px;
+  display: block;
+  filter: drop-shadow(0 8px 20px rgb(0 0 0 / 0.22));
 }
 
 .welcome-title {

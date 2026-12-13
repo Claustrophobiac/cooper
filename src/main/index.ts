@@ -105,11 +105,17 @@ import { Store } from './store'
 import { RecentTabs, tabProfile, type TabCycle } from './tab-cycle'
 import { SPACE_HUES, TrailEngine, type TabRef, type TopRef } from './trails'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
-import stableIcon from './assets/cooper.png?asset'
-import devIcon from './assets/cooper-dev.png?asset'
+import stableMacIcon from './assets/cooper.png?asset'
+import devMacIcon from './assets/cooper-dev.png?asset'
+import stableWinIcon from './assets/cooper-win.png?asset'
+import devWinIcon from './assets/cooper-dev-win.png?asset'
 
 // Set both paths before the single-instance lock or any Chromium session starts.
-const cooperIcon = app.isPackaged ? stableIcon : devIcon
+const cooperWindowIcon =
+  process.platform === 'win32'
+    ? app.isPackaged ? stableWinIcon : devWinIcon
+    : app.isPackaged ? stableMacIcon : devMacIcon
+const cooperDevDockIcon = devWinIcon
 if (!app.isPackaged) {
   app.setName('Cooper Dev')
   if (!app.commandLine.hasSwitch('user-data-dir')) {
@@ -5395,7 +5401,7 @@ function openExternal(url: string): void {
 
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return
-  app.dock?.setIcon(cooperIcon)
+  if (!app.isPackaged) app.dock?.setIcon(cooperDevDockIcon)
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
   importedHistoryCache = store.loadImportedHistory()
   loadImportBatches()
@@ -5466,7 +5472,7 @@ app.whenReady().then(() => {
     .catch((err) => console.error('[extensions]', err))
 
   win = new BaseWindow({
-    icon: cooperIcon,
+    icon: cooperWindowIcon,
     width: 1280,
     height: 820,
     minWidth: 640,
