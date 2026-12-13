@@ -91,6 +91,7 @@ import {
   type PipTrigger,
   type RememberedPipRect
 } from './pip'
+import { minimumSize, restoreWindowState } from './window-state'
 import { peekPage } from './peek'
 import { PasswordVault } from './passwords'
 import { PrivacyManager } from './privacy'
@@ -5831,12 +5832,14 @@ app.whenReady().then(() => {
     )
     .catch((err) => console.error('[extensions]', err))
 
+  const primary = screen.getPrimaryDisplay()
+  const displays = [primary, ...screen.getAllDisplays().filter((d) => d.id !== primary.id)]
+  const { bounds, maximized } = restoreWindowState(store.getMeta('mainWindow'), displays.map((d) => d.workArea))
   win = new BaseWindow({
     icon: cooperWindowIcon,
-    width: 1280,
-    height: 820,
-    minWidth: 640,
-    minHeight: 400,
+    ...bounds,
+    ...minimumSize,
+    show: !maximized,
     ...(IS_MAC
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHTS }
       : IS_WIN
@@ -5848,6 +5851,8 @@ app.whenReady().then(() => {
         : { autoHideMenuBar: true }),
     backgroundColor: '#e3e5c2'
   })
+  if (maximized) win.maximize()
+  win.on('close', saveWindowState)
   if (!IS_MAC) win.setMenuBarVisibility(false)
   if (IS_WIN) watchWinControls()
   sidebar = new WebContentsView({
@@ -5962,6 +5967,13 @@ app.whenReady().then(() => {
   })
 })
 
+// Window close and app quit can happen in either order. Save while both window and store are available.
+function saveWindowState(): void {
+  if (storeClosed || !win || win.isDestroyed()) return
+  const state = { ...win.getNormalBounds(), maximized: !win.isFullScreen() && win.isMaximized() }
+  store.setMeta('mainWindow', JSON.stringify(state))
+}
+
 let storeClosed = false
 let quitConfirmed = false
 let confirmingQuit = false
@@ -6025,6 +6037,7 @@ app.on('before-quit', (e) => {
   if (saveTimer) clearTimeout(saveTimer)
   engine.revertAllDetours()
   flush()
+  saveWindowState()
   store.close()
   storeClosed = true
 })
