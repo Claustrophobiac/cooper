@@ -191,8 +191,7 @@ jobs:
           TAG: ${{ needs.verify.outputs.tag }}
         shell: bash
         run: |
-          shopt -s nullglob
-          FILES=(release-assets/*)
+          mapfile -t FILES < <(find release-assets -type f | sort)
           if [[ ${#FILES[@]} -eq 0 ]]; then
             echo "::error::No release assets found to publish"
             exit 1
