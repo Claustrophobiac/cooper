@@ -30,7 +30,7 @@ import {
   type Settings,
   type SitePermissionKind
 } from '../shared/settings'
-import { acceleratorKeys, eventToAccelerator, resolveShortcut, type ShortcutId } from '../shared/shortcuts'
+import { acceleratorKeys, eventToAccelerator, resolveShortcut, shortcutHint, type ShortcutId } from '../shared/shortcuts'
 import type {
   AppInfo,
   ClearDataScope,
@@ -4568,12 +4568,112 @@ const actions = {
       { type: 'separator' },
       { icon: 'search', label: 'Search Trails…', click: () => actions.openPalette() }
     ])
+  },
+  appMenu(anchor?: { x: number; y: number }) {
+    const page = () => activeWebContents()
+    const hasPage = !!page()
+    const h = attachedHistory()
+    const canGoBack = activePinId ? !!h?.canGoBack() : !!(engine.backTarget() || h?.canGoBack())
+    const canGoForward = activePinId ? !!h?.canGoForward() : !!(engine.forwardTarget() || h?.canGoForward())
+    const hint = (id: ShortcutId): string | undefined => shortcutHint(id, settings.shortcuts) || undefined
+    const openLocation = () => {
+      if (activePinId) {
+        command({ type: 'edit-pin-url', pinId: activePinId })
+        return
+      }
+      const n = engine.currentNode
+      if (n) command({ type: 'edit-node', nodeId: n.id })
+      else newTrail()
+    }
+    const pinCommand: ContextCommand = activePinId
+      ? { icon: 'pin', label: 'Unpin to Trails', click: () => { if (activePinId) actions.unpin(activePinId) } }
+      : {
+          icon: 'pin',
+          label: 'Pin Current Page',
+          enabled: !!engine.currentNode,
+          click: () => {
+            const node = engine.currentNode
+            if (node && !activePinId) actions.pinNode(node.id)
+          }
+        }
+    return popupMenu(
+      [
+        { icon: 'add', label: 'New Trail', shortcut: hint('newTrail'), click: () => newTrail() },
+        { icon: 'folderPlus', label: 'New Folder', shortcut: hint('newFolder'), click: () => actions.createFolder() },
+        { icon: 'spacePlus', label: 'New Space', shortcut: hint('newSpace'), click: () => actions.createSection() },
+        { icon: 'search', label: 'Search Trails…', shortcut: hint('searchTrails'), click: () => (paletteOpen ? closePalette() : openPalette()) },
+        { type: 'separator' },
+        {
+          icon: 'history',
+          label: 'History',
+          submenu: [
+            { icon: 'reset', label: 'Reopen Closed', shortcut: hint('reopenClosed'), enabled: engine.canUndoClose, click: () => actions.undoClose() },
+            { type: 'separator' },
+            { icon: 'back', label: 'Back', shortcut: hint('back'), enabled: canGoBack, click: () => actions.back() },
+            { icon: 'forward', label: 'Forward', shortcut: hint('forward'), enabled: canGoForward, click: () => actions.forward() },
+            { type: 'separator' },
+            { icon: 'save', label: 'Export History…', click: () => void actions.exportHistory('html') },
+            { icon: 'privacy', label: 'Privacy Settings…', click: () => openSettings('privacy') }
+          ]
+        },
+        { icon: 'download', label: 'Downloads', shortcut: hint('downloads'), click: () => openDownloads() },
+        {
+          icon: 'extension',
+          label: 'Extensions',
+          submenu: [
+            { icon: 'extension', label: 'Manage Extensions…', click: () => openSettings('extensions') },
+            { icon: 'world', label: 'Chrome Web Store', click: () => actions.openWebStore() }
+          ]
+        },
+        { type: 'separator' },
+        { icon: 'search', label: 'Find in Page…', shortcut: hint('find'), enabled: hasPage, click: openFind },
+        {
+          icon: 'view',
+          label: 'View',
+          submenu: [
+            { icon: 'zoomIn', label: 'Zoom In', shortcut: hint('zoomIn'), enabled: hasPage, click: () => zoom(1) },
+            { icon: 'zoomOut', label: 'Zoom Out', shortcut: hint('zoomOut'), enabled: hasPage, click: () => zoom(-1) },
+            { icon: 'zoomReset', label: 'Actual Size', shortcut: hint('zoomReset'), enabled: hasPage, click: () => zoom(0) },
+            { type: 'separator' },
+            { icon: 'reload', label: 'Reload', shortcut: hint('reload'), enabled: hasPage || !!parked, click: () => actions.reload() },
+            { icon: 'edit', label: 'Open Location…', shortcut: hint('openLocation'), click: openLocation },
+            pinCommand,
+            { icon: 'pip', label: 'Floating Video', shortcut: hint('toggleFloatingVideo'), enabled: settings.pictureInPicture, click: () => void toggleFloatingVideo() },
+            { icon: 'sidebar', label: 'Toggle Sidebar', shortcut: hint('toggleSidebar'), click: () => actions.toggleSidebar() },
+            { type: 'separator' },
+            { icon: 'inspect', label: 'Developer Tools', shortcut: hint('devTools'), enabled: hasPage, click: () => page()?.toggleDevTools() },
+            {
+              icon: 'inspect',
+              label: 'Sidebar Developer Tools',
+              shortcut: hint('sidebarDevTools'),
+              click: () => sidebar.webContents.openDevTools({ mode: 'detach' })
+            }
+          ]
+        },
+        { icon: 'import', label: 'Import from Another Browser…', click: () => openWelcome('import') },
+        { type: 'separator' },
+        { icon: 'settings', label: 'Settings…', shortcut: hint('settings'), click: () => openSettings() },
+        {
+          icon: 'help',
+          label: 'Help',
+          submenu: [
+            { icon: 'welcome', label: 'Welcome to Cooper…', click: () => openWelcome('welcome') },
+            { icon: 'shortcuts', label: 'Keyboard & Mouse Shortcuts…', click: () => openSettings('shortcuts') },
+            { icon: 'info', label: 'About Cooper…', click: () => openSettings('about') }
+          ]
+        },
+        { type: 'separator' },
+        { icon: 'close', label: 'Quit Cooper', click: () => app.quit() }
+      ],
+      sidebar.webContents,
+      { anchor, label: 'Cooper menu' }
+    )
   }
 }
 
 type ContextCommand =
   | { type: 'separator' }
-  | { type?: 'item' | 'checkbox' | 'radio'; checked?: boolean; icon: TrailMenuIcon; profileHue?: number; label: string; enabled?: boolean } &
+  | { type?: 'item' | 'checkbox' | 'radio'; checked?: boolean; icon: TrailMenuIcon; profileHue?: number; shortcut?: string; label: string; enabled?: boolean } &
       ({ click: () => void } | { submenu: ContextCommand[] })
 
 let trailMenuView: WebContentsView | null = null
@@ -4605,7 +4705,11 @@ ipcMain.on('trail-menu-choice', (event, request: number, id?: number) => {
   run?.()
 })
 
-function popupMenu(template: ContextCommand[], source = sidebar.webContents): Promise<void> {
+function popupMenu(
+  template: ContextCommand[],
+  source = sidebar.webContents,
+  opts?: { anchor?: { x: number; y: number }; label?: string }
+): Promise<void> {
   dismissTrailMenu()
   if (!trailMenuView || trailMenuView.webContents.isDestroyed()) {
     trailMenuView = overlayView('trail-menu', dismissTrailMenu)
@@ -4628,7 +4732,7 @@ function popupMenu(template: ContextCommand[], source = sidebar.webContents): Pr
       const id = nextId++
       if ('click' in item && item.enabled !== false) callbacks.set(id, item.click)
       return {
-        type: 'item', id, label: item.label, icon: item.icon, profileHue: item.profileHue, disabled: item.enabled === false,
+        type: 'item', id, label: item.label, icon: item.icon, profileHue: item.profileHue, shortcut: item.shortcut, disabled: item.enabled === false,
         check: item.type === 'radio' || item.type === 'checkbox' ? item.type : undefined,
         checked: item.checked,
         submenu: 'submenu' in item ? serialize(item.submenu) : undefined
@@ -4637,7 +4741,11 @@ function popupMenu(template: ContextCommand[], source = sidebar.webContents): Pr
   }
   const request = ++trailMenuRequest
   const bounds = win.getContentBounds()
-  const cursor = screen.getCursorScreenPoint()
+  const anchor = opts?.anchor
+  const useAnchor = anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.y)
+  const cursor = useAnchor ? null : screen.getCursorScreenPoint()
+  const x = useAnchor ? Math.round(anchor.x) : cursor!.x - bounds.x
+  const y = useAnchor ? Math.round(anchor.y) : cursor!.y - bounds.y
   return new Promise((resolve) => {
     pendingTrailMenu = { source, request, callbacks, resolve }
     source.once('destroyed', dismissTrailMenu)
@@ -4647,7 +4755,7 @@ function popupMenu(template: ContextCommand[], source = sidebar.webContents): Pr
     view.webContents.focus()
     sendOverlay(view, {
       type: 'trail-menu', request, items: serialize(template),
-      x: cursor.x - bounds.x, y: cursor.y - bounds.y, ...activeTint(),
+      x, y, label: opts?.label, ...activeTint(),
       highContrast: settings.highContrastText, reduceMotion: settings.reduceMotion
     })
   })

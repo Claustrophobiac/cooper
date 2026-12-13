@@ -452,6 +452,8 @@ export type TrailMenuIcon =
   | 'cookies' | 'settings' | 'icons' | 'ungroup' | 'peek' | 'image' | 'download' | 'save'
   | 'cut' | 'paste' | 'select' | 'back' | 'forward' | 'inspect' | 'extension'
   | 'profile' | 'close' | 'add' | 'search' | 'folderPlus' | 'spacePlus' | 'folderMinus' | 'spaceMinus'
+  | 'history' | 'privacy' | 'zoomIn' | 'zoomOut' | 'zoomReset' | 'pip' | 'sidebar' | 'world'
+  | 'import' | 'help' | 'shortcuts' | 'welcome' | 'info' | 'view'
 
 export type TrailMenuItem =
   | { type: 'separator' }
@@ -460,6 +462,7 @@ export type TrailMenuItem =
       label: string
       icon: TrailMenuIcon
       profileHue?: number
+      shortcut?: string
       disabled: boolean
       id: number
       check?: 'radio' | 'checkbox'
@@ -471,7 +474,7 @@ export type TrailMenuItem =
 export type UiCommand =
   | { type: 'tab-cycle'; forward: string[]; back: string[]; rows: { title: string; subtitle: string; pinned: boolean; favicon: string | null }[]
       index: number; start: number; total: number; hue: number; vivid: number; colorway: Colorway; highContrast: boolean }
-  | { type: 'trail-menu'; request: number; items: TrailMenuItem[]; x: number; y: number;
+  | { type: 'trail-menu'; request: number; items: TrailMenuItem[]; x: number; y: number; label?: string;
       hue: number; vivid: number; colorway: Colorway; highContrast: boolean; reduceMotion: boolean }
   | { type: 'trail-menu-dismiss' }
   | { type: 'edit-trail'; trailId: string }
@@ -591,6 +594,8 @@ export interface CooperApi {
   nodeMenu(nodeId: string, opts: { open: boolean }): Promise<void>
   /** Opens the native right-click menu for an empty trail row, downloads row, or trails list background. */
   trailMenu(target: { kind: 'empty'; trailId: string } | { kind: 'downloads' } | { kind: 'list' }): Promise<void>
+  /** Opens the Windows top-left application menu anchored below its trigger button. */
+  appMenu(anchor?: { x: number; y: number }): Promise<void>
   moveTrail(trailId: string, spaceId: string): Promise<void>
   setSpaceIsolated(spaceId: string, isolated: boolean): Promise<void>
   /** Sets a profile's color. Hue wraps round the wheel; vivid is clamped to its range. */

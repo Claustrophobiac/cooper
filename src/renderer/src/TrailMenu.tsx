@@ -1,9 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
-  IconBoxMultipleFilled, IconCheckFilled, IconCircleArrowLeftFilled, IconCircleArrowRightFilled,
-  IconClipboardFilled, IconCookieFilled, IconDeviceFloppyFilled, IconDownloadFilled,
-  IconEyeFilled, IconLayoutGridFilled, IconPhotoFilled, IconPuzzleFilled,
-  IconSelectFilled, IconSettingsFilled, IconZoomCodeFilled,
+  IconAppWindowFilled, IconBoxMultipleFilled, IconCheckFilled, IconCircleArrowLeftFilled, IconCircleArrowRightFilled,
+  IconClipboardFilled, IconClockFilled, IconCookieFilled, IconDeviceFloppyFilled, IconDownloadFilled,
+  IconEyeFilled, IconFileArrowRightFilled, IconHelpCircleFilled, IconInfoCircleFilled, IconKeyboardFilled,
+  IconLayoutGridFilled, IconLayoutSidebarFilled, IconPhotoFilled, IconPictureInPictureFilled, IconPuzzleFilled,
+  IconSelectFilled, IconSettingsFilled, IconShieldFilled, IconSparklesFilled, IconWorldFilled,
+  IconZoomCodeFilled, IconZoomInFilled, IconZoomOutFilled, IconZoomScanFilled,
   IconChevronDownFilled, IconChevronRightFilled, IconCopyFilled, IconEditFilled,
   IconFolderFilled, IconLinkFilled, IconMoonFilled, IconPencilFilled, IconPinFilled,
   IconPlusFilled, IconSearchFilled, IconStackFilled, IconXFilled
@@ -24,6 +26,11 @@ const icons = {
   download: IconDownloadFilled, save: IconDeviceFloppyFilled, paste: IconClipboardFilled,
   select: IconSelectFilled, back: IconCircleArrowLeftFilled, forward: IconCircleArrowRightFilled,
   inspect: IconZoomCodeFilled, extension: IconPuzzleFilled,
+  history: IconClockFilled, privacy: IconShieldFilled, zoomIn: IconZoomInFilled,
+  zoomOut: IconZoomOutFilled, zoomReset: IconZoomScanFilled, pip: IconPictureInPictureFilled,
+  sidebar: IconLayoutSidebarFilled, world: IconWorldFilled, import: IconFileArrowRightFilled,
+  help: IconHelpCircleFilled, shortcuts: IconKeyboardFilled, welcome: IconSparklesFilled,
+  info: IconInfoCircleFilled, view: IconAppWindowFilled,
   cut: 'M8.6 8.6a4 4 0 1 0-1.5 1.5L10 13l-2.9 2.1a4 4 0 1 0 1.5 1.5L12 14l8 6h3l-9.3-7.3L23 4h-3l-8 7.2Z M4 7a2 2 0 1 1 4 0 2 2 0 1 1-4 0 M4 18a2 2 0 1 1 4 0 2 2 0 1 1-4 0',
   reload: 'M20 3v8h-8l3.7-3.7A6 6 0 1 0 18 13h3a9 9 0 1 1-3.2-7.8Z',
   reset: 'M10 3 1 11l9 8v-5h3c4 0 7 1.5 9 6 0-8-3-11-12-11Z',
@@ -122,7 +129,7 @@ function Menu({ request }: { request: Request }) {
     const openGroup = (item: Item) => setPath([...path.slice(0, depth), item])
     return (
       <div key={parent?.id ?? 'root'} className="space-menu trail-menu" role="menu" tabIndex={-1}
-        aria-label={parent?.label ?? 'Context menu'}
+        aria-label={parent?.label ?? request.label ?? 'Context menu'}
         onPointerEnter={cancelHover}
         onPointerMove={(e) => { pointer.current = { x: e.clientX, y: e.clientY } }}
         onPointerLeave={(e) => {
@@ -200,6 +207,7 @@ function Menu({ request }: { request: Request }) {
                 ? <SpaceOrb hue={item.profileHue ?? request.hue} />
                 : <CommandIcon icon={item.icon} />}
               <span>{item.label}</span>
+              {item.shortcut && <kbd className="trail-menu-kbd">{item.shortcut}</kbd>}
               {item.check && item.checked && <IconCheckFilled size={15} />}
               {item.submenu && <IconChevronRightFilled size={14} />}
             </button>

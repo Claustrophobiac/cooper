@@ -4,10 +4,10 @@ import {
   IconEyeFilled,
   IconGitBranch,
   IconLayoutSidebarFilled,
+  IconMenu2Filled,
   IconPlus,
   IconReload,
   IconSearch,
-  IconSettingsFilled,
   IconVolume,
   IconVolumeOff,
   IconWorldFilled,
@@ -155,6 +155,7 @@ export function App() {
   const [menuFolderId, setMenuFolderId] = useState<string | null>(null)
   const [menuSectionId, setMenuSectionId] = useState<string | null>(null)
   const [menuPinId, setMenuPinId] = useState<string | null>(null)
+  const [appMenuOpen, setAppMenuOpen] = useState(false)
   const [iconPickerFolderId, setIconPickerFolderId] = useState<string | null>(null)
   const contextMenuOpen = useRef(false)
 
@@ -506,6 +507,15 @@ export function App() {
       contextMenuOpen.current = false
     })
   }
+  const openAppMenu = (trigger: HTMLElement) => {
+    const r = trigger.getBoundingClientRect()
+    setAppMenuOpen(true)
+    contextMenuOpen.current = true
+    void api.appMenu({ x: Math.round(r.left), y: Math.round(r.bottom + 6) }).finally(() => {
+      setAppMenuOpen(false)
+      contextMenuOpen.current = false
+    })
+  }
 
   const {
     trailsByFolder,
@@ -597,6 +607,19 @@ export function App() {
           )}
           {s.sidebarVisible && <ResizeHandle width={s.sidebarWidth} onDrag={handleEdgeDrag} />}
         <header className="topbar">
+          {isWin() && (
+            <button
+              className="icon-btn"
+              aria-label="Cooper menu"
+              aria-haspopup="menu"
+              aria-expanded={appMenuOpen}
+              data-open={appMenuOpen || undefined}
+              title="Cooper menu"
+              onClick={(e) => openAppMenu(e.currentTarget)}
+            >
+              <IconMenu2Filled size={16} aria-hidden />
+            </button>
+          )}
           <SpaceSwitcher
             spaces={s.spaces}
             activeId={activeSpace.id}
@@ -773,18 +796,6 @@ export function App() {
         <MediaPlayer sessions={s.mediaSessions} pictureInPicture={s.prefs.pictureInPicture} hidden={contentsHidden} />
 
         <footer className="spacebar" data-speaking={toast ? '' : undefined}>
-          {/* No menu bar on Windows, so Settings needs a way in from the sidebar. */}
-          {isWin() && (
-            <IconButton
-              label={(() => {
-                const k = shortcutHint('settings', s.prefs.shortcuts)
-                return k ? `Settings (${k})` : 'Settings'
-              })()}
-              onClick={() => void api.openSettings()}
-            >
-              <IconSettingsFilled size={16} aria-hidden />
-            </IconButton>
-          )}
           <ExtensionsButton partition={actionPartition} />
           {s.prefs.showNewSpaceButton && (
             <IconButton
