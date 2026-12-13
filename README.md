@@ -59,6 +59,7 @@ persistence on each platform before distributing.
 | `+` / ⌘T | New trail. The empty row is the address bar |
 | Click a link | Adds a child node and continues there |
 | ⌘-click / middle-click | Adds a child node in the background. It stays unloaded, but its title and icon are fetched right away |
+| Ctrl+Tab / Ctrl+Shift+Tab | Cycle forward / backward through pins and nonempty trails in sidebar order. Wraps within the current profile and resumes each trail at its last page |
 | ⌘[ / ⌘] | Back to the parent / forward to the most recent child. Never deletes |
 | Back, then click elsewhere | Creates a sibling branch |
 | ⌘L | Changes the current node's page in place |

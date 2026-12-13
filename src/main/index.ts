@@ -30,7 +30,7 @@ import {
   type Settings,
   type SitePermissionKind
 } from '../shared/settings'
-import { resolveShortcut, type ShortcutId } from '../shared/shortcuts'
+import { eventToAccelerator, resolveShortcut, type ShortcutId } from '../shared/shortcuts'
 import type {
   AppInfo,
   ClearDataScope,
@@ -102,7 +102,7 @@ import {
 } from './importer'
 import { historyUrlFromHitId, searchNodes } from './search'
 import { Store } from './store'
-import { SPACE_HUES, TrailEngine, type TopRef } from './trails'
+import { SPACE_HUES, TrailEngine, type TabRef, type TopRef } from './trails'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
 import stableIcon from './assets/cooper.png?asset'
 import devIcon from './assets/cooper-dev.png?asset'
@@ -1831,7 +1831,18 @@ function showCurrent(): void {
 function goToTab(n: number): void {
   const tabs = engine.tabOrder(engine.activeSpace.id)
   const tab = n === 9 ? tabs[tabs.length - 1] : tabs[n - 1]
+  if (tab) showTab(tab)
+}
+
+function cycleTab(direction: 1 | -1): void {
+  if (settingsOpen || welcomeOpen || recordingShortcut) return
+  const tab = engine.adjacentTab(activePinId, direction)
   if (!tab) return
+  closePalette()
+  showTab(tab)
+}
+
+function showTab(tab: TabRef): void {
   if (tab.kind === 'pin') return showPin(tab.id)
   const trail = engine.trails.get(tab.id)
   const nodeId = trail?.currentNodeId ?? engine.trailNodes(tab.id)[0]?.id
@@ -2922,11 +2933,13 @@ const actions = {
       newSpaceName: req.newSpaceName
     })
   },
-  async importFromFile(targetSpaceId?: string): Promise<ImportResult | null> {
+  async importFromFile(targetSpaceId?: string, source?: 'safari'): Promise<ImportResult | null> {
     const res = await dialog.showOpenDialog(win, {
-      title: 'Import from a Browser Export File',
+      title: source === 'safari' ? 'Import Safari Bookmarks' : 'Import from a Browser Export File',
       properties: ['openFile'],
-      filters: [
+      filters: source === 'safari' ? [
+        { name: 'Safari Bookmarks', extensions: ['html', 'htm', 'plist'] }
+      ] : [
         { name: 'Browser Exports', extensions: IS_MAC ? ['html', 'htm', 'json', 'csv', 'plist'] : ['html', 'htm', 'json', 'csv'] },
         { name: 'Bookmarks HTML', extensions: ['html', 'htm'] },
         { name: 'Passwords CSV', extensions: ['csv'] },
@@ -2937,6 +2950,7 @@ const actions = {
     if (res.canceled || !res.filePaths[0]) return null
     const filePath = res.filePaths[0]
     const ext = extname(filePath).toLowerCase()
+    if (source === 'safari' && !['.html', '.htm', '.plist'].includes(ext)) return null
     const label = basename(filePath, ext) || 'File'
 
     if (ext === '.csv') {
@@ -4678,10 +4692,23 @@ let cmdHeld = false
 // key-up lands somewhere else. Every key event carries the modifier flags too,
 // so any key pressed or released afterwards also corrects a missed one.
 app.on('web-contents-created', (_e, wc) => {
-  wc.on('before-input-event', (_ev, i) => {
+  wc.on('before-input-event', (event, i) => {
     if (!win || win.isDestroyed() || BaseWindow.getFocusedWindow() !== win) return
     setCmdHeld(i.key === PRIMARY_MOD_KEY ? i.type !== 'keyUp' : IS_MAC ? i.meta : i.control)
     setShiftHeld(i.key === 'Shift' ? i.type !== 'keyUp' : i.shift)
+    // Handle Tab before the focused page can use it for focus traversal.
+    // preventDefault also suppresses the matching native menu accelerator.
+    if (i.type !== 'keyDown' || i.code !== 'Tab' || recordingShortcut || settingsOpen || welcomeOpen) return
+    const key = eventToAccelerator({
+      key: i.key, code: i.code, ctrlKey: i.control, shiftKey: i.shift, altKey: i.alt, metaKey: i.meta
+    })
+    if (!key) return
+    for (const id of ['nextTab', 'previousTab'] as const) {
+      if (key !== resolveShortcut(id, settings.shortcuts)) continue
+      event.preventDefault()
+      cycleTab(id === 'nextTab' ? 1 : -1)
+      return
+    }
   })
 })
 function setCmdHeld(held: boolean): void {
@@ -4973,11 +5000,16 @@ function buildMenu(): void {
     { label: 'Forward', accelerator: acc('forward'), click: actions.forward }
   ]
   const positions = [1, 2, 3, 4, 5, 6, 7, 8, 9]
-  const tabs = positions.map(n => ({
-    label: n === 9 ? 'Last Tab' : `Tab ${n}`,
-    accelerator: recordingShortcut ? undefined : `CmdOrCtrl+${n}`,
-    click: () => goToTab(n)
-  }))
+  const tabs: MenuEntry[] = [
+    { label: 'Next Tab', accelerator: acc('nextTab'), click: () => cycleTab(1) },
+    { label: 'Previous Tab', accelerator: acc('previousTab'), click: () => cycleTab(-1) },
+    { type: 'separator' },
+    ...positions.map(n => ({
+      label: n === 9 ? 'Last Tab' : `Tab ${n}`,
+      accelerator: recordingShortcut ? undefined : `CmdOrCtrl+${n}`,
+      click: () => goToTab(n)
+    }))
+  ]
   const profiles: MenuEntry[] = [
     { label: 'New Profile', accelerator: acc('newProfile'), click: () => actions.createSpace() }
   ]

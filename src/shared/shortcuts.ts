@@ -21,6 +21,8 @@ export type ShortcutId =
   | 'closePage'
   | 'closeBranch'
   | 'reopenClosed'
+  | 'nextTab'
+  | 'previousTab'
   | 'back'
   | 'forward'
   | 'reload'
@@ -54,6 +56,14 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: 'closeBranch', group: 'trails', label: 'Close branch', defaultAccelerator: 'Alt+CmdOrCtrl+W' },
   { id: 'reopenClosed', group: 'trails', label: 'Reopen closed page or trail', defaultAccelerator: 'Shift+CmdOrCtrl+T' },
 
+  {
+    id: 'nextTab', group: 'navigation', label: 'Next tab',
+    defaultAccelerator: 'Ctrl+Tab', nonMacAccelerator: 'CmdOrCtrl+Tab'
+  },
+  {
+    id: 'previousTab', group: 'navigation', label: 'Previous tab',
+    defaultAccelerator: 'Ctrl+Shift+Tab', nonMacAccelerator: 'Shift+CmdOrCtrl+Tab'
+  },
   { id: 'back', group: 'navigation', label: 'Back', defaultAccelerator: 'CmdOrCtrl+[' },
   { id: 'forward', group: 'navigation', label: 'Forward', defaultAccelerator: 'CmdOrCtrl+]' },
   { id: 'reload', group: 'navigation', label: 'Reload page', defaultAccelerator: 'CmdOrCtrl+R' },
