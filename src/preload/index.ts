@@ -80,6 +80,7 @@ const api: CooperApi = {
   nodeMenu: call('nodeMenu'),
   chooseTrailMenu: (request, id) => ipcRenderer.send('trail-menu-choice', request, id),
   trailMenu: call('trailMenu'),
+  appMenu: call('appMenu'),
   moveTrail: call('moveTrail'),
   setSpaceIsolated: call('setSpaceIsolated'),
   setSpaceColor: call('setSpaceColor'),

@@ -176,28 +176,23 @@ button {
   -webkit-app-region: drag;
 }
 :root[data-platform='win32'] .topbar {
-  padding: 0 10px;
+  padding: 0 10px 0 8px;
 }
-/* No window buttons to clear on Windows: the switcher sits 10px in and
-   leads with the space's orb; the list sits out so its orbs line up under
-   the switcher's (5px in there, 12px into the list). */
-:root[data-platform='win32'] .space-switch-anchor {
-  margin-left: -4px;
-}
+/* No window buttons to clear on Windows: the menu button sits 8px in (matching
+   the sidebar grid) and the profile switcher sits right beside it. */
 :root[data-platform='win32'] .space-switch {
-  gap: 7px;
-  padding-left: 5px;
+  gap: 6px;
+  padding-left: 6px;
 }
-/* Smaller than the list's 18px orbs; the margin keeps their centers in line. */
 :root[data-platform='win32'] .space-switch .space-orb {
   width: 14px;
   height: 14px;
-  margin-left: 2px;
 }
-/* The anchor moved 4px out, so the list moves back 4px in to stay 3px off
-   the sidebar's edge. */
+/* The switcher starts 38px in (8px padding + 28px menu button + 2px gap), so
+   the list shifts 30px back to stay aligned with the sidebar's 8px inset. */
 :root[data-platform='win32'] .space-menu {
-  left: -3px;
+  left: -30px;
+  transform-origin: 36px top;
 }
 
 .icon-btn {
@@ -210,7 +205,8 @@ button {
   color: var(--icon);
   transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
 }
-.icon-btn:hover:not(:disabled) {
+.icon-btn:hover:not(:disabled),
+.icon-btn[data-open] {
   background: var(--hover);
   color: var(--text);
 }
@@ -4501,6 +4497,14 @@ kbd {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.trail-menu .trail-menu-kbd {
+  flex: none;
+  margin-left: 12px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--faint);
 }
 .trail-menu button > svg {
   flex: none;
