@@ -42,35 +42,50 @@ describe('shortcuts helpers', () => {
   })
 
   it('formats accelerators with macOS symbols', () => {
-    expect(formatAccelerator('Alt+Shift+CmdOrCtrl+N')).toBe('⌥⇧⌘N')
-    expect(formatAccelerator('CmdOrCtrl+Plus')).toBe('⌘+')
-    expect(formatAccelerator('CmdOrCtrl+[')).toBe('⌘[')
-    expect(formatAccelerator('Ctrl+CmdOrCtrl+N')).toBe('⌃⌘N')
-    expect(formatAccelerator('')).toBe('Not set')
+    expect(formatAccelerator('Alt+Shift+CmdOrCtrl+N', 'darwin')).toBe('⌥⇧⌘N')
+    expect(formatAccelerator('CmdOrCtrl+Plus', 'darwin')).toBe('⌘+')
+    expect(formatAccelerator('CmdOrCtrl+[', 'darwin')).toBe('⌘[')
+    expect(formatAccelerator('Ctrl+CmdOrCtrl+N', 'darwin')).toBe('⌃⌘N')
+    expect(formatAccelerator('', 'darwin')).toBe('Not set')
   })
 
   it('maps KeyboardEvents using e.code so Option+key works on macOS', () => {
     // On macOS, Option+W gives key='∑' while code='KeyW'.
     expect(
-      eventToAccelerator({ key: '∑', code: 'KeyW', metaKey: true, ctrlKey: false, altKey: true, shiftKey: false })
+      eventToAccelerator(
+        { key: '∑', code: 'KeyW', metaKey: true, ctrlKey: false, altKey: true, shiftKey: false },
+        'darwin'
+      )
     ).toBe('Alt+CmdOrCtrl+W')
 
     // Shift + '=' with Cmd normalizes to CmdOrCtrl+Plus
     expect(
-      eventToAccelerator({ key: '+', code: 'Equal', metaKey: true, ctrlKey: false, altKey: false, shiftKey: true })
+      eventToAccelerator(
+        { key: '+', code: 'Equal', metaKey: true, ctrlKey: false, altKey: false, shiftKey: true },
+        'darwin'
+      )
     ).toBe('CmdOrCtrl+Plus')
 
     // Function key without modifiers is allowed
     expect(
-      eventToAccelerator({ key: 'F5', code: 'F5', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false })
+      eventToAccelerator(
+        { key: 'F5', code: 'F5', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false },
+        'darwin'
+      )
     ).toBe('F5')
 
     // Bare letters and modifier-only keys return null
     expect(
-      eventToAccelerator({ key: 't', code: 'KeyT', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false })
+      eventToAccelerator(
+        { key: 't', code: 'KeyT', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false },
+        'darwin'
+      )
     ).toBeNull()
     expect(
-      eventToAccelerator({ key: 'Meta', code: 'MetaLeft', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false })
+      eventToAccelerator(
+        { key: 'Meta', code: 'MetaLeft', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false },
+        'darwin'
+      )
     ).toBeNull()
   })
 
@@ -78,8 +93,8 @@ describe('shortcuts helpers', () => {
     expect(resolveShortcut('newTrail')).toBe('CmdOrCtrl+T')
     expect(resolveShortcut('newTrail', { newTrail: 'Alt+CmdOrCtrl+T' })).toBe('Alt+CmdOrCtrl+T')
     expect(resolveShortcut('newTrail', { newTrail: '' })).toBe('')
-    expect(shortcutHint('newTrail', { newTrail: '' })).toBe('')
-    expect(shortcutHint('newTrail', { newTrail: 'Alt+CmdOrCtrl+T' })).toBe('⌥⌘T')
+    expect(shortcutHint('newTrail', { newTrail: '' }, 'darwin')).toBe('')
+    expect(shortcutHint('newTrail', { newTrail: 'Alt+CmdOrCtrl+T' }, 'darwin')).toBe('⌥⌘T')
 
     const clean = normalizeShortcuts({
       newTrail: 'CmdOrCtrl+T', // redundant default -> dropped
