@@ -71,7 +71,7 @@ export function isAuthUrl(url: string, extraHosts: readonly string[] = []): bool
 
 const TWO_PART_TLDS = /\.(co|com|org|net|ac|gov|edu)\.[a-z]{2}$/i
 
-/** Rough registrable domain: "app.apparath.com" → "apparath.com". */
+/** Rough registrable domain: "app.example.com" → "example.com". */
 export function siteOf(url: string): string {
   const host = parse(url)?.hostname.toLowerCase() ?? ''
   const parts = host.split('.')

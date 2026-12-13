@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest'
+import {
+  compareSemver,
+  detectReleaseChannel,
+  friendlyUpdateError,
+  isMacCodeSignatureAdHoc,
+  pickNewestGitHubRelease,
+  releasePageUrl,
+  type GitHubReleaseSummary
+} from './updater-logic'
+
+describe('detectReleaseChannel', () => {
+  it('detects dev when unpackaged', () => {
+    expect(detectReleaseChannel(false, '0.1.0', 'Cooper')).toBe('dev')
+    expect(detectReleaseChannel(false, '0.2.0-beta.1', 'Cooper Beta')).toBe('dev')
+  })
+
+  it('detects beta from semver prerelease or app name', () => {
+    expect(detectReleaseChannel(true, '0.2.0-beta.1', 'Cooper Beta')).toBe('beta')
+    expect(detectReleaseChannel(true, '0.2.0-beta.1', 'Cooper')).toBe('beta')
+    expect(detectReleaseChannel(true, '0.2.0', 'Cooper Beta')).toBe('beta')
+  })
+
+  it('detects stable for packaged non-beta builds', () => {
+    expect(detectReleaseChannel(true, '0.1.0', 'Cooper')).toBe('stable')
+    expect(detectReleaseChannel(true, '1.2.3', 'Cooper')).toBe('stable')
+  })
+})
+
+describe('compareSemver', () => {
+  it('orders major, minor, patch, and beta prereleases properly', () => {
+    expect(compareSemver('0.2.0', '0.1.9')).toBeGreaterThan(0)
+    expect(compareSemver('0.2.0', '0.2.0-beta.5')).toBeGreaterThan(0)
+    expect(compareSemver('0.2.0-beta.2', '0.2.0-beta.1')).toBeGreaterThan(0)
+    expect(compareSemver('0.2.0-beta.10', '0.2.0-beta.2')).toBeGreaterThan(0)
+    expect(compareSemver('v0.2.0-beta.1', '0.2.0-beta.1')).toBe(0)
+    expect(compareSemver('0.1.0', '0.2.0-beta.1')).toBeLessThan(0)
+  })
+})
+
+describe('isMacCodeSignatureAdHoc', () => {
+  it('flags ad-hoc and unsigned outputs', () => {
+    expect(isMacCodeSignatureAdHoc('Identifier=com.cooper.browser\nSignature=adhoc')).toBe(true)
+    expect(isMacCodeSignatureAdHoc('/Applications/Cooper.app: code object is not signed at all')).toBe(true)
+    expect(isMacCodeSignatureAdHoc('')).toBe(true)
+  })
+
+  it('accepts Developer ID Application signatures', () => {
+    const signed = [
+      'Executable=/Applications/Cooper.app/Contents/MacOS/Cooper',
+      'Authority=Developer ID Application: Cooper Labs (TEAMID1234)',
+      'Authority=Developer ID Certification Authority',
+      'Authority=Apple Root CA'
+    ].join('\n')
+    expect(isMacCodeSignatureAdHoc(signed)).toBe(false)
+  })
+})
+
+describe('pickNewestGitHubRelease', () => {
+  const releases: GitHubReleaseSummary[] = [
+    { tag_name: 'v0.3.0-beta.1', prerelease: true, draft: true, html_url: 'https://example.com/draft' },
+    { tag_name: 'v0.2.0', prerelease: false, draft: false, html_url: 'https://example.com/0.2.0' },
+    { tag_name: 'v0.2.1-beta.2', prerelease: true, draft: false, html_url: 'https://example.com/0.2.1-beta.2' },
+    { tag_name: 'v0.2.1-beta.1', prerelease: true, draft: false, html_url: 'https://example.com/0.2.1-beta.1' },
+    { tag_name: 'v0.1.5', prerelease: false, draft: false, html_url: 'https://example.com/0.1.5' }
+  ]
+
+  it('picks only non-draft stable releases for stable channel', () => {
+    expect(pickNewestGitHubRelease(releases, 'stable', '0.1.5')).toEqual({
+      version: '0.2.0',
+      releaseUrl: 'https://example.com/0.2.0'
+    })
+    expect(pickNewestGitHubRelease(releases, 'stable', '0.2.0')).toBeNull()
+  })
+
+  it('picks only non-draft beta prereleases for beta channel', () => {
+    expect(pickNewestGitHubRelease(releases, 'beta', '0.2.1-beta.1')).toEqual({
+      version: '0.2.1-beta.2',
+      releaseUrl: 'https://example.com/0.2.1-beta.2'
+    })
+    expect(pickNewestGitHubRelease(releases, 'beta', '0.2.1-beta.2')).toBeNull()
+  })
+})
+
+describe('releasePageUrl & friendlyUpdateError', () => {
+  it('builds GitHub tag URLs', () => {
+    expect(releasePageUrl('0.2.0-beta.1')).toBe('https://github.com/Claustrophobiac/cooper/releases/tag/v0.2.0-beta.1')
+    expect(releasePageUrl(null)).toBe('https://github.com/Claustrophobiac/cooper/releases')
+  })
+
+  it('formats common updater errors concisely', () => {
+    expect(friendlyUpdateError(new Error('net::ERR_INTERNET_DISCONNECTED'))).toContain('internet connection')
+    expect(friendlyUpdateError(new Error('Cannot find beta-mac.yml in the latest release artifacts'))).toContain(
+      'update metadata'
+    )
+  })
+})

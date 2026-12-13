@@ -23,34 +23,40 @@ npm run typecheck
 
 ## Desktop versions
 
-Use **Cooper** for everyday browsing. Install the DMG for your Mac (arm64 for Apple
-Silicon, x64 for Intel) or run the x64 Windows setup executable. Quit Cooper before
-replacing it with a new version. Updates are manual. Local Mac builds use an ad hoc
-signature without notarization. Windows installers are unsigned.
+Use **Cooper** for everyday browsing, or **Cooper Beta** to test upcoming builds
+side-by-side without touching your main profile. Install the DMG for your Mac
+(arm64 for Apple Silicon, x64 for Intel) or run the x64 Windows setup executable.
+Packaged builds check for updates in the background and show an **Update** button
+in the sidebar footer when ready. Local Mac builds use an ad hoc signature without
+notarization; signed Mac builds auto-update in place, while unsigned Mac builds
+open the release page to download the new DMG.
 
 Use **Cooper Dev** for live changes. Run `npm run dev` or run `npm run launcher`
 once and open the generated `dist/Cooper Dev.app` or `dist/Cooper Dev.lnk`.
 The launcher needs this checkout and Node. Regenerate it if you move the checkout.
-Source runs including `npm start` and `npm run preview` use the Dev profile.
+Source runs including `npm start` and `npm run preview` use the Dev profile and
+keep automatic updates disabled.
 
-The two apps can run together. Each stores its database, extensions and browsing
-sessions in its own folder named `Cooper` or `Cooper Dev` under
+All three apps can run together. Each stores its database, extensions and browsing
+sessions in its own folder named `Cooper`, `Cooper Beta`, or `Cooper Dev` under
 `~/Library/Application Support` on macOS or `%APPDATA%` on Windows.
-The original Cooper profile stays with the installed app. Dev starts empty.
 
 ### Build an installer
 
 After `npm ci`, run `npm run typecheck` and `npm test`. Set the version in
-package.json and the lockfile before a new release. Build on the target OS.
+`package.json` and the lockfile before a new release.
 
 ```sh
-npm run dist:mac   # Apple Silicon and Intel DMGs
-npm run dist:win   # Windows x64 NSIS installer
+npm run dist:mac        # Stable Cooper: Apple Silicon & Intel DMGs + ZIPs
+npm run dist:win        # Stable Cooper: Windows x64 NSIS installer
+npm run dist:beta:mac   # Cooper Beta: Apple Silicon & Intel DMGs + ZIPs
+npm run dist:beta:win   # Cooper Beta: Windows x64 NSIS installer
 ```
 
-Release builds use `out-release/` separately from the dev server's `out/`.
-Installers land in `release/`. Test a fresh install, relaunch and profile
-persistence on each platform before distributing.
+Pushing a version tag triggers `.github/workflows/release.yml` to build and publish
+both platforms automatically (`v0.2.0` → **Cooper** stable release; `v0.2.0-beta.1` →
+**Cooper Beta** pre-release). Local stable builds land in `release/` and beta builds
+land in `release-beta/`.
 
 ## How trails behave
 

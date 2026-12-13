@@ -117,6 +117,8 @@ const api: CooperApi = {
   openExtensionStoreUrls: call('openExtensionStoreUrls'),
   setRecordingShortcut: call('setRecordingShortcut'),
   getAppInfo: call('getAppInfo') as CooperApi['getAppInfo'],
+  checkForUpdates: call('checkForUpdates') as CooperApi['checkForUpdates'],
+  installUpdate: call('installUpdate'),
   getPrivacyStats: call('getPrivacyStats') as CooperApi['getPrivacyStats'],
   setDefaultBrowser: call('setDefaultBrowser') as CooperApi['setDefaultBrowser'],
   clearBrowsingData: call('clearBrowsingData'),

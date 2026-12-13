@@ -1,0 +1,173 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Release channel to build'
+        type: choice
+        required: true
+        default: beta
+        options:
+          - stable
+          - beta
+      publish:
+        description: 'Publish artifacts to GitHub Releases'
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.meta.outputs.channel }}
+      publish: ${{ steps.meta.outputs.publish }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Determine release metadata
+        id: meta
+        shell: bash
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          echo "version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
+
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            CHANNEL="${{ inputs.channel }}"
+            PUBLISH=$([[ "${{ inputs.publish }}" == "true" ]] && echo "always" || echo "never")
+          else
+            TAG="${GITHUB_REF_NAME#v}"
+            if [[ "$TAG" != "$PKG_VERSION" ]]; then
+              echo "::error::Git tag v$TAG does not match package.json version $PKG_VERSION"
+              exit 1
+            fi
+            if [[ "$TAG" == *-beta* ]]; then
+              CHANNEL="beta"
+            else
+              CHANNEL="stable"
+            fi
+            PUBLISH="always"
+          fi
+
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "Building Cooper ($CHANNEL) v$PKG_VERSION (publish=$PUBLISH)"
+
+  release-mac:
+    needs: verify
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Prepare Apple notarization key (when configured)
+        if: ${{ env.APPLE_API_KEY_RAW != '' }}
+        shell: bash
+        env:
+          APPLE_API_KEY_RAW: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          if echo "$APPLE_API_KEY_RAW" | grep -q "BEGIN PRIVATE KEY"; then
+            printf '%s\n' "$APPLE_API_KEY_RAW" > "$KEY_PATH"
+          else
+            printf '%s' "$APPLE_API_KEY_RAW" | base64 --decode > "$KEY_PATH"
+          fi
+          chmod 600 "$KEY_PATH"
+          echo "APPLE_API_KEY=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Build and publish macOS installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          COOPER_UPDATE_BASE_URL: ${{ vars.COOPER_UPDATE_BASE_URL }}
+        run: |
+          node scripts/build-release.mjs \
+            --channel "${{ needs.verify.outputs.channel }}" \
+            --platform mac \
+            --publish "${{ needs.verify.outputs.publish }}"
+
+      - name: Upload dry-run artifacts
+        if: ${{ needs.verify.outputs.publish == 'never' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cooper-${{ needs.verify.outputs.channel }}-mac
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.blockmap
+            release/latest-mac.yml
+            release-beta/*.dmg
+            release-beta/*.zip
+            release-beta/*.blockmap
+            release-beta/beta-mac.yml
+          if-no-files-found: ignore
+
+  release-win:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # Note: Once approved by SignPath Foundation (https://signpath.org/open-source),
+      # build with `--publish never`, submit the NSIS installer to
+      # `signpath/github-action-submit-signing-request`, and publish the signed artifact.
+      - name: Build and publish Windows installer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COOPER_UPDATE_BASE_URL: ${{ vars.COOPER_UPDATE_BASE_URL }}
+        run: |
+          node scripts/build-release.mjs --channel "${{ needs.verify.outputs.channel }}" --platform win --publish "${{ needs.verify.outputs.publish }}"
+
+      - name: Upload dry-run artifacts
+        if: ${{ needs.verify.outputs.publish == 'never' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cooper-${{ needs.verify.outputs.channel }}-win
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/latest.yml
+            release-beta/*.exe
+            release-beta/*.blockmap
+            release-beta/beta.yml
+          if-no-files-found: ignore

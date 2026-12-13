@@ -92,7 +92,8 @@ import {
   type SavedPasswordSummary,
   type SectionSummary,
   type SettingsSection,
-  type Space
+  type Space,
+  type UpdateState
 } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
 import { COLORWAY_TINT, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
@@ -216,6 +217,7 @@ export function SettingsView() {
   const [reloadingExtId, setReloadingExtId] = useState<string | null>(null)
   const [extError, setExtError] = useState<string | null>(null)
   const [info, setInfo] = useState<AppInfo | null>(null)
+  const [updateState, setUpdateState] = useState<UpdateState | null>(null)
   const [lastImport, setLastImport] = useState<ImportRecord | null>(null)
   const [page, setPage] = useState<Page>('general')
   const [q, setQ] = useState('')
@@ -224,6 +226,7 @@ export function SettingsView() {
   const [shortcutNotice, setShortcutNotice] = useState<{ id: ShortcutId; text: string } | null>(null)
 
   const lastSpaceSig = useRef('')
+  const lastUpdateSig = useRef('')
   const bodyRef = useRef<HTMLDivElement>(null)
   /** Matching rows per page while searching, read off what's rendered. */
   const [hits, setHits] = useState<Partial<Record<Page, number>>>({})
@@ -257,6 +260,8 @@ export function SettingsView() {
           setExts(extList)
           setSections(secList)
           setInfo(appInfo)
+          setUpdateState(snap.update)
+          lastUpdateSig.current = JSON.stringify(snap.update)
           setSpaces(snap.spaces)
           setActiveSpaceId(snap.activeSpaceId)
           lastSpaceSig.current =
@@ -274,6 +279,11 @@ export function SettingsView() {
   useEffect(
     () =>
       api.onState((snap) => {
+        const updateSig = JSON.stringify(snap.update)
+        if (updateSig !== lastUpdateSig.current) {
+          lastUpdateSig.current = updateSig
+          setUpdateState(snap.update)
+        }
         const sig =
           snap.activeSpaceId +
           '|' +
@@ -1493,10 +1503,77 @@ export function SettingsView() {
 
             {show('about') && (
               <SettingsPage id="about" q={q.trim()}>
-                <Group title="Cooper" keywords="version electron chromium node license">
+                <Group title={info?.channel === 'beta' ? 'Cooper Beta' : 'Cooper'} keywords="version update updates beta channel electron chromium node license">
                   <Row label="Version" detail="A browser where every click continues a trail.">
-                    <span className="settings-value">{info ? `v${info.version}` : '—'}</span>
+                    <span className="settings-value">
+                      {info
+                        ? `v${info.version}${info.channel === 'beta' ? ' · Beta' : info.channel === 'dev' ? ' · Dev' : ''}`
+                        : '—'}
+                    </span>
                   </Row>
+                  {updateState && (
+                    <Row
+                      label="Updates"
+                      detail={(() => {
+                        const appLabel = updateState.channel === 'beta' ? 'Cooper Beta' : 'Cooper'
+                        switch (updateState.status) {
+                          case 'disabled':
+                            return 'Automatic updates are disabled in Cooper Dev.'
+                          case 'checking':
+                            return 'Checking for updates…'
+                          case 'downloading':
+                            return `Downloading v${updateState.version ?? ''}${updateState.progress !== null ? ` (${updateState.progress}%)` : ''}…`
+                          case 'ready':
+                            return updateState.manualDownload
+                              ? `${appLabel} v${updateState.version ?? ''} is available to download.`
+                              : `${appLabel} v${updateState.version ?? ''} is ready — restart to finish updating.`
+                          case 'available':
+                            return `${appLabel} v${updateState.version ?? ''} is available to download.`
+                          case 'up-to-date':
+                            return 'You’re up to date.'
+                          case 'error':
+                            return updateState.error || 'Could not check for updates.'
+                          default:
+                            return updateState.channel === 'beta'
+                              ? 'Cooper Beta checks automatically for new beta builds.'
+                              : 'Cooper checks automatically for new releases.'
+                        }
+                      })()}
+                    >
+                      {updateState.status === 'ready' && !updateState.manualDownload ? (
+                        <button
+                          className="settings-btn settings-btn-primary"
+                          onClick={() => void api.installUpdate()}
+                        >
+                          Restart to update
+                        </button>
+                      ) : updateState.manualDownload &&
+                        (updateState.status === 'available' || updateState.status === 'ready') ? (
+                        <button
+                          className="settings-btn settings-btn-primary"
+                          onClick={() => void api.installUpdate()}
+                        >
+                          {updateState.version ? `Download v${updateState.version}` : 'Download update'}
+                        </button>
+                      ) : (
+                        <button
+                          className="settings-btn"
+                          disabled={
+                            updateState.channel === 'dev' ||
+                            updateState.status === 'checking' ||
+                            updateState.status === 'downloading'
+                          }
+                          onClick={() => void api.checkForUpdates()}
+                        >
+                          {updateState.status === 'checking'
+                            ? 'Checking…'
+                            : updateState.status === 'downloading'
+                              ? 'Downloading…'
+                              : 'Check for updates'}
+                        </button>
+                      )}
+                    </Row>
+                  )}
                   {info && (
                     <Row label="Engine" detail={`Chromium ${info.chrome} · Electron ${info.electron} · Node ${info.node}`} />
                   )}

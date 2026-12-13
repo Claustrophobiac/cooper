@@ -251,8 +251,35 @@ export interface SectionSummary extends Section {
   trailCount: number
 }
 
+export type ReleaseChannel = 'stable' | 'beta' | 'dev'
+
+export type UpdateStatus =
+  | 'disabled'
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'ready'
+  | 'error'
+
+export interface UpdateState {
+  channel: ReleaseChannel
+  currentVersion: string
+  status: UpdateStatus
+  version: string | null
+  /** 0–100 while downloading, null otherwise. */
+  progress: number | null
+  releaseUrl: string | null
+  /** True on unsigned/ad-hoc macOS builds where Squirrel.Mac cannot auto-replace the app bundle. */
+  manualDownload: boolean
+  checkedAt: number | null
+  error: string | null
+}
+
 export interface AppInfo {
   version: string
+  channel: ReleaseChannel
   electron: string
   chrome: string
   node: string
@@ -407,6 +434,8 @@ export interface Snapshot {
   downloads: DownloadInfo[]
   /** Active or recently paused media playing in live tabs (nodes or pins), playing first. */
   mediaSessions: MediaSessionInfo[]
+  /** Current auto-updater state (disabled in Cooper Dev). */
+  update: UpdateState
 }
 
 export interface LinkPeekState {
@@ -649,6 +678,8 @@ export interface CooperApi {
   /** Suspends custom app menu accelerators while recording a new keyboard shortcut. */
   setRecordingShortcut(recording: boolean): Promise<void>
   getAppInfo(): Promise<AppInfo>
+  checkForUpdates(): Promise<UpdateState>
+  installUpdate(): Promise<void>
   getPrivacyStats(): Promise<PrivacyStats>
   setDefaultBrowser(): Promise<boolean>
   clearBrowsingData(kind: 'cache' | 'site-data', scope?: ClearDataScope): Promise<void>

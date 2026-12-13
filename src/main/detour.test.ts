@@ -29,7 +29,7 @@ describe('isAuthUrl', () => {
     'https://acme.okta.com/app/x/sso/saml',
     'https://checkout.stripe.com/c/pay/cs_test_123',
     'https://www.paypal.com/checkoutnow?token=EC-1',
-    'https://app.apparath.com/api/auth/callback/google?code=abc&state=xyz',
+    'https://app.example.com/api/auth/callback/google?code=abc&state=xyz',
     'https://sso.company.com/start'
   ])('treats %s as a detour page', (url) => expect(isAuthUrl(url)).toBe(true))
 
@@ -37,26 +37,26 @@ describe('isAuthUrl', () => {
     'https://en.wikipedia.org/wiki/Matcha',
     'https://github.com/emilnator/orbit',
     'https://www.google.com/search?q=green+tea',
-    'https://app.apparath.com/dashboard',
+    'https://app.example.com/dashboard',
     'https://www.youtube.com/watch?v=abc'
   ])('treats %s as a normal page', (url) => expect(isAuthUrl(url)).toBe(false))
 })
 
 describe('siteOf', () => {
   it('groups subdomains', () => {
-    expect(siteOf('https://app.apparath.com/x')).toBe('apparath.com')
+    expect(siteOf('https://app.example.com/x')).toBe('example.com')
     expect(siteOf('https://www.bbc.co.uk/news')).toBe('bbc.co.uk')
   })
 })
 
 describe('decideNavigation', () => {
   it('folds a full Google sign-in into the login node', () => {
-    const d = walk('https://apparath.com/login', [
+    const d = walk('https://example.com/login', [
       { url: 'https://accounts.google.com/v3/signin/identifier?client_id=x' },
       { url: 'https://accounts.google.com/v3/signin/challenge/pwd?TL=1' },
       { url: 'https://accounts.google.com/signin/oauth/consent?authuser=0' },
-      { url: 'https://app.apparath.com/api/auth/callback/google?code=a&state=b', gesture: false },
-      { url: 'https://app.apparath.com/dashboard', gesture: false }
+      { url: 'https://app.example.com/api/auth/callback/google?code=a&state=b', gesture: false },
+      { url: 'https://app.example.com/dashboard', gesture: false }
     ])
     expect(d).toEqual(['detour-start', 'detour-step', 'detour-step', 'detour-step', 'detour-end'])
   })
@@ -78,7 +78,7 @@ describe('decideNavigation', () => {
   })
 
   it('a site linking to its own login page is a normal step', () => {
-    expect(walk('https://apparath.com/', [{ url: 'https://apparath.com/login' }])).toEqual(['branch'])
+    expect(walk('https://example.com/', [{ url: 'https://example.com/login' }])).toEqual(['branch'])
   })
 
   it('honours sign-in hosts added in Settings', () => {

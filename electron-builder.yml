@@ -6,10 +6,21 @@ files:
   - package.json
   - from: out-release
     to: out
+publish:
+  provider: github
+  owner: Claustrophobiac
+  repo: cooper
+  channel: latest
+  releaseType: release
 mac:
-  target: dmg
+  target:
+    - dmg
+    - zip
   icon: src/main/assets/cooper.png
-  identity: "-"
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
   category: public.app-category.productivity
   artifactName: Cooper-${version}-${arch}.${ext}
   extendInfo:
@@ -20,3 +31,9 @@ win:
   target: nsis
   icon: build/icon.ico
   artifactName: Cooper-Setup-${version}-${arch}.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  shortcutName: Cooper
+  uninstallDisplayName: Cooper

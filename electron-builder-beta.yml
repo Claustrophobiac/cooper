@@ -1,0 +1,41 @@
+appId: com.cooper.browser.beta
+productName: Cooper Beta
+extraMetadata:
+  name: cooper-beta
+directories:
+  output: release-beta
+files:
+  - package.json
+  - from: out-release
+    to: out
+publish:
+  provider: github
+  owner: Claustrophobiac
+  repo: cooper
+  channel: beta
+  releaseType: prerelease
+mac:
+  target:
+    - dmg
+    - zip
+  icon: src/main/assets/cooper-beta.png
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  category: public.app-category.productivity
+  artifactName: Cooper-Beta-${version}-${arch}.${ext}
+  extendInfo:
+    CFBundleURLTypes:
+      - CFBundleURLName: Web URLs
+        CFBundleURLSchemes: [http, https]
+win:
+  target: nsis
+  icon: build/beta.ico
+  artifactName: Cooper-Beta-Setup-${version}-${arch}.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  shortcutName: Cooper Beta
+  uninstallDisplayName: Cooper Beta

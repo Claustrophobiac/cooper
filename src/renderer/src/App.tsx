@@ -1,5 +1,6 @@
 import {
   IconArrowBigDownFilled,
+  IconArrowUp,
   IconChevronDown,
   IconEyeFilled,
   IconGitBranch,
@@ -15,7 +16,18 @@ import {
 } from '@tabler/icons-react'
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Folder, PeekBackdrop, Pin, SearchHit, Section, Snapshot, Suggestions, TrailNode, TrailWithNodes } from '../../shared/types'
+import type {
+  Folder,
+  PeekBackdrop,
+  Pin,
+  SearchHit,
+  Section,
+  Snapshot,
+  Suggestions,
+  TrailNode,
+  TrailWithNodes,
+  UpdateState
+} from '../../shared/types'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
 import { COLORWAY_TINT, oklchToHex, paintRoot } from './tint'
 import { altClickLabel, isWin, modClickLabel } from '../../shared/platform'
@@ -808,12 +820,15 @@ export function App() {
               <NewSpaceIcon />
             </IconButton>
           )}
-          <DownloadsButton
-            items={s.downloads}
-            autoOpen={s.prefs.autoOpenDownloads}
-            alwaysShow={s.prefs.alwaysShowDownloadsButton}
-            clickMode={s.prefs.downloadsClickMode}
-          />
+          <div className="spacebar-end">
+            <UpdatePill update={s.update} />
+            <DownloadsButton
+              items={s.downloads}
+              autoOpen={s.prefs.autoOpenDownloads}
+              alwaysShow={s.prefs.alwaysShowDownloadsButton}
+              clickMode={s.prefs.downloadsClickMode}
+            />
+          </div>
           <SpacebarToast
             toast={toast}
             undoHint={shortcutHint('reopenClosed', s.prefs.shortcuts)}
@@ -830,6 +845,28 @@ export function App() {
     </LazyMotion>
   )
 }
+
+const UpdatePill = memo(function UpdatePill({ update }: { update: UpdateState }) {
+  const actionable =
+    update.status === 'ready' || (update.status === 'available' && update.manualDownload)
+  if (!actionable) return null
+  const name = update.channel === 'beta' ? 'Cooper Beta' : 'Cooper'
+  const ver = update.version ? ` v${update.version}` : ''
+  const title = update.manualDownload
+    ? `${name}${ver} available — click to download`
+    : `${name}${ver} ready — click to restart and update`
+  return (
+    <button
+      className="update-pill"
+      title={title}
+      aria-label={title}
+      onClick={() => void api.installUpdate()}
+    >
+      <IconArrowUp size={13} stroke={2.2} className="update-pill-icon" aria-hidden />
+      <span className="update-pill-label">Update</span>
+    </button>
+  )
+})
 
 interface EdgeDrag {
   width: number

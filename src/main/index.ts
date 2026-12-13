@@ -106,16 +106,29 @@ import { RecentTabs, tabProfile, type TabCycle } from './tab-cycle'
 import { SPACE_HUES, TrailEngine, type TabRef, type TopRef } from './trails'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
 import stableMacIcon from './assets/cooper.png?asset'
+import betaMacIcon from './assets/cooper-beta.png?asset'
 import devMacIcon from './assets/cooper-dev.png?asset'
 import devDockIcon from './assets/cooper-dev-dock.png?asset'
 import stableWinIcon from './assets/cooper-win.png?asset'
+import betaWinIcon from './assets/cooper-beta-win.png?asset'
 import devWinIcon from './assets/cooper-dev-win.png?asset'
+import { detectReleaseChannel, Updater } from './updater'
+
+const RELEASE_CHANNEL = detectReleaseChannel(app.isPackaged, app.getVersion(), app.name)
 
 // Set both paths before the single-instance lock or any Chromium session starts.
 const cooperWindowIcon =
   process.platform === 'win32'
-    ? app.isPackaged ? stableWinIcon : devWinIcon
-    : app.isPackaged ? stableMacIcon : devMacIcon
+    ? RELEASE_CHANNEL === 'stable'
+      ? stableWinIcon
+      : RELEASE_CHANNEL === 'beta'
+        ? betaWinIcon
+        : devWinIcon
+    : RELEASE_CHANNEL === 'stable'
+      ? stableMacIcon
+      : RELEASE_CHANNEL === 'beta'
+        ? betaMacIcon
+        : devMacIcon
 const cooperDevDockIcon = devDockIcon
 if (!app.isPackaged) {
   app.setName('Cooper Dev')
@@ -127,7 +140,13 @@ if (!app.isPackaged) {
   }
 }
 if (process.platform === 'win32') {
-  app.setAppUserModelId(app.isPackaged ? 'com.cooper.browser' : 'com.cooper.browser.dev')
+  app.setAppUserModelId(
+    RELEASE_CHANNEL === 'stable'
+      ? 'com.cooper.browser'
+      : RELEASE_CHANNEL === 'beta'
+        ? 'com.cooper.browser.beta'
+        : 'com.cooper.browser.dev'
+  )
 }
 
 const IS_MAC = process.platform === 'darwin'
@@ -178,6 +197,21 @@ interface ImportBatchUndo {
 const importBatches = new Map<string, ImportBatchUndo>()
 /** How many past imports stay undoable; older ones are forgotten. */
 const MAX_IMPORT_BATCHES = 10
+
+const updater = new Updater({
+  channel: RELEASE_CHANNEL,
+  currentVersion: app.getVersion(),
+  onChange: () => {
+    if (engine && !appQuitting) changed()
+  },
+  onBeforeInstall: () => {
+    quitConfirmed = true
+  },
+  openExternal: (url) => {
+    if (engine && win && !win.isDestroyed()) openInNewTrail(url)
+    else void shell.openExternal(url)
+  }
+})
 
 /** Undo records live in the database, so an import stays undoable after a restart. */
 function loadImportBatches(): void {
@@ -462,7 +496,8 @@ function snapshot(): Snapshot {
     peeking,
     downloadsOpen,
     downloads: downloads.list(),
-    mediaSessions: media.list(resolveMediaTab, isFloatingTarget)
+    mediaSessions: media.list(resolveMediaTab, isFloatingTarget),
+    update: updater.getState()
   }
 }
 
@@ -3185,6 +3220,7 @@ const actions = {
   getAppInfo(): AppInfo {
     return {
       version: app.getVersion(),
+      channel: RELEASE_CHANNEL,
       electron: process.versions.electron,
       chrome: process.versions.chrome,
       node: process.versions.node,
@@ -3197,6 +3233,12 @@ const actions = {
         nodes: engine.nodes.size
       }
     }
+  },
+  checkForUpdates() {
+    return updater.checkForUpdates({ userInitiated: true })
+  },
+  installUpdate(): void {
+    updater.installUpdate()
   },
   getPrivacyStats(): PrivacyStats {
     return privacy.getStats()
@@ -4659,7 +4701,8 @@ const actions = {
           submenu: [
             { icon: 'welcome', label: 'Welcome to Cooper…', click: () => openWelcome('welcome') },
             { icon: 'shortcuts', label: 'Keyboard & Mouse Shortcuts…', click: () => openSettings('shortcuts') },
-            { icon: 'info', label: 'About Cooper…', click: () => openSettings('about') }
+            ...(RELEASE_CHANNEL !== 'dev' ? [windowsUpdateMenuCommand()] : []),
+            { icon: 'info', label: `About ${app.name}…`, click: () => openSettings('about') }
           ]
         },
         { type: 'separator' },
@@ -5178,15 +5221,70 @@ ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
 let recordingShortcut = false
 
 type MenuEntry = Electron.MenuItemConstructorOptions
-type MenuState = Pick<Snapshot, 'spaces' | 'activeSpaceId' | 'pins' | 'activePinId' | 'currentNodeId'>
 
 // Loading progress and favicons change frequently. Only rebuild native menus
 // when the displayed names, order, selection or available actions change.
+type MenuState = Pick<Snapshot, 'spaces' | 'activeSpaceId' | 'pins' | 'activePinId' | 'currentNodeId'> & {
+  update?: Snapshot['update']
+}
+
+function triggerMenuUpdateCheck(): void {
+  openSettings('about')
+  void updater.checkForUpdates({ userInitiated: true })
+}
+
+function nativeUpdateMenuItem(): Electron.MenuItemConstructorOptions {
+  const u = updater.getState()
+  if (u.status === 'ready' && !u.manualDownload) {
+    return {
+      label: u.version ? `Restart to Update (v${u.version})…` : 'Restart to Update…',
+      click: () => updater.installUpdate()
+    }
+  }
+  if (u.manualDownload && (u.status === 'available' || u.status === 'ready')) {
+    return {
+      label: u.version ? `Download Update (v${u.version})…` : 'Download Update…',
+      click: () => updater.installUpdate()
+    }
+  }
+  return {
+    label: u.status === 'checking' ? 'Checking for Updates…' : 'Check for Updates…',
+    enabled: u.channel !== 'dev' && u.status !== 'checking',
+    click: triggerMenuUpdateCheck
+  }
+}
+
+function windowsUpdateMenuCommand(): ContextCommand {
+  const u = updater.getState()
+  if (u.status === 'ready' && !u.manualDownload) {
+    return {
+      icon: 'download',
+      label: u.version ? `Restart to Update (v${u.version})…` : 'Restart to Update…',
+      click: () => updater.installUpdate()
+    }
+  }
+  if (u.manualDownload && (u.status === 'available' || u.status === 'ready')) {
+    return {
+      icon: 'download',
+      label: u.version ? `Download Update (v${u.version})…` : 'Download Update…',
+      click: () => updater.installUpdate()
+    }
+  }
+  return {
+    icon: 'reload',
+    label: u.status === 'checking' ? 'Checking for Updates…' : 'Check for Updates…',
+    enabled: u.channel !== 'dev' && u.status !== 'checking',
+    click: triggerMenuUpdateCheck
+  }
+}
+
 let lastMenuKey = ''
 function menuKey(state: MenuState): string {
+  const u = state.update ?? updater.getState()
   return JSON.stringify([
     state.spaces.map(s => [s.id, s.name]), state.activeSpaceId,
-    state.pins.map(p => [p.id, p.title || p.pinnedUrl]), state.activePinId, !!state.currentNodeId
+    state.pins.map(p => [p.id, p.title || p.pinnedUrl]), state.activePinId, !!state.currentNodeId,
+    u.status, u.version, u.manualDownload
   ])
 }
 
@@ -5307,6 +5405,7 @@ function buildMenu(): void {
           label: app.name,
           submenu: [
             { role: 'about' },
+            ...(RELEASE_CHANNEL !== 'dev' ? [nativeUpdateMenuItem()] : []),
             { type: 'separator' },
             { label: 'Welcome to Cooper…', click: () => openWelcome('welcome') },
             { label: 'Settings…', accelerator: acc('settings'), click: () => openSettings() },
@@ -5375,6 +5474,7 @@ function buildMenu(): void {
           ...(!IS_MAC
             ? [
                 { type: 'separator' as const },
+                ...(RELEASE_CHANNEL !== 'dev' ? [nativeUpdateMenuItem()] : []),
                 { label: 'Welcome to Cooper…', click: () => openWelcome('welcome') },
                 { label: 'Settings…', accelerator: acc('settings'), click: () => openSettings() },
                 { role: 'quit' as const }
@@ -5702,6 +5802,7 @@ app.whenReady().then(() => {
     }
     // Refresh completed download existence asynchronously in the background.
     void downloads.refreshMissing()
+    if (process.env.COOPER_E2E !== '1') updater.start()
     // Pre-warm only ⌘K palette after the initial tab starts so it stays instant.
     setTimeout(() => {
       if (win && !win.isDestroyed()) ensurePalette()
@@ -5760,6 +5861,7 @@ app.on('before-quit', (e) => {
   }
   if (!engine || storeClosed) return
   appQuitting = true
+  updater.dispose()
   if (pipBlurTimer) clearTimeout(pipBlurTimer)
   if (pipWin && !pipWin.isDestroyed()) {
     closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true })

@@ -14,8 +14,10 @@
     "launcher": "node scripts/build-launchers.mjs",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
-    "dist:mac": "npm run build:release && electron-builder --mac --arm64 --x64",
-    "dist:win": "npm run build:release && electron-builder --win --x64",
+    "dist:mac": "node scripts/build-release.mjs --channel stable --platform mac",
+    "dist:win": "node scripts/build-release.mjs --channel stable --platform win",
+    "dist:beta:mac": "node scripts/build-release.mjs --channel beta --platform mac",
+    "dist:beta:win": "node scripts/build-release.mjs --channel beta --platform win",
     "build:release": "electron-vite build --outDir out-release"
   },
   "devDependencies": {
@@ -36,6 +38,7 @@
     "@tabler/icons-react": "^3.56.0",
     "electron-chrome-extensions": "^4.10.0",
     "electron-chrome-web-store": "^0.13.0",
+    "electron-updater": "^6.8.11",
     "motion": "^15.0.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
