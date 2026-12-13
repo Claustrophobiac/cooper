@@ -367,6 +367,7 @@ function changed(): void {
     setImmediate(() => {
       pendingSend = false
       const snap = snapshot()
+      if (IS_MAC && !appQuitting && menuKey(snap) !== lastMenuKey) buildMenu()
       if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send('state', snap)
       // Settings lists the profiles; keep it in step while it's open.
       if (settingsOpen && settingsView && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('state', snap)
@@ -4942,6 +4943,19 @@ ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
 
 let recordingShortcut = false
 
+type MenuEntry = Electron.MenuItemConstructorOptions
+type MenuState = Pick<Snapshot, 'spaces' | 'activeSpaceId' | 'pins' | 'activePinId' | 'currentNodeId'>
+
+// Loading progress and favicons change frequently. Only rebuild native menus
+// when the displayed names, order, selection or available actions change.
+let lastMenuKey = ''
+function menuKey(state: MenuState): string {
+  return JSON.stringify([
+    state.spaces.map(s => [s.id, s.name]), state.activeSpaceId,
+    state.pins.map(p => [p.id, p.title || p.pinnedUrl]), state.activePinId, !!state.currentNodeId
+  ])
+}
+
 function buildMenu(): void {
   const page = () => activeWebContents()
   const acc = (id: ShortcutId): string | undefined => {
@@ -4949,6 +4963,105 @@ function buildMenu(): void {
     return resolveShortcut(id, settings.shortcuts) || undefined
   }
   const zoomInAcc = acc('zoomIn')
+  const searchTrails: MenuEntry = {
+    label: 'Search Trails…', accelerator: acc('searchTrails'),
+    click: () => (paletteOpen ? closePalette() : openPalette())
+  }
+  const reopen: MenuEntry = { label: 'Reopen Closed', accelerator: acc('reopenClosed'), click: actions.undoClose }
+  const backForward: MenuEntry[] = [
+    { label: 'Back', accelerator: acc('back'), click: actions.back },
+    { label: 'Forward', accelerator: acc('forward'), click: actions.forward }
+  ]
+  const positions = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+  const tabs = positions.map(n => ({
+    label: n === 9 ? 'Last Tab' : `Tab ${n}`,
+    accelerator: recordingShortcut ? undefined : `CmdOrCtrl+${n}`,
+    click: () => goToTab(n)
+  }))
+  const profiles: MenuEntry[] = [
+    { label: 'New Profile', accelerator: acc('newProfile'), click: () => actions.createSpace() }
+  ]
+  const navigationMenus: MenuEntry[] = []
+  if (IS_MAC) {
+    const spaces = engine.orderedSpaces()
+    const activeSpaceId = engine.activeSpace.id
+    const pins = engine.pinsInSpace(activeSpaceId)
+    const currentNodeId = engine.currentNode?.id ?? null
+    lastMenuKey = menuKey({ spaces, activeSpaceId, pins, activePinId, currentNodeId })
+    profiles.push(
+      { label: 'Manage Profiles & Spaces…', click: () => openSettings('profiles') },
+      { type: 'separator' },
+      ...spaces.map((space, i): MenuEntry => ({
+        label: space.name,
+        type: 'radio',
+        checked: space.id === activeSpaceId,
+        accelerator: !recordingShortcut && i < 9 ? `Ctrl+${i + 1}` : undefined,
+        click: () => actions.switchSpace(space.id)
+      }))
+    )
+    const pinCommands: MenuEntry[] = activePinId
+      ? [{ label: 'Unpin to Trails', click: () => { if (activePinId) actions.unpin(activePinId) } }]
+      : [{
+          label: 'Pin Current Page', enabled: !!currentNodeId,
+          click: () => {
+            const node = engine.currentNode
+            if (node && !activePinId) actions.pinNode(node.id)
+          }
+        }]
+    if (pins.length) pinCommands.push(
+      { type: 'separator' },
+      ...pins.map((pin): MenuEntry => ({
+        label: pin.title || pin.pinnedUrl,
+        type: 'checkbox',
+        checked: pin.id === activePinId,
+        click: (item) => {
+          item.checked = true
+          actions.selectPin(pin.id)
+        }
+      }))
+    )
+    navigationMenus.push(
+      {
+        label: 'Trails',
+        submenu: [
+          searchTrails,
+          { label: 'Trail Settings…', click: () => openSettings('trails') },
+          { type: 'separator' },
+          ...tabs
+        ]
+      },
+      { label: 'Pins', submenu: pinCommands },
+      {
+        label: 'History',
+        submenu: [
+          ...backForward, { type: 'separator' }, reopen,
+          { label: 'Export History…', click: () => void actions.exportHistory('html') },
+          { label: 'Privacy Settings…', click: () => openSettings('privacy') }
+        ]
+      },
+      { label: 'Profiles', submenu: profiles },
+      {
+        label: 'Extensions',
+        submenu: [
+          { label: 'Manage Extensions…', click: () => openSettings('extensions') },
+          { label: 'Chrome Web Store', click: () => actions.openWebStore() }
+        ]
+      }
+    )
+  } else {
+    profiles.push({ type: 'separator' }, ...positions.map(n => ({
+      label: `Profile ${n}`,
+      accelerator: recordingShortcut ? undefined : `Ctrl+${n}`,
+      click: () => {
+        const space = engine.orderedSpaces()[n - 1]
+        if (space) actions.switchSpace(space.id)
+      }
+    })))
+    navigationMenus.push(
+      { label: 'Profiles', submenu: profiles },
+      { label: 'Go', submenu: [...backForward, { type: 'separator' }, ...tabs] }
+    )
+  }
   const appMenu: Electron.MenuItemConstructorOptions[] = IS_MAC
     ? [
         {
@@ -4979,11 +5092,7 @@ function buildMenu(): void {
           { label: 'New Trail', accelerator: acc('newTrail'), click: () => newTrail() },
           { label: 'New Folder', accelerator: acc('newFolder'), click: () => actions.createFolder() },
           { label: 'New Space', accelerator: acc('newSpace'), click: () => actions.createSection() },
-          {
-            label: 'Search Trails…',
-            accelerator: acc('searchTrails'),
-            click: () => (paletteOpen ? closePalette() : openPalette())
-          },
+          ...(!IS_MAC ? [searchTrails] : []),
           {
             label: 'Open Location…',
             accelerator: acc('openLocation'),
@@ -5021,7 +5130,7 @@ function buildMenu(): void {
               if (n) actions.closeNode(n.id, 'branch')
             }
           },
-          { label: 'Reopen Closed', accelerator: acc('reopenClosed'), click: actions.undoClose },
+          ...(!IS_MAC ? [reopen] : []),
           { type: 'separator' },
           { label: 'Import from Another Browser…', click: () => openWelcome('import') },
           ...(!IS_MAC
@@ -5074,41 +5183,23 @@ function buildMenu(): void {
           }
         ]
       },
-      {
-        label: 'Profiles',
-        submenu: [
-          { label: 'New Profile', accelerator: acc('newProfile'), click: () => actions.createSpace() },
-          { type: 'separator' },
-          ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
-            label: `Profile ${n}`,
-            accelerator: recordingShortcut ? undefined : `Ctrl+${n}`,
-            click: () => {
-              const s = engine.orderedSpaces()[n - 1]
-              if (s) actions.switchSpace(s.id)
-            }
-          }))
-        ]
-      },
-      {
-        label: 'Go',
-        submenu: [
-          { label: 'Back', accelerator: acc('back'), click: actions.back },
-          { label: 'Forward', accelerator: acc('forward'), click: actions.forward },
-          { type: 'separator' },
-          ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
-            label: n === 9 ? 'Last Tab' : `Tab ${n}`,
-            accelerator: recordingShortcut ? undefined : `CmdOrCtrl+${n}`,
-            click: () => goToTab(n)
-          }))
-        ]
-      },
+      ...navigationMenus,
       // Windows/Linux `windowMenu` adds Close on Ctrl+W, which would beat "Close page".
       IS_MAC
         ? { role: 'windowMenu' }
         : {
             label: 'Window',
             submenu: [{ role: 'minimize' }, { label: 'Close Window', click: () => win?.close() }]
-          }
+          },
+      ...(IS_MAC ? [{
+        role: 'help' as const,
+        label: 'Help',
+        submenu: [
+          { label: 'Welcome to Cooper…', click: () => openWelcome('welcome') },
+          { label: 'Keyboard & Mouse Shortcuts…', click: () => openSettings('shortcuts') },
+          { label: 'About Cooper…', click: () => openSettings('about') }
+        ]
+      }] : [])
     ])
   )
 }
