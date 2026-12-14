@@ -347,7 +347,7 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .app .pip-bar .pip-btn { color: var(--pip-text); }
 
 /* Passwords: the autofill menu (preload/page.ts), drawn with Cooper's own surfaces, rows and buttons. */
-.afdemo { position: relative; width: 290px; height: 270px; font-size: 12.5px; }
+.afdemo { position: relative; width: 262px; height: 226px; font-size: 12.5px; }
 .afdemo .af-sheet { position: absolute; left: 0; top: 0; width: 262px; padding: 14px; }
 .afdemo .af-site { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .afdemo .af-site b { display: block; font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
@@ -374,7 +374,7 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .afdemo .af-go-done { opacity: 0; }
 .afdemo[data-s='done'] .af-go-label { opacity: 0; }
 .afdemo[data-s='done'] .af-go-done { opacity: 1; }
-.afdemo .af-menu { position: absolute; left: 12px; top: 116px; width: 272px; padding: 4px; display: flex; flex-direction: column; gap: 2px; z-index: 2;
+.afdemo .af-menu { position: absolute; left: -5px; top: 116px; width: 272px; padding: 4px; display: flex; flex-direction: column; gap: 2px; z-index: 2;
   opacity: 0; transform: translateY(-4px) scale(0.98); transform-origin: top left; pointer-events: none; transition: opacity 160ms ease, transform 200ms cubic-bezier(0.23, 1, 0.32, 1); }
 .afdemo[data-s='menu'] .af-menu { opacity: 1; transform: none; }
 .afdemo .af-item { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 8px; transition: background-color 120ms ease; }
@@ -715,8 +715,8 @@ footer a:hover, .theme:hover { color: var(--text); }
 }
 
 /* ── Halftone: a layer under each background image. Dots come from blur + contrast over a dot grid;
-      ink/paper (or the photo's own colors) are blended on top. Tuned live from the panel below. ── */
-:root { --ht-size: 5px; --ht-angle: 45deg; --ht-contrast: 14; --ht-soft: 0.5; --ht-bright: 2; --ht-ink: #4d5a2a; --ht-paper: #e3e6c0; --ht-opacity: 1; --ht-blur: 0px; --ht-blurn: 0; --ht-blend: normal; --ht-bloom: 0; --ht-bloomr: 24px; --ht-bloomt: 2; }
+      ink/paper (or the photo's own colors) are blended on top. ── */
+:root { --ht-size: 4px; --ht-angle: 46deg; --ht-contrast: 27; --ht-soft: 0.35; --ht-bright: 1.8; --ht-ink: #4d5a2a; --ht-paper: #e3e6c0; --ht-opacity: 0.35; --ht-blur: 2.5px; --ht-blurn: 2.5; --ht-blend: lighten; --ht-bloom: 0.6; --ht-bloomr: 6px; --ht-bloomt: 4.2; }
 .ht-layer { position: absolute; inset: 0; z-index: -2; isolation: isolate; overflow: hidden; pointer-events: none; opacity: var(--ht-opacity); mix-blend-mode: var(--ht-blend); }
 :root:not([data-ht]) .ht-layer { display: none; }
 .ht-group { position: absolute; inset: 0; overflow: hidden; filter: contrast(var(--ht-contrast)); background: #fff; }
@@ -732,20 +732,6 @@ footer a:hover, .theme:hover { color: var(--text); }
 .ht-bloom { position: absolute; inset: calc(var(--ht-bloomr) * -2.5); background-size: cover; background-repeat: no-repeat; mix-blend-mode: screen; opacity: var(--ht-bloom);
   filter: brightness(1.15) contrast(var(--ht-bloomt)) saturate(1.2) blur(var(--ht-bloomr)); }
 
-.ht-panel { position: fixed; right: 16px; bottom: 16px; z-index: 100; width: 248px; padding: 12px; border-radius: 14px; font-size: 12px; line-height: 1.3; color: var(--text);
-  background: oklch(from var(--bg) l c h / 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 0 0 1px var(--line), 0 18px 40px -16px rgb(0 0 0 / 0.4); }
-.ht-panel[data-min] .ht-body { display: none; }
-.ht-panel header { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.ht-panel header button { margin-left: auto; }
-.ht-panel button { font: inherit; color: var(--text); background: var(--active); border: 0; border-radius: 999px; padding: 4px 10px; cursor: pointer; }
-.ht-body { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-.ht-body label { display: grid; grid-template-columns: 70px 1fr 38px; align-items: center; gap: 8px; color: var(--muted); }
-.ht-body label output { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
-.ht-body input[type=range] { width: 100%; accent-color: var(--focus); }
-.ht-body input[type=color] { width: 100%; height: 22px; padding: 0; border: 0; background: none; }
-.ht-body select { font: inherit; color: var(--text); background: var(--active); border: 0; border-radius: 6px; padding: 3px 6px; }
-.ht-row { display: flex; gap: 6px; }
-.ht-row button { flex: 1; }
 </style>
 </head>
 <body>
@@ -1168,26 +1154,6 @@ footer a:hover, .theme:hover { color: var(--text); }
 <div class="bottom-warp" id="bottom-warp" aria-hidden="true"></div>
 
 
-<aside class="ht-panel" id="ht-panel" aria-label="Halftone controls">
-  <header><span>Halftone</span><label style="display:flex;gap:6px;align-items:center;font-weight:500;color:var(--muted)"><input type="checkbox" id="ht-on" checked> On</label><button type="button" id="ht-min">–</button></header>
-  <div class="ht-body">
-    <label>Mode<select id="ht-mode"><option value="duo">Ink + paper</option><option value="color">Photo color</option></select><span></span></label>
-    <label>Blend<select data-k="blend"><option value="normal">Normal</option><option value="multiply">Multiply</option><option value="screen">Screen</option><option value="overlay">Overlay</option><option value="darken">Darken</option><option value="lighten">Lighten</option><option value="color-dodge">Color dodge</option><option value="color-burn">Color burn</option><option value="hard-light">Hard light</option><option value="soft-light">Soft light</option><option value="difference">Difference</option><option value="exclusion">Exclusion</option><option value="hue">Hue</option><option value="saturation">Saturation</option><option value="color">Color</option><option value="luminosity">Luminosity</option><option value="plus-lighter">Plus lighter</option></select><span></span></label>
-    <label>Dot size<input type="range" data-k="size" min="3" max="28" step="1"><output></output></label>
-    <label>Angle<input type="range" data-k="angle" min="0" max="90" step="1"><output></output></label>
-    <label>Contrast<input type="range" data-k="contrast" min="4" max="40" step="1"><output></output></label>
-    <label>Softness<input type="range" data-k="soft" min="0.2" max="1.2" step="0.05"><output></output></label>
-    <label>Brightness<input type="range" data-k="bright" min="0.6" max="3" step="0.05"><output></output></label>
-    <label>Blur<input type="range" data-k="blur" min="0" max="20" step="0.5"><output></output></label>
-    <label>Bloom<input type="range" data-k="bloom" min="0" max="1" step="0.05"><output></output></label>
-    <label>Glow size<input type="range" data-k="bloomr" min="4" max="80" step="1"><output></output></label>
-    <label>Threshold<input type="range" data-k="bloomt" min="1" max="5" step="0.1"><output></output></label>
-    <label>Opacity<input type="range" data-k="opacity" min="0" max="1" step="0.05"><output></output></label>
-    <label>Ink<input type="color" data-k="ink"><span></span></label>
-    <label>Paper<input type="color" data-k="paper"><span></span></label>
-    <div class="ht-row"><button type="button" id="ht-copy">Copy values</button><button type="button" id="ht-reset">Reset</button></div>
-  </div>
-</aside>
 <script>
 (() => {
   /* ── Theme toggle ── */
@@ -1858,41 +1824,16 @@ footer a:hover, .theme:hover { color: var(--text); }
   }
 
 
-  /* ── Halftone: one layer per background image, driven by CSS variables from the panel ── */
-  (() => {
-    const DEF = { on: true, mode: 'duo', size: 5, angle: 45, contrast: 14, soft: 0.5, bright: 2, opacity: 1, blend: 'normal', blur: 0, bloom: 0, bloomr: 24, bloomt: 2, ink: '#4d5a2a', paper: '#e3e6c0' };
-    const UNIT = { size: 'px', angle: 'deg', blur: 'px', bloomr: 'px' };
-    let v = { ...DEF, ...JSON.parse(localStorage.getItem('cooper-halftone') || '{}') };
-    const root = document.documentElement;
-    document.querySelectorAll('.stage, .card').forEach((el) => {
-      const cs = getComputedStyle(el);
-      if (!cs.backgroundImage.startsWith('url(')) return;
-      const L = document.createElement('div'); L.className = 'ht-layer'; L.setAttribute('aria-hidden', 'true');
-      L.innerHTML = '<div class="ht-group"><div class="ht-img"></div><div class="ht-dots"></div></div><div class="ht-color"></div><div class="ht-ink"></div><div class="ht-paper"></div><div class="ht-bloom"></div>';
-      for (const c of [L.querySelector('.ht-img'), L.querySelector('.ht-color'), L.querySelector('.ht-bloom')]) { c.style.backgroundImage = cs.backgroundImage; c.style.backgroundPosition = cs.backgroundPosition; }
-      el.prepend(L);
-    });
-    const panel = document.getElementById('ht-panel');
-    const apply = () => {
-      if (v.on) root.dataset.ht = v.mode; else delete root.dataset.ht;
-      for (const k of ['size', 'angle', 'contrast', 'soft', 'bright', 'opacity', 'blur', 'bloom', 'bloomr', 'bloomt', 'ink', 'paper', 'blend']) root.style.setProperty('--ht-' + k, v[k] + (UNIT[k] || ''));
-      root.style.setProperty('--ht-blurn', v.blur);
-      panel.querySelectorAll('[data-k]').forEach((inp) => { inp.value = v[inp.dataset.k]; const o = inp.nextElementSibling; if (o && o.tagName === 'OUTPUT') o.textContent = v[inp.dataset.k]; });
-      panel.querySelector('#ht-on').checked = v.on; panel.querySelector('#ht-mode').value = v.mode;
-      localStorage.setItem('cooper-halftone', JSON.stringify(v));
-    };
-    panel.addEventListener('input', (e) => {
-      const t = e.target;
-      if (t.dataset.k) v[t.dataset.k] = t.type === 'range' ? +t.value : t.value;
-      else if (t.id === 'ht-on') v.on = t.checked;
-      else if (t.id === 'ht-mode') v.mode = t.value;
-      apply();
-    });
-    panel.querySelector('#ht-min').onclick = () => { const m = panel.toggleAttribute('data-min'); panel.querySelector('#ht-min').textContent = m ? '+' : '–'; };
-    panel.querySelector('#ht-reset').onclick = () => { v = { ...DEF }; apply(); };
-    panel.querySelector('#ht-copy').onclick = async (e) => { await navigator.clipboard.writeText(JSON.stringify(v)); e.target.textContent = 'Copied'; setTimeout(() => (e.target.textContent = 'Copy values'), 1200); };
-    apply();
-  })();
+  /* ── Halftone: one layer per background image; the look is set by the --ht-* variables in the CSS ── */
+  document.querySelectorAll('.stage, .card').forEach((el) => {
+    const cs = getComputedStyle(el);
+    if (!cs.backgroundImage.startsWith('url(')) return;
+    const L = document.createElement('div'); L.className = 'ht-layer'; L.setAttribute('aria-hidden', 'true');
+    L.innerHTML = '<div class="ht-group"><div class="ht-img"></div><div class="ht-dots"></div></div><div class="ht-color"></div><div class="ht-ink"></div><div class="ht-paper"></div><div class="ht-bloom"></div>';
+    for (const c of L.querySelectorAll('.ht-img, .ht-color, .ht-bloom')) { c.style.backgroundImage = cs.backgroundImage; c.style.backgroundPosition = cs.backgroundPosition; }
+    el.prepend(L);
+  });
+  document.documentElement.dataset.ht = 'duo';
 })();
 </script>
 </body>
