@@ -46,7 +46,14 @@ export interface Tween {
 }
 
 /** Calls `apply` with values from `from` to `to` over `ms`, then `done`. */
-export function tween(from: number, to: number, ms: number, apply: (v: number) => void, done?: () => void): Tween {
+export function tween(
+  from: number,
+  to: number,
+  ms: number,
+  apply: (v: number) => void,
+  done?: () => void,
+  opts?: { ease?: (t: number) => number; tickMs?: number }
+): Tween {
   let stopped = false
   let timer: NodeJS.Timeout | undefined
   if (ms <= 0 || from === to) {
@@ -54,12 +61,14 @@ export function tween(from: number, to: number, ms: number, apply: (v: number) =
     done?.()
     return { cancel: () => {} }
   }
+  const ease = opts?.ease ?? easeOut
+  const tickMs = opts?.tickMs ?? 16
   const start = performance.now()
   const step = () => {
     if (stopped) return
     const t = Math.min(1, (performance.now() - start) / ms)
-    apply(from + (to - from) * easeOut(t))
-    if (t < 1) timer = setTimeout(step, 16)
+    apply(from + (to - from) * ease(t))
+    if (t < 1) timer = setTimeout(step, tickMs)
     else done?.()
   }
   step()

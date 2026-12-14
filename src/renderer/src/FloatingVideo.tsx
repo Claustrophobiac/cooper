@@ -53,6 +53,7 @@ export function FloatingVideoOverlay() {
   const h = useRef({
     hideT: 0 as ReturnType<typeof setTimeout> | 0,
     leaveT: 0 as ReturnType<typeof setTimeout> | 0,
+    dragRaf: 0,
     inside: false,
     overHold: false,
     holding: false,
@@ -81,19 +82,24 @@ export function FloatingVideoOverlay() {
 
   const playing = st?.playing ?? false
   const hasDuration = !!st && st.duration > 0 && Number.isFinite(st.duration)
+  const visible = ui || scrubbing !== null
   h.current.playing = playing
 
+  // Only tick progress while the controls are actually visible; refresh immediately on hover.
   useEffect(() => {
+    if (!visible) return
+    setNow(Date.now())
     if (!playing || !hasDuration) return
     const t = setInterval(() => setNow(Date.now()), 500)
     return () => clearInterval(t)
-  }, [playing, hasDuration, st?.updatedAt])
+  }, [visible, playing, hasDuration, st?.updatedAt])
 
   useEffect(() => {
     const r = h.current
     return () => {
       if (r.hideT) clearTimeout(r.hideT)
       if (r.leaveT) clearTimeout(r.leaveT)
+      if (r.dragRaf) cancelAnimationFrame(r.dragRaf)
     }
   }, [])
 
@@ -177,13 +183,24 @@ export function FloatingVideoOverlay() {
       r.holding = true
       api.pipDrag('start')
     }
-    api.pipDrag('move')
+    if (!r.dragRaf) {
+      r.dragRaf = requestAnimationFrame(() => {
+        r.dragRaf = 0
+        if (h.current.drag?.moved) api.pipDrag('move')
+      })
+    }
     d.samples.push([e.screenX, e.screenY, e.timeStamp])
-    if (d.samples.length > 5) d.samples.shift()
+    while (d.samples.length > 8 || (d.samples.length > 2 && e.timeStamp - d.samples[0][2] > 120)) {
+      d.samples.shift()
+    }
   }
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = h.current
+    if (r.dragRaf) {
+      cancelAnimationFrame(r.dragRaf)
+      r.dragRaf = 0
+    }
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     if (scrubbing !== null) {
       r.holding = false
@@ -198,10 +215,20 @@ export function FloatingVideoOverlay() {
     r.drag = null
     if (d.moved) {
       r.holding = false
-      const a = d.samples[0]
-      const b = d.samples[d.samples.length - 1]
-      const dt = Math.max(1, b[2] - a[2])
-      api.pipDrag('end', (b[0] - a[0]) / dt, (b[1] - a[1]) / dt)
+      // Only measure release velocity from movement within the last 80ms so
+      // pausing before letting go stays right where the user placed it.
+      const recent = d.samples.filter((s) => e.timeStamp - s[2] <= 80)
+      let vx = 0
+      let vy = 0
+      if (recent.length >= 1) {
+        const a = recent[0]
+        const dt = e.timeStamp - a[2]
+        if (dt >= 4) {
+          vx = (e.screenX - a[0]) / dt
+          vy = (e.screenY - a[1]) / dt
+        }
+      }
+      api.pipDrag('end', vx, vy)
       show()
       return
     }
@@ -214,6 +241,10 @@ export function FloatingVideoOverlay() {
 
   const onPointerCancel = () => {
     const r = h.current
+    if (r.dragRaf) {
+      cancelAnimationFrame(r.dragRaf)
+      r.dragRaf = 0
+    }
     if (r.drag?.moved) api.pipDrag('cancel')
     r.drag = null
     r.holding = false
@@ -227,7 +258,6 @@ export function FloatingVideoOverlay() {
 
   const showPrev = st?.canPrevious || hasDuration
   const showNext = st?.canNext || hasDuration
-  const visible = ui || scrubbing !== null
 
   return (
     <div

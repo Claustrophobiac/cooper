@@ -54,6 +54,114 @@ export const PIP_MIN_HEIGHT = 135
 export const PIP_MAX_HEIGHT = 560
 export const PIP_DEFAULT_WIDTH = 400
 export const PIP_MARGIN = 24
+export const PIP_EDGE_MAGNET = 48
+
+/**
+ * Where a dragged floating window settles:
+ * - Deliberate placement stays right where you put it (clamped inside the work
+ *   area), with magnetic snapping when released near any screen edge or corner.
+ * - A flick carries the window forward with smooth deceleration, naturally
+ *   docking flush to whichever edge or corner it reaches.
+ */
+export function settlePipPosition(opts: {
+  bounds: PipBounds
+  workArea: WorkArea
+  velocityX?: number
+  velocityY?: number
+  margin?: number
+  magnetPx?: number
+}): PipBounds {
+  const { bounds: b, workArea: wa } = opts
+  const m = opts.margin ?? PIP_MARGIN
+  const minX = wa.x + m
+  const maxX = Math.max(minX, wa.x + wa.width - b.width - m)
+  const minY = wa.y + m
+  const maxY = Math.max(minY, wa.y + wa.height - b.height - m)
+
+  const vx = Number.isFinite(opts.velocityX) ? (opts.velocityX as number) : 0
+  const vy = Number.isFinite(opts.velocityY) ? (opts.velocityY as number) : 0
+  const speed = Math.hypot(vx, vy)
+
+  // Only project forward when released with genuine momentum; slow placement stays put.
+  let projX = b.x
+  let projY = b.y
+  let magnet = opts.magnetPx ?? PIP_EDGE_MAGNET
+  if (speed >= 0.65) {
+    // Fast flick: generous glide and slightly wider edge catch.
+    projX += vx * 260
+    projY += vy * 260
+    magnet = Math.max(magnet, 64)
+  } else if (speed > 0.14) {
+    // Gentle toss: short natural coast.
+    projX += vx * 140
+    projY += vy * 140
+  }
+
+  let x = Math.min(maxX, Math.max(minX, projX))
+  let y = Math.min(maxY, Math.max(minY, projY))
+
+  // Independent magnetic snapping on X and Y lets you dock cleanly to any edge,
+  // any corner, or float freely anywhere in between.
+  const distLeft = x - minX
+  const distRight = maxX - x
+  if (distLeft <= magnet && distLeft <= distRight) x = minX
+  else if (distRight <= magnet) x = maxX
+
+  const distTop = y - minY
+  const distBottom = maxY - y
+  if (distTop <= magnet && distTop <= distBottom) y = minY
+  else if (distBottom <= magnet) y = maxY
+
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    width: b.width,
+    height: b.height
+  }
+}
+
+/**
+ * Recomputes floating window bounds when a video's aspect ratio changes,
+ * staying anchored to whichever screen edges the window is nearest to.
+ */
+export function computeAspectAdjustedBounds(opts: {
+  current: PipBounds
+  aspectRatio: number
+  workArea: WorkArea
+  margin?: number
+}): PipBounds {
+  const { current: b, workArea: wa } = opts
+  const m = opts.margin ?? PIP_MARGIN
+  const aspect = clampAspectRatio(opts.aspectRatio, 1)
+  const maxW = Math.min(PIP_MAX_WIDTH, Math.max(PIP_MIN_WIDTH, wa.width - m * 2))
+  const maxH = Math.min(PIP_MAX_HEIGHT, Math.max(PIP_MIN_HEIGHT, wa.height - m * 2))
+
+  let width = Math.round(Math.min(maxW, Math.max(PIP_MIN_WIDTH, b.width)))
+  let height = Math.round(width / aspect)
+  if (height > maxH) {
+    height = maxH
+    width = Math.round(Math.min(maxW, Math.max(PIP_MIN_WIDTH, height * aspect)))
+  } else if (height < PIP_MIN_HEIGHT) {
+    height = PIP_MIN_HEIGHT
+    width = Math.round(Math.min(maxW, Math.max(PIP_MIN_WIDTH, height * aspect)))
+  }
+
+  const nearRight = b.x + b.width / 2 >= wa.x + wa.width / 2
+  const nearBottom = b.y + b.height / 2 >= wa.y + wa.height / 2
+  const rawX = nearRight ? b.x + (b.width - width) : b.x
+  const rawY = nearBottom ? b.y + (b.height - height) : b.y
+  const minX = wa.x + 12
+  const maxX = Math.max(minX, wa.x + wa.width - width - 12)
+  const minY = wa.y + 12
+  const maxY = Math.max(minY, wa.y + wa.height - height - 12)
+
+  return {
+    x: Math.round(Math.min(maxX, Math.max(minX, rawX))),
+    y: Math.round(Math.min(maxY, Math.max(minY, rawY))),
+    width,
+    height
+  }
+}
 
 /**
  * Where a dragged floating window settles: the work-area corner nearest to
@@ -240,8 +348,7 @@ export class PipDismissalTracker {
 
 const PIP_ISOLATION_CSS = `
 :host([data-cooper-pip-ancestor="1"]),
-[data-cooper-pip-ancestor="1"],
-:has([data-cooper-pip-video="1"]) {
+[data-cooper-pip-ancestor="1"] {
   position: static !important;
   transform: none !important;
   will-change: auto !important;
@@ -270,9 +377,8 @@ html[data-cooper-pip="1"] body {
   width: 100vw !important;
   height: 100vh !important;
 }
-html[data-cooper-pip="1"] body > :not([data-cooper-pip-video="1"]):not([data-cooper-pip-ancestor="1"]):not(:has([data-cooper-pip-video="1"])),
-[data-cooper-pip-ancestor="1"] > :not([data-cooper-pip-video="1"]):not([data-cooper-pip-ancestor="1"]):not(:has([data-cooper-pip-video="1"])),
-:has([data-cooper-pip-video="1"]) > :not([data-cooper-pip-video="1"]):not([data-cooper-pip-ancestor="1"]):not(:has([data-cooper-pip-video="1"])) {
+html[data-cooper-pip="1"] body > :not([data-cooper-pip-video="1"]):not([data-cooper-pip-ancestor="1"]),
+[data-cooper-pip-ancestor="1"] > :not([data-cooper-pip-video="1"]):not([data-cooper-pip-ancestor="1"]) {
   visibility: hidden !important;
   pointer-events: none !important;
 }
@@ -308,26 +414,13 @@ html[data-cooper-pip="1"] body > :not([data-cooper-pip-video="1"]):not([data-coo
 function buildEnterPipFrameJs(requirePlaying: boolean): string {
   const cssJson = JSON.stringify(PIP_ISOLATION_CSS)
   return `((cssText, requirePlaying) => {
-    const collectVideos = (root, depth, out) => {
-      if (!root || depth > 5) return;
-      try {
-        for (const v of root.querySelectorAll('video')) out.push(v);
-        for (const node of root.querySelectorAll('*')) {
-          if (node.shadowRoot) collectVideos(node.shadowRoot, depth + 1, out);
-        }
-      } catch {}
-    };
-    const videos = [];
-    collectVideos(document, 0, videos);
-    let best = null;
-    let bestScore = -1;
-    for (const v of videos) {
+    const scoreVideo = (v) => {
       const vw = v.videoWidth || 0;
       const vh = v.videoHeight || 0;
       const playing = !v.paused && !v.ended && v.readyState >= 2;
-      if (requirePlaying && !playing) continue;
+      if (requirePlaying && !playing) return -1;
       if (vw < 80 || vh < 60) {
-        if (!playing || v.readyState < 1) continue;
+        if (!playing || v.readyState < 1) return -1;
       }
       const unmuted = !v.muted && v.volume > 0;
       const r = v.getBoundingClientRect();
@@ -338,10 +431,37 @@ function buildEnterPipFrameJs(requirePlaying: boolean): string {
       if (vw >= 160 && vh >= 90) sc += 300;
       if (v.readyState >= 2) sc += 150;
       sc += Math.min(200, Math.sqrt(area) / 4);
-      if (sc > bestScore) {
-        bestScore = sc;
-        best = v;
+      return sc;
+    };
+    const pickBest = (list) => {
+      let best = null;
+      let bestScore = -1;
+      for (const v of list) {
+        const sc = scoreVideo(v);
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = v;
+        }
       }
+      return best;
+    };
+    // Fast path: check light DOM <video> elements first before walking Shadow DOMs.
+    let best = pickBest(document.querySelectorAll('video'));
+    if (!best) {
+      const shadowVideos = [];
+      const collectShadow = (root, depth) => {
+        if (!root || depth > 5) return;
+        try {
+          if (depth > 0) {
+            for (const v of root.querySelectorAll('video')) shadowVideos.push(v);
+          }
+          for (const node of root.querySelectorAll('*')) {
+            if (node.shadowRoot) collectShadow(node.shadowRoot, depth + 1);
+          }
+        } catch {}
+      };
+      collectShadow(document, 0);
+      best = pickBest(shadowVideos);
     }
     if (!best) return { ok: false, videoWidth: 0, videoHeight: 0 };
 
@@ -480,6 +600,9 @@ const EXIT_PIP_FRAME_JS = `(() => {
   for (const s of document.querySelectorAll('style[data-cooper-pip-style="1"]')) {
     s.remove();
   }
+  let sx = 0;
+  let sy = 0;
+  let hasScroll = false;
   if (state) {
     if (Array.isArray(state.marked)) {
       for (const el of state.marked) {
@@ -494,18 +617,28 @@ const EXIT_PIP_FRAME_JS = `(() => {
         try { s.remove(); } catch {}
       }
     }
-    const sx = state.scrollX || 0;
-    const sy = state.scrollY || 0;
+    sx = state.scrollX || 0;
+    sy = state.scrollY || 0;
+    hasScroll = true;
     delete window.__cooperPipState;
-    requestAnimationFrame(() => {
-      window.scrollTo(sx, sy);
-      window.dispatchEvent(new Event('resize'));
-    });
-  } else {
-    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
   }
-  return true;
+  // Restore scroll and trigger responsive player resize synchronously before next paint
+  // so the first rendered frame is already in the right place.
+  if (hasScroll) window.scrollTo(sx, sy);
+  window.dispatchEvent(new Event('resize'));
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      if (hasScroll && (Math.abs(window.scrollX - sx) > 2 || Math.abs(window.scrollY - sy) > 2)) {
+        window.scrollTo(sx, sy);
+      }
+      requestAnimationFrame(() => resolve(true));
+    });
+  });
 })()`
+
+const WAIT_FOR_FRAME_JS = `new Promise((resolve) => {
+  requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+})`
 
 function framesToSearch(wc: WebContents, preferredFrameId: number | null): WebFrameMain[] {
   const out: WebFrameMain[] = []
@@ -579,8 +712,42 @@ export async function enterPipInWebContents(
   return { ok: false, frameTreeNodeId: null, videoWidth: 0, videoHeight: 0, aspectRatio: 16 / 9 }
 }
 
+/**
+ * Waits for Chromium to paint two frames after a PiP viewport resize/isolation
+ * so the floating window never reveals an un-composited or stale layout frame.
+ */
+export async function waitForPipFrame(
+  wc: WebContents,
+  frameTreeNodeId?: number | null,
+  timeoutMs = 55
+): Promise<void> {
+  if (wc.isDestroyed()) return
+  let target: WebFrameMain | null = null
+  try {
+    if (frameTreeNodeId !== null && frameTreeNodeId !== undefined) {
+      target = wc.mainFrame.framesInSubtree.find((f) => f.frameTreeNodeId === frameTreeNodeId && !f.isDestroyed()) ?? null
+    }
+    if (!target && !wc.mainFrame.isDestroyed()) target = wc.mainFrame
+  } catch {
+    return
+  }
+  if (!target || target.isDestroyed()) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    target.executeJavaScript(WAIT_FOR_FRAME_JS, false).catch(() => {}),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs)
+    })
+  ])
+  if (timer) clearTimeout(timer)
+}
+
 /** Restores normal page layout & scroll position after exiting floating video. */
-export async function exitPipInWebContents(wc: WebContents, frameTreeNodeId?: number | null): Promise<void> {
+export async function exitPipInWebContents(
+  wc: WebContents,
+  frameTreeNodeId?: number | null,
+  opts: { timeoutMs?: number } = {}
+): Promise<void> {
   if (wc.isDestroyed()) return
   const targets = new Set<WebFrameMain>()
   try {
@@ -599,7 +766,18 @@ export async function exitPipInWebContents(wc: WebContents, frameTreeNodeId?: nu
   } catch {
     /* destroyed */
   }
-  await Promise.all(
-    [...targets].map((f) => f.executeJavaScript(EXIT_PIP_FRAME_JS, false).catch(() => {}))
-  )
+  const work = Promise.all([...targets].map((f) => f.executeJavaScript(EXIT_PIP_FRAME_JS, false).catch(() => {})))
+  const timeoutMs = opts.timeoutMs ?? 140
+  if (timeoutMs <= 0) {
+    await work
+    return
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    work,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs)
+    })
+  ])
+  if (timer) clearTimeout(timer)
 }

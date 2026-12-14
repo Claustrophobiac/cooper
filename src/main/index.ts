@@ -90,14 +90,17 @@ import {
   PIP_MIN_WIDTH,
   PipDismissalTracker,
   clampAspectRatio,
+  computeAspectAdjustedBounds,
   computePipBounds,
   decideOnTabChange,
   enterPipInWebContents,
   exitPipInWebContents,
   samePipTarget,
+  settlePipPosition,
   shouldAutoFloatVideo,
   shouldAutoReturnOnWindowFocus,
-  snapPipToCorner,
+  waitForPipFrame,
+  type PipBounds,
   type PipTarget,
   type PipTrigger,
   type RememberedPipRect
@@ -292,6 +295,11 @@ let pipAspect = 16 / 9
 let pipRemembered: RememberedPipRect | null = null
 let pipSeq = 0
 let pipBlurTimer: ReturnType<typeof setTimeout> | null = null
+let pipWarmed = false
+let pipAnimTween: Tween | null = null
+let pipClosing: { target: PipTarget; view: WebContentsView; frameId: number | null; finalize: () => void } | null = null
+let pipRestorePending: { target: PipTarget; view: WebContentsView; frameId: number | null } | null = null
+let pipRevealSeq = 0
 let appQuitting = false
 const pipDismissals = new PipDismissalTracker()
 let engine: PathEngine
@@ -364,6 +372,9 @@ const pinMuted = new Set<string>()
 const media = new MediaTracker(() => {
   changed()
   syncPipUi()
+  if (!pipWarmed && settings?.pictureInPicture && media.findBestVideoSession()?.playing) {
+    warmPipViews()
+  }
 })
 
 function resolveMediaTab(kind: MediaSourceKind, targetId: string): MediaTabContext | null {
@@ -601,10 +612,11 @@ function layout(): void {
     loadBarView.setBounds({ x: r.x + pad, y: r.y, width: Math.max(0, r.width - pad * 2), height: 3 })
   }
   const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
+  if (view && win.contentView.children.includes(view)) {
+    view.setBounds(r)
+  }
   if (pipPlaceholderAttached && pipPlaceholderView) {
     pipPlaceholderView.setBounds(r)
-  } else {
-    view?.setBounds(r)
   }
   if (downloadsOpen) downloadsView?.setBounds(r)
   if (passwordBubble && !passwordBubble.webContents.isDestroyed()) {
@@ -884,6 +896,7 @@ function pipTrackSignature(target: PipTarget): string {
 }
 
 function removePipPlaceholder(): number {
+  pipRevealSeq++
   if (!pipPlaceholderAttached || !pipPlaceholderView || !win || win.isDestroyed()) {
     pipPlaceholderAttached = false
     return -1
@@ -892,6 +905,147 @@ function removePipPlaceholder(): number {
   if (idx >= 0) win.contentView.removeChildView(pipPlaceholderView)
   pipPlaceholderAttached = false
   return idx
+}
+
+function cancelPipAnim(): void {
+  pipAnimTween?.cancel()
+  pipAnimTween = null
+}
+
+function finishPendingPipClose(): void {
+  if (!pipClosing) return
+  const c = pipClosing
+  pipClosing = null
+  cancelPipAnim()
+  c.finalize()
+}
+
+function warmPipViews(): void {
+  if (pipWarmed || appQuitting || !settings?.pictureInPicture || !win || win.isDestroyed()) return
+  pipWarmed = true
+  ensurePipWindow()
+  ensurePipPlaceholder()
+}
+
+function animatePipWindow(opts: {
+  fromBounds?: PipBounds
+  toBounds?: PipBounds
+  fromOpacity?: number
+  toOpacity?: number
+  ms: number
+  onDone?: () => void
+}): void {
+  cancelPipAnim()
+  if (!pipWin || pipWin.isDestroyed()) {
+    opts.onDone?.()
+    return
+  }
+  const applyFinal = () => {
+    if (!pipWin || pipWin.isDestroyed()) return
+    if (opts.toBounds) {
+      const cur = pipWin.getBounds()
+      if (cur.width === opts.toBounds.width && cur.height === opts.toBounds.height) {
+        if (cur.x !== opts.toBounds.x || cur.y !== opts.toBounds.y) {
+          pipWin.setPosition(opts.toBounds.x, opts.toBounds.y, false)
+        }
+      } else {
+        pipWin.setBounds(opts.toBounds, false)
+      }
+    }
+    if (opts.toOpacity !== undefined) pipWin.setOpacity(opts.toOpacity)
+  }
+  if (reducedMotion() || opts.ms <= 0) {
+    applyFinal()
+    opts.onDone?.()
+    return
+  }
+  const fb = opts.fromBounds
+  const tb = opts.toBounds
+  const sameSize = !!fb && !!tb && fb.width === tb.width && fb.height === tb.height
+  let lastX = fb ? fb.x : Number.NaN
+  let lastY = fb ? fb.y : Number.NaN
+  let lastW = fb ? fb.width : Number.NaN
+  let lastH = fb ? fb.height : Number.NaN
+  let lastOp = Number.NaN
+
+  pipAnimTween = tween(
+    0,
+    1,
+    opts.ms,
+    (p) => {
+      if (!pipWin || pipWin.isDestroyed()) {
+        cancelPipAnim()
+        return
+      }
+      if (fb && tb) {
+        const x = Math.round(fb.x + (tb.x - fb.x) * p)
+        const y = Math.round(fb.y + (tb.y - fb.y) * p)
+        if (sameSize) {
+          if (x !== lastX || y !== lastY) {
+            lastX = x
+            lastY = y
+            pipWin.setPosition(x, y, false)
+          }
+        } else {
+          const width = Math.round(fb.width + (tb.width - fb.width) * p)
+          const height = Math.round(fb.height + (tb.height - fb.height) * p)
+          if (x !== lastX || y !== lastY || width !== lastW || height !== lastH) {
+            lastX = x
+            lastY = y
+            lastW = width
+            lastH = height
+            pipWin.setBounds({ x, y, width, height }, false)
+          }
+        }
+      }
+      if (opts.fromOpacity !== undefined && opts.toOpacity !== undefined) {
+        const op = Math.min(1, Math.max(0, opts.fromOpacity + (opts.toOpacity - opts.fromOpacity) * p))
+        if (Math.abs(op - lastOp) > 0.004 || p >= 1) {
+          lastOp = op
+          pipWin.setOpacity(op)
+        }
+      }
+    },
+    () => {
+      pipAnimTween = null
+      applyFinal()
+      opts.onDone?.()
+    },
+    { tickMs: 8 }
+  )
+}
+
+/**
+ * Keeps the placeholder card directly above `view` while `exitPipInWebContents`
+ * strips the PiP CSS, restores scroll, and paints 2 frames at full tab bounds.
+ * Eliminates the black full-viewport video flash and scroll jump on return.
+ */
+function coverTabWhileRestoring(view: WebContentsView, frameId: number | null): void {
+  if (!win || win.isDestroyed() || view.webContents.isDestroyed()) return
+  const rseq = ++pipRevealSeq
+  const viewIdx = win.contentView.children.indexOf(view)
+  if (viewIdx >= 0) {
+    const placeholder = ensurePipPlaceholder()
+    const phIdx = win.contentView.children.indexOf(placeholder)
+    if (phIdx < 0) {
+      win.contentView.addChildView(placeholder, viewIdx + 1)
+    } else if (phIdx < viewIdx) {
+      win.contentView.addChildView(placeholder, viewIdx)
+    }
+    pipPlaceholderAttached = true
+    placeholder.setBounds(pageRect())
+  }
+  void exitPipInWebContents(view.webContents, frameId, { timeoutMs: 140 }).finally(() => {
+    if (rseq !== pipRevealSeq || pipTarget) return
+    removePipPlaceholder()
+  })
+}
+
+function applyPendingPipRestore(target: PipTarget): void {
+  if (!pipRestorePending || !samePipTarget(pipRestorePending.target, target)) return
+  const { view, frameId } = pipRestorePending
+  pipRestorePending = null
+  coverTabWhileRestoring(view, frameId)
 }
 
 function layoutPip(): void {
@@ -909,7 +1063,7 @@ function layoutPip(): void {
 }
 
 function rememberPipPosition(): void {
-  if (!pipWin || pipWin.isDestroyed() || !pipWin.isVisible()) return
+  if (!pipWin || pipWin.isDestroyed() || !pipWin.isVisible() || pipAnimTween || pipClosing || pipDrag) return
   const b = pipWin.getBounds()
   if (b.width >= PIP_MIN_WIDTH && b.height >= PIP_MIN_HEIGHT) {
     pipRemembered = { x: b.x, y: b.y, width: b.width }
@@ -976,8 +1130,11 @@ function ensurePipWindow(): BaseWindow {
     closeFloatingVideo({ pause: true, dismiss: true })
   })
   pipWin.on('closed', () => {
+    cancelPipAnim()
+    pipClosing = null
     pipWin = null
     pipOverlay = null
+    pipWarmed = false
   })
   return pipWin
 }
@@ -1033,10 +1190,16 @@ function syncPipUi(): void {
       if (Math.abs(nextAspect - pipAspect) > 0.08) {
         pipAspect = nextAspect
         pipWin.setAspectRatio(pipAspect)
-        const b = pipWin.getBounds()
-        const nextH = Math.min(PIP_MAX_HEIGHT, Math.max(PIP_MIN_HEIGHT, Math.round(b.width / pipAspect)))
-        pipWin.setBounds({ x: b.x, y: b.y + (b.height - nextH), width: b.width, height: nextH })
-        layoutPip()
+        const cur = pipWin.getBounds()
+        const wa = screen.getDisplayMatching(cur).workArea
+        const next = computeAspectAdjustedBounds({ current: cur, aspectRatio: pipAspect, workArea: wa })
+        if (pipWin.isVisible() && !pipDrag) {
+          animatePipWindow({ fromBounds: cur, toBounds: next, ms: 160 })
+        } else {
+          pipWin.setBounds(next, false)
+          layoutPip()
+        }
+        pipRemembered = { x: next.x, y: next.y, width: next.width }
       }
     }
   }
@@ -1051,12 +1214,16 @@ function syncPipUi(): void {
 
 async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promise<boolean> {
   if (!settings.pictureInPicture) return false
+  finishPendingPipClose()
   const view = viewOfTarget(target)
   if (!view || view.webContents.isDestroyed()) return false
   if (samePipTarget(pipTarget, target)) {
     if (trigger === 'manual') pipTrigger = 'manual'
     syncPipUi()
-    if (pipWin && !pipWin.isDestroyed() && !pipWin.isVisible()) pipWin.showInactive()
+    if (pipWin && !pipWin.isDestroyed() && !pipWin.isVisible()) {
+      pipWin.setOpacity(1)
+      pipWin.showInactive()
+    }
     return true
   }
 
@@ -1083,6 +1250,8 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
     closeFloatingVideo({ pause: false, dismiss: false, keepWindow: true })
   }
 
+  pipRevealSeq++
+  pipRestorePending = null
   pipTarget = target
   pipTrigger = trigger
   pipFrameId = entered.frameTreeNodeId
@@ -1090,6 +1259,7 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
   pipDismissals.clear(target)
 
   const w = ensurePipWindow()
+  const wasVisible = w.isVisible()
   const wa = screen.getDisplayMatching(win.getBounds()).workArea
   const bounds = computePipBounds({ aspectRatio: pipAspect, workArea: wa, remembered: pipRemembered })
 
@@ -1098,7 +1268,9 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
     const idx = win.contentView.children.indexOf(view)
     if (idx >= 0) {
       const placeholder = ensurePipPlaceholder()
-      win.contentView.addChildView(placeholder, idx)
+      if (!win.contentView.children.includes(placeholder)) {
+        win.contentView.addChildView(placeholder, idx)
+      }
       win.contentView.removeChildView(view)
       pipPlaceholderAttached = true
       placeholder.setBounds(pageRect())
@@ -1110,21 +1282,71 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
     w.contentView.addChildView(view, 0)
   }
   w.setAspectRatio(pipAspect)
-  w.setBounds(bounds)
-  layoutPip()
-  syncPipUi()
-  w.showInactive()
-  changed()
+
+  if (!wasVisible) {
+    const animateIn = !reducedMotion()
+    const maxStartY = Math.max(wa.y, wa.y + wa.height - bounds.height - 6)
+    const startBounds: PipBounds = animateIn
+      ? { ...bounds, y: Math.min(maxStartY, bounds.y + 12) }
+      : bounds
+    cancelPipAnim()
+    w.setOpacity(animateIn ? 0 : 1)
+    w.setBounds(startBounds, false)
+    layoutPip()
+    syncPipUi()
+    w.showInactive()
+    changed()
+
+    // Wait briefly for Chromium to paint the isolated video at PiP dimensions before fading in.
+    await waitForPipFrame(view.webContents, pipFrameId, 55)
+    if (seq !== pipSeq || !pipWin || pipWin.isDestroyed() || !samePipTarget(pipTarget, target)) {
+      return false
+    }
+    if (animateIn) {
+      animatePipWindow({
+        fromBounds: startBounds,
+        toBounds: bounds,
+        fromOpacity: 0,
+        toOpacity: 1,
+        ms: 165
+      })
+    } else {
+      w.setOpacity(1)
+    }
+  } else {
+    const cur = w.getBounds()
+    layoutPip()
+    syncPipUi()
+    changed()
+    animatePipWindow({
+      fromBounds: cur,
+      toBounds: bounds,
+      fromOpacity: 1,
+      toOpacity: 1,
+      ms: 150
+    })
+  }
   return true
 }
 
 function closeFloatingVideo(
-  opts: { pause?: boolean; dismiss?: boolean; returnToTab?: boolean; keepWindow?: boolean; skipReattach?: boolean } = {}
+  opts: {
+    pause?: boolean
+    dismiss?: boolean
+    returnToTab?: boolean
+    keepWindow?: boolean
+    skipReattach?: boolean
+    destroying?: boolean
+  } = {}
 ): void {
   pipSeq++
+  finishPendingPipClose()
   if (!pipTarget) {
     removePipPlaceholder()
-    if (!opts.keepWindow && pipWin && !pipWin.isDestroyed() && pipWin.isVisible()) pipWin.hide()
+    if (!opts.keepWindow && pipWin && !pipWin.isDestroyed() && pipWin.isVisible()) {
+      pipWin.hide()
+      pipWin.setOpacity(1)
+    }
     return
   }
 
@@ -1144,43 +1366,138 @@ function closeFloatingVideo(
     void media.control(target.kind, target.targetId, view.webContents, 'pause')
   }
 
+  const reattachViewToActiveTab = (): void => {
+    if (!view || view.webContents.isDestroyed() || !win || win.isDestroyed()) return
+    if (!win.contentView.children.includes(view)) {
+      const phIdx =
+        pipPlaceholderAttached && pipPlaceholderView ? win.contentView.children.indexOf(pipPlaceholderView) : -1
+      if (phIdx >= 0) win.contentView.addChildView(view, phIdx)
+      else stackView(view)
+    }
+    layout()
+    coverTabWhileRestoring(view, frameId)
+  }
+
+  const canAnimate =
+    !opts.keepWindow &&
+    !opts.skipReattach &&
+    !opts.destroying &&
+    !appQuitting &&
+    !reducedMotion() &&
+    !!pipWin &&
+    !pipWin.isDestroyed() &&
+    pipWin.isVisible()
+
+  if (canAnimate && view && !view.webContents.isDestroyed()) {
+    // Bring Cooper forward right away on "Back to tab" while pipWin smoothly fades/glides out
+    // with the live video still inside it (never flashing a black empty frame).
+    if (opts.returnToTab && win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    }
+    const cur = pipWin!.getBounds()
+    const wa = screen.getDisplayMatching(cur).workArea
+    const maxEndY = Math.max(wa.y, wa.y + wa.height - cur.height - 6)
+    const endBounds: PipBounds = { ...cur, y: Math.min(maxEndY, cur.y + 10) }
+
+    const finalize = () => {
+      if (pipWin && !pipWin.isDestroyed()) {
+        if (pipWin.contentView.children.includes(view)) pipWin.contentView.removeChildView(view)
+        if (pipWin.isVisible()) pipWin.hide()
+        pipWin.setOpacity(1)
+      }
+      if (!view.webContents.isDestroyed()) {
+        view.setBorderRadius(pageRadius())
+      }
+      if (opts.returnToTab) {
+        if (samePipTarget(target, activeTabTarget())) {
+          reattachViewToActiveTab()
+        } else {
+          if (!view.webContents.isDestroyed()) {
+            pipRestorePending = { target, view, frameId }
+          }
+          if (target.kind === 'pin') showPin(target.targetId)
+          else actions.openResult(target.targetId, false)
+        }
+        if (win && !win.isDestroyed()) {
+          if (win.isMinimized()) win.restore()
+          win.show()
+          win.focus()
+        }
+      } else if (samePipTarget(target, activeTabTarget())) {
+        reattachViewToActiveTab()
+      } else {
+        removePipPlaceholder()
+        if (!view.webContents.isDestroyed()) {
+          void exitPipInWebContents(view.webContents, frameId)
+        }
+      }
+      syncPipUi()
+      changed()
+    }
+
+    pipClosing = { target, view, frameId, finalize }
+    syncPipUi()
+    changed()
+    animatePipWindow({
+      fromBounds: cur,
+      toBounds: endBounds,
+      fromOpacity: 1,
+      toOpacity: 0,
+      ms: opts.returnToTab ? 110 : 130,
+      onDone: () => {
+        if (pipClosing?.finalize === finalize) pipClosing = null
+        finalize()
+      }
+    })
+    return
+  }
+
+  // Immediate / synchronous path (tab-click switch, view teardown, keepWindow, reduced motion).
+  cancelPipAnim()
   if (pipWin && !pipWin.isDestroyed() && view && pipWin.contentView.children.includes(view)) {
     pipWin.contentView.removeChildView(view)
   }
-  if (view && !view.webContents.isDestroyed()) {
-    view.setBorderRadius(pageRadius())
-    void exitPipInWebContents(view.webContents, frameId)
-  }
-
-  const placeholderIdx = removePipPlaceholder()
-
   if (!opts.keepWindow && pipWin && !pipWin.isDestroyed() && pipWin.isVisible()) {
     pipWin.hide()
+    pipWin.setOpacity(1)
+  }
+  if (view && !view.webContents.isDestroyed()) {
+    view.setBorderRadius(pageRadius())
+  }
+
+  if (opts.skipReattach && !opts.destroying && !opts.keepWindow && !appQuitting && view && !view.webContents.isDestroyed()) {
+    // Caller (showNode / showPin) is about to attach `view` at full pageRect(); defer restoration
+    // until immediately after attach so `view` settles behind the placeholder with zero flash.
+    pipRestorePending = { target, view, frameId }
+    syncPipUi()
+    changed()
+    return
   }
 
   if (opts.returnToTab) {
-    if (samePipTarget(target, activeTabTarget()) && view && !view.webContents.isDestroyed() && win && !win.isDestroyed()) {
-      if (!win.contentView.children.includes(view)) {
-        if (placeholderIdx >= 0) win.contentView.addChildView(view, placeholderIdx)
-        else stackView(view)
-      }
-      layout()
-    } else if (target.kind === 'pin') {
-      showPin(target.targetId)
+    if (samePipTarget(target, activeTabTarget())) {
+      reattachViewToActiveTab()
     } else {
-      actions.openResult(target.targetId, false)
+      if (view && !view.webContents.isDestroyed()) {
+        pipRestorePending = { target, view, frameId }
+      }
+      if (target.kind === 'pin') showPin(target.targetId)
+      else actions.openResult(target.targetId, false)
     }
     if (win && !win.isDestroyed()) {
       if (win.isMinimized()) win.restore()
       win.show()
       win.focus()
     }
-  } else if (!opts.skipReattach && samePipTarget(target, activeTabTarget()) && view && !view.webContents.isDestroyed() && win && !win.isDestroyed()) {
-    if (!win.contentView.children.includes(view)) {
-      if (placeholderIdx >= 0) win.contentView.addChildView(view, placeholderIdx)
-      else stackView(view)
+  } else if (!opts.skipReattach && !opts.destroying && samePipTarget(target, activeTabTarget())) {
+    reattachViewToActiveTab()
+  } else {
+    removePipPlaceholder()
+    if (view && !view.webContents.isDestroyed()) {
+      void exitPipInWebContents(view.webContents, frameId)
     }
-    layout()
   }
 
   syncPipUi()
@@ -1237,6 +1554,9 @@ function maybeAutoFloatTarget(target: PipTarget | null, trigger: Exclude<PipTrig
 }
 
 function handleTabTransitionBeforeAttach(nextActive: PipTarget | null): void {
+  if (pipClosing && samePipTarget(pipClosing.target, nextActive)) {
+    finishPendingPipClose()
+  }
   const decision = decideOnTabChange({ currentTarget: pipTarget, currentTrigger: pipTrigger, nextActive })
   if (decision === 'return-inline') {
     closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true })
@@ -1556,6 +1876,12 @@ function rekey(from: string, to: string): void {
   if (pipTarget?.kind === 'node' && pipTarget.targetId === from) {
     pipTarget = { kind: 'node', targetId: to }
   }
+  if (pipClosing?.target.kind === 'node' && pipClosing.target.targetId === from) {
+    pipClosing.target = { kind: 'node', targetId: to }
+  }
+  if (pipRestorePending?.target.kind === 'node' && pipRestorePending.target.targetId === from) {
+    pipRestorePending.target = { kind: 'node', targetId: to }
+  }
   const p = progress.get(from)
   if (p !== undefined) {
     progress.delete(from)
@@ -1569,7 +1895,9 @@ const closing = new WeakSet<WebContents>()
 function destroyView(nodeId: string): void {
   const view = pages.get(nodeId)
   if (!view) return
-  if (isFloatingTarget('node', nodeId)) closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true })
+  if (pipClosing && samePipTarget(pipClosing.target, { kind: 'node', targetId: nodeId })) finishPendingPipClose()
+  if (pipRestorePending && samePipTarget(pipRestorePending.target, { kind: 'node', targetId: nodeId })) pipRestorePending = null
+  if (isFloatingTarget('node', nodeId)) closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true, destroying: true })
   pipDismissals.clear({ kind: 'node', targetId: nodeId })
   // After an automatic close Electron has already cleared view.webContents.
   const wc = view.webContents
@@ -1603,7 +1931,9 @@ function detach(): void {
 function destroyPinView(pinId: string): void {
   const view = pinViews.get(pinId)
   if (!view) return
-  if (isFloatingTarget('pin', pinId)) closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true })
+  if (pipClosing && samePipTarget(pipClosing.target, { kind: 'pin', targetId: pinId })) finishPendingPipClose()
+  if (pipRestorePending && samePipTarget(pipRestorePending.target, { kind: 'pin', targetId: pinId })) pipRestorePending = null
+  if (isFloatingTarget('pin', pinId)) closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true, destroying: true })
   pipDismissals.clear({ kind: 'pin', targetId: pinId })
   closing.add(view.webContents)
   pinViews.delete(pinId)
@@ -1796,6 +2126,7 @@ function showPin(pinId: string): void {
     extensions.selectTab(view.webContents)
   }
   layout()
+  applyPendingPipRestore(nextTarget)
   syncLoadBar()
   changed()
   view.webContents.focus()
@@ -1957,6 +2288,7 @@ function showNode(nodeId: string, newRoot = false): void {
     extensions.selectTab(view.webContents)
   }
   layout()
+  applyPendingPipRestore(nextTarget)
 
   cancelPrefetch()
   activity.set(node, { since: Date.now(), visits: (activity.get(node)?.visits ?? 0) + 1 })
@@ -5292,28 +5624,37 @@ type ActionName = keyof typeof actions
 // anywhere but the buttons. The overlay reports the gesture; the cursor's
 // screen position (not the renderer's) drives the window, so moving the window
 // under the pointer can't feed back into the drag.
-let pipDrag: { cx: number; cy: number; x: number; y: number } | null = null
+let pipDrag: { cx: number; cy: number; x: number; y: number; lastX: number; lastY: number } | null = null
 ipcMain.on('cooper:pip-drag', (e, phase: unknown, vx: unknown, vy: unknown) => {
   if (!pipWin || pipWin.isDestroyed() || !pipOverlay || e.sender !== pipOverlay.webContents) return
   const c = screen.getCursorScreenPoint()
   if (phase === 'start') {
+    cancelPipAnim()
     const b = pipWin.getBounds()
-    pipDrag = { cx: c.x, cy: c.y, x: b.x, y: b.y }
+    pipDrag = { cx: c.x, cy: c.y, x: b.x, y: b.y, lastX: b.x, lastY: b.y }
   } else if (phase === 'move' && pipDrag) {
-    const b = pipWin.getBounds()
-    pipWin.setBounds({ x: pipDrag.x + c.x - pipDrag.cx, y: pipDrag.y + c.y - pipDrag.cy, width: b.width, height: b.height })
+    const nx = Math.round(pipDrag.x + c.x - pipDrag.cx)
+    const ny = Math.round(pipDrag.y + c.y - pipDrag.cy)
+    if (nx === pipDrag.lastX && ny === pipDrag.lastY) return
+    pipDrag.lastX = nx
+    pipDrag.lastY = ny
+    pipWin.setPosition(nx, ny, false)
   } else if (phase === 'end' && pipDrag) {
     pipDrag = null
     const b = pipWin.getBounds()
     const wa = screen.getDisplayNearestPoint(c).workArea
-    const next = snapPipToCorner({
+    const next = settlePipPosition({
       bounds: b,
       workArea: wa,
       velocityX: typeof vx === 'number' ? vx : 0,
       velocityY: typeof vy === 'number' ? vy : 0
     })
-    pipWin.setBounds(next, IS_MAC)
     pipRemembered = { x: next.x, y: next.y, width: next.width }
+    const dist = Math.hypot(next.x - b.x, next.y - b.y)
+    if (dist >= 1) {
+      const ms = Math.min(260, Math.max(140, Math.round(130 + dist * 0.22)))
+      animatePipWindow({ fromBounds: b, toBounds: next, ms })
+    }
   } else if (phase === 'cancel') {
     pipDrag = null
   }
@@ -6541,7 +6882,7 @@ app.on('before-quit', (e) => {
   updater.dispose()
   if (pipBlurTimer) clearTimeout(pipBlurTimer)
   if (pipWin && !pipWin.isDestroyed()) {
-    closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true })
+    closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true, destroying: true })
     pipWin.destroy()
     pipWin = null
   }

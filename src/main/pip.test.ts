@@ -7,9 +7,11 @@ import {
   PIP_MIN_WIDTH,
   PipDismissalTracker,
   clampAspectRatio,
+  computeAspectAdjustedBounds,
   computePipBounds,
   decideOnTabChange,
   samePipTarget,
+  settlePipPosition,
   shouldAutoFloatVideo,
   shouldAutoReturnOnWindowFocus,
   snapPipToCorner,
@@ -188,5 +190,68 @@ describe('snapPipToCorner', () => {
   it('ignores non-finite velocity', () => {
     const r = snapPipToCorner({ bounds: { x: 100, y: 80, ...size }, workArea, velocityX: NaN, velocityY: Infinity })
     expect(r).toEqual({ x: PIP_MARGIN, y: 25 + PIP_MARGIN, ...size })
+  })
+})
+
+describe('settlePipPosition', () => {
+  const workArea = { x: 0, y: 25, width: 1440, height: 875 }
+  const size = { width: 400, height: 225 }
+  const minX = PIP_MARGIN
+  const maxX = 1440 - 400 - PIP_MARGIN
+  const minY = 25 + PIP_MARGIN
+  const maxY = 25 + 875 - 225 - PIP_MARGIN
+
+  it('keeps deliberate free placement in the interior without forcing a corner', () => {
+    const r = settlePipPosition({ bounds: { x: 520, y: 310, ...size }, workArea })
+    expect(r).toEqual({ x: 520, y: 310, ...size })
+  })
+
+  it('magnetically docks to a single edge while preserving the free axis', () => {
+    // Near the right edge vertically centered → snaps flush right, keeps Y.
+    const rightMid = settlePipPosition({ bounds: { x: maxX - 24, y: 320, ...size }, workArea })
+    expect(rightMid).toEqual({ x: maxX, y: 320, ...size })
+
+    // Near the top edge horizontally centered → snaps flush top, keeps X.
+    const topMid = settlePipPosition({ bounds: { x: 500, y: minY + 30, ...size }, workArea })
+    expect(topMid).toEqual({ x: 500, y: minY, ...size })
+  })
+
+  it('magnetically docks to a corner when released near both edges', () => {
+    const r = settlePipPosition({ bounds: { x: minX + 20, y: maxY - 18, ...size }, workArea })
+    expect(r).toEqual({ x: minX, y: maxY, ...size })
+  })
+
+  it('carries a fast flick smoothly across to dock at the target edge', () => {
+    const r = settlePipPosition({ bounds: { x: 300, y: 320, ...size }, workArea, velocityX: 3.5, velocityY: 0 })
+    expect(r.x).toBe(maxX)
+    expect(r.y).toBe(320)
+  })
+
+  it('clamps off-screen drops back inside the work area and ignores non-finite velocity', () => {
+    const r = settlePipPosition({
+      bounds: { x: -200, y: 2000, ...size },
+      workArea,
+      velocityX: NaN,
+      velocityY: Infinity
+    })
+    expect(r).toEqual({ x: minX, y: maxY, ...size })
+  })
+})
+
+describe('computeAspectAdjustedBounds', () => {
+  const workArea = { x: 0, y: 25, width: 1440, height: 875 }
+
+  it('stays anchored to the bottom-right when aspect ratio changes', () => {
+    const cur = { x: 1016, y: 651, width: 400, height: 225 }
+    const next = computeAspectAdjustedBounds({ current: cur, aspectRatio: 4 / 3, workArea })
+    expect(next.x + next.width).toBe(cur.x + cur.width)
+    expect(next.y + next.height).toBe(cur.y + cur.height)
+  })
+
+  it('stays anchored to the top-left when positioned in the top-left', () => {
+    const cur = { x: 24, y: 49, width: 400, height: 225 }
+    const next = computeAspectAdjustedBounds({ current: cur, aspectRatio: 4 / 3, workArea })
+    expect(next.x).toBe(cur.x)
+    expect(next.y).toBe(cur.y)
   })
 })
