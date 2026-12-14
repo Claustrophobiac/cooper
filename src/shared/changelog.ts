@@ -40,6 +40,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.15',
+    date: '2026-12-14',
+    highlights: [
+      {
+        title: 'Redesigned Auto-file Sites popover',
+        body: 'Pick sites from one searchable checklist with keyboard navigation, path counts, and folder badges. Type a domain to add it, and toggle moving matching open paths when relevant.',
+        icon: 'folder'
+      }
+    ]
+  },
+  {
     version: '0.1.14',
     date: '2026-12-14',
     highlights: [
