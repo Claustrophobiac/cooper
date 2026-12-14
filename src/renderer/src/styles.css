@@ -960,6 +960,7 @@ button {
   height: 3px;
   border-radius: 50%;
   background: var(--faint);
+  opacity: 0.55;
 }
 
 .favicon {

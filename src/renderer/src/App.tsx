@@ -972,7 +972,7 @@ export function App() {
                           <span className="dot" />
                         </span>
                         <span className="favicon-btn" aria-hidden>
-                          <IconPlus size={14} stroke={1.75} />
+                          <IconPlus size={14} stroke={2.25} />
                         </span>
                         <span className="node-text">
                           <span className="node-title">New Path</span>
@@ -1479,7 +1479,7 @@ function SectionRow({
               void api.newPathInSection(section.id)
             }}
           >
-            <IconPlus size={12} stroke={2} aria-hidden />
+            <IconPlus size={12} stroke={2.625} aria-hidden />
           </button>
         )}
       </div>
@@ -1744,7 +1744,7 @@ function FolderRow({
               void api.newPathInFolder(folder.id)
             }}
           >
-            <IconPlus size={12} stroke={2} aria-hidden />
+            <IconPlus size={12} stroke={2.625} aria-hidden />
           </button>
         )}
       </div>
@@ -2769,13 +2769,13 @@ function CloseButton({ label, onClose }: { label: string; onClose: (alt: boolean
         onClose(e.altKey)
       }}
     >
-      <IconX size={12} stroke={2} aria-hidden />
+      <IconX size={12} stroke={2.625} aria-hidden />
     </button>
   )
 }
 
 function ChevronIcon({ open }: { open: boolean }) {
-  return <IconChevronDown className="chev" data-open={open || undefined} size={12} stroke={2} aria-hidden />
+  return <IconChevronDown className="chev" data-open={open || undefined} size={14} stroke={2.25} aria-hidden />
 }
 
 function SearchIcon() {
