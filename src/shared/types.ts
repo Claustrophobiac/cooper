@@ -513,6 +513,8 @@ export type PathMenuIcon =
   | 'profile' | 'close' | 'add' | 'search' | 'folderPlus' | 'spacePlus' | 'folderMinus' | 'spaceMinus'
   | 'history' | 'privacy' | 'zoomIn' | 'zoomOut' | 'zoomReset' | 'pip' | 'sidebar' | 'world'
   | 'import' | 'help' | 'shortcuts' | 'welcome' | 'info' | 'view'
+  | 'print' | 'code' | 'play' | 'pause' | 'loop' | 'controls' | 'undo' | 'redo'
+  | 'delete' | 'mail' | 'emoji' | 'lookup' | 'highlight' | 'video' | 'audio' | 'spellcheck'
 
 export type PathMenuItem =
   | { type: 'separator' }
@@ -520,6 +522,7 @@ export type PathMenuItem =
       type: 'item'
       label: string
       icon: PathMenuIcon
+      iconImage?: string
       profileHue?: number
       shortcut?: string
       disabled: boolean
@@ -672,6 +675,8 @@ export interface CooperApi {
   selectionMenu(rowIds: string[]): Promise<void>
   /** Opens the native right-click menu for an empty path row, downloads row, or paths list background. */
   pathMenu(target: { kind: 'empty'; pathId: string } | { kind: 'downloads' } | { kind: 'list' }): Promise<void>
+  /** Opens the right-click menu for an extension row in the sidebar popover. */
+  extensionMenu(extensionId: string, partition?: string): Promise<void>
   /** Opens the Windows top-left application menu anchored below its trigger button. */
   appMenu(anchor?: { x: number; y: number }): Promise<void>
   movePath(pathId: string, spaceId: string): Promise<void>

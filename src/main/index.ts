@@ -5,7 +5,6 @@ import {
   dialog,
   ipcMain,
   Menu,
-  type MenuItem,
   nativeTheme,
   powerMonitor,
   net,
@@ -76,7 +75,6 @@ import type {
   SettingsSection,
   Snapshot,
   Suggestions,
-  PathMenuIcon,
   PathMenuItem,
   PathNode,
   UiCommand,
@@ -89,6 +87,7 @@ import { branchLink, linkMode, relatedPage, safeHistory, videoTransition } from 
 import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
 import { Extensions } from './extensions'
+import { buildPageMenu, extensionNodesToCommands, type ContextCommand, type MediaMenuAction } from './page-menu'
 import { MediaTracker, type MediaTabContext } from './media'
 import {
   PIP_MAX_HEIGHT,
@@ -3345,98 +3344,156 @@ function websiteMenu(url: string, wc?: WebContents): ContextCommand[] {
   }]
 }
 
-function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
-  const items: ContextCommand[] = []
-  const sep = () => items.length && items.at(-1)?.type !== 'separator' && items.push({ type: 'separator' })
-  if (p.linkURL) {
-    const parentId = nodeIdOf(wc)
-    items.push(
-      { icon: 'peek', label: 'Peek Link', click: () => openLinkPeek(p.linkURL, parentId) },
-      {
-        icon: 'branch',
-        label: 'Open Link in Background Branch',
-        click: () => {
-          const parent = parentId && engine.node(parentId)
-          if (parent) {
-            peekTitle(engine.addNode(parent.pathId, parent.id, p.linkURL, { focus: false }).id)
-            changed()
-          }
-        }
-      },
-      { icon: 'add', label: 'Open Link in New Path', click: () => openInNewPath(p.linkURL) },
-      { icon: 'copy', label: 'Copy Link', click: () => clipboard.writeText(privacy.cleanLinkForCopy(p.linkURL)) }
-    )
-    sep()
+async function savePageAs(wc: WebContents): Promise<void> {
+  if (wc.isDestroyed()) return
+  const rawTitle = (wc.getTitle() || siteLabel(wc.getURL()) || 'page').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'page'
+  const filename = /\.(html?|mhtml)$/i.test(rawTitle) ? rawTitle : `${rawTitle}.html`
+  const dir = settings.downloadsDir || app.getPath('downloads')
+  const res = await dialog.showSaveDialog(win, {
+    defaultPath: join(dir, filename),
+    filters: [
+      { name: 'Webpage, Complete', extensions: ['html', 'htm'] },
+      { name: 'Webpage, Single File', extensions: ['mhtml'] }
+    ]
+  })
+  if (res.canceled || !res.filePath || wc.isDestroyed()) return
+  const saveType = res.filePath.toLowerCase().endsWith('.mhtml') ? 'MHTML' : 'HTMLComplete'
+  try {
+    await wc.savePage(res.filePath, saveType)
+  } catch (err) {
+    console.error('[page] savePage failed', err)
   }
-  if ((p.hasImageContents || p.mediaType === 'image') && p.srcURL) {
-    items.push(
-      { icon: 'image', label: 'Open Image in New Path', click: () => openInNewPath(p.srcURL) },
-      { icon: 'download', label: 'Download Image', click: () => downloads.downloadURL(wc, p.srcURL) },
-      { icon: 'save', label: 'Save Image As…', click: () => downloads.downloadURL(wc, p.srcURL, { ask: true }) },
-      ...(p.hasImageContents ? [{ icon: 'duplicate' as const, label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) }] : []),
-      { icon: 'copy', label: 'Copy Image Address', click: () => clipboard.writeText(p.srcURL) }
-    )
-    sep()
-  }
-  if (p.isEditable) {
-    items.push(
-      { icon: 'cut', label: 'Cut', enabled: p.editFlags.canCut, click: () => wc.cut() },
-      { icon: 'duplicate', label: 'Copy', enabled: p.editFlags.canCopy, click: () => wc.copy() },
-      { icon: 'paste', label: 'Paste', enabled: p.editFlags.canPaste, click: () => wc.paste() },
-      { icon: 'select', label: 'Select All', enabled: p.editFlags.canSelectAll, click: () => wc.selectAll() }
-    )
-    sep()
-  } else if (p.selectionText.trim()) {
-    const text = p.selectionText.trim()
-    items.push(
-      { icon: 'duplicate', label: 'Copy', click: () => wc.copy() },
-      { icon: 'search', label: `Search for “${text.length > 24 ? text.slice(0, 24) + '…' : text}”`, click: () => openInNewPath(text) }
-    )
-    sep()
-  }
-  if (!p.linkURL && !p.isEditable && !p.selectionText.trim() && !p.hasImageContents) {
-    items.push(
-      { icon: 'back', label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: actions.back },
-      { icon: 'forward', label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: actions.forward },
-      { icon: 'reload', label: 'Reload', click: () => wc.reload() },
-      ...(metaOf.has(wc) && !engine.inDetour(metaOf.get(wc)!.nodeId) ? websiteMenu(wc.getURL(), wc) : [])
-    )
-    sep()
-  }
-  const ext = extensionCommands(extensions.contextMenuItems(wc, p), wc)
-  if (ext.length) {
-    items.push(...ext)
-    sep()
-  }
-  items.push({ icon: 'inspect', label: 'Inspect Element', click: () => wc.inspectElement(p.x, p.y) })
-  void popupMenu(items, wc)
 }
 
-// Extension menu callbacks and their original page stay in the main process.
-function extensionCommands(items: MenuItem[], wc: WebContents): ContextCommand[] {
-  const result: ContextCommand[] = []
-  for (const item of items) {
-    if (!item.visible) continue
-    if (item.type === 'separator') {
-      if (result.length && result.at(-1)?.type !== 'separator') result.push({ type: 'separator' })
-      continue
+function runMediaAction(wc: WebContents, p: Electron.ContextMenuParams, action: MediaMenuAction): void {
+  if (wc.isDestroyed()) return
+  const targetFrame = p.frame && !p.frame.isDestroyed() ? p.frame : wc.mainFrame
+  if (!targetFrame || targetFrame.isDestroyed()) return
+  const isMain = !p.frameURL || p.frameURL === p.pageURL
+  const script = `(() => {
+    const tag = ${JSON.stringify(p.mediaType === 'audio' ? 'audio' : 'video')};
+    const src = ${JSON.stringify(p.srcURL || '')};
+    const isMain = ${JSON.stringify(isMain)};
+    const x = ${JSON.stringify(p.x)};
+    const y = ${JSON.stringify(p.y)};
+    const action = ${JSON.stringify(action)};
+    const collect = (root, out) => {
+      for (const el of root.querySelectorAll(tag)) out.push(el);
+      for (const el of root.querySelectorAll('*')) {
+        if (el.shadowRoot) collect(el.shadowRoot, out);
+      }
+    };
+    let media = null;
+    if (isMain && typeof document.elementsFromPoint === 'function') {
+      const stack = document.elementsFromPoint(x, y);
+      for (const el of stack) {
+        if (el.tagName && el.tagName.toLowerCase() === tag) { media = el; break; }
+        const closest = el.closest && el.closest(tag);
+        if (closest) { media = closest; break; }
+      }
     }
-    const base = { icon: 'extension' as const, label: item.label, enabled: item.enabled }
-    if (item.submenu) {
-      const submenu = extensionCommands(item.submenu.items, wc)
-      if (submenu.length) result.push({ ...base, submenu })
-    } else {
-      const type = item.type === 'checkbox' || item.type === 'radio' ? item.type : 'item'
-      result.push({ ...base, type, checked: item.checked, click: () => item.click({}, win, wc) })
+    if (!media) {
+      const all = [];
+      collect(document, all);
+      if (isMain) {
+        media = all.find((el) => {
+          const r = el.getBoundingClientRect();
+          return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+        }) || null;
+      }
+      if (!media && src) {
+        media = all.find((el) => el.currentSrc === src || el.src === src) || null;
+      }
+      if (!media && all.length === 1) media = all[0];
     }
-  }
-  if (result.at(-1)?.type === 'separator') result.pop()
-  return result
+    if (!media) return;
+    if (action === 'toggle-play') {
+      if (media.paused) void media.play().catch(() => {});
+      else media.pause();
+    } else if (action === 'toggle-mute') {
+      media.muted = !media.muted;
+    } else if (action === 'toggle-loop') {
+      media.loop = !media.loop;
+    } else if (action === 'toggle-controls') {
+      media.controls = !media.controls;
+    } else if (action === 'toggle-pip' && tag === 'video') {
+      if (document.pictureInPictureElement === media) void document.exitPictureInPicture().catch(() => {});
+      else if (typeof media.requestPictureInPicture === 'function') void media.requestPictureInPicture().catch(() => {});
+    }
+  })()`
+  void targetFrame.executeJavaScript(script, true).catch(() => {})
+}
+
+function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
+  const parentId = nodeIdOf(wc)
+  const isLinkPeek = wc === linkPeekPage?.webContents
+  const pageUrl = wc.getURL()
+  const items = buildPageMenu(p, {
+    isMac: IS_MAC,
+    pageUrl,
+    canGoBack: wc.navigationHistory.canGoBack(),
+    canGoForward: wc.navigationHistory.canGoForward(),
+    canOpenInBranch: !!(parentId && engine.node(parentId)),
+    websiteCommands: metaOf.has(wc) && !engine.inDetour(metaOf.get(wc)!.nodeId) ? websiteMenu(pageUrl, wc) : [],
+    extensionNodes: extensions.contextMenuNodes(wc, p),
+    peekLink: (url) => openLinkPeek(url, parentId),
+    openLinkInBranch: (url) => {
+      const parent = parentId && engine.node(parentId)
+      if (parent) {
+        peekTitle(engine.addNode(parent.pathId, parent.id, url, { focus: false }).id)
+        changed()
+      }
+    },
+    openInNewPath: (input) => openInNewPath(input),
+    openMailto: (url) => { handleMailto(url) },
+    downloadUrl: (url) => downloads.downloadURL(wc, url),
+    saveUrlAs: (url) => downloads.downloadURL(wc, url, { ask: true }),
+    savePageAs: () => { void savePageAs(wc) },
+    copyLink: (url) => clipboard.writeText(privacy.cleanLinkForCopy(url)),
+    copyText: (text) => clipboard.writeText(text),
+    copyImageAt: (x, y) => wc.copyImageAt(x, y),
+    mediaAction: (action) => runMediaAction(wc, p, action),
+    replaceMisspelling: (word) => wc.replaceMisspelling(word),
+    addToDictionary: (word) => { wc.session.addWordToSpellCheckerDictionary(word) },
+    showEmojiPanel: () => app.showEmojiPanel(),
+    undo: () => wc.undo(),
+    redo: () => wc.redo(),
+    cut: () => wc.cut(),
+    copy: () => wc.copy(),
+    paste: () => wc.paste(),
+    pasteAndMatchStyle: () => wc.pasteAndMatchStyle(),
+    deleteSelection: () => wc.delete(),
+    selectAll: () => wc.selectAll(),
+    lookUpSelection: () => wc.showDefinitionForSelection(),
+    print: () => wc.print(),
+    goBack: () => (isLinkPeek ? wc.navigationHistory.goBack() : actions.back()),
+    goForward: () => (isLinkPeek ? wc.navigationHistory.goForward() : actions.forward()),
+    reload: () => wc.reload(),
+    reloadFrame: () => {
+      if (p.frame && !p.frame.isDestroyed()) p.frame.reload()
+      else wc.reload()
+    },
+    inspectElement: () => wc.inspectElement(p.x, p.y)
+  })
+  void popupMenu(items, wc)
 }
 
 /** Extensions' chrome.tabs calls, mapped onto paths. */
 const tabHost = {
   window: () => win,
+  tabInfo(wc: WebContents) {
+    return {
+      id: wc.id,
+      windowId: win.id,
+      url: wc.getURL(),
+      title: wc.getTitle(),
+      active: wc === activeWebContents(),
+      pinned: pinMeta.has(wc),
+      loading: wc.isLoading(),
+      audible: wc.isCurrentlyAudible(),
+      muted: wc.isAudioMuted()
+    }
+  },
   createTab(url: string, active: boolean) {
     const parent = engine.currentNode
     const node = parent
@@ -5444,6 +5501,27 @@ const actions = {
       { icon: 'search', label: 'Search Paths…', click: () => actions.openPalette() }
     ])
   },
+  extensionMenu(extensionId: string, partition?: string) {
+    const ses = partition && partition !== '_self' ? session.fromPartition(partition) : session.defaultSession
+    const activeWc = activeWebContents() ?? undefined
+    const extItems = extensionNodesToCommands(extensions.actionContextMenuNodes(ses, extensionId, activeWc))
+    const items: ContextCommand[] = []
+    if (extItems.length) {
+      items.push(...extItems, { type: 'separator' })
+    }
+    if (extensions.hasOptionsPage(extensionId)) {
+      items.push({ icon: 'settings', label: 'Options', click: () => { extensions.openOptionsPage(extensionId) } })
+    }
+    if (extensions.isUnpacked(extensionId)) {
+      items.push({ icon: 'reload', label: 'Reload Extension', click: () => { void actions.reloadExtension(extensionId) } })
+    }
+    items.push(
+      { icon: 'extension', label: 'Manage Extensions…', click: () => { actions.openSettings('extensions') } },
+      { type: 'separator' },
+      { icon: 'close', label: 'Remove Extension', click: () => { void actions.removeExtension(extensionId) } }
+    )
+    return popupMenu(items)
+  },
   appMenu(anchor?: { x: number; y: number }) {
     const page = () => activeWebContents()
     const hasPage = !!page()
@@ -5547,11 +5625,6 @@ const actions = {
   }
 }
 
-type ContextCommand =
-  | { type: 'separator' }
-  | { type?: 'item' | 'checkbox' | 'radio'; checked?: boolean; icon: PathMenuIcon; profileHue?: number; shortcut?: string; label: string; enabled?: boolean } &
-      ({ click: () => void } | { submenu: ContextCommand[] })
-
 let pathMenuView: WebContentsView | null = null
 let pathMenuRequest = 0
 let pendingPathMenu: { source: WebContents; request: number; callbacks: Map<number, () => void>; resolve: () => void } | null = null
@@ -5608,7 +5681,7 @@ function popupMenu(
       const id = nextId++
       if ('click' in item && item.enabled !== false) callbacks.set(id, item.click)
       return {
-        type: 'item', id, label: item.label, icon: item.icon, profileHue: item.profileHue, shortcut: item.shortcut, disabled: item.enabled === false,
+        type: 'item', id, label: item.label, icon: item.icon, iconImage: item.iconImage, profileHue: item.profileHue, shortcut: item.shortcut, disabled: item.enabled === false,
         check: item.type === 'radio' || item.type === 'checkbox' ? item.type : undefined,
         checked: item.checked,
         submenu: 'submenu' in item ? serialize(item.submenu) : undefined

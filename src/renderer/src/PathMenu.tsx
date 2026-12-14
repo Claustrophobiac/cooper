@@ -1,10 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
-  IconAppWindowFilled, IconBoxMultipleFilled, IconCheckFilled, IconCircleArrowLeftFilled, IconCircleArrowRightFilled,
-  IconClipboardFilled, IconClockFilled, IconCookieFilled, IconDeviceFloppyFilled, IconDownloadFilled,
-  IconEyeFilled, IconFileArrowRightFilled, IconHelpCircleFilled, IconHourglassFilled, IconInfoCircleFilled, IconKeyboardFilled,
-  IconLayoutGridFilled, IconLayoutSidebarFilled, IconPhotoFilled, IconPictureInPictureFilled, IconPuzzleFilled,
-  IconSelectFilled, IconSettingsFilled, IconShieldFilled, IconSparklesFilled, IconWorldFilled,
+  IconAdjustmentsFilled, IconAppWindowFilled, IconArrowBackUp, IconArrowForwardUp, IconBookFilled,
+  IconBoxMultipleFilled, IconCheck, IconCheckFilled, IconCircleArrowLeftFilled, IconCircleArrowRightFilled,
+  IconClipboardFilled, IconClockFilled, IconCode, IconCookieFilled, IconDeviceFloppyFilled, IconDownloadFilled,
+  IconEyeFilled, IconFileArrowRightFilled, IconHelpCircleFilled, IconHighlight, IconHourglassFilled,
+  IconInfoCircleFilled, IconKeyboardFilled, IconLayoutGridFilled, IconLayoutSidebarFilled, IconMailFilled,
+  IconMoodSmileFilled, IconPhotoFilled, IconPictureInPictureFilled, IconPlayerPauseFilled, IconPlayerPlayFilled,
+  IconPrinter, IconPuzzleFilled, IconRepeat, IconSelectFilled, IconSettingsFilled, IconShieldFilled,
+  IconSparklesFilled, IconTrashFilled, IconVideoFilled, IconVolume, IconWorldFilled,
   IconZoomCodeFilled, IconZoomInFilled, IconZoomOutFilled, IconZoomScanFilled,
   IconChevronDownFilled, IconChevronRightFilled, IconCopyFilled, IconEditFilled,
   IconFolderFilled, IconLinkFilled, IconMoonFilled, IconPencilFilled, IconPinFilled,
@@ -31,6 +34,10 @@ const icons = {
   sidebar: IconLayoutSidebarFilled, world: IconWorldFilled, import: IconFileArrowRightFilled,
   help: IconHelpCircleFilled, shortcuts: IconKeyboardFilled, welcome: IconSparklesFilled,
   info: IconInfoCircleFilled, view: IconAppWindowFilled,
+  print: IconPrinter, code: IconCode, play: IconPlayerPlayFilled, pause: IconPlayerPauseFilled,
+  loop: IconRepeat, controls: IconAdjustmentsFilled, undo: IconArrowBackUp, redo: IconArrowForwardUp,
+  delete: IconTrashFilled, mail: IconMailFilled, emoji: IconMoodSmileFilled, lookup: IconBookFilled,
+  highlight: IconHighlight, video: IconVideoFilled, audio: IconVolume, spellcheck: IconCheck,
   cut: 'M8.6 8.6a4 4 0 1 0-1.5 1.5L10 13l-2.9 2.1a4 4 0 1 0 1.5 1.5L12 14l8 6h3l-9.3-7.3L23 4h-3l-8 7.2Z M4 7a2 2 0 1 1 4 0 2 2 0 1 1-4 0 M4 18a2 2 0 1 1 4 0 2 2 0 1 1-4 0',
   reload: 'M20 3v8h-8l3.7-3.7A6 6 0 1 0 18 13h3a9 9 0 1 1-3.2-7.8Z',
   reset: 'M10 3 1 11l9 8v-5h3c4 0 7 1.5 9 6 0-8-3-11-12-11Z',
@@ -203,9 +210,11 @@ function Menu({ request }: { request: Request }) {
                   openGroup(item)
                 }
               }}>
-              {item.icon === 'profile'
-                ? <SpaceOrb hue={item.profileHue ?? request.hue} />
-                : <CommandIcon icon={item.icon} />}
+              {item.iconImage
+                ? <img className="path-menu-img" src={item.iconImage} alt="" aria-hidden="true" />
+                : item.icon === 'profile'
+                  ? <SpaceOrb hue={item.profileHue ?? request.hue} />
+                  : <CommandIcon icon={item.icon} />}
               <span>{item.label}</span>
               {item.shortcut && <kbd className="path-menu-kbd">{item.shortcut}</kbd>}
               {item.check && item.checked && <IconCheckFilled size={15} />}

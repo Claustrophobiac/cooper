@@ -19,6 +19,13 @@ vi.mock('electron', () => ({
   dialog: {
     showOpenDialog: mocks.showOpenDialog,
     showMessageBox: mocks.showMessageBox
+  },
+  ipcMain: {
+    handle: vi.fn(),
+    on: vi.fn()
+  },
+  nativeImage: {
+    createFromPath: vi.fn(() => ({ isEmpty: () => true }))
   }
 }))
 

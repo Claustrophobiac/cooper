@@ -4662,6 +4662,13 @@ kbd {
   flex: none;
   color: var(--icon);
 }
+.path-menu .path-menu-img {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 3px;
+  object-fit: contain;
+}
 /* Close's red hover tints its icon too. */
 .path-menu-layer:not([data-keyboard]) button[data-icon='close']:enabled:hover > svg,
 .path-menu-layer[data-keyboard] button[data-icon='close']:focus > svg {

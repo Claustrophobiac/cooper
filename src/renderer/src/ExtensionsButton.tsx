@@ -140,6 +140,12 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
                   className="row ext-row"
                   title={actions.has(ext.id) ? `${ext.name} ${ext.version}` : `${ext.name} — no button to show`}
                   onClick={(e) => run(ext, e.currentTarget)}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setOpen(false)
+                    void api.extensionMenu(ext.id, part)
+                  }}
                 >
                   <ExtIcon src={iconUrl(ext.id)} name={ext.name} />
                   <span className="ext-name">{ext.name}</span>

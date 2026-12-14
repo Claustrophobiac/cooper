@@ -6,11 +6,18 @@ import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { installChromeWebStore, uninstallExtension } from 'electron-chrome-web-store'
 import type { ExtensionInfo, UnpackedExtensionResult } from '../shared/types'
 import {
+  ExtensionContextMenus,
+  type ContextMenuTabInfo,
+  type ExtensionMenuNode
+} from './extension-context-menus'
+import {
   formatExtensionError,
   normalizeUnpackedPath,
   unpackedPlaceholderId,
   validateUnpackedExtensionDir
 } from './extensions-unpacked'
+
+export type { ContextMenuTabInfo, ExtensionMenuNode }
 
 /** How extensions' chrome.tabs calls reach Cooper's paths. */
 export interface TabHost {
@@ -21,6 +28,8 @@ export interface TabHost {
   selectTab(wc: WebContents): void
   /** chrome.tabs.remove */
   removeTab(wc: WebContents): void
+  /** Optional metadata for chrome.contextMenus.onClicked tab payloads. */
+  tabInfo?: (wc: WebContents) => ContextMenuTabInfo
 }
 
 /** Persistence adapter for remembered local unpacked extension directories. */
@@ -51,19 +60,34 @@ export class Extensions {
   private loading = new WeakMap<Session, Map<string, Promise<Electron.Extension>>>()
   private browserAliasChecked = false
   private browserAliasPath: string | null = null
+  private contextMenus: ExtensionContextMenus
+  private startupDone = false
+  private pendingLifecycleHint = new Map<string, 'install' | 'update'>()
 
   constructor(
     private host: TabHost,
     private extensionsPath: string,
     private defaultSession: Session,
     private unpackedStore?: UnpackedExtensionStore
-  ) {}
+  ) {
+    this.contextMenus = new ExtensionContextMenus(
+      extensionsPath ? join(extensionsPath, 'cooper-context-menus.json') : undefined,
+      (wc) => host.tabInfo?.(wc) ?? {
+        id: wc.id,
+        windowId: host.window().id ?? 1,
+        url: wc.getURL(),
+        title: wc.getTitle(),
+        active: true
+      }
+    )
+  }
 
   async init(): Promise<void> {
     // The sidebar shows extension buttons, which load icons over crx://.
     ElectronChromeExtensions.handleCRXProtocol(this.defaultSession)
     await this.ensure(this.defaultSession, true)
     await this.loadRememberedUnpacked()
+    this.startupDone = true
   }
 
   /** Enables extensions in a session (default or an isolated space). */
@@ -86,10 +110,18 @@ export class Extensions {
       requestPermissions: (extension, permissions) => this.confirmPermissions(extension.name, permissions)
     })
     this.registerBrowserAliasPreload(session)
+    this.contextMenus.attachSession(session)
     this.bySession.set(session, ext)
     ext.on('browser-action-popup-created', (popup: ActionPopup) => fitPopup(popup))
     // An install or load in one session is mirrored into the rest.
     session.extensions.on('extension-loaded', (_e, loaded) => {
+      const hint = this.pendingLifecycleHint.get(loaded.path) ?? (this.startupDone && session === this.defaultSession ? 'install' : 'startup')
+      this.contextMenus.onExtensionLoaded(session, loaded, hint)
+      // Fresh Chrome Web Store installs call session.extensions.loadExtension directly
+      // without starting MV3 service workers; start it here unless loadIntoSession already is.
+      if (!this.loading.get(session)?.has(loaded.path) && this.startupDone) {
+        void this.startServiceWorker(session, loaded)
+      }
       void this.mirror(session, loaded)
     })
     if (!primary) {
@@ -196,6 +228,17 @@ export class Extensions {
     return response === 0
   }
 
+  private async startServiceWorker(session: Session, ext: Electron.Extension): Promise<void> {
+    if (ext.manifest?.manifest_version !== 3 || !ext.manifest?.background?.service_worker) return
+    const scope = `chrome-extension://${ext.id}/`
+    try {
+      await session.serviceWorkers.startWorkerForScope(scope)
+    } catch {
+      // Chromium may still be finishing async registration right after loadExtension;
+      // the worker starts automatically once registration settles.
+    }
+  }
+
   private async loadIntoSession(session: Session, dirPath: string): Promise<Electron.Extension> {
     let byPath = this.loading.get(session)
     if (!byPath) {
@@ -207,12 +250,7 @@ export class Extensions {
 
     const promise = (async () => {
       const ext = await session.extensions.loadExtension(dirPath)
-      if (ext.manifest?.manifest_version === 3 && ext.manifest?.background?.service_worker) {
-        const scope = `chrome-extension://${ext.id}`
-        await session.serviceWorkers.startWorkerForScope(scope).catch((err) => {
-          console.error(`[extensions] failed to start service worker for ${ext.id}`, err)
-        })
-      }
+      await this.startServiceWorker(session, ext)
       return ext
     })()
 
@@ -361,6 +399,34 @@ export class Extensions {
     return this.bySession.get(wc.session)?.getContextMenuItems(wc, params) ?? []
   }
 
+  contextMenuNodes(wc: WebContents, params: ContextMenuParams): ExtensionMenuNode[] {
+    return this.contextMenus.buildForWebContents(wc, params)
+  }
+
+  actionContextMenuNodes(session: Session, extensionId: string, activeWc?: WebContents): ExtensionMenuNode[] {
+    return this.contextMenus.buildForExtensionAction(session, extensionId, activeWc)
+  }
+
+  hasOptionsPage(extensionId: string): boolean {
+    const ext = this.defaultSession.extensions.getExtension(extensionId)
+    const manifest = ext?.manifest as { options_ui?: { page?: string }; options_page?: string } | undefined
+    return !!(manifest?.options_ui?.page || manifest?.options_page)
+  }
+
+  openOptionsPage(extensionId: string): boolean {
+    const ext = this.defaultSession.extensions.getExtension(extensionId)
+    const manifest = ext?.manifest as { options_ui?: { page?: string }; options_page?: string } | undefined
+    const page = manifest?.options_ui?.page ?? manifest?.options_page
+    if (!ext || !page) return false
+    const clean = page.replace(/^\/+/, '')
+    this.host.createTab(`chrome-extension://${ext.id}/${clean}`, true)
+    return true
+  }
+
+  isUnpacked(extensionId: string): boolean {
+    return !!this.findUnpackedById(extensionId)
+  }
+
   list(): ExtensionInfo[] {
     const unpackedById = new Map<string, UnpackedRecord>()
     for (const rec of this.unpacked.values()) {
@@ -448,6 +514,7 @@ export class Extensions {
       }
     }
 
+    this.pendingLifecycleHint.set(normalized, 'install')
     try {
       const loaded = await this.loadIntoSession(this.defaultSession, normalized)
       await this.mirror(this.defaultSession, loaded)
@@ -461,6 +528,8 @@ export class Extensions {
       return { extensions: this.list(), loadedName: loaded.name }
     } catch (err) {
       return { extensions: this.list(), error: formatExtensionError(err) }
+    } finally {
+      this.pendingLifecycleHint.delete(normalized)
     }
   }
 
@@ -497,6 +566,7 @@ export class Extensions {
       return { extensions: this.list(), error }
     }
 
+    this.pendingLifecycleHint.set(path, 'update')
     try {
       const loaded = await this.loadIntoSession(this.defaultSession, path)
       await this.mirror(this.defaultSession, loaded)
@@ -511,6 +581,8 @@ export class Extensions {
       rec.fallbackVersion = check.fallbackVersion
       rec.error = error
       return { extensions: this.list(), error }
+    } finally {
+      this.pendingLifecycleHint.delete(path)
     }
   }
 
@@ -519,6 +591,7 @@ export class Extensions {
   }
 
   async remove(id: string): Promise<void> {
+    this.contextMenus.onExtensionRemoved(id)
     const unpacked = this.findUnpackedById(id)
     if (unpacked) {
       if (unpacked.id) this.removeFromAllSessions(unpacked.id)

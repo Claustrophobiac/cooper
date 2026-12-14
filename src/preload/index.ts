@@ -85,6 +85,7 @@ const api: CooperApi = {
   selectionMenu: call('selectionMenu'),
   choosePathMenu: (request, id) => ipcRenderer.send('path-menu-choice', request, id),
   pathMenu: call('pathMenu'),
+  extensionMenu: call('extensionMenu'),
   appMenu: call('appMenu'),
   movePath: call('movePath'),
   setSpaceIsolated: call('setSpaceIsolated'),
