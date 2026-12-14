@@ -8,6 +8,8 @@ import {
   IconBoltFilled,
   IconClickFilled,
   IconCommand,
+  IconDots,
+  IconExternalLink,
   IconCircleArrowDown,
   IconCircleCheck,
   IconFolder,
@@ -31,6 +33,7 @@ import {
   IconSearch,
   IconSettingsFilled,
   IconShieldFilled,
+  IconTrash,
   IconTrashFilled,
   IconUserFilled,
   IconWorldFilled,
@@ -1435,106 +1438,103 @@ export function SettingsView() {
               <SettingsPage id="extensions" q={q.trim()}>
                 <Group
                   title="Installed"
-                  keywords="chrome web store unpacked local developer folder manifest reload bitwarden 1password passwords add-ons"
-                  hint="Install from the Chrome Web Store with “Add to Chrome”, or load a local unpacked extension folder. Bitwarden works; 1Password’s extension needs its desktop app connection, which isn’t supported."
+                  count={exts.length || undefined}
+                  keywords="chrome web store unpacked local developer folder manifest reload bitwarden passwords add-ons"
                 >
-                  {exts.length === 0 && <Row label="No extensions yet" muted />}
-                  {exts.map((x) => {
-                    const shortPath = x.path?.replace(/^\/Users\/[^/]+/, '~')
-                    const detail =
-                      x.version && shortPath ? `${x.version} · ${shortPath}` : x.version || shortPath || undefined
-                    return (
-                      <Row
-                        key={x.id}
-                        label={x.name}
-                        badge={x.unpacked ? 'Unpacked' : undefined}
-                        detail={detail}
-                        hint={x.error}
-                        hintError={!!x.error}
-                      >
-                        <div className="settings-inline">
-                          {x.unpacked && (
-                            <>
-                              <button
-                                className="icon-btn"
-                                title="Open extension folder"
-                                aria-label={`Open folder for ${x.name}`}
-                                onClick={() => void api.revealExtension(x.id)}
-                              >
-                                <IconFolder size={14} stroke={1.75} aria-hidden />
-                              </button>
-                              <button
-                                className="icon-btn"
-                                title="Reload extension"
-                                aria-label={`Reload ${x.name}`}
-                                disabled={reloadingExtId === x.id}
-                                onClick={async () => {
-                                  setExtError(null)
-                                  setReloadingExtId(x.id)
-                                  try {
-                                    const res = await api.reloadExtension(x.id)
-                                    setExts(res.extensions)
-                                  } finally {
-                                    setReloadingExtId(null)
-                                  }
-                                }}
-                              >
-                                <IconRefresh size={14} stroke={1.75} aria-hidden />
-                              </button>
-                            </>
-                          )}
-                          <button
-                            className="settings-btn"
-                            onClick={async () => {
-                              setExtError(null)
-                              setExts(await api.removeExtension(x.id))
-                            }}
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </Row>
-                    )
-                  })}
-                </Group>
-
-                <Group title="Add extensions" keywords="chrome web store load unpacked local developer folder manifest">
-                  <Row
-                    label="Chrome Web Store"
-                    hint="Browse and install extensions."
-                    info="Browse and install extensions from Google’s Chrome Web Store."
-                  >
-                    <button className="settings-btn" onClick={() => api.openWebStore()}>
-                      Get extensions…
-                    </button>
-                  </Row>
-                  <Row
-                    label="Unpacked extension"
-                    info="Load a local folder containing a manifest.json file. Reloaded automatically on launch."
-                    hint={
-                      extError ??
-                      'Load a local extension folder.'
-                    }
+                  {exts.map((x) => (
+                    <ListRow key={x.id} label={x.name} search={`${x.version} ${x.unpacked ? 'unpacked' : ''}`} tall>
+                      <span className="settings-list-letter settings-ext-letter" aria-hidden>
+                        {[...new Intl.Segmenter().segment(x.name.trim())][0]?.segment.toUpperCase() ?? ''}
+                      </span>
+                      <div className="settings-row-text">
+                        <span className="settings-row-label">{x.name}</span>
+                        <span className="settings-row-hint" data-error={x.error ? true : undefined}>
+                          {x.error ?? [x.version, x.unpacked && 'Unpacked'].filter(Boolean).join(' · ')}
+                        </span>
+                      </div>
+                      <RowMenu label={`Options for ${x.name}`} busy={reloadingExtId === x.id}>
+                        {(close) => (
+                          <>
+                            {x.unpacked && (
+                              <>
+                                {x.path && (
+                                  <p className="settings-menu-meta settings-menu-path" title={x.path}>
+                                    {x.path.replace(/^\/Users\/[^/]+/, '~')}
+                                  </p>
+                                )}
+                                <button
+                                  role="menuitem"
+                                  className="settings-menu-item"
+                                  onClick={async () => {
+                                    close()
+                                    setExtError(null)
+                                    setReloadingExtId(x.id)
+                                    try {
+                                      const res = await api.reloadExtension(x.id)
+                                      setExts(res.extensions)
+                                    } finally {
+                                      setReloadingExtId(null)
+                                    }
+                                  }}
+                                >
+                                  <IconRefresh size={15} stroke={1.75} aria-hidden />
+                                  Reload
+                                </button>
+                                <button
+                                  role="menuitem"
+                                  className="settings-menu-item"
+                                  onClick={() => {
+                                    close()
+                                    void api.revealExtension(x.id)
+                                  }}
+                                >
+                                  <IconFolder size={15} stroke={1.75} aria-hidden />
+                                  {isMac() ? 'Show in Finder' : 'Show in folder'}
+                                </button>
+                                <div className="settings-menu-sep" role="separator" />
+                              </>
+                            )}
+                            <button
+                              role="menuitem"
+                              className="settings-menu-item"
+                              data-danger
+                              onClick={async () => {
+                                close()
+                                setExtError(null)
+                                setExts(await api.removeExtension(x.id))
+                              }}
+                            >
+                              <IconTrash size={15} stroke={1.75} aria-hidden />
+                              Remove
+                            </button>
+                          </>
+                        )}
+                      </RowMenu>
+                    </ListRow>
+                  ))}
+                  <AddRow
+                    label="Get extensions from the Chrome Web Store"
+                    icon={<IconExternalLink size={14} stroke={1.75} aria-hidden />}
+                    onClick={() => api.openWebStore()}
+                  />
+                  <AddRow
+                    label={loadingUnpacked ? 'Loading…' : 'Load unpacked…'}
+                    icon={<IconFolder size={14} stroke={1.75} aria-hidden />}
+                    hint={extError ?? undefined}
                     hintError={!!extError}
-                  >
-                    <button
-                      className="settings-btn"
-                      disabled={loadingUnpacked}
-                      onClick={async () => {
-                        setExtError(null)
-                        setLoadingUnpacked(true)
-                        try {
-                          const res = await api.loadUnpackedExtension()
-                          setExts(res.extensions)
-                          if (res.error) setExtError(res.error)
-                        } finally {
-                          setLoadingUnpacked(false)
-                        }
-                      }}
-                    >
-                      Load unpacked…
-                    </button>
-                  </Row>
+                    disabled={loadingUnpacked}
+                    onClick={async () => {
+                      setExtError(null)
+                      setLoadingUnpacked(true)
+                      try {
+                        const res = await api.loadUnpackedExtension()
+                        setExts(res.extensions)
+                        if (res.error) setExtError(res.error)
+                      } finally {
+                        setLoadingUnpacked(false)
+                      }
+                    }}
+                  />
                 </Group>
               </SettingsPage>
             )}
@@ -1941,7 +1941,10 @@ function Group({
             {count !== undefined && <span className="settings-group-count">{count}</span>}
           </button>
         ) : (
-          <h2 className="settings-group-title">{title}</h2>
+          <h2 className="settings-group-title">
+            {title}
+            {count !== undefined && <span className="settings-group-count">{count}</span>}
+          </h2>
         )}
         <Reveal show={open} gap={8} instant={searchChanged} className="settings-group-body">
           <div className="settings-group-rows">{children}</div>
@@ -2615,12 +2618,17 @@ function PrivacySection({
   const filters = stats?.filters
   const busy = updatingFilters || filters?.updating
   const lastUpdate = filters?.updated
-    ? `Last updated ${new Date(filters.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+    ? `Lists updated ${new Date(filters.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
     : 'Waiting for the first update'
-  const blockedBadge =
-    s.adBlock && stats && stats.blockedRequests > 0
-      ? `${stats.blockedRequests.toLocaleString()} blocked`
-      : undefined
+  const filtersFailed = !!(s.adBlock && filters?.failed && !busy)
+  const blocked = stats?.blockedRequests ?? 0
+  const blockHint = !s.adBlock
+    ? undefined
+    : filtersFailed
+      ? 'Couldn’t update filter lists. Cooper will retry.'
+      : blocked > 0
+        ? `${blocked.toLocaleString()} ${blocked === 1 ? 'request' : 'requests'} blocked`
+        : undefined
   const strippedBadge =
     s.stripTrackingParams && stats && stats.strippedLinks > 0
       ? `${stats.strippedLinks.toLocaleString()} cleaned`
@@ -2634,49 +2642,62 @@ function PrivacySection({
     <>
       <Group
         title="Blocking"
-        keywords="adblock ads trackers ghostery allowlist exceptions off filters ublock adblock plus custom rules"
+        keywords="adblock ads trackers ghostery filter lists update"
       >
         <Row
           label="Block ads and trackers"
-          badge={blockedBadge}
-          hint="Stop ads and tracking scripts."
-          info="Stops tracking scripts and ads across sites, powered by Ghostery."
+          hint={blockHint}
+          hintError={filtersFailed}
         >
-          <Toggle
-            checked={s.adBlock}
-            onChange={async (v) => {
-              await onUpdate({ adBlock: v })
-              await onRefreshStats()
-            }}
-          />
-        </Row>
-        <Reveal show={s.adBlock} gap={2} className="settings-reveal-rows">
-            <Row
-              label="Filter lists"
-              info="Cooper updates lists daily and checks for quick fixes every four hours. Reload open pages to apply new page filters."
-              hint={filters?.failed && !busy ? `${lastUpdate}. Update failed. Cooper will retry automatically.` : lastUpdate}
-              hintError={filters?.failed && !busy}
-            >
-              <button className="settings-btn" disabled={busy} onClick={onUpdateFilters}>
-                {busy ? 'Updating…' : 'Update now'}
-              </button>
-            </Row>
-            <AllowlistRow
-              sites={s.adBlockAllowlist}
-              onChange={(adBlockAllowlist) => void onUpdate({ adBlockAllowlist })}
-            />
-            <CustomFiltersRow
-              enabled={s.adBlockCustomFiltersEnabled}
-              value={customFilters}
-              onToggle={async (v) => {
-                await onUpdate({ adBlockCustomFiltersEnabled: v })
+          <div className="settings-inline">
+            {s.adBlock && (
+              <RowMenu label="Filter list options" busy={!!busy}>
+                {(close) => (
+                  <>
+                    <p className="settings-menu-meta">{busy ? 'Updating filter lists…' : lastUpdate}</p>
+                    <button
+                      role="menuitem"
+                      className="settings-menu-item"
+                      disabled={busy}
+                      onClick={() => {
+                        close()
+                        void onUpdateFilters()
+                      }}
+                    >
+                      <IconRefresh size={15} stroke={1.75} aria-hidden />
+                      Update filter lists
+                    </button>
+                  </>
+                )}
+              </RowMenu>
+            )}
+            <Toggle
+              checked={s.adBlock}
+              onChange={async (v) => {
+                await onUpdate({ adBlock: v })
                 await onRefreshStats()
               }}
-              onChange={onCustomFiltersChange}
-              onCommit={onSaveCustomFilters}
             />
-        </Reveal>
+          </div>
+        </Row>
       </Group>
+
+      <Reveal show={s.adBlock} gap={22} className="settings-reveal-groups">
+        <AllowedSitesGroup
+          sites={s.adBlockAllowlist}
+          onChange={(adBlockAllowlist) => void onUpdate({ adBlockAllowlist })}
+        />
+        <CustomRulesGroup
+          enabled={s.adBlockCustomFiltersEnabled}
+          value={customFilters}
+          onToggle={async (v) => {
+            await onUpdate({ adBlockCustomFiltersEnabled: v })
+            await onRefreshStats()
+          }}
+          onChange={onCustomFiltersChange}
+          onCommit={onSaveCustomFilters}
+        />
+      </Reveal>
 
       <Group
         title="Tracking & links"
@@ -2895,42 +2916,57 @@ function PrivacySection({
   )
 }
 
-/** Nested row under AdBlock: per-site allowlist with inline add + removable chips. */
-function AllowlistRow({
+/** Sites ad blocking is off for: one row per site, adding is the list's last row. */
+function AllowedSitesGroup({
   sites,
   onChange
 }: {
   sites: string[]
   onChange: (next: string[]) => void
 }) {
+  const [adding, setAdding] = useState(false)
   const [input, setInput] = useState('')
-  const m = useMatch(
-    "Sites it's off for",
-    'Includes subdomains. Open pages change when reloaded.',
-    'allowlist whitelist exceptions pause domain',
-    sites.join(' ')
-  )
-  if (!m.show) return null
-
   const normalized = normalizeHostClient(input)
   const add = () => {
     if (!normalized) return
     if (!sites.includes(normalized)) onChange([...sites, normalized])
     setInput('')
+    setAdding(false)
+  }
+  const cancel = () => {
+    setInput('')
+    setAdding(false)
   }
 
   return (
-    <div className="settings-row settings-row-visual settings-row-sub">
-      <div className="shortcut-head">
-        <div className="settings-row-text">
-          <span className="settings-row-label">Sites it’s off for</span>
-          <span className="settings-row-hint">Includes subdomains. Open pages change when reloaded.</span>
-        </div>
-        <div className="privacy-add-inline">
+    <Group
+      title="Allowed sites"
+      count={sites.length || undefined}
+      keywords="allowlist whitelist exceptions pause domain subdomains ads"
+    >
+      {sites.map((host) => (
+        <ListRow key={host} label={host} search={host}>
+          <SiteLetter host={host} />
+          <span className="settings-list-label">{host}</span>
+          <button
+            className="icon-btn settings-list-remove"
+            aria-label={`Remove ${host}`}
+            onClick={() => onChange(sites.filter((x) => x !== host))}
+          >
+            <IconX size={13} stroke={2} aria-hidden />
+          </button>
+        </ListRow>
+      ))}
+      {adding ? (
+        <ListRow label="Add a site" search="add site">
+          <span className="settings-list-letter" aria-hidden>
+            <IconPlus size={10} stroke={2.25} />
+          </span>
           <input
-            className="shortcut-input privacy-domain-input"
+            className="settings-list-input"
+            autoFocus
             value={input}
-            placeholder="example.com"
+            placeholder="Type a site and press Return"
             spellCheck={false}
             aria-label="Site to allow ads on"
             onChange={(e) => setInput(e.target.value)}
@@ -2938,36 +2974,26 @@ function AllowlistRow({
               if (e.key === 'Enter') {
                 e.preventDefault()
                 add()
+              } else if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                cancel()
               }
             }}
+            onBlur={() => {
+              if (!input.trim()) cancel()
+            }}
           />
-          <button className="settings-btn" disabled={!normalized} onClick={add}>
-            Add
-          </button>
-        </div>
-      </div>
-      {sites.length > 0 && (
-        <div className="privacy-chips">
-          {sites.map((host) => (
-            <span key={host} className="privacy-chip">
-              <span>{host}</span>
-              <button
-                className="privacy-chip-remove"
-                aria-label={`Remove ${host} from allowlist`}
-                onClick={() => onChange(sites.filter((x) => x !== host))}
-              >
-                <IconX size={11} stroke={2} aria-hidden />
-              </button>
-            </span>
-          ))}
-        </div>
+        </ListRow>
+      ) : (
+        <AddRow label="Add a site" icon={<IconPlus size={14} stroke={2} aria-hidden />} onClick={() => setAdding(true)} />
       )}
-    </div>
+    </Group>
   )
 }
 
-/** Nested row under AdBlock: custom uBO / ABP filter rules toggle + editor. */
-function CustomFiltersRow({
+/** Custom uBO / ABP rules: a switch, and the rules box as its own row underneath. */
+function CustomRulesGroup({
   enabled,
   value,
   onToggle,
@@ -2980,45 +3006,181 @@ function CustomFiltersRow({
   onChange: (v: string) => void
   onCommit: () => Promise<void>
 }) {
-  const m = useMatch(
-    'Use my own filters',
-    'Add rules and filter lists in uBlock Origin or Adblock Plus syntax.',
-    'custom rules cosmetic network'
-  )
-  if (!m.show) return null
   const ruleCount = countActiveFilterLines(value)
+  return (
+    <Group
+      title="Custom rules"
+      count={enabled && ruleCount > 0 ? ruleCount : undefined}
+      keywords="custom filters rules cosmetic network ublock origin adblock plus syntax"
+    >
+      <Row label="Use my own rules" hint="uBlock Origin or Adblock Plus syntax">
+        <Toggle checked={enabled} onChange={(v) => void onToggle(v)} />
+      </Row>
+      <Reveal show={enabled} gap={2}>
+        <div className="settings-row-block">
+          <textarea
+            className="settings-rules"
+            rows={4}
+            value={value}
+            spellCheck={false}
+            placeholder={'! Block a tracker or hide an element\n||ads.example.com^\nexample.com##.promo-banner'}
+            aria-label="Custom filter rules"
+            onChange={(e) => onChange(e.target.value)}
+            onBlur={() => void onCommit()}
+          />
+        </div>
+      </Reveal>
+    </Group>
+  )
+}
+
+/** A compact list row (a site, an extension); `search` is what a settings search finds it by. */
+function ListRow({
+  label,
+  search,
+  tall,
+  children
+}: {
+  label: string
+  search?: string
+  tall?: boolean
+  children: React.ReactNode
+}) {
+  if (!useMatch(label, search).show) return null
+  return (
+    <div className="settings-row settings-list-row" data-tall={tall || undefined}>
+      {children}
+    </div>
+  )
+}
+
+/** The quiet last row of a list that adds to it. */
+function AddRow({
+  label,
+  icon,
+  hint,
+  hintError,
+  disabled,
+  onClick
+}: {
+  label: string
+  icon: React.ReactNode
+  hint?: string
+  hintError?: boolean
+  disabled?: boolean
+  onClick: () => void
+}) {
+  if (!useMatch(label, hint).show) return null
+  return (
+    <button className="settings-row settings-add-row" disabled={disabled} onClick={onClick}>
+      <span className="settings-add-icon">{icon}</span>
+      <span className="settings-row-text">
+        <span>{label}</span>
+        {hint && (
+          <span className="settings-row-hint" data-error={hintError || undefined}>
+            {hint}
+          </span>
+        )}
+      </span>
+    </button>
+  )
+}
+
+function SiteLetter({ host }: { host: string }) {
+  return (
+    <span className="settings-list-letter" aria-hidden>
+      {host.replace(/^www\./, '').slice(0, 1).toUpperCase()}
+    </span>
+  )
+}
+
+/** A ⋯ button that opens a small menu of a row's less common actions. */
+function RowMenu({
+  label,
+  busy,
+  children
+}: {
+  label: string
+  /** Swap the dots for a spinner while the row's action runs. */
+  busy?: boolean
+  children: (close: () => void) => React.ReactNode
+}) {
+  const btn = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ right: number; top?: number; bottom?: number } | null>(null)
+  const close = () => setPos(null)
+
+  const toggle = () => {
+    if (pos) return close()
+    const r = btn.current?.getBoundingClientRect()
+    if (!r) return
+    // Open downward unless the row sits in the lower third of the window.
+    const up = r.bottom > window.innerHeight * 0.66
+    setPos({
+      right: window.innerWidth - r.right,
+      ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 })
+    })
+  }
+
+  useEffect(() => {
+    if (!pos) return
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (!menu.current?.contains(t) && !btn.current?.contains(t)) close()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        close()
+        btn.current?.focus()
+      }
+    }
+    const onScroll = () => close()
+    document.addEventListener('pointerdown', onDown, true)
+    document.addEventListener('keydown', onKey, true)
+    window.addEventListener('blur', onScroll)
+    document.addEventListener('scroll', onScroll, true)
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true)
+      document.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('blur', onScroll)
+      document.removeEventListener('scroll', onScroll, true)
+    }
+  }, [pos])
 
   return (
-    <div className="settings-row settings-row-visual settings-row-sub">
-      <div className="shortcut-head">
-        <div className="settings-row-text">
-          <span className="settings-row-label">
-            Use my own filters
-            {enabled && ruleCount > 0 && (
-              <span className="settings-badge">
-                {ruleCount} {ruleCount === 1 ? 'rule' : 'rules'}
-              </span>
-            )}
-          </span>
-          <span className="settings-row-hint">
-            Add rules in uBlock Origin or Adblock Plus syntax, one per line.
-          </span>
-        </div>
-        <Toggle checked={enabled} onChange={(v) => void onToggle(v)} />
-      </div>
-      <Reveal show={enabled} gap={12}>
-        <textarea
-          className="privacy-filters-box"
-          rows={4}
-          value={value}
-          spellCheck={false}
-          placeholder={'! Block a tracker or hide an element\n||ads.example.com^\nexample.com##.promo-banner'}
-          aria-label="Custom filter rules"
-          onChange={(e) => onChange(e.target.value)}
-          onBlur={() => void onCommit()}
-        />
-      </Reveal>
-    </div>
+    <>
+      <button
+        ref={btn}
+        className="icon-btn"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={!!pos}
+        data-open={pos ? '' : undefined}
+        onClick={toggle}
+      >
+        {busy ? (
+          <IconLoader2 size={15} stroke={1.75} className="settings-spin" aria-hidden />
+        ) : (
+          <IconDots size={16} stroke={1.75} aria-hidden />
+        )}
+      </button>
+      {pos &&
+        createPortal(
+          <div
+            ref={menu}
+            className="settings-menu"
+            role="menu"
+            aria-label={label}
+            data-up={pos.bottom !== undefined || undefined}
+            style={pos}
+          >
+            {children(close)}
+          </div>,
+          document.body
+        )}
+    </>
   )
 }
 
