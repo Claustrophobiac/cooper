@@ -30,6 +30,7 @@ import type {
   PathWithNodes,
   UpdateState
 } from '../../shared/types'
+import { applySidebarUpdate } from '../../shared/sidebar-state'
 import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
 import { COLORWAY_TINT, oklchToHex, paintRoot } from './tint'
 import { altClickLabel, isMac, isWin, modClickLabel } from '../../shared/platform'
@@ -294,8 +295,7 @@ export function App() {
   }, [s?.currentNodeId, s?.currentPathId])
 
   useEffect(() => {
-    void api.ready().then(setS)
-    const offState = api.onState(setS)
+    const offState = api.onSidebarState(update => setS(prev => applySidebarUpdate(prev, update)))
     const offCmd = api.onCommand((c) => {
       if (c.type === 'edit-node') setEditing({ kind: 'node', nodeId: c.nodeId })
       if (c.type === 'rename-path') setEditing({ kind: 'rename', pathId: c.pathId })

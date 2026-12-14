@@ -184,6 +184,12 @@ const api: CooperApi = {
   pipDrag: (phase: 'start' | 'move' | 'end' | 'cancel', vx?: number, vy?: number) =>
     ipcRenderer.send('cooper:pip-drag', phase, vx, vy),
   ready: call('ready') as () => Promise<Snapshot>,
+  onSidebarState(cb) {
+    const fn = (_: unknown, update: Parameters<typeof cb>[0]) => cb(update)
+    ipcRenderer.on('sidebar-state', fn)
+    ipcRenderer.send('cooper:sidebar-subscribe')
+    return () => ipcRenderer.off('sidebar-state', fn)
+  },
   onState(cb) {
     const fn = (_: unknown, s: Snapshot) => cb(s)
     ipcRenderer.on('state', fn)
