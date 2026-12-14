@@ -288,12 +288,17 @@ export interface UpdateState {
   error: string | null
 }
 
+/** Fixed destinations for the credits in Settings → About. */
+export type AboutLink = 'license' | 'chromium' | 'electron' | 'credits'
+
 export interface AppInfo {
   version: string
   channel: ReleaseChannel
   electron: string
   chrome: string
   node: string
+  /** CPU architecture of the running build, e.g. arm64 or x64. */
+  arch: string
   isDefaultBrowser: boolean
   counts: { spaces: number; sections: number; folders: number; paths: number; nodes: number }
 }
@@ -770,6 +775,8 @@ export interface CooperApi {
   removeExtension(id: string): Promise<ExtensionInfo[]>
   /** Opens the Chrome Web Store (or a specific store listing URL) in a new path. */
   openWebStore(url?: string): Promise<void>
+  /** Opens one of the About page's credit links in a new path and closes settings. */
+  openAboutLink(link: AboutLink): Promise<void>
 
   setSidebarWidth(width: number): Promise<void>
   /** A drag on the sidebar edge ended at this (unclamped) width. */
