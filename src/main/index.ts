@@ -167,6 +167,19 @@ if (!app.isPackaged) {
     app.setPath('sessionData', profile)
   }
 }
+// Electron exposes Chromium's FedCM Web API without implementing its dialog UI,
+// causing federated sign-in prompts (e.g. Google Identity Services) to reject
+// silently instead of falling back to standard OAuth popups.
+{
+  const disabled = app.commandLine
+    .getSwitchValue('disable-features')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (!disabled.includes('FedCm')) {
+    app.commandLine.appendSwitch('disable-features', [...disabled, 'FedCm'].join(','))
+  }
+}
 if (process.platform === 'win32') {
   app.setAppUserModelId(
     RELEASE_CHANNEL === 'stable'
@@ -3136,7 +3149,9 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   })
   wc.on('dom-ready', () => syncPageDark(wc))
   wc.on('did-finish-load', () => syncPageDark(wc))
-  wc.setWindowOpenHandler(({ url: nextUrl, disposition }) => {
+  wc.setWindowOpenHandler(({ url: nextUrl, disposition, postBody }) => {
+    // Native popups need their opener and POST body. Never replace them with a GET.
+    if (postBody || (disposition !== 'background-tab' && isAuthUrl(nextUrl, settings.signInHosts))) return { action: 'allow' }
     if (handleMailto(nextUrl)) return { action: 'deny' }
     if (disposition === 'new-window') return { action: 'allow' }
     void wc.loadURL(nextUrl)

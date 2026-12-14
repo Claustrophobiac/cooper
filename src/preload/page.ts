@@ -25,11 +25,6 @@ import { ipcRenderer, webFrame } from 'electron'
       }
     }`
   ]
-  // Electron exposes FedCM but dismisses ArtStation's Google prompt. Let
-  // gapi.auth2 detect that it's unavailable and use its own OAuth popup.
-  if (location.origin === 'https://www.artstation.com' || location.origin === 'https://artstation.com') {
-    parts.push('Reflect.deleteProperty(window, "IdentityCredential");')
-  }
   if (flags?.gpc) {
     parts.push(`try {
       Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', {
