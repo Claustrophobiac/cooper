@@ -40,6 +40,18 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.14',
+    date: '2026-12-14',
+    highlights: [
+      {
+        title: 'Site compatibility controls',
+        body: 'Right-click a path to temporarily pause ad blocking, allow third-party cookies, use standard referrers, inspect page diagnostics, or reset a site’s data without changing your global settings.',
+        icon: 'shield'
+      }
+    ],
+    fixes: ['Normalized Cooper’s browser user-agent identity across release channels.']
+  },
+  {
     version: '0.1.13',
     date: '2026-12-14',
     highlights: [
