@@ -1,33 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { adjustWhatsAppUserAgent, browserIdentity } from './ua'
-
-const ua = 'Mozilla/5.0 Cooper/0.1.0 Chrome/156.0.8078.129 Electron/45.7.0 Safari/537.36'
-
-describe('adjustWhatsAppUserAgent', () => {
-  it.each(['User-Agent', 'user-agent'])('omits only Cooper from WhatsApp’s %s', (key) => {
-    const headers = { [key]: ua }
-    expect(adjustWhatsAppUserAgent('https://web.whatsapp.com/login', headers)).toBe(true)
-    expect(headers[key]).toBe('Mozilla/5.0 Chrome/156.0.8078.129 Electron/45.7.0 Safari/537.36')
-    expect(adjustWhatsAppUserAgent('https://web.whatsapp.com/', headers)).toBe(false)
-  })
-
-  it.each([
-    'https://accounts.google.com/v3/signin/identifier',
-    'https://web.whatsapp.com.example.org/',
-    'https://web.whatsapp.com@example.org/',
-    'http://web.whatsapp.com/'
-  ])('preserves the native User-Agent for %s', (url) => {
-    const headers = { 'User-Agent': ua }
-    expect(adjustWhatsAppUserAgent(url, headers)).toBe(false)
-    expect(headers['User-Agent']).toBe(ua)
-  })
-})
+import { browserIdentity } from './ua'
 
 describe('browserIdentity', () => {
-  it.each(['Cooper', 'CooperDev', 'CooperBeta'])('normalizes %s once without changing the engine', name => {
-    const input = ua.replace('Cooper', name)
-    const normalized = browserIdentity(input, '0.1.0')
-    expect(normalized).toBe(ua)
-    expect(browserIdentity(normalized, '0.1.0')).toBe(ua)
+  const prefix = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)'
+  const expected = prefix + ' Chrome/156.0.8078.129 Safari/537.36'
+
+  it.each(['Cooper', 'CooperDev', 'CooperBeta', 'Cooper-Beta'])('preserves Chromium and platform for %s', name => {
+    const native = prefix + ' ' + name + '/0.1.16 Chrome/156.0.8078.129 Electron/45.7.0 Safari/537.36'
+    expect(browserIdentity(native)).toBe(expected)
+  })
+
+  it('leaves an already normalized identity unchanged', () => {
+    expect(browserIdentity(expected)).toBe(expected)
+  })
+
+  it('handles a new runtime without an application token', () => {
+    expect(browserIdentity('Mozilla/5.0 Chrome/160.0.1.2 Electron/49.0.0 Safari/537.36'))
+      .toBe('Mozilla/5.0 Chrome/160.0.1.2 Safari/537.36')
   })
 })

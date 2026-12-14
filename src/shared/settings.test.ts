@@ -12,3 +12,12 @@ describe('Picture-in-Picture settings', () => {
     expect(normalizeSettings(prefs)).toMatchObject(prefs)
   })
 })
+
+describe('privacy signals', () => {
+  it('defaults to off and retains saved preferences', () => {
+    expect(normalizeSettings({}).globalPrivacyControl).toBe(false)
+    for (const value of [true, false]) {
+      expect(normalizeSettings({ globalPrivacyControl: value }).globalPrivacyControl).toBe(value)
+    }
+  })
+})

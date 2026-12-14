@@ -25,9 +25,12 @@ if (!process.versions.electron) {
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
   let failures = 0
   let posts = 0
-  let homeAgent
+  let homeHeaders
   const server = createServer((req, res) => {
-    if (req.url === '/home') homeAgent = req.headers['user-agent']
+    if (req.url === '/home') homeHeaders = req.headers
+    if (req.url === '/signals') {
+      return res.end(JSON.stringify([req.headers['sec-gpc'], req.headers.dnt]))
+    }
     if (req.url === '/failed' && !failures++) return res.writeHead(503).end('Temporary error')
     if (req.method === 'POST') posts++
     if (req.url === '/media.wav') {
@@ -107,8 +110,19 @@ if (!process.versions.electron) {
     await api('updateSettings', { httpsFirst: false, sameSiteLinks: 'branch' })
     await api('openInput', origin + '/home')
     await until(() => view('/home') && !view('/home').isLoading(), 'home')
-    assert.equal(await view('/home').executeJavaScript('navigator.userAgent'), homeAgent)
-    assert.match(homeAgent, / Cooper\/[^ ]+ Chrome\/[^ ]+ Electron\//)
+    const agent = homeHeaders['user-agent']
+    assert.equal(await view('/home').executeJavaScript('navigator.userAgent'), agent)
+    assert.ok(agent.includes(' Chrome/' + process.versions.chrome + ' '))
+    assert.doesNotMatch(agent, / (Cooper[^ ]*|Electron)\//i)
+    assert.equal(homeHeaders['sec-gpc'], undefined)
+    assert.equal(homeHeaders.dnt, undefined)
+    assert.equal(await view('/home').executeJavaScript('navigator.globalPrivacyControl === true'), false)
+    const signals = () => view('/home').executeJavaScript("fetch('/signals', { cache: 'no-store' }).then(r => r.json())")
+    await api('updateSettings', { globalPrivacyControl: true })
+    assert.deepEqual(await signals(), ['1', '1'])
+    await api('updateSettings', { globalPrivacyControl: false })
+    assert.deepEqual(await signals(), [null, null])
+    console.log('Passed browser identity and privacy header preferences')
     const home = await current()
     await click('/home', '#a')
     const a = await current()

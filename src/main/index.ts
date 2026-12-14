@@ -6994,7 +6994,7 @@ function openExternal(url: string): void {
 
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return
-  app.userAgentFallback = browserIdentity(app.userAgentFallback, app.getVersion())
+  app.userAgentFallback = browserIdentity(app.userAgentFallback)
   if (!app.isPackaged) app.dock?.setIcon(cooperDevDockIcon)
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
   importedHistoryCache = store.loadImportedHistory()

@@ -282,7 +282,7 @@ export const DEFAULT_SETTINGS: Settings = {
   adBlockCustomFilters: '',
   blockThirdPartyCookies: false,
   stripTrackingParams: true,
-  globalPrivacyControl: true,
+  globalPrivacyControl: false,
   trimReferrer: true,
   httpsFirst: true,
   allowNotifications: true,

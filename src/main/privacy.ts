@@ -3,7 +3,6 @@ import { dialog, type BaseWindow, type Session, type WebContents } from 'electro
 import type { PermissionDecision, ProxySettings, Settings, SitePermissionKind } from '../shared/settings'
 import type { PrivacyStats } from '../shared/types'
 import { AdBlock } from './adblock'
-import { adjustWhatsAppUserAgent, WHATSAPP_ORIGIN } from './ua'
 import {
   buildProxyConfig,
   isThirdPartyRequest,
@@ -386,19 +385,18 @@ export class PrivacyManager {
     const s0 = this.getSettings()
     const httpUrls = ['http://*/*', 'https://*/*']
 
-    // 2. Keep the compatibility hook scoped to WhatsApp when privacy headers are off.
-    {
-      const urls = s0.globalPrivacyControl || s0.blockThirdPartyCookies || s0.trimReferrer
-        ? httpUrls
-        : [WHATSAPP_ORIGIN + '*']
-      ses.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
+    // 2. Only intercept outgoing headers when a privacy setting needs it.
+    if (!s0.globalPrivacyControl && !s0.blockThirdPartyCookies && !s0.trimReferrer) {
+      ses.webRequest.onBeforeSendHeaders(null)
+    } else {
+      ses.webRequest.onBeforeSendHeaders({ urls: httpUrls }, (details, callback) => {
         if (details.webContentsId !== undefined && this.ignoredWebContents.has(details.webContentsId)) {
           callback({})
           return
         }
         const s = this.getSettings()
         const headers = details.requestHeaders
-        let modified = adjustWhatsAppUserAgent(details.url, headers)
+        let modified = false
 
         if (s.globalPrivacyControl) {
           headers['Sec-GPC'] = '1'
