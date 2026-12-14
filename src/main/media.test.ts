@@ -233,4 +233,36 @@ describe('MediaTracker', () => {
 
     tracker.dispose()
   })
+
+  it('coalesces overlapping audio, media-started, and DOM play events into a single probe burst', async () => {
+    vi.useFakeTimers()
+    try {
+      const tracker = new MediaTracker(() => {})
+      const probe = baseProbe({
+        hasMedia: true,
+        playing: true,
+        unmutedPlaying: true,
+        hasVideo: true,
+        title: 'Video',
+        duration: 120
+      })
+      const wc = mockWebContents(probe, true)
+      const exec = wc.mainFrame.executeJavaScript as ReturnType<typeof vi.fn>
+
+      // Simulate all three Chromium/preload hooks firing together on one play click.
+      tracker.onAudioState('node', 'yt1', wc, true)
+      tracker.onMediaStarted('node', 'yt1', wc)
+      tracker.onMediaEvent('node', 'yt1', wc, 'play')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(exec).toHaveBeenCalledTimes(1)
+
+      // Only one deduplicated 450ms follow-up probe should fire, not three.
+      await vi.advanceTimersByTimeAsync(500)
+      expect(exec).toHaveBeenCalledTimes(2)
+
+      tracker.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

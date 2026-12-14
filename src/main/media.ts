@@ -169,6 +169,10 @@ const PROBE_MEDIA_JS = `(() => {
   const isActionable = (el) => {
     if (!el) return false;
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+    if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) return false;
+    if (typeof el.checkVisibility === 'function') {
+      return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+    }
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false;
     const r = el.getBoundingClientRect();
@@ -271,7 +275,8 @@ const PROBE_MEDIA_JS = `(() => {
   const isShortVideo = !!(bestVideo && Number.isFinite(vDur) && vDur > 0 && vDur < 5 && bestVideo.loop);
   const unmutedVideoPlaying = !!(vPlaying && vUnmuted && videoWidth >= 160 && videoHeight >= 90 && !isShortVideo);
 
-  if (!artwork && primary && primary.tagName === 'VIDEO' && primary.videoWidth > 0 && primary.videoHeight > 0 && primary.readyState >= 2) {
+  const isYouTubeHost = /(?:^|\\.)youtube\\.com$|^youtu\\.be$/i.test(location.hostname || '');
+  if (!artwork && !isYouTubeHost && primary && primary.tagName === 'VIDEO' && primary.videoWidth > 0 && primary.videoHeight > 0 && primary.readyState >= 2) {
     try {
       const thumbKey = (primary.currentSrc || primary.src || '') + '|' + primary.videoWidth + 'x' + primary.videoHeight;
       if (primary.__cooperThumbKey === thumbKey && primary.__cooperThumbUrl) {
@@ -509,6 +514,8 @@ export function sortMediaSessions(sessions: MediaSessionInfo[]): MediaSessionInf
 export class MediaTracker {
   private sessions = new Map<string, TrackedMedia>()
   private probing = new Set<string>()
+  private lastProbe = new Map<string, { at: number; hint?: 'playing' | 'paused' }>()
+  private followupTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private pollTimer: ReturnType<typeof setInterval> | null = null
   private onChanged: () => void
 
@@ -598,35 +605,74 @@ export class MediaTracker {
           this.onChanged()
         }
       }
-      void this.probe(kind, targetId, wc, 'playing')
+      this.triggerProbe(kind, targetId, wc, 'playing')
       // Sites like YouTube/Spotify often update MediaSession metadata a beat after audio starts.
-      setTimeout(() => !wc.isDestroyed() && void this.probe(kind, targetId, wc), 450)
+      this.scheduleFollowup(kind, targetId, wc, 450)
     } else if (existing) {
-      void this.probe(kind, targetId, wc, 'paused')
+      this.triggerProbe(kind, targetId, wc, 'paused')
     }
   }
 
   onMediaStarted(kind: MediaSourceKind, targetId: string, wc: WebContents): void {
-    void this.probe(kind, targetId, wc, 'playing')
-    setTimeout(() => !wc.isDestroyed() && void this.probe(kind, targetId, wc), 450)
+    this.triggerProbe(kind, targetId, wc, 'playing')
+    this.scheduleFollowup(kind, targetId, wc, 450)
   }
 
   onMediaPaused(kind: MediaSourceKind, targetId: string, wc: WebContents): void {
     const key = mediaKey(kind, targetId)
     if (!this.sessions.has(key)) return
-    void this.probe(kind, targetId, wc, 'paused')
+    this.triggerProbe(kind, targetId, wc, 'paused')
   }
 
   onMediaEvent(kind: MediaSourceKind, targetId: string, wc: WebContents, eventType?: string): void {
     const key = mediaKey(kind, targetId)
     if (eventType === 'play') {
-      void this.probe(kind, targetId, wc, 'playing')
-      setTimeout(() => !wc.isDestroyed() && void this.probe(kind, targetId, wc), 450)
+      this.triggerProbe(kind, targetId, wc, 'playing')
+      this.scheduleFollowup(kind, targetId, wc, 450)
+      return
+    }
+    if (eventType === 'pause' || eventType === 'ended') {
+      if (this.sessions.has(key)) this.triggerProbe(kind, targetId, wc, 'paused')
       return
     }
     if (this.sessions.has(key) || eventType === 'loadedmetadata') {
-      void this.probe(kind, targetId, wc)
+      this.triggerProbe(kind, targetId, wc)
     }
+  }
+
+  private triggerProbe(
+    kind: MediaSourceKind,
+    targetId: string,
+    wc: WebContents,
+    hint?: 'playing' | 'paused'
+  ): void {
+    const key = mediaKey(kind, targetId)
+    if (this.probing.has(key)) return
+    const prev = this.lastProbe.get(key)
+    const now = Date.now()
+    if (prev && now - prev.at < 150 && (hint === undefined || prev.hint === hint)) return
+    this.lastProbe.set(key, { at: now, hint })
+    void this.probe(kind, targetId, wc, hint)
+  }
+
+  private scheduleFollowup(kind: MediaSourceKind, targetId: string, wc: WebContents, delayMs: number): void {
+    const key = mediaKey(kind, targetId)
+    const existing = this.followupTimers.get(key)
+    if (existing) clearTimeout(existing)
+    const timer = setTimeout(() => {
+      if (this.followupTimers.get(key) === timer) this.followupTimers.delete(key)
+      if (!wc.isDestroyed()) void this.probe(kind, targetId, wc)
+    }, delayMs)
+    this.followupTimers.set(key, timer)
+  }
+
+  private clearKeyTimers(key: string): void {
+    const timer = this.followupTimers.get(key)
+    if (timer) {
+      clearTimeout(timer)
+      this.followupTimers.delete(key)
+    }
+    this.lastProbe.delete(key)
   }
 
   /** Clear media state when a tab navigates to a new document. */
@@ -641,6 +687,7 @@ export class MediaTracker {
     if (!entry) return
     const toKey = mediaKey('node', toId)
     this.sessions.delete(fromKey)
+    this.clearKeyTimers(fromKey)
     entry.key = toKey
     entry.targetId = toId
     this.sessions.set(toKey, entry)
@@ -649,6 +696,7 @@ export class MediaTracker {
 
   remove(kind: MediaSourceKind, targetId: string): void {
     const key = mediaKey(kind, targetId)
+    this.clearKeyTimers(key)
     if (!this.sessions.delete(key)) return
     this.syncPollTimer()
     this.onChanged()
@@ -774,6 +822,9 @@ export class MediaTracker {
       clearInterval(this.pollTimer)
       this.pollTimer = null
     }
+    for (const timer of this.followupTimers.values()) clearTimeout(timer)
+    this.followupTimers.clear()
+    this.lastProbe.clear()
     this.sessions.clear()
   }
 

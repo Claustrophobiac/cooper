@@ -1,16 +1,28 @@
-import { ElectronBlocker, fromElectronDetails } from '@ghostery/adblocker-electron'
-import { ipcMain, type OnBeforeRequestListenerDetails, type OnHeadersReceivedListenerDetails, type Session } from 'electron'
-import createFilterWorker from './filter-worker?nodeWorker'
+import { ElectronBlocker, Request, fromElectronDetails } from '@ghostery/adblocker-electron'
+import { ipcMain, type IpcMainInvokeEvent, type OnBeforeRequestListenerDetails, type OnHeadersReceivedListenerDetails, type Session } from 'electron'
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import createFilterWorker from './filter-worker?nodeWorker'
 import { countCustomFilterRules, hostMatchesAllowlist } from './privacy-rules'
 import { FilterUpdates, type FilterBuild } from './filter-updates'
+import { YouTubeSafeBlocker, blockerAllowsGenericHides, bundleInjectedScripts } from './youtube-blocker'
 
 const CHANNELS = {
   inject: '@ghostery/adblocker/inject-cosmetic-filters',
   mutation: '@ghostery/adblocker/is-mutation-observer-enabled'
 } as const
 
+interface CosmeticUpdateMsg {
+  classes?: string[]
+  hrefs?: string[]
+  ids?: string[]
+  lifecycle?: 'start' | 'dom-update'
+}
+
 function resolvePreloadPath(): string | null {
+  const cooperPreload = join(__dirname, '../preload/adblock-cosmetics.js')
+  if (existsSync(cooperPreload)) return cooperPreload
   try {
     return createRequire(import.meta.url).resolve('@ghostery/adblocker-electron-preload')
   } catch (err) {
@@ -131,7 +143,7 @@ export class AdBlock {
       this.customFiltersParsed = true
       if (this.customFilterCount > 0) {
         try {
-          this.customBlocker = ElectronBlocker.parse(this.customFiltersSource, {
+          this.customBlocker = YouTubeSafeBlocker.parse(this.customFiltersSource, {
             enableCompression: false
           })
         } catch (err) {
@@ -204,6 +216,67 @@ export class AdBlock {
     return parts.length > 0 ? parts.join(';') : undefined
   }
 
+  private shouldEnableDomMonitor(url: string): boolean {
+    if (this.blocker && blockerAllowsGenericHides(this.blocker, url)) return true
+    if (this.customFiltersEnabled && this.customBlocker && blockerAllowsGenericHides(this.customBlocker, url)) {
+      return true
+    }
+    return false
+  }
+
+  private injectCosmetics(event: IpcMainInvokeEvent, url: string, msg?: CosmeticUpdateMsg): boolean {
+    const isFirstRun = msg === undefined
+    if (!isFirstRun && !this.shouldEnableDomMonitor(url)) return false
+
+    const parsed = Request.fromRawDetails({ url, type: 'main_frame' })
+    const hostname = parsed.hostname || ''
+    const domain = parsed.domain || ''
+    const query = {
+      domain,
+      hostname,
+      url,
+      classes: msg?.classes,
+      hrefs: msg?.hrefs,
+      ids: msg?.ids,
+      getBaseRules: isFirstRun,
+      getInjectionRules: isFirstRun,
+      getExtendedRules: false,
+      getRulesFromHostname: isFirstRun,
+      getRulesFromDOM: !isFirstRun,
+      callerContext: {
+        frameId: event.frameId,
+        processId: event.processId,
+        lifecycle: msg?.lifecycle
+      }
+    }
+
+    const styles: string[] = []
+    const scripts: string[] = []
+    const collect = (blocker: ElectronBlocker | null) => {
+      if (!blocker) return
+      const res = blocker.getCosmeticsFilters(query)
+      if (!res.active) return
+      if (res.styles.length > 0) styles.push(res.styles)
+      if (res.scripts.length > 0) scripts.push(...res.scripts)
+    }
+
+    collect(this.blocker)
+    if (this.customFiltersEnabled) collect(this.customBlocker)
+
+    if (styles.length > 0 && !event.sender.isDestroyed()) {
+      void event.sender.insertCSS(styles.join('\n'), { cssOrigin: 'user' }).catch(() => {})
+    }
+    if (scripts.length > 0 && !event.sender.isDestroyed()) {
+      const bundled = bundleInjectedScripts(scripts)
+      if (bundled) {
+        void event.sender.executeJavaScript(bundled, true).catch((err) => {
+          console.error('[adblock] cosmetic scriptlet batch failed', err)
+        })
+      }
+    }
+    return isFirstRun ? this.shouldEnableDomMonitor(url) : false
+  }
+
   private registerCosmeticIpc(): void {
     if (this.ipcRegistered) return
     this.ipcRegistered = true
@@ -216,24 +289,16 @@ export class AdBlock {
       const senderUrl = event.sender.getURL()
       if (!senderUrl.startsWith('http://') && !senderUrl.startsWith('https://')) return false
       if (this.isAllowlisted(senderUrl)) return false
-      return Boolean(
-        this.blocker?.config.enableMutationObserver ||
-          (this.customFiltersEnabled && this.customBlocker?.config.enableMutationObserver)
-      )
+      return this.shouldEnableDomMonitor(senderUrl)
     })
 
     ipcMain.handle(CHANNELS.inject, async (event, url: string, msg?: unknown) => {
-      if (!this.enabled || event.sender.isDestroyed()) return
-      if (this.isIgnoredWc?.(event.sender.id)) return
+      if (!this.enabled || event.sender.isDestroyed()) return false
+      if (this.isIgnoredWc?.(event.sender.id)) return false
       const senderUrl = event.sender.getURL()
-      if (!senderUrl.startsWith('http://') && !senderUrl.startsWith('https://')) return
-      if (this.isAllowlisted(senderUrl) || this.isAllowlisted(url)) return
-      if (this.blocker) {
-        await this.blocker.onInjectCosmeticFilters(event, url, msg as never)
-      }
-      if (this.customFiltersEnabled && this.customBlocker) {
-        await this.customBlocker.onInjectCosmeticFilters(event, url, msg as never)
-      }
+      if (!senderUrl.startsWith('http://') && !senderUrl.startsWith('https://')) return false
+      if (this.isAllowlisted(senderUrl) || this.isAllowlisted(url)) return false
+      return this.injectCosmetics(event, url, msg as CosmeticUpdateMsg | undefined)
     })
   }
 

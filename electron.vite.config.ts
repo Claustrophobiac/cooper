@@ -12,6 +12,7 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
           page: resolve(__dirname, 'src/preload/page.ts'),
+          'adblock-cosmetics': resolve(__dirname, 'src/preload/adblock-cosmetics.ts'),
           'extension-browser': resolve(__dirname, 'src/preload/extension-browser.ts')
         }
       }

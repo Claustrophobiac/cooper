@@ -1,6 +1,6 @@
 import { createContext, runInContext } from 'node:vm'
 import { expect, it } from 'vitest'
-import { YouTubeSafeBlocker } from './youtube-blocker'
+import { YouTubeSafeBlocker, blockerAllowsGenericHides, bundleInjectedScripts } from './youtube-blocker'
 
 it('runs YouTube filters with repeated helper declarations in the same page', () => {
   const engine = YouTubeSafeBlocker.parse([
@@ -23,7 +23,27 @@ it('runs YouTube filters with repeated helper declarations in the same page', ()
   expect(styles).toContain('.ad-slot')
   expect(scripts).toHaveLength(2)
   const page = createContext({ values: [] })
-  for (const script of scripts) runInContext(script, page)
+  runInContext(bundleInjectedScripts(scripts), page)
   expect(page.values.sort()).toEqual(['first', 'second'])
   expect(runInContext('typeof JSONPath', page)).toBe('undefined')
+})
+
+it('isolates failing scriptlets inside a single batched payload', () => {
+  const bundled = bundleInjectedScripts([
+    'globalThis.seen.push("a")',
+    'throw new Error("boom")',
+    'globalThis.seen.push("b")'
+  ])
+  const page = createContext({ seen: [] })
+  runInContext(bundled, page)
+  expect(page.seen).toEqual(['a', 'b'])
+})
+
+it('disables DOM monitoring on $generichide sites like YouTube while keeping it on normal sites', () => {
+  const engine = YouTubeSafeBlocker.parse([
+    '@@||youtube.com^$generichide',
+    '##.ad-banner'
+  ].join('\n'))
+  expect(blockerAllowsGenericHides(engine, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(false)
+  expect(blockerAllowsGenericHides(engine, 'https://example.com/article')).toBe(true)
 })
