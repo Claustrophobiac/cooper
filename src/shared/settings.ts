@@ -234,7 +234,7 @@ export interface Settings {
   newPathInActiveSpace: boolean
   /** Accordion mode: expanding a sidebar Space collapses the other Spaces in that profile. */
   singleOpenSpace: boolean
-  /** Extra vertical separation above each sidebar Space. */
+  /** Extra vertical separation above and below each sidebar Space. */
   spaceSpacing: SpaceSpacingMode
   /** Show path counts on collapsed sidebar Spaces. */
   showSpaceCounts: boolean

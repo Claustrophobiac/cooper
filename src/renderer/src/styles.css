@@ -427,13 +427,13 @@ button {
 .path-wrap + .path-wrap {
   margin-top: 2px;
 }
-/* Sidebar Spaces (sections): extra breathing room above each section. */
+/* Sidebar Spaces (sections): matching breathing room above and below each
+   section (adjacent sections share a single gap instead of doubling). */
 .path-wrap + .section-wrap,
-.section-wrap + .section-wrap {
+.section-wrap + .path-wrap,
+.section-wrap + .section-wrap,
+.section-wrap + .new-path-dock {
   margin-top: var(--space-gap, 14px);
-}
-.section-wrap + .path-wrap {
-  margin-top: 8px;
 }
 :root[data-space-spacing='compact'] {
   --space-gap: 8px;

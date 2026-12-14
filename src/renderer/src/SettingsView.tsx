@@ -1297,8 +1297,8 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label="Space separation"
-                    hint="Room above each space in the sidebar."
-                    info="Vertical breathing room above each space in the sidebar."
+                    hint="Room above and below each space in the sidebar."
+                    info="Vertical breathing room above and below each space in the sidebar."
                   >
                     <div className="settings-segmented" role="radiogroup" aria-label="Space separation">
                       {(
