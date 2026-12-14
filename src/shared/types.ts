@@ -712,7 +712,7 @@ export interface CooperApi {
 
   // settings
   getSettings(): Promise<Settings>
-  updateSettings(patch: Partial<Settings>): Promise<Settings>
+  updateSettings(patch: Partial<Settings>, animatePageFrame?: boolean): Promise<Settings>
   chooseDownloadsDir(): Promise<Settings>
   openSettings(section?: SettingsSection): Promise<void>
   closeSettings(): Promise<void>

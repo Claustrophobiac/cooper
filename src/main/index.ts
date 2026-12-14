@@ -116,6 +116,7 @@ import { peekPage } from './peek'
 import { PasswordVault } from './passwords'
 import { PrivacyManager } from './privacy'
 import { formatHistoryHtml, formatHistoryJson } from './privacy-rules'
+import { PageFrame } from './page-frame'
 import { tween, type Tween } from './tween'
 import {
   detectInstalledBrowsers,
@@ -573,12 +574,14 @@ function reducedMotion(): boolean {
   return settings.reduceMotion || systemPreferences.getAnimationSettings().prefersReducedMotion
 }
 
+const pageFrame = new PageFrame(INSET, PAGE_RADIUS)
+
 function pageInset(): number {
-  return settings.pageCard ? INSET : 0
+  return pageFrame.bounds(settings.pageCard).inset
 }
 
 function pageRadius(): number {
-  return settings.pageCard ? PAGE_RADIUS : 0
+  return pageFrame.bounds(settings.pageCard).radius
 }
 
 /** Slides the page's left edge to `to`, then settles (edgeX back to the setting). */
@@ -2600,7 +2603,23 @@ function zoom(dir: 1 | -1 | 0): void {
 
 // ── settings ──
 
-function saveSettings(patch: Partial<Settings>): Settings {
+function paintPageFrame(settled: boolean): void {
+  const r = pageRadius()
+  // Only the visible page needs intermediate frames. Sync cached tabs once.
+  if (settled) {
+    for (const [id, view] of pages) if (!isFloatingTarget('node', id)) view.setBorderRadius(r)
+    for (const [id, view] of pinViews) if (!isFloatingTarget('pin', id)) view.setBorderRadius(r)
+  } else {
+    const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
+    if (view && win.contentView.children.includes(view)) view.setBorderRadius(r)
+  }
+  downloadsView?.setBorderRadius(r)
+  linkPeekShell?.setBorderRadius(r)
+  pipPlaceholderView?.setBorderRadius(r)
+  layout()
+}
+
+function saveSettings(patch: Partial<Settings>, animatePageFrame = false): Settings {
   const prevPip = settings.pictureInPicture
   const prevWidth = settings.sidebarWidth
   const prevTheme = settings.theme
@@ -2616,13 +2635,7 @@ function saveSettings(patch: Partial<Settings>): Settings {
     closeFloatingVideo({ pause: false })
   }
   if (settings.pageCard !== prevPageCard) {
-    const r = pageRadius()
-    for (const [id, view] of pages.entries()) if (!isFloatingTarget('node', id)) view.setBorderRadius(r)
-    for (const [id, view] of pinViews.entries()) if (!isFloatingTarget('pin', id)) view.setBorderRadius(r)
-    downloadsView?.setBorderRadius(r)
-    linkPeekShell?.setBorderRadius(r)
-    pipPlaceholderView?.setBorderRadius(r)
-    layout()
+    pageFrame.change(settings.pageCard, animatePageFrame && !reducedMotion(), paintPageFrame)
   } else if (settings.sidebarWidth !== prevWidth) {
     layout()
   }
@@ -3693,7 +3706,7 @@ const actions = {
   openDownloads,
   closeDownloads: () => closeDownloads(),
   getSettings: () => settings,
-  updateSettings: (patch: Partial<Settings>) => saveSettings(patch),
+  updateSettings: (patch: Partial<Settings>, animatePageFrame?: boolean) => saveSettings(patch, animatePageFrame),
   async chooseDownloadsDir() {
     const r = await dialog.showOpenDialog(win, {
       properties: ['openDirectory', 'createDirectory'],
@@ -6918,6 +6931,7 @@ app.whenReady().then(() => {
     else if (dir === 'left') actions.forward()
   })
   win.on('closed', () => {
+    pageFrame.cancel()
     clearTimeout(cycleTimer)
     if (winControlsTimer) {
       clearInterval(winControlsTimer)

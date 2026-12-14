@@ -326,8 +326,8 @@ export function SettingsView() {
     if (activeHue !== undefined) paintRoot(activeHue, s?.colorway, activeVivid)
   }, [activeHue, activeVivid, s?.colorway])
 
-  const update = async (patch: Partial<Settings>) => {
-    const next = await api.updateSettings(patch)
+  const update = async (patch: Partial<Settings>, animatePageFrame = false) => {
+    const next = await api.updateSettings(patch, animatePageFrame)
     setS(next)
     return next
   }
@@ -847,7 +847,7 @@ export function SettingsView() {
                           role="radio"
                           aria-checked={s.pageCard === opt.card}
                           className="visual-choice"
-                          onClick={() => update({ pageCard: opt.card })}
+                          onClick={(event) => update({ pageCard: opt.card }, event.detail > 0)}
                         >
                           <span className="visual-thumb" aria-hidden>
                             <ThumbDrawing scheme="current" flush={!opt.card} />
