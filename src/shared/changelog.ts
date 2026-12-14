@@ -40,6 +40,20 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.19',
+    date: '2026-12-15',
+    highlights: [
+      {
+        title: 'Hard reload',
+        body: 'Press ⌘⇧R on Mac or Ctrl+Shift+R on Windows, or choose View → Hard Reload, to reload a page without using cached files.',
+        icon: 'command'
+      }
+    ],
+    fixes: [
+      'Reader Mode no longer has a default shortcut. Pick one in Settings → Keyboard & Mouse if you want it.'
+    ]
+  },
+  {
     version: '0.1.18',
     date: '2026-12-15',
     highlights: [
