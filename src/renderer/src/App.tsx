@@ -73,6 +73,8 @@ export function App() {
   const [renamingSpace, setRenamingSpace] = useState<string | null>(null)
   const [dropOnList, setDropOnList] = useState(false)
   const [draggingNodeActive, setDraggingNodeActive] = useState(false)
+  // What a drop below the paths would do, shown as a tile for the whole sidebar drag.
+  const [listDrag, setListDrag] = useState<'new' | 'end' | 'unpin' | null>(null)
   // Only boolean collapse state lives in React; live drag width mutates refs imperatively for 0 re-renders/frame.
   const [edgeCollapsing, setEdgeCollapsing] = useState(false)
   const sidebarRef = useRef<HTMLDivElement>(null)
@@ -104,10 +106,20 @@ export function App() {
   useEffect(() => {
     const onStart = () => {
       if (draggingNode) setDraggingNodeActive(true)
+      setListDrag(
+        draggingPin
+          ? 'unpin'
+          : draggingSection || draggingFolder || draggingNode?.wholePath
+            ? 'end'
+            : draggingNode
+              ? 'new'
+              : null
+      )
     }
     const off = () => {
       setDropOnList(false)
       setDraggingNodeActive(false)
+      setListDrag(null)
       draggingNode = null
       draggingFolder = null
       draggingSection = null
@@ -832,6 +844,7 @@ export function App() {
               <nav
                 className="paths"
                 aria-label={`Paths in ${activeSpace.name}`}
+                data-drag={listDrag ?? undefined}
                 data-drop={
                   dropOnList
                     ? draggingPin
@@ -1593,7 +1606,7 @@ function FolderRow({
         aria-current={activeTab ? 'true' : undefined}
         title={activeTab && (activeTab.title || activeTab.url)}
         data-folder-id={folder.id} tabIndex={-1}
-        style={{ paddingLeft: 4 + depth * 16 }}
+        style={{ paddingLeft: 4 + depth * 16, '--indent': `${4 + depth * 16}px` } as React.CSSProperties}
         draggable={!renaming}
         data-menu-open={ctx.menuFolderId === folder.id || ctx.iconPickerFolderId === folder.id || undefined}
         data-drop={dropHere ?? undefined}
@@ -2478,7 +2491,7 @@ function NodeRow({
           draggingNode = null
         }}
         className="row node-row" data-reveal-id={node.id} tabIndex={-1}
-        style={{ paddingLeft: 4 + depth * 16 }}
+        style={{ paddingLeft: 4 + depth * 16, '--indent': `${4 + depth * 16}px` } as React.CSSProperties}
         data-active={active || undefined}
         data-selected={ctx.selectedRows.has(node.id) || undefined}
         data-menu-open={ctx.menuNodeId === node.id || undefined}
