@@ -2042,11 +2042,8 @@ let draggingFolder: string | null = null
 let draggingSection: string | null = null
 let draggingPin: string | null = null
 
-const PIN_COLUMNS = 4
-
 type PinTipContent = {
   id: string
-  align: 'start' | 'center' | 'end'
   name: string
   detail: string
   hint: string | null
@@ -2075,7 +2072,7 @@ function usePinTip(barRef: { current: HTMLDivElement | null }) {
     if (!bar) return
     const b = bar.getBoundingClientRect()
     const r = el.getBoundingClientRect()
-    const x = next.align === 'start' ? r.left - b.left : next.align === 'end' ? r.right - b.left : r.left - b.left + r.width / 2
+    const x = r.left - b.left + r.width / 2
     setPos({ x, y: r.bottom - b.top + 6 })
     setContent(next)
     setInstant(now)
@@ -2186,7 +2183,7 @@ function PinnedBar({
     >
       {s.pins.length > 0 ? (
         <div className="pin-grid" role="list" aria-label="Pinned tabs">
-          {s.pins.map((pin, index) => {
+          {s.pins.map((pin) => {
             const active = s.activePinId === pin.id && !s.downloadsOpen
             const live = livePins.has(pin.id)
             const loading = loadingPins.has(pin.id)
@@ -2210,7 +2207,6 @@ function PinnedBar({
                   if (draggingPin || draggingNode || menuPinId) return
                   tip.enter(e.currentTarget, {
                     id: pin.id,
-                    align: index % PIN_COLUMNS === 0 ? 'start' : index % PIN_COLUMNS === PIN_COLUMNS - 1 ? 'end' : 'center',
                     name: label,
                     detail: `${away ? pin.title || pin.url : host}${!live && !active ? ' · asleep' : ''}`,
                     hint: away ? 'Double-click to go back' : null
@@ -2285,10 +2281,9 @@ function PinnedBar({
         <div
           className="pin-tip"
           role="tooltip"
-          data-align={tip.content.align}
           data-show={tip.shown || undefined}
           data-instant={tip.instant || undefined}
-          style={{ left: tip.x, top: tip.y }}
+          style={{ '--pin-x': `${tip.x}px`, top: tip.y } as React.CSSProperties}
         >
           <span className="pin-tip-name">{tip.content.name}</span>
           {tip.content.detail && <span className="pin-tip-detail">{tip.content.detail}</span>}
