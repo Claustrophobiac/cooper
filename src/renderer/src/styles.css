@@ -2629,6 +2629,7 @@ kbd {
 }
 .visual-choice:hover {
   color: var(--text);
+  transition: color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .visual-choice[aria-checked='true'] {
   color: var(--text);
@@ -2826,6 +2827,7 @@ kbd {
 }
 .settings-step-val:hover {
   background: var(--hover);
+  transition: background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 /* Site shortcuts editor */
 .shortcut-head {
@@ -2969,6 +2971,7 @@ kbd {
 }
 .profile-name:hover {
   background: var(--hover);
+  transition: background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .profile-name:focus {
   background: var(--field-focus);
@@ -2990,6 +2993,7 @@ kbd {
 }
 .profile-color:hover {
   background: var(--hover);
+  transition: background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .profile-color[aria-checked='true'] {
   box-shadow: 0 0 0 1.5px var(--focus);
@@ -3115,6 +3119,7 @@ kbd {
 .color-pop-link:hover:not(:disabled) {
   color: var(--text);
   background: var(--hover);
+  transition: color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)), background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .color-pop-link:disabled {
   opacity: 0.45;
@@ -3151,6 +3156,7 @@ kbd {
 }
 .profile-space-name:hover {
   background: var(--hover);
+  transition: background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .profile-space-name:focus {
   background: var(--field-focus);
@@ -3218,6 +3224,7 @@ kbd {
   background: var(--focus);
   opacity: 0.9;
   box-shadow: none;
+  transition: background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)), opacity var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)), box-shadow var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .privacy-add-inline {
   display: inline-flex;
@@ -3256,6 +3263,7 @@ kbd {
 .privacy-chip-remove:hover {
   background: var(--hover);
   color: var(--text);
+  transition: background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)), color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .privacy-filters-box {
   width: 100%;
@@ -3449,6 +3457,7 @@ kbd {
 }
 .parked-reload:hover {
   background: var(--hover);
+  transition: background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 /* ── sidebar-edge hint (its own transparent view over the page) ── */
@@ -4621,6 +4630,7 @@ kbd {
 .pip-placeholder-primary:hover {
   opacity: 0.9;
   background: var(--text);
+  transition: opacity var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)), background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .media-btn[data-active] {
   color: var(--text);
@@ -4910,6 +4920,7 @@ kbd {
 }
 .welcome-file-link:hover {
   color: var(--text);
+  transition: color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .welcome-import .welcome-safari {
   color: var(--focus);
@@ -5186,7 +5197,7 @@ kbd {
 .auto-file-actions button { padding: 6px 12px; font-weight: 600; }
 .auto-file button:enabled:hover { background: var(--hover); }
 .auto-file-actions button:last-child { background: var(--text); color: var(--bg); }
-.auto-file-actions button:last-child:hover { background: var(--text); opacity: 0.85; }
+.auto-file-actions button:last-child:hover { background: var(--text); opacity: 0.85; transition: background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)), opacity var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)); }
 .auto-file [role=alert] { margin-top: 7px; color: light-dark(#a12421, #ffaca6); }
 
 /* ── Windows floating caption controls (top-right overlay, only mounted on edge hover) ── */

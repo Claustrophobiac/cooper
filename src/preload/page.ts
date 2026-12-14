@@ -505,11 +505,12 @@ function showAutofillMenu(target: HTMLInputElement, items: MenuItem[], login: bo
       display: flex;
       flex-direction: column;
       gap: 1px;
+      transition: background var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
     }
     .item:hover, .item.selected { background: rgba(120, 130, 150, 0.18); }
     .box { max-height: 270px; overflow: auto }
     .item { flex-shrink: 0 }
-    .key { position: absolute; width: 21px; height: 21px; padding: 2px; border: none; border-radius: 6px; background: Canvas; color: CanvasText; cursor: pointer; opacity: .8; }
+    .key { position: absolute; width: 21px; height: 21px; padding: 2px; border: none; border-radius: 6px; background: Canvas; color: CanvasText; cursor: pointer; opacity: .8; transition: opacity var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)); }
     .key:hover { opacity: 1 }
     @media (prefers-color-scheme: dark) { .sub { color: #b5b5bf } }
     .title { font-size: 12.5px; font-weight: 500; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
