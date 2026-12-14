@@ -40,6 +40,18 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.13',
+    date: '2026-12-14',
+    highlights: [
+      {
+        title: 'Pinned tabs fit your sidebar',
+        body: 'Resize the sidebar to fit three to seven pinned tabs per row. Hover labels stay inside the sidebar, even near the edges.',
+        icon: 'window'
+      }
+    ],
+    fixes: ['Sidebar updates now send only the paths that changed when possible, reducing work for large profiles.']
+  },
+  {
     version: '0.1.12',
     date: '2026-12-14',
     highlights: [

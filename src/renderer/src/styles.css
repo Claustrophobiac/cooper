@@ -4040,7 +4040,8 @@ kbd {
 }
 .pin-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* Keep sparse rows aligned with full rows as the sidebar resizes. */
+  grid-template-columns: repeat(auto-fill, minmax(min(52px, 100%), 1fr));
   gap: 6px;
 }
 .pin-tile {
@@ -4134,7 +4135,10 @@ kbd {
 }
 /* Hover label for the icon-only tiles: names the pin and where it is now. */
 .pin-tip {
-  --tx: -50%;
+  /* Center on the tile, keeping both ends inside the pin bar padding. */
+  --tx: clamp(calc(8px - var(--pin-x)), -50%, calc(var(--sidebar-w) - 8px - var(--pin-x) - 100%));
+  left: var(--pin-x);
+  width: max-content;
   position: absolute;
   z-index: 30;
   max-width: min(240px, calc(var(--sidebar-w, 280px) - 16px));
@@ -4152,14 +4156,6 @@ kbd {
   transform: translate(var(--tx), -2px) scale(0.97);
   transform-origin: top center;
   transition: opacity 120ms ease-out, transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-.pin-tip[data-align='start'] {
-  --tx: 0%;
-  transform-origin: top left;
-}
-.pin-tip[data-align='end'] {
-  --tx: -100%;
-  transform-origin: top right;
 }
 .pin-tip[data-show] {
   opacity: 1;

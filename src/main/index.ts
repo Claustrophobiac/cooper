@@ -135,6 +135,7 @@ import { historyUrlFromHitId, searchNodes } from './search'
 import { Store } from './store'
 import { RecentTabs, tabProfile, type TabCycle } from './tab-cycle'
 import { SPACE_HUES, PathEngine, type TabRef, type TopRef } from './paths'
+import { SidebarStream } from '../shared/sidebar-state'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
 import stableMacIcon from './assets/cooper.png?asset'
 import betaMacIcon from './assets/cooper-beta.png?asset'
@@ -436,6 +437,14 @@ function activeWebContents(): WebContents | undefined {
 
 // ── state broadcast & persistence ────────────────────────────
 
+const sidebarStream = new SidebarStream()
+
+// Initial state and subsequent updates use the same ordered IPC channel.
+ipcMain.on('cooper:sidebar-subscribe', (event) => {
+  if (!sidebar || event.sender !== sidebar.webContents) return
+  event.sender.send('sidebar-state', sidebarStream.reset(snapshot()))
+})
+
 let pendingSend = false
 let saveTimer: NodeJS.Timeout | null = null
 
@@ -470,7 +479,7 @@ function changed(): void {
       pendingSend = false
       const snap = snapshot()
       if (IS_MAC && !appQuitting && menuKey(snap) !== lastMenuKey) buildMenu()
-      if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send('state', snap)
+      if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send('sidebar-state', sidebarStream.next(snap))
       // Settings lists the profiles; keep it in step while it's open.
       if (settingsOpen && settingsView && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('state', snap)
       if (welcomeOpen && welcomeView && !welcomeView.webContents.isDestroyed()) welcomeView.webContents.send('state', snap)
