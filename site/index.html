@@ -91,6 +91,8 @@
 
 * { box-sizing: border-box; }
 html { background: var(--bg-deep); }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+.feature[id] { scroll-margin-top: 24px; }
 body {
   margin: 0;
   min-height: 100svh;
@@ -119,7 +121,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   font-size: 14px; line-height: 22px;
 }
 .brand { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; }
-.brand svg { width: 24px; height: 24px; display: block; }
+.brand svg { height: 20px; width: auto; display: block; }
 .top nav { display: flex; align-items: center; gap: 16px; color: var(--muted); font-size: 13px; }
 .top nav a:hover { color: var(--text); }
 @media (max-width: 480px) { .top nav .hide-sm { display: none; } }
@@ -347,7 +349,7 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .app .pip-bar .pip-btn { color: var(--pip-text); }
 
 /* Passwords: the autofill menu (preload/page.ts), drawn with Cooper's own surfaces, rows and buttons. */
-.afdemo { position: relative; width: 290px; height: 270px; font-size: 12.5px; }
+.afdemo { position: relative; width: 262px; height: 226px; font-size: 12.5px; }
 .afdemo .af-sheet { position: absolute; left: 0; top: 0; width: 262px; padding: 14px; }
 .afdemo .af-site { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .afdemo .af-site b { display: block; font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
@@ -374,7 +376,7 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .afdemo .af-go-done { opacity: 0; }
 .afdemo[data-s='done'] .af-go-label { opacity: 0; }
 .afdemo[data-s='done'] .af-go-done { opacity: 1; }
-.afdemo .af-menu { position: absolute; left: 12px; top: 116px; width: 272px; padding: 4px; display: flex; flex-direction: column; gap: 2px; z-index: 2;
+.afdemo .af-menu { position: absolute; left: -5px; top: 116px; width: 272px; padding: 4px; display: flex; flex-direction: column; gap: 2px; z-index: 2;
   opacity: 0; transform: translateY(-4px) scale(0.98); transform-origin: top left; pointer-events: none; transition: opacity 160ms ease, transform 200ms cubic-bezier(0.23, 1, 0.32, 1); }
 .afdemo[data-s='menu'] .af-menu { opacity: 1; transform: none; }
 .afdemo .af-item { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 8px; transition: background-color 120ms ease; }
@@ -390,7 +392,12 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .afdemo .af-touch { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
 
 /* Import demo: the real importer (WelcomeView.tsx): pick a browser, choose what to copy, see what came over. */
-.mvdemo { position: relative; width: min(360px, 100%); height: 276px; padding: 18px; overflow: hidden; }
+.mvdemo.welcome { --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1); /* easeInOutCubic: gentler middle than the quart for a size morph */ --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  position: relative; padding: 18px; overflow: hidden; transition: height 420ms var(--ease-in-out); }
+.mvdemo.welcome.mv-instant { transition: none; }
+@media (max-width: 680px) {
+  .card:has(> .mvdemo) { padding-block: 12px; }
+}
 .mvdemo .welcome-lead { margin-top: 4px; }
 .mvdemo .welcome-card { margin-top: 12px; }
 .mvdemo .welcome-card-row { min-height: 36px; padding: 7px 12px; }
@@ -398,15 +405,21 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .mvdemo .welcome-browser svg { width: 15px; height: 15px; color: var(--muted); }
 .mvdemo .welcome-browser.hover { background: var(--active); }
 .mvdemo .welcome-browser.hover .welcome-row-title { color: var(--text); }
-.mvdemo .mv-step { position: absolute; inset: 18px; transition: opacity 220ms ease, transform 260ms cubic-bezier(0.23, 1, 0.32, 1); }
+.mvdemo .mv-step { position: absolute; inset: 18px 18px auto; transition: opacity 200ms ease, transform 380ms var(--ease-out); }
+/* Only the visible step contributes to the panel's height. */
 .mvdemo .mv-what { opacity: 0; transform: translateX(14px); pointer-events: none; }
+.mvdemo[data-step='pick'] .mv-pick, .mvdemo:not([data-step='pick']) .mv-what { transition-delay: 90ms; }
 .mvdemo[data-step='what'] .mv-pick, .mvdemo[data-step='done'] .mv-pick { opacity: 0; transform: translateX(-14px); }
 .mvdemo[data-step='what'] .mv-what, .mvdemo[data-step='done'] .mv-what { opacity: 1; transform: none; }
-.mvdemo .mv-swap { position: relative; }
-.mvdemo .mv-opts, .mvdemo .mv-result { transition: opacity 220ms ease, transform 260ms cubic-bezier(0.23, 1, 0.32, 1); }
-.mvdemo .mv-result { position: absolute; left: 0; right: 0; top: 12px; margin: 0; opacity: 0; transform: translateY(6px); }
+.mvdemo .mv-swap { position: relative; margin-top: 14px; }
+.mvdemo .mv-opts .welcome-card { margin-top: 0; }
+.mvdemo .mv-opts, .mvdemo .mv-result { transition: opacity 200ms ease, transform 380ms var(--ease-out); }
+.mvdemo[data-step='done'] .mv-result { transition-delay: 90ms; }
+.mvdemo .mv-result { margin: 0; opacity: 0; transform: translateY(6px); }
+.mvdemo .mv-result { position: absolute; inset: 0 0 auto; }
 .mvdemo[data-step='done'] .mv-opts { opacity: 0; transform: translateY(-4px); }
 .mvdemo[data-step='done'] .mv-result { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .mvdemo.welcome { transition: none; } .mvdemo .mv-step, .mvdemo .mv-opts, .mvdemo .mv-result { transform: none !important; transition: opacity 200ms ease; } }
 .mvdemo .welcome-result { padding: 12px 14px; border-radius: 10px; background: oklch(from var(--bg) calc(l + 0.03) c h); }
 .mvdemo .welcome-result-head { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .mvdemo .welcome-result-text { color: var(--text); font-weight: 500; }
@@ -447,7 +460,9 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .pipdemo .pd-vslot { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: rgb(0 0 0 / 0.12); }
 .pipdemo .pd-vt { margin: 8px 0 2px; font-size: 12px; font-weight: 600; color: var(--text); }
 .pipdemo .pd-vs { font-size: 11px; color: var(--muted); }
-.pipdemo .pd-site { width: 100%; height: 100%; object-fit: cover; object-position: top left; opacity: 0; }
+.pipdemo .pd-site { padding: 16px 14px; display: flex; flex-direction: column; gap: 9px; background: oklch(from var(--bg) calc(l + 0.03) c h); opacity: 0; }
+.pipdemo .pd-site i { display: block; height: 8px; border-radius: 999px; background: var(--active); }
+.pipdemo .pd-site .pd-block { width: 100%; height: 46px; border-radius: 8px; }
 .pipdemo[data-s='float'] .pd-vpage { opacity: 0; }
 .pipdemo[data-s='float'] .pd-site { opacity: 1; }
 .pipdemo .pd-video { position: absolute; z-index: 3; left: 142px; top: 14px; width: calc(100% - 156px); aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #111;
@@ -455,13 +470,10 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .pipdemo[data-s='float'] .pd-video { left: calc(100% - 150px); top: calc(100% - 66px); width: 176px; border-radius: 10px; box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.12); }
 .pipdemo .pd-vimg { position: absolute; inset: -6%; background: center / cover no-repeat; animation: pd-pan 14s ease-in-out infinite alternate; }
 @keyframes pd-pan { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.12) translate(-3%, 2%); } }
-.pipdemo .pd-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgb(255 255 255 / 0.25); }
-.pipdemo .pd-prog span { display: block; height: 100%; width: 100%; background: #fff; transform-origin: left; animation: pd-prog 30s linear infinite; }
-@keyframes pd-prog { from { transform: scaleX(0.2); } to { transform: scaleX(0.9); } }
 .pipdemo .pip-corner { opacity: 0; transition: opacity 180ms ease; }
 .pipdemo[data-s='float'].hov .pip-corner { opacity: 1; }
 .pipdemo .pip-btn.lit { background: rgb(255 255 255 / 0.18); }
-@media (prefers-reduced-motion: reduce) { .pipdemo .pd-vimg, .pipdemo .pd-prog span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pipdemo .pd-vimg { animation: none; } }
 
 /* Memory demo: quiet pages unload one by one and the meter falls. */
 .memdemo { position: relative; width: min(380px, 100%); padding: 12px 6px 6px; }
@@ -713,14 +725,32 @@ footer a:hover, .theme:hover { color: var(--text); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .001ms !important; animation: none !important; }
 }
+
+/* ── Halftone: a layer under each background image. Dots come from blur + contrast over a dot grid;
+      ink/paper (or the photo's own colors) are blended on top. ── */
+:root { --ht-size: 4px; --ht-angle: 46deg; --ht-contrast: 27; --ht-soft: 0.35; --ht-bright: 1.8; --ht-ink: #4d5a2a; --ht-paper: #e3e6c0; --ht-opacity: 0.35; --ht-blur: 2.5px; --ht-blurn: 2.5; --ht-blend: lighten; --ht-bloom: 0.6; --ht-bloomr: 6px; --ht-bloomt: 4.2; }
+.ht-layer { position: absolute; inset: 0; z-index: -2; isolation: isolate; overflow: hidden; pointer-events: none; opacity: var(--ht-opacity); mix-blend-mode: var(--ht-blend); }
+:root:not([data-ht]) .ht-layer { display: none; }
+.ht-group { position: absolute; inset: 0; overflow: hidden; filter: contrast(var(--ht-contrast)); background: #fff; }
+.ht-img { position: absolute; inset: calc(var(--ht-size) * -2 - var(--ht-blur) * 2.5); background-size: cover; background-repeat: no-repeat; filter: grayscale(1) blur(calc(var(--ht-size) * var(--ht-soft) + var(--ht-blur))) contrast(calc(1 + var(--ht-blurn) * 0.07)) brightness(var(--ht-bright)); }
+.ht-dots { position: absolute; left: 50%; top: 50%; width: 300%; height: 300%; translate: -50% -50%; rotate: var(--ht-angle); mix-blend-mode: multiply;
+  background: radial-gradient(closest-side, #000, #fff) 0 0 / var(--ht-size) var(--ht-size); }
+.ht-ink, .ht-paper, .ht-color { position: absolute; inset: 0; }
+.ht-ink { background: var(--ht-ink); mix-blend-mode: lighten; }
+.ht-paper { background: var(--ht-paper); mix-blend-mode: darken; }
+.ht-color { inset: calc(var(--ht-blur) * -2.5); background-size: cover; background-repeat: no-repeat; mix-blend-mode: screen; display: none; filter: blur(var(--ht-blur)); }
+:root[data-ht='color'] .ht-ink, :root[data-ht='color'] .ht-paper { display: none; }
+:root[data-ht='color'] .ht-color { display: block; }
+.ht-bloom { position: absolute; inset: calc(var(--ht-bloomr) * -2.5); background-size: cover; background-repeat: no-repeat; mix-blend-mode: screen; opacity: var(--ht-bloom);
+  filter: brightness(1.15) contrast(var(--ht-bloomt)) saturate(1.2) blur(var(--ht-bloomr)); }
+
 </style>
 </head>
 <body>
 <div class="shell">
   <header class="top">
     <a class="brand" href="#" aria-label="Cooper home">
-      <svg viewBox="0 0 436 436" aria-hidden="true"><rect width="436" height="436" rx="102" fill="var(--focus)"/><g transform="translate(38.687 121.171)" fill="var(--bg-deep)"><path d="M179.722 43.035C212.138 43.035 239.127 53.044 247.872 67.671C249.380 70.077 250.284 72.578 250.284 74.599C250.284 81.528 241.840 85.569 231.437 85.569C222.692 85.569 217.415 83.356 212.892 78.256C204.901 69.210 195.101 65.072 181.079 65.072C158.765 65.072 145.044 76.812 145.044 96.732C145.044 117.037 158.765 128.586 180.778 128.586C196.156 128.586 205.655 123.774 212.439 116.461C218.320 110.591 223.145 108.184 232.493 108.184C242.745 108.184 251.038 112.515 251.038 119.444C251.038 121.657 250.133 123.966 248.174 126.757C238.524 140.807 210.932 150.623 180.023 150.623C131.324 150.623 100.415 130.221 100.415 96.829C100.415 63.821 131.173 43.035 179.722 43.035Z"/><path fill-rule="evenodd" d="M179.313 0.000C278.345 0.000 358.626 43.352 358.626 96.829C358.626 150.306 278.345 193.658 179.313 193.658C80.281 193.658 0.000 150.306 0.000 96.829C0.000 43.352 80.281 0.000 179.313 0.000ZM179.313 28.690C115.933 28.690 64.553 59.197 64.553 96.829C64.553 134.461 115.933 164.968 179.313 164.968C242.693 164.968 294.073 134.461 294.073 96.829C294.073 59.197 242.693 28.690 179.313 28.690Z"/></g></svg>
-      Cooper
+      <svg viewBox="0 0 358.63 193.66" aria-hidden="true"><path d="M179.722 43.035C212.138 43.035 239.127 53.044 247.872 67.671C249.380 70.077 250.284 72.578 250.284 74.599C250.284 81.528 241.840 85.569 231.437 85.569C222.692 85.569 217.415 83.356 212.892 78.256C204.901 69.210 195.101 65.072 181.079 65.072C158.765 65.072 145.044 76.812 145.044 96.732C145.044 117.037 158.765 128.586 180.778 128.586C196.156 128.586 205.655 123.774 212.439 116.461C218.320 110.591 223.145 108.184 232.493 108.184C242.745 108.184 251.038 112.515 251.038 119.444C251.038 121.657 250.133 123.966 248.174 126.757C238.524 140.807 210.932 150.623 180.023 150.623C131.324 150.623 100.415 130.221 100.415 96.829C100.415 63.821 131.173 43.035 179.722 43.035Z" fill-rule="nonzero" fill="currentColor"/><path d="M179.313 0.000C278.345 0.000 358.626 43.352 358.626 96.829C358.626 150.306 278.345 193.658 179.313 193.658C80.281 193.658 0.000 150.306 0.000 96.829C0.000 43.352 80.281 0.000 179.313 0.000ZM179.313 28.690C115.933 28.690 64.553 59.197 64.553 96.829C64.553 134.461 115.933 164.968 179.313 164.968C242.693 164.968 294.073 134.461 294.073 96.829C294.073 59.197 242.693 28.690 179.313 28.690Z" fill-rule="evenodd" fill="currentColor"/></svg>
     </a>
     <nav aria-label="Main">
       <a class="hide-sm" href="#features">Features</a>
@@ -732,7 +762,7 @@ footer a:hover, .theme:hover { color: var(--text); }
   <main>
     <section class="intro" id="download">
       <h1>Cooper is a browser where every click shapes your path.</h1>
-      <p>Each page keeps its own history. The sidebar shows how you reached it, so you can go back to any parent and explore another branch without losing the first.</p>
+      <p>Every link opens under the page you found it on. Jump back to any page, follow a different link, and the pages you already opened are still there.</p>
       <div class="actions">
         <a class="btn" href="https://github.com/Claustrophobiac/cooper/releases/latest">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg>
@@ -1006,16 +1036,16 @@ footer a:hover, .theme:hover { color: var(--text); }
             <div class="pipdemo surface app" id="pipdemo" data-s="page" aria-hidden="true">
               <div class="pd-side">
                 <div class="row" data-r="video" data-active><span class="favicon-btn"><span class="fv" style="--fh:25">▶</span></span><span class="node-text"><span class="node-title">A walk through the hills</span></span><svg class="pd-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8a5 5 0 0 1 0 8M17.7 5a9 9 0 0 1 0 14M6 15H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h2l3.5-4.5A.8.8 0 0 1 11 5v14a.8.8 0 0 1-1.5.5L6 15"/></svg></div>
-                <div class="row" data-r="fonts"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Fonts In Use</span></span></div>
-                <div class="row"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt=""></span><span class="node-text"><span class="node-title">Site of Sites</span></span></div>
-                <div class="row"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-logosystem.png" alt=""></span><span class="node-text"><span class="node-title">Logosystem</span></span></div>
+                <div class="row" data-r="fonts"><span class="favicon-btn"><span class="fv" style="--fh:150">N</span></span><span class="node-text"><span class="node-title">Notes</span></span></div>
+                <div class="row"><span class="favicon-btn"><span class="fv" style="--fh:255">R</span></span><span class="node-text"><span class="node-title">Recipes</span></span></div>
+                <div class="row"><span class="favicon-btn"><span class="fv" style="--fh:60">T</span></span><span class="node-text"><span class="node-title">Travel plans</span></span></div>
                 <div class="pd-dock"><div class="row media-row"><span class="media-row-fill" style="transform: scaleX(0.58)"></span><span class="media-art" style="background-image: url(assets/bg/cards/links.jpg)"><span class="media-eq"><span></span><span></span><span></span></span></span><span class="node-text media-row-text"><span class="node-title">A walk through the hills</span></span><span class="media-btn media-play"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></span></div></div>
               </div>
               <div class="pd-page">
                 <div class="pd-vpage"><div class="pd-vslot"></div><p class="pd-vt">A walk through the hills</p><p class="pd-vs">Field Recordings · 12 min</p></div>
-                <img class="pd-site" src="assets/shots/fontsinuse.jpg" alt="">
+                <div class="pd-site"><i style="width:46%;height:14px"></i><i style="width:88%"></i><i style="width:76%"></i><i style="width:82%"></i><i style="width:58%"></i><i class="pd-block"></i><i style="width:80%"></i><i style="width:64%"></i></div>
               </div>
-              <div class="pd-video"><div class="pd-vimg" style="background-image: url(assets/bg/cards/links.jpg)"></div><div class="pip-corner"><span class="pip-btn pd-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6M4 4l5 5M9 5v4H5"/></svg></span><span class="pip-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></span></div><div class="pd-prog"><span></span></div></div>
+              <div class="pd-video"><div class="pd-vimg" style="background-image: url(assets/bg/cards/links.jpg)"></div><div class="pip-corner"><span class="pip-btn pd-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6M4 4l5 5M9 5v4H5"/></svg></span><span class="pip-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></span></div></div>
               <svg class="cursor" viewBox="0 0 24 24"><path d="M5 2.5v16.2l4.2-4 2.9 6.6 2.6-1.1-2.9-6.5H18L5 2.5Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
             </div>
           </div>
@@ -1134,6 +1164,7 @@ footer a:hover, .theme:hover { color: var(--text); }
   </defs>
 </svg>
 <div class="bottom-warp" id="bottom-warp" aria-hidden="true"></div>
+
 
 <script>
 (() => {
@@ -1767,21 +1798,29 @@ footer a:hover, .theme:hover { color: var(--text); }
     const { cur, at, move, click } = demoCursor(mvd);
     const chrome = mvd.querySelector('#mv-chrome'), pw = mvd.querySelector('#mv-pw .settings-toggle'), go = mvd.querySelector('#mv-go');
     const rest = () => at(mvd, 0.85, 0.95);
+    const pick = mvd.querySelector('.mv-pick'), what = mvd.querySelector('.mv-what'), opts = mvd.querySelector('.mv-opts'), result = mvd.querySelector('.mv-result');
+    // Steps sit out of flow, so the panel's height is set to whatever the active step holds and morphs between them.
+    const contentHeight = (st) => st === 'pick' ? pick.offsetHeight : st === 'what' ? what.offsetHeight : what.offsetHeight - opts.offsetHeight + result.offsetHeight;
+    const pad = () => { const cs = getComputedStyle(mvd); return parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom); };
+    const fit = () => { mvd.style.height = contentHeight(mvd.dataset.step) + pad() + 'px'; };
+    const setStep = (st) => { mvd.dataset.step = st; fit(); };
+    mvd.classList.add('mv-instant'); fit(); mvd.offsetHeight; mvd.classList.remove('mv-instant');
+    new ResizeObserver(() => { mvd.classList.add('mv-instant'); fit(); requestAnimationFrame(() => mvd.classList.remove('mv-instant')); }).observe(pick);
     let on = false, running = false;
     const loop = async () => {
       if (running) return; running = true;
       while (on) {
-        mvd.dataset.step = 'pick'; chrome.classList.remove('hover'); pw.setAttribute('aria-checked', 'false');
+        setStep('pick'); chrome.classList.remove('hover'); pw.setAttribute('aria-checked', 'false');
         move(rest()); cur.classList.add('on'); await sleep(1100);
         let p = at(chrome, 0.3); move(p); await sleep(750); chrome.classList.add('hover'); await sleep(200); await click(p);
-        mvd.dataset.step = 'what'; await sleep(900);
+        setStep('what'); await sleep(900);
         p = at(pw); move(p); await sleep(750); await click(p); pw.setAttribute('aria-checked', 'true'); await sleep(600);
         p = at(go); move(p); await sleep(650); go.classList.add('press'); await click(p); go.classList.remove('press');
-        await sleep(250); mvd.dataset.step = 'done'; move(rest()); await sleep(3200);
+        await sleep(250); setStep('done'); move(rest()); await sleep(3200);
       }
       running = false;
     };
-    if (reduce) { mvd.dataset.step = 'done'; } else onVisible(mvd, (v) => { on = v; if (v) loop(); });
+    if (reduce) { setStep('done'); } else onVisible(mvd, (v) => { on = v; if (v) loop(); });
   }
 
   /* ── Privacy card: ads drop away as the count climbs ── */
@@ -1804,6 +1843,17 @@ footer a:hover, .theme:hover { color: var(--text); }
     else onVisible(qd, (v) => { on = v; if (v) loop(); });
   }
 
+
+  /* ── Halftone: one layer per background image; the look is set by the --ht-* variables in the CSS ── */
+  document.querySelectorAll('.stage, .card').forEach((el) => {
+    const cs = getComputedStyle(el);
+    if (!cs.backgroundImage.startsWith('url(')) return;
+    const L = document.createElement('div'); L.className = 'ht-layer'; L.setAttribute('aria-hidden', 'true');
+    L.innerHTML = '<div class="ht-group"><div class="ht-img"></div><div class="ht-dots"></div></div><div class="ht-color"></div><div class="ht-ink"></div><div class="ht-paper"></div><div class="ht-bloom"></div>';
+    for (const c of L.querySelectorAll('.ht-img, .ht-color, .ht-bloom')) { c.style.backgroundImage = cs.backgroundImage; c.style.backgroundPosition = cs.backgroundPosition; }
+    el.prepend(L);
+  });
+  document.documentElement.dataset.ht = 'duo';
 })();
 </script>
 </body>
