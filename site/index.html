@@ -6,10 +6,20 @@
 <title>Cooper browser</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
 <meta name="description" content="Cooper is a browser where every click shapes your path. Each page keeps its own history, and the sidebar shows how you got there.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
+<link rel="preload" as="image" href="assets/bg/hero.jpg" fetchpriority="high">
+<link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+if ('IntersectionObserver' in window) document.documentElement.classList.add('defer-backgrounds');
+</script>
 <style>
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(assets/fonts/inter-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 /* Same token model as the app: every colour derives from the space hue (--h). */
 @property --h { syntax: '<number>'; inherits: true; initial-value: 110; }
 @property --tint { syntax: '<number>'; inherits: true; initial-value: 1; }
@@ -195,6 +205,13 @@ section + section { padding-top: 88px; }
 }
 .stage-note i { width: 6px; height: 6px; border-radius: 50%; background: oklch(0.6 0.16 145); box-shadow: 0 0 0 3px oklch(0.6 0.16 145 / 0.25); }
 .stage-note[data-hide] { opacity: 0; }
+/* Leave the normal backgrounds in place for print and browsers without JS. */
+@media screen {
+  .defer-backgrounds .feature :is(.stage, .card):not([data-near]),
+  .defer-backgrounds .card:not([data-near]) [style*="assets/bg/"] {
+    background-image: none !important;
+  }
+}
 .bg-hero { background-image: url(assets/bg/hero.jpg); }
 .bg-search { background-image: url(assets/bg/search.jpg); }
 .bg-profiles { background-image: url(assets/bg/profiles.jpg); }
@@ -807,7 +824,7 @@ footer a:hover, .theme:hover { color: var(--text); }
           </footer>
         </aside>
         <div class="page-card">
-          <div class="shot"><img id="shot-a" src="assets/shots/logosystem.jpg" alt=""><img id="shot-b" alt="" data-hidden></div>
+          <div class="shot"><img id="shot-a" fetchpriority="high" src="assets/shots/logosystem.jpg" alt=""><img id="shot-b" alt="" data-hidden></div>
         </div>
         <svg class="cursor" id="cursor" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5v16.2l4.2-4 2.9 6.6 2.6-1.1-2.9-6.5H18L5 2.5Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
       </div>
@@ -1380,26 +1397,33 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     return [r.left - wr.left + Math.min(r.width / 2, 48), r.top - wr.top + r.height * 0.6];
   };
   const clickAt = async ([x, y]) => { await moveTo(x, y); await press(x, y); };
-  const follow = async (fx, fy, key) => { await clickAt(inShot(fx, fy)); await open(key, active); };
+  // Fetch the next screenshot during the existing pause and cursor movement.
+  const withShot = (key, step) => async () => {
+    const image = new Image();
+    image.src = `assets/shots/${key}.jpg`;
+    await sleep(1100);
+    await step();
+  };
+  const follow = (fx, fy, key) => withShot(key, async () => { await clickAt(inShot(fx, fy)); await open(key, active); });
   const back = async (id) => { await clickAt(onRow(els.get(id))); await select(id); };
-  const newPath = async (key) => { await clickAt(onRow(newPathRow)); await open(key, null); };
+  const newPath = (key) => withShot(key, async () => { await clickAt(onRow(newPathRow)); await open(key, null); });
 
   let heroVisible = false, wake = null;
   const visible = () => heroVisible ? Promise.resolve() : new Promise((r) => { wake = r; });
   onVisible(demo, (v) => { heroVisible = v; if (v && wake) { wake(); wake = null; } });
   const story = [
-    () => follow(0.172, 0.200, 'logo-a'),     // a logo in the gallery opens under it
-    () => back(1),                            // back up to the gallery
-    () => follow(0.172, 0.473, 'logo-b'),     // another logo: now the path branches
-    () => newPath('fontsinuse'),              // a new path
-    () => follow(0.125, 0.45, 'fiu-use'),     // a use…
-    () => follow(0.83, 0.528, 'fiu-type'),    // …and the typeface on it: a sub-path
-    () => newPath('siteofsites'),
-    () => follow(0.734, 0.628, 'listed'),     // a site listed on Site of Sites
+    follow(0.172, 0.200, 'logo-a'),     // a logo in the gallery opens under it
+    async () => { await sleep(1100); await back(1); }, // back up to the gallery
+    follow(0.172, 0.473, 'logo-b'),     // another logo: now the path branches
+    newPath('fontsinuse'),              // a new path
+    follow(0.125, 0.45, 'fiu-use'),     // a use…
+    follow(0.83, 0.528, 'fiu-type'),    // …and the typeface on it: a sub-path
+    newPath('siteofsites'),
+    follow(0.734, 0.628, 'listed'),     // a site listed on Site of Sites
   ];
   const play = async () => {
     for (;;) {
-      for (const step of story) { await visible(); await sleep(1100); await step(); }
+      for (const step of story) { await visible(); await step(); }
       await sleep(3200); cursor.classList.remove('on'); await sleep(600);
       els.forEach((w) => w.remove()); els.clear(); reset(); renderTree(false); await showShot('logosystem');
     }
@@ -1414,7 +1438,6 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     ];
     select(6);
   } else {
-    onVisible(demo, (v) => { if (v) Object.keys(shots).forEach((k) => { new Image().src = `assets/shots/${k}.jpg`; }); });
     play();
   }
 
@@ -1910,15 +1933,27 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
 
 
   /* ── Halftone: one layer per background image; the look is set by the --ht-* variables in the CSS ── */
-  document.querySelectorAll('.stage, .card').forEach((el) => {
+  const addHalftone = (el) => {
     const cs = getComputedStyle(el);
     if (!cs.backgroundImage.startsWith('url(')) return;
     const L = document.createElement('div'); L.className = 'ht-layer'; L.setAttribute('aria-hidden', 'true');
     L.innerHTML = '<div class="ht-group"><div class="ht-img"></div><div class="ht-dots"></div></div><div class="ht-color"></div><div class="ht-ink"></div><div class="ht-paper"></div><div class="ht-bloom"></div>';
     for (const c of L.querySelectorAll('.ht-img, .ht-color, .ht-bloom')) { c.style.backgroundImage = cs.backgroundImage; c.style.backgroundPosition = cs.backgroundPosition; }
     el.prepend(L);
+  };
+  root.dataset.ht = 'duo';
+  const backgrounds = new IntersectionObserver((entries, observer) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      target.setAttribute('data-near', '');
+      addHalftone(target);
+      observer.unobserve(target);
+    }
+  }, { rootMargin: '600px 0px' });
+  document.querySelectorAll('.stage, .card').forEach(el => {
+    if (el.matches('.hero-stage')) addHalftone(el);
+    else backgrounds.observe(el);
   });
-  document.documentElement.dataset.ht = 'duo';
 })();
 </script>
 </body>
