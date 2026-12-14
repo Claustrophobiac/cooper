@@ -40,6 +40,34 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.11',
+    date: '2026-12-14',
+    highlights: [
+      {
+        title: 'What’s New',
+        body: 'You’re reading it. A dot lets you know when an update brings something new.',
+        icon: 'sparkles'
+      },
+      {
+        title: 'A more capable command palette',
+        body: 'Run browser actions and find any setting by name, right from the palette.',
+        icon: 'command'
+      },
+      {
+        title: 'Animated page frame',
+        body: 'The page glides between card and edge-to-edge modes.',
+        icon: 'window',
+        link: { section: 'appearance', group: 'Window' }
+      }
+    ],
+    fixes: [
+      'Bigger artwork in sidebar media players.',
+      'Calmer colors in the Settings search field.',
+      'Removed the New Space button from the sidebar footer.',
+      'Smoother hover effects in Settings, the password vault and autofill menus.'
+    ]
+  },
+  {
     version: '0.1.10',
     date: '2026-12-14',
     highlights: [
