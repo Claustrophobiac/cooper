@@ -248,6 +248,31 @@ if (!process.versions.electron) {
     assert.equal((await nodes()).length, before + 1)
     assert.equal((await api('ready')).canGoBack, false)
     console.log('Passed autoplay child reuse')
+    // The visible collapsed ancestor takes over the active tab's highlight.
+    const pathId = (await api('ready')).currentPathId
+    await api('createFolder', pathId)
+    const folderId = (await api('ready')).paths.find(p => p.id === pathId).folderId
+    await api('createSection', { folderId, stay: true })
+    const sectionId = (await api('ready')).folders.find(f => f.id === folderId).sectionId
+    await api('selectNode', player)
+    async function expectActiveRow(kind) {
+      await until(() => sidebar().executeJavaScript(`(() => {
+        const rows = document.querySelectorAll('.paths .row[data-active]')
+        if (rows.length !== 1 || !rows[0].classList.contains('${kind}-row')) return false
+        const icon = rows[0].querySelector('.hidden-tab-icon .favicon')
+        return '${kind}' === 'node' ? !icon : !!icon && !!rows[0].title
+      })()`), 'single active ' + kind + ' row')
+    }
+    await expectActiveRow('node')
+    await api('toggleFolder', folderId)
+    await expectActiveRow('folder')
+    await api('toggleSection', sectionId)
+    await expectActiveRow('section')
+    await api('toggleSection', sectionId)
+    await expectActiveRow('folder')
+    await api('toggleFolder', folderId)
+    await expectActiveRow('node')
+    console.log('Passed active tab indicator in collapsed folders and Spaces')
   }
   run().then(() => app.exit(0)).catch(fail)
 }

@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process'
+import { createWriteStream, existsSync, promises as fsp } from 'node:fs'
+import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { app, net } from 'electron'
 import { autoUpdater } from 'electron-updater'
@@ -8,8 +10,10 @@ import {
   GITHUB_OWNER,
   GITHUB_REPO,
   isMacCodeSignatureAdHoc,
+  pickMacDmgAsset,
   pickNewestGitHubRelease,
   releasePageUrl,
+  type GitHubReleaseAsset,
   type GitHubReleaseSummary
 } from './updater-logic'
 
@@ -18,7 +22,9 @@ export { detectReleaseChannel } from './updater-logic'
 const execFileAsync = promisify(execFile)
 
 const INITIAL_CHECK_DELAY_MS = 12_000
+const OFFLINE_RETRY_DELAY_MS = 60_000
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
+const STALE_CHECK_MS = 30 * 60 * 1000
 
 async function detectMacManualDownloadOnly(): Promise<boolean> {
   if (process.platform !== 'darwin' || !app.isPackaged) return false
@@ -38,21 +44,58 @@ async function detectMacManualDownloadOnly(): Promise<boolean> {
   }
 }
 
+function githubHeaders(): Record<string, string> {
+  return {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': `Cooper/${app.getVersion()}`
+  }
+}
+
+function parseReleaseAssets(raw: unknown): GitHubReleaseAsset[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  return raw.filter(
+    (a): a is GitHubReleaseAsset =>
+      !!a &&
+      typeof a === 'object' &&
+      typeof (a as GitHubReleaseAsset).name === 'string' &&
+      typeof (a as GitHubReleaseAsset).browser_download_url === 'string'
+  )
+}
+
 async function fetchGitHubReleases(): Promise<GitHubReleaseSummary[]> {
   const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=20`
-  const res = await net.fetch(url, {
-    headers: {
-      Accept: 'application/vnd.github+json',
-      'User-Agent': `Cooper/${app.getVersion()}`
-    }
-  })
+  const res = await net.fetch(url, { headers: githubHeaders() })
   if (!res.ok) throw new Error(`GitHub API ${res.status}`)
   const data = (await res.json()) as unknown
   if (!Array.isArray(data)) return []
-  return data.filter(
-    (item): item is GitHubReleaseSummary =>
-      !!item && typeof item === 'object' && typeof (item as GitHubReleaseSummary).tag_name === 'string'
-  )
+  return data
+    .filter(
+      (item): item is GitHubReleaseSummary =>
+        !!item && typeof item === 'object' && typeof (item as GitHubReleaseSummary).tag_name === 'string'
+    )
+    .map((item) => ({
+      tag_name: item.tag_name,
+      prerelease: Boolean(item.prerelease),
+      draft: Boolean(item.draft),
+      html_url: item.html_url,
+      assets: parseReleaseAssets((item as { assets?: unknown }).assets)
+    }))
+}
+
+async function fetchGitHubReleaseByVersion(version: string): Promise<GitHubReleaseSummary | null> {
+  const tag = version.startsWith('v') ? version : `v${version}`
+  const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/tags/${encodeURIComponent(tag)}`
+  const res = await net.fetch(url, { headers: githubHeaders() })
+  if (!res.ok) return null
+  const item = (await res.json()) as Partial<GitHubReleaseSummary> | null
+  if (!item || typeof item.tag_name !== 'string') return null
+  return {
+    tag_name: item.tag_name,
+    prerelease: Boolean(item.prerelease),
+    draft: Boolean(item.draft),
+    html_url: item.html_url || releasePageUrl(version),
+    assets: parseReleaseAssets((item as { assets?: unknown }).assets)
+  }
 }
 
 export interface UpdaterOptions {
@@ -61,6 +104,8 @@ export interface UpdaterOptions {
   onChange: (state: UpdateState) => void
   onBeforeInstall: () => void
   openExternal: (url: string) => void
+  openPath: (filePath: string) => Promise<string> | void
+  downloadsDir: () => string
 }
 
 export class Updater {
@@ -68,17 +113,28 @@ export class Updater {
   private readonly onChange: (state: UpdateState) => void
   private readonly onBeforeInstall: () => void
   private readonly openExternal: (url: string) => void
+  private readonly openPath: (filePath: string) => Promise<string> | void
+  private readonly downloadsDir: () => string
   private started = false
   private initialTimer: ReturnType<typeof setTimeout> | null = null
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
   private intervalTimer: ReturnType<typeof setInterval> | null = null
   private inFlight: Promise<UpdateState> | null = null
   private userInitiatedCheck = false
+  private hadSuccessfulCheck = false
   private manualDownloadReady: Promise<boolean> | null = null
+  private installAfterDownload = false
+  private manualAsset: { version: string; name: string; url: string } | null = null
+  private downloadedDmgPath: string | null = null
+  private downloadedDmgVersion: string | null = null
+  private downloadAbort: AbortController | null = null
 
   constructor(opts: UpdaterOptions) {
     this.onChange = opts.onChange
     this.onBeforeInstall = opts.onBeforeInstall
     this.openExternal = opts.openExternal
+    this.openPath = opts.openPath
+    this.downloadsDir = opts.downloadsDir
     this.state = {
       channel: opts.channel,
       currentVersion: opts.currentVersion,
@@ -135,40 +191,56 @@ export class Updater {
     autoUpdater.channel = isBeta ? 'beta' : 'latest'
     autoUpdater.allowPrerelease = isBeta
     autoUpdater.allowDowngrade = false
-    autoUpdater.autoDownload = !manualDownload
+    // Wait until the user clicks Update so the bottom prompt notifies first and shows progress on click.
+    autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = !manualDownload
+  }
+
+  private scheduleOfflineRetry(): void {
+    if (this.hadSuccessfulCheck || this.retryTimer || !this.started) return
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null
+      if (!this.hadSuccessfulCheck) void this.checkForUpdates({ userInitiated: false })
+    }, OFFLINE_RETRY_DELAY_MS)
+    this.retryTimer.unref?.()
   }
 
   private bindEvents(): void {
     autoUpdater.on('checking-for-update', () => {
+      // Avoid flickering an already-visible Update pill during quiet background checks.
+      const hasPending = this.state.status === 'available' || this.state.status === 'ready'
+      if (!this.userInitiatedCheck && hasPending) return
       this.setState({ status: 'checking', error: null, progress: null })
     })
 
     autoUpdater.on('update-available', (info) => {
+      this.hadSuccessfulCheck = true
       const version = info.version
       const releaseUrl = releasePageUrl(version)
-      if (this.state.manualDownload) {
-        this.setState({
-          status: 'available',
-          version,
-          releaseUrl,
-          progress: null,
-          checkedAt: Date.now(),
-          error: null
-        })
-      } else {
-        this.setState({
-          status: 'downloading',
-          version,
-          releaseUrl,
-          progress: 0,
-          checkedAt: Date.now(),
-          error: null
-        })
+      if (this.state.status === 'ready' && this.state.version === version) {
+        this.setState({ checkedAt: Date.now(), error: null })
+        return
       }
+      if (this.state.version !== version) {
+        this.manualAsset = null
+        this.downloadedDmgPath = null
+        this.downloadedDmgVersion = null
+      }
+      this.setState({
+        status: 'available',
+        version,
+        releaseUrl,
+        progress: null,
+        checkedAt: Date.now(),
+        error: null
+      })
     })
 
     autoUpdater.on('update-not-available', () => {
+      this.hadSuccessfulCheck = true
+      this.manualAsset = null
+      this.downloadedDmgPath = null
+      this.downloadedDmgVersion = null
       this.setState({
         status: 'up-to-date',
         version: null,
@@ -181,6 +253,7 @@ export class Updater {
 
     autoUpdater.on('download-progress', (p) => {
       const pct = Math.max(0, Math.min(100, Math.round(p.percent)))
+      if (this.state.status === 'downloading' && this.state.progress === pct) return
       this.setState({
         status: 'downloading',
         progress: pct,
@@ -189,6 +262,9 @@ export class Updater {
     })
 
     autoUpdater.on('update-downloaded', (info) => {
+      this.hadSuccessfulCheck = true
+      const shouldInstall = this.installAfterDownload
+      this.installAfterDownload = false
       this.setState({
         status: 'ready',
         version: info.version,
@@ -197,12 +273,21 @@ export class Updater {
         checkedAt: Date.now(),
         error: null
       })
+      if (shouldInstall) {
+        this.performQuitAndInstall()
+      }
     })
 
     autoUpdater.on('error', (err) => {
-      // Background checks fail silently when offline; user-initiated checks surface a clear message.
-      if (!this.userInitiatedCheck && this.state.status !== 'downloading') {
-        this.setState({ status: 'idle', progress: null, error: null })
+      const wasDownloading = this.state.status === 'downloading'
+      this.installAfterDownload = false
+      // Background checks fail silently when offline; user-initiated checks and downloads surface a clear message.
+      if (!this.userInitiatedCheck && !wasDownloading) {
+        const hasPending = this.state.status === 'available' || this.state.status === 'ready'
+        if (!hasPending) {
+          this.setState({ status: 'idle', progress: null, error: null })
+          this.scheduleOfflineRetry()
+        }
         return
       }
       this.setState({
@@ -216,7 +301,7 @@ export class Updater {
 
   async checkForUpdates(opts: { userInitiated?: boolean } = {}): Promise<UpdateState> {
     if (this.state.channel === 'dev') return this.getState()
-    if (this.state.status === 'ready' || this.state.status === 'downloading') return this.getState()
+    if (this.state.status === 'downloading' || this.state.status === 'installing') return this.getState()
     if (this.inFlight) {
       if (opts.userInitiated) this.userInitiatedCheck = true
       return this.inFlight
@@ -230,48 +315,92 @@ export class Updater {
     return this.inFlight
   }
 
+  async checkIfStale(maxAgeMs = STALE_CHECK_MS): Promise<UpdateState> {
+    if (this.state.channel === 'dev') return this.getState()
+    if (
+      this.state.status === 'checking' ||
+      this.state.status === 'downloading' ||
+      this.state.status === 'installing'
+    ) {
+      return this.getState()
+    }
+    if (this.hadSuccessfulCheck && this.state.checkedAt && Date.now() - this.state.checkedAt < maxAgeMs) {
+      return this.getState()
+    }
+    return this.checkForUpdates({ userInitiated: false })
+  }
+
+  private async checkViaGitHubReleases(channel: 'stable' | 'beta'): Promise<UpdateState> {
+    const releases = await fetchGitHubReleases()
+    this.hadSuccessfulCheck = true
+    const newer = pickNewestGitHubRelease(releases, channel, this.state.currentVersion)
+    if (newer) {
+      if (process.platform === 'darwin') {
+        const matchingRelease = releases.find((r) => r.tag_name.replace(/^v/i, '') === newer.version)
+        const dmg = pickMacDmgAsset(matchingRelease?.assets, process.arch)
+        this.manualAsset = dmg ? { version: newer.version, ...dmg } : null
+      }
+      if (this.state.status === 'ready' && this.state.version === newer.version) {
+        return this.setState({
+          releaseUrl: newer.releaseUrl,
+          manualDownload: true,
+          checkedAt: Date.now(),
+          error: null
+        })
+      }
+      if (this.state.version !== newer.version) {
+        this.downloadedDmgPath = null
+        this.downloadedDmgVersion = null
+      }
+      return this.setState({
+        status: 'available',
+        version: newer.version,
+        releaseUrl: newer.releaseUrl,
+        manualDownload: true,
+        progress: null,
+        checkedAt: Date.now(),
+        error: null
+      })
+    }
+    this.manualAsset = null
+    this.downloadedDmgPath = null
+    this.downloadedDmgVersion = null
+    return this.setState({
+      status: 'up-to-date',
+      version: null,
+      releaseUrl: null,
+      progress: null,
+      checkedAt: Date.now(),
+      error: null
+    })
+  }
+
   private async runCheck(): Promise<UpdateState> {
     const manual = this.manualDownloadReady ? await this.manualDownloadReady : this.state.manualDownload
     this.configureAutoUpdater(manual)
-    this.setState({ status: 'checking', error: null, progress: null })
+    const hadPending = this.state.status === 'available' || this.state.status === 'ready'
+    if (this.userInitiatedCheck || !hadPending) {
+      this.setState({ status: 'checking', error: null, progress: null })
+    }
 
     try {
       await autoUpdater.checkForUpdates()
       return this.getState()
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err ?? '')
-      // On GitHub Releases before a dedicated Cloudflare feed is configured, a newer stable tag
-      // lacks beta-mac.yml/beta.yml; fall back to the GitHub Releases API so Beta still finds updates.
+      // Fall back to the GitHub Releases API when update yml metadata is missing or on ad-hoc macOS builds.
       const isChannelMetadataMissing = /404|Cannot find (?:latest|beta)(?:-mac)?\.yml/i.test(raw)
-      if (this.state.channel === 'beta' && isChannelMetadataMissing) {
+      if ((isChannelMetadataMissing || manual) && (this.state.channel === 'beta' || this.state.channel === 'stable')) {
         try {
-          const releases = await fetchGitHubReleases()
-          const newer = pickNewestGitHubRelease(releases, 'beta', this.state.currentVersion)
-          if (newer) {
-            return this.setState({
-              status: 'available',
-              version: newer.version,
-              releaseUrl: newer.releaseUrl,
-              manualDownload: true,
-              progress: null,
-              checkedAt: Date.now(),
-              error: null
-            })
-          }
-          return this.setState({
-            status: 'up-to-date',
-            version: null,
-            releaseUrl: null,
-            progress: null,
-            checkedAt: Date.now(),
-            error: null
-          })
+          return await this.checkViaGitHubReleases(this.state.channel)
         } catch {
           // Fall through to normal error handling below.
         }
       }
 
       if (!this.userInitiatedCheck) {
+        if (hadPending) return this.getState()
+        this.scheduleOfflineRetry()
         return this.setState({ status: 'idle', progress: null, error: null })
       }
       return this.setState({
@@ -283,15 +412,159 @@ export class Updater {
     }
   }
 
-  installUpdate(): void {
-    if (this.state.channel === 'dev') return
-    if (this.state.manualDownload && (this.state.status === 'available' || this.state.status === 'ready')) {
-      this.openExternal(this.state.releaseUrl || releasePageUrl(this.state.version))
+  private performQuitAndInstall(): void {
+    if (this.state.status === 'installing') return
+    this.setState({ status: 'installing', progress: 100, error: null })
+    this.onBeforeInstall()
+    autoUpdater.quitAndInstall(false, true)
+  }
+
+  private async resolveMacDmgAsset(version: string): Promise<{ name: string; url: string } | null> {
+    if (process.platform !== 'darwin') return null
+    if (this.manualAsset && this.manualAsset.version === version) {
+      return { name: this.manualAsset.name, url: this.manualAsset.url }
+    }
+    try {
+      const release = await fetchGitHubReleaseByVersion(version)
+      const dmg = pickMacDmgAsset(release?.assets, process.arch)
+      if (dmg) {
+        this.manualAsset = { version, ...dmg }
+        return dmg
+      }
+    } catch {
+      // Fall back to release page when asset lookup fails.
+    }
+    return null
+  }
+
+  private async downloadMacDmg(): Promise<void> {
+    const version = this.state.version
+    if (!version) {
+      this.openExternal(this.state.releaseUrl || releasePageUrl(null))
       return
     }
+
+    // Re-open already downloaded installer if it is still on disk.
+    if (
+      this.downloadedDmgPath &&
+      this.downloadedDmgVersion === version &&
+      existsSync(this.downloadedDmgPath)
+    ) {
+      this.setState({ status: 'ready', progress: 100, error: null })
+      await this.openPath(this.downloadedDmgPath)
+      return
+    }
+
+    this.setState({ status: 'downloading', progress: 0, error: null })
+    const asset = await this.resolveMacDmgAsset(version)
+    if (!asset) {
+      this.setState({ status: 'available', progress: null, error: null })
+      this.openExternal(this.state.releaseUrl || releasePageUrl(version))
+      return
+    }
+
+    const controller = new AbortController()
+    this.downloadAbort = controller
+    const safeName = basename(asset.name).replace(/[/\\]/g, '_')
+    const destPath = join(this.downloadsDir(), safeName)
+    const partPath = `${destPath}.part`
+
+    try {
+      const res = await net.fetch(asset.url, {
+        headers: { 'User-Agent': `Cooper/${app.getVersion()}` },
+        signal: controller.signal
+      })
+      if (!res.ok || !res.body) throw new Error(`Download failed (${res.status})`)
+
+      const total = Number(res.headers.get('content-length') || 0)
+      let received = 0
+      let lastPct = 0
+
+      await fsp.mkdir(this.downloadsDir(), { recursive: true })
+      const out = createWriteStream(partPath)
+      const reader = res.body.getReader()
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          if (!value) continue
+          received += value.byteLength
+          if (!out.write(value)) {
+            await new Promise<void>((resolve, reject) => {
+              out.once('drain', resolve)
+              out.once('error', reject)
+            })
+          }
+          if (total > 0) {
+            const pct = Math.max(1, Math.min(99, Math.round((received / total) * 100)))
+            if (pct !== lastPct) {
+              lastPct = pct
+              this.setState({ status: 'downloading', progress: pct, error: null })
+            }
+          }
+        }
+        await new Promise<void>((resolve, reject) => {
+          out.end(() => resolve())
+          out.once('error', reject)
+        })
+      } catch (err) {
+        out.destroy()
+        throw err
+      }
+
+      await fsp.rename(partPath, destPath)
+      this.downloadedDmgPath = destPath
+      this.downloadedDmgVersion = version
+      this.setState({
+        status: 'ready',
+        progress: 100,
+        checkedAt: Date.now(),
+        error: null
+      })
+      await this.openPath(destPath)
+    } catch (err) {
+      await fsp.unlink(partPath).catch(() => {})
+      if (controller.signal.aborted) return
+      this.setState({
+        status: 'error',
+        progress: null,
+        checkedAt: Date.now(),
+        error: friendlyUpdateError(err)
+      })
+    } finally {
+      if (this.downloadAbort === controller) this.downloadAbort = null
+    }
+  }
+
+  installUpdate(): void {
+    if (this.state.channel === 'dev') return
+    if (this.state.status === 'downloading' || this.state.status === 'installing') return
+
+    if (this.state.manualDownload) {
+      if (this.state.status === 'available' || this.state.status === 'ready' || (this.state.status === 'error' && this.state.version)) {
+        void this.downloadMacDmg()
+      }
+      return
+    }
+
     if (this.state.status === 'ready') {
-      this.onBeforeInstall()
-      autoUpdater.quitAndInstall(false, true)
+      this.performQuitAndInstall()
+      return
+    }
+
+    if (this.state.status === 'available' || (this.state.status === 'error' && this.state.version)) {
+      this.installAfterDownload = true
+      this.setState({ status: 'downloading', progress: 0, error: null })
+      void autoUpdater.downloadUpdate().catch((err) => {
+        this.installAfterDownload = false
+        this.setState({
+          status: 'error',
+          progress: null,
+          checkedAt: Date.now(),
+          error: friendlyUpdateError(err)
+        })
+      })
     }
   }
 
@@ -300,9 +573,17 @@ export class Updater {
       clearTimeout(this.initialTimer)
       this.initialTimer = null
     }
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = null
+    }
     if (this.intervalTimer) {
       clearInterval(this.intervalTimer)
       this.intervalTimer = null
+    }
+    if (this.downloadAbort) {
+      this.downloadAbort.abort()
+      this.downloadAbort = null
     }
   }
 }

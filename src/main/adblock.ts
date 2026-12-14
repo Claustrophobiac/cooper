@@ -1,8 +1,9 @@
 import { ElectronBlocker, fromElectronDetails } from '@ghostery/adblocker-electron'
 import { ipcMain, type OnBeforeRequestListenerDetails, type OnHeadersReceivedListenerDetails, type Session } from 'electron'
-import { readFile, writeFile } from 'node:fs/promises'
+import createFilterWorker from './filter-worker?nodeWorker'
 import { createRequire } from 'node:module'
 import { countCustomFilterRules, hostMatchesAllowlist } from './privacy-rules'
+import { FilterUpdates, type FilterBuild } from './filter-updates'
 
 const CHANNELS = {
   inject: '@ghostery/adblocker/inject-cosmetic-filters',
@@ -72,7 +73,7 @@ export interface AdBlockMatchResult {
  */
 export class AdBlock {
   private blocker: ElectronBlocker | null = null
-  private loadingBlocker: Promise<void> | null = null
+  readonly updates: FilterUpdates
   private customBlocker: ElectronBlocker | null = null
   private customFiltersSource = ''
   private customFiltersParsed = false
@@ -87,39 +88,20 @@ export class AdBlock {
   private customFiltersEnabled = false
   private customFilterCount = 0
 
-  constructor(private cachePath: string) {}
+  constructor(cachePath: string) {
+    this.updates = new FilterUpdates(cachePath, buildFilters, engine => {
+      this.blocker = engine
+      this.syncPreloads()
+    })
+  }
 
   setIgnoreCheck(fn: (wcId: number) => boolean): void {
     this.isIgnoredWc = fn
   }
 
-  async init(opts: AdBlockOptions): Promise<void> {
+  init(opts: AdBlockOptions): void {
     this.registerCosmeticIpc()
     this.configure(opts)
-    if (this.enabled) {
-      await this.ensureBlockerLoaded()
-    }
-  }
-
-  private ensureBlockerLoaded(): Promise<void> {
-    if (this.blocker) return Promise.resolve()
-    if (this.loadingBlocker) return this.loadingBlocker
-    this.loadingBlocker = ElectronBlocker.fromPrebuiltAdsAndTracking(fetch, {
-      path: this.cachePath,
-      read: readFile,
-      write: writeFile
-    })
-      .then((b) => {
-        this.blocker = b
-        this.syncPreloads()
-      })
-      .catch((err) => {
-        console.error('[adblock] could not load filter lists', err)
-      })
-      .finally(() => {
-        this.loadingBlocker = null
-      })
-    return this.loadingBlocker
   }
 
   /** Registers a session so cosmetic preloads stay synced with adblock state. */
@@ -160,9 +142,7 @@ export class AdBlock {
         this.customBlocker = null
       }
     }
-    if (this.enabled && !this.blocker && !this.loadingBlocker) {
-      void this.ensureBlockerLoaded()
-    }
+    this.updates.setEnabled(this.enabled)
     this.syncPreloads()
   }
 
@@ -280,4 +260,23 @@ export class AdBlock {
       this.preloadIds.delete(session)
     }
   }
+}
+
+function buildFilters(basePath: string, full: boolean, signal: AbortSignal): Promise<FilterBuild> {
+  return new Promise((resolve, reject) => {
+    const worker = createFilterWorker({ workerData: { basePath, full } })
+    const cancel = () => { void worker.terminate() }
+    const timeout = setTimeout(cancel, 90_000)
+    signal.addEventListener('abort', cancel, { once: true })
+    worker.once('message', (result: FilterBuild) => {
+      resolve(result)
+      cancel()
+    })
+    worker.once('error', reject)
+    worker.once('exit', () => {
+      clearTimeout(timeout)
+      signal.removeEventListener('abort', cancel)
+      reject(new Error('Filter worker exited before completing'))
+    })
+  })
 }

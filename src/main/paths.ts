@@ -26,7 +26,7 @@ interface ClosedRecord {
   reparented: { id: string; parentId: string | null }[]
   prevPathId: string | null
   prevNodeId: string | null
-  prevPathCurrent: { pathId: string; nodeId: string | null } | null
+  prevPathCurrents: { pathId: string; nodeId: string | null }[]
 }
 
 export interface Changes {
@@ -692,7 +692,7 @@ export class PathEngine {
         r.section?.spaceId !== spaceId &&
         !r.folders.some((f) => f.spaceId === spaceId) &&
         !r.paths.some((t) => t.spaceId === spaceId) &&
-        !gonePaths.has(r.prevPathCurrent?.pathId ?? '')
+        !r.prevPathCurrents.some((current) => gonePaths.has(current.pathId))
     )
     for (const r of this.undoStack) if (r.prevPathId && gonePaths.has(r.prevPathId)) r.prevPathId = null
     this.spaces.delete(spaceId)
@@ -1015,7 +1015,7 @@ export class PathEngine {
       reparented: [],
       prevPathId: this.currentPathId,
       prevNodeId: this.currentNode?.id ?? null,
-      prevPathCurrent: null
+      prevPathCurrents: []
     }
     const removedNodes: string[] = []
     let closedCurrent = false
@@ -1253,7 +1253,7 @@ export class PathEngine {
       reparented: [],
       prevPathId: this.currentPathId,
       prevNodeId: this.currentNode?.id ?? null,
-      prevPathCurrent: null
+      prevPathCurrents: []
     }
     const removedNodes: string[] = []
     let closedCurrent = false
@@ -1609,9 +1609,15 @@ export class PathEngine {
     const path = node && this.paths.get(node.pathId)
     if (!node || !path) return
 
+    const record = this.beginRecord(node.title || node.url, path)
+    this.closeNodeInto(node, path, mode, record)
+    this.pushRecord(record)
+  }
+
+  private closeNodeInto(node: PathNode, path: Path, mode: CloseMode, record: ClosedRecord): void {
+    const nodeId = node.id
     const removed = mode === 'page' ? [nodeId] : this.subtree(nodeId)
     removed.forEach((id) => this.revertDetour(id))
-    const record = this.beginRecord(node.title || node.url, path)
 
     let heir: PathNode | undefined
     if (mode === 'page') {
@@ -1646,7 +1652,6 @@ export class PathEngine {
       path.title = this.children(null, path.id)[0]?.title ?? path.title
       this.markPath(path)
     }
-    this.pushRecord(record)
   }
 
   closePath(pathId: string): void {
@@ -1671,32 +1676,49 @@ export class PathEngine {
     if (record.nodes.length) this.pushRecord(record)
   }
 
-  /** Closes multiple paths in a single undoable step. Returns the removed node IDs. */
-  closePaths(pathIds: readonly string[]): string[] {
-    const unique: Path[] = []
-    const seen = new Set<string>()
-    for (const id of pathIds) {
-      if (seen.has(id)) continue
-      seen.add(id)
-      const p = this.paths.get(id)
-      if (p) unique.push(p)
+  resolveSelection(rowIds: readonly string[]) {
+    const groups = new Map<Path, PathNode[]>()
+    const folders: Folder[] = []
+    for (const id of new Set(rowIds)) {
+      const folder = this.folders.get(id)
+      if (folder) {
+        folders.push(folder)
+        continue
+      }
+      const node = this.nodes.get(id)
+      const path = node && this.paths.get(node.pathId)
+      if (!node || !path) continue
+      const group = groups.get(path)
+      if (group) group.push(node)
+      else groups.set(path, [node])
     }
-    if (unique.length === 0) return []
-    if (unique.length === 1) {
-      const removed = this.pathNodes(unique[0].id).map((n) => n.id)
-      this.closePath(unique[0].id)
-      return removed
+    // A folder includes collapsed and empty paths. Replace overlapping tab selections.
+    for (const folder of folders) {
+      for (const path of this.pathsInFolder(folder.id)) groups.set(path, this.pathNodes(path.id))
     }
+    return { folders, groups }
+  }
 
-    const activePath = unique.find((p) => p.id === this.currentPathId) ?? unique[0]
-    const label = `${unique.length} paths`
-    const record = this.beginRecord(label, activePath)
+  closeSelection(rowIds: readonly string[]): string[] {
+    const { folders, groups } = this.resolveSelection(rowIds)
+    const paths = [...groups.keys()]
+    if (!paths.length && !folders.length) return []
+    const activePath = paths.find((p) => p.id === this.currentPathId)
+    const record = this.beginRecord('')
+    record.folders = folders.map((folder) => ({ ...folder }))
+    record.prevPathCurrents = paths.map((path) => ({ pathId: path.id, nodeId: path.currentNodeId }))
     const removedNodeIds: string[] = []
     const affectedSpaces = new Set<string>()
     let closedCurrent = false
 
-    for (const path of unique) {
-      const nodes = this.pathNodes(path.id)
+    for (const [path, nodes] of groups) {
+      if (nodes.length !== (this.nodesByPath.get(path.id)?.size ?? 0)) {
+        for (const node of nodes) {
+          this.closeNodeInto(node, path, 'page', record)
+          removedNodeIds.push(node.id)
+        }
+        continue
+      }
       for (const n of nodes) this.revertDetour(n.id)
       record.paths.push({ ...path })
       for (const n of nodes) {
@@ -1712,7 +1734,13 @@ export class PathEngine {
       affectedSpaces.add(path.spaceId)
     }
 
-    if (closedCurrent) {
+    for (const folder of folders) {
+      this.folders.delete(folder.id)
+      this.indexDel(this.foldersBySpace, folder.spaceId, folder)
+      this.dirtyFolders.delete(folder.id)
+      this.deletedFolders.add(folder.id)
+    }
+    if (closedCurrent && activePath) {
       this.setCurrentPath(this.recentPath(activePath.spaceId)?.id ?? null, activePath.spaceId)
     }
     for (const spId of affectedSpaces) {
@@ -1722,7 +1750,10 @@ export class PathEngine {
       }
     }
 
-    if (record.nodes.length) this.pushRecord(record)
+    record.label = folders.length
+      ? `${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}, ${record.nodes.length} ${record.nodes.length === 1 ? 'tab' : 'tabs'}`
+      : record.nodes.length === 1 ? record.nodes[0].title || record.nodes[0].url : `${record.nodes.length} tabs`
+    this.pushRecord(record)
     return removedNodeIds
   }
 
@@ -1762,17 +1793,17 @@ export class PathEngine {
       this.deletedNodes.delete(n.id)
       this.dirtyNodes.add(n.id)
     }
-    for (const { id, parentId } of r.reparented) {
+    for (const { id, parentId } of r.reparented.reverse()) {
       const n = this.nodes.get(id)
       if (n) {
         n.parentId = parentId
         this.dirtyNodes.add(id)
       }
     }
-    if (r.prevPathCurrent) {
-      const t = this.paths.get(r.prevPathCurrent.pathId)
+    for (const current of r.prevPathCurrents) {
+      const t = this.paths.get(current.pathId)
       if (t) {
-        t.currentNodeId = r.prevPathCurrent.nodeId
+        t.currentNodeId = current.nodeId
         if (!t.customTitle) t.title = this.children(null, t.id)[0]?.title ?? t.title
         this.markPath(t)
       }
@@ -1836,7 +1867,7 @@ export class PathEngine {
 
   // ── internals ──────────────────────────────────────────────
 
-  private beginRecord(label: string, path: Path): ClosedRecord {
+  private beginRecord(label: string, path?: Path): ClosedRecord {
     return {
       label,
       section: null,
@@ -1846,7 +1877,7 @@ export class PathEngine {
       reparented: [],
       prevPathId: this.currentPathId,
       prevNodeId: this.currentNode?.id ?? null,
-      prevPathCurrent: { pathId: path.id, nodeId: path.currentNodeId }
+      prevPathCurrents: path ? [{ pathId: path.id, nodeId: path.currentNodeId }] : []
     }
   }
 

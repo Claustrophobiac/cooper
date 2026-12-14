@@ -22,17 +22,31 @@ export function AutoFileSites({ folder, snapshot, width, onClose }: {
     const el = dialog.current!
     el.showModal()
     input.current?.focus()
-    const row = document.querySelector(`[data-folder-id="${CSS.escape(folder.id)}"]`)
-    const rect = row?.getBoundingClientRect()
+    const sidebar = el.closest('.sidebar')
     const align = () => {
-      const top = rect ? rect.bottom + 4 : 60
-      el.style.top = Math.max(8, Math.min(top, window.innerHeight - el.offsetHeight - 8)) + 'px'
+      const sb = sidebar?.getBoundingClientRect()
+      const left = Math.round((sb ? sb.left : 0) + 8)
+      const maxWidth = Math.max(160, Math.floor((sb ? sb.width : width) - 16))
+      el.style.left = `${left}px`
+      el.style.width = `${maxWidth}px`
+      const row = document.querySelector(`[data-folder-id="${CSS.escape(folder.id)}"]`)
+      const rect = row?.getBoundingClientRect()
+      const minTop = (sb ? sb.top : 0) + 8
+      const maxBottom = (sb ? sb.bottom : window.innerHeight) - 8
+      const top = rect ? rect.bottom + 4 : minTop + 52
+      el.style.top = Math.max(minTop, Math.min(top, maxBottom - el.offsetHeight)) + 'px'
     }
     align()
     const observer = new ResizeObserver(align)
     observer.observe(el)
-    return () => { observer.disconnect(); el.close() }
-  }, [folder.id])
+    if (sidebar) observer.observe(sidebar)
+    window.addEventListener('resize', align)
+    return () => {
+      window.removeEventListener('resize', align)
+      observer.disconnect()
+      el.close()
+    }
+  }, [folder.id, width])
 
   const sites = useMemo(() => {
     const result = new Map<string, string | null>()

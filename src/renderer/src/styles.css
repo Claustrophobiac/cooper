@@ -489,6 +489,7 @@ button {
   text-transform: uppercase;
   color: var(--muted);
 }
+.section-row[data-active] .section-title,
 .section-row:hover .section-title {
   color: var(--text);
 }
@@ -498,6 +499,15 @@ button {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+.hidden-tab-icon {
+  position: absolute;
+  right: 7px;
+  pointer-events: none;
+}
+.row:hover > .hidden-tab-icon,
+.row:has(> .folder-add-btn:focus-visible) > .hidden-tab-icon {
+  visibility: hidden;
 }
 .folder-count {
   position: absolute;
@@ -537,7 +547,7 @@ button {
 .icon-picker-pop {
   position: fixed;
   z-index: 60;
-  width: 224px;
+  width: min(224px, calc(var(--sidebar-w, 280px) - 16px));
   padding: 8px;
   border-radius: 14px;
   background: oklch(from var(--bg) calc(l + 0.045) c h);
@@ -796,6 +806,7 @@ button {
 }
 .paths .row:hover,
 .paths .row:focus-within,
+.paths .row:has(> .hidden-tab-icon),
 .paths .row:has(> .branch-hint) {
   --clear: 26px;
 }
@@ -1573,6 +1584,7 @@ kbd {
 }
 /* Downloads & Update sit at the far right of the footer inside .spacebar-end. */
 .update-pill {
+  position: relative;
   height: 26px;
   display: inline-flex;
   align-items: center;
@@ -1587,17 +1599,68 @@ kbd {
   white-space: nowrap;
   flex-shrink: 0;
 }
+/* While downloading/installing, collapse to a circle with a progress ring around the icon. */
+.update-pill[data-busy] {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  justify-content: center;
+  background: color-mix(in oklch, var(--focus) 10%, transparent);
+  cursor: default;
+}
+.update-pill-ring {
+  position: absolute;
+  inset: 0;
+  width: 28px;
+  height: 28px;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+.update-pill-ring[data-indeterminate] {
+  animation: update-pill-ring-spin 1s linear infinite;
+}
+.update-pill-ring circle {
+  fill: none;
+  stroke-width: 2;
+}
+.update-pill-ring-track {
+  stroke: color-mix(in oklch, var(--focus) 22%, transparent);
+}
+.update-pill-ring-fill {
+  stroke: var(--focus);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 220ms ease-out;
+}
+.update-pill[data-busy='installing'] .update-pill-ring-fill {
+  animation: update-pill-ring-pulse 1.1s ease-in-out infinite;
+}
+@keyframes update-pill-ring-spin {
+  to {
+    transform: rotate(270deg);
+  }
+}
+@keyframes update-pill-ring-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-pill-ring[data-indeterminate],
+  .update-pill[data-busy='installing'] .update-pill-ring-fill {
+    animation: none;
+  }
+}
 /* A split pill keeps both actions independently clickable. */
-.update-pill:has(+ .downloads-anchor) {
+.update-pill:not([data-busy]):has(+ .downloads-anchor) {
   height: 28px;
   border-start-end-radius: 4px;
   border-end-end-radius: 4px;
 }
-.update-pill + .downloads-anchor .downloads-pill {
+.update-pill:not([data-busy]) + .downloads-anchor .downloads-pill {
   border-start-start-radius: 4px;
   border-end-start-radius: 4px;
 }
-.update-pill + .downloads-anchor .downloads-pill:where(:not(:hover, [aria-expanded='true'])) {
+.update-pill:not([data-busy]) + .downloads-anchor .downloads-pill:where(:not(:hover, [aria-expanded='true'])) {
   background: color-mix(in oklch, var(--focus) 10%, transparent);
 }
 @container footer (width < 260px) {
@@ -1611,10 +1674,10 @@ kbd {
     display: none;
   }
 }
-.update-pill:hover {
+.update-pill:not([data-busy]):hover {
   background: color-mix(in oklch, var(--focus) 24%, transparent);
 }
-.update-pill:active {
+.update-pill:not([data-busy]):active {
   transform: scale(0.97);
 }
 .update-pill-icon {
@@ -3098,11 +3161,26 @@ kbd {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.profile-space-move {
-  max-width: 110px;
-  height: 24px !important;
-  font-size: 11.5px !important;
-  padding: 0 20px 0 7px !important;
+.settings select.profile-space-move {
+  overflow: hidden;
+  flex: 0 1 100px;
+  min-inline-size: 0;
+  height: 24px;
+  align-items: center;
+  padding-inline: 8px 25px;
+  padding-block: 0;
+  font-size: 11.5px;
+  line-height: 24px;
+  white-space: nowrap;
+  background-position: right 8px center;
+}
+.profile-space-move > button,
+.profile-space-move selectedcontent {
+  display: block;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .profile-space-ungroup {
   height: 24px;
@@ -3920,7 +3998,7 @@ kbd {
   --tx: -50%;
   position: absolute;
   z-index: 30;
-  max-width: 240px;
+  max-width: min(240px, calc(var(--sidebar-w, 280px) - 16px));
   display: flex;
   flex-direction: column;
   gap: 1px;

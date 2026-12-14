@@ -35,6 +35,7 @@ import { COLORWAY_TINT, oklchToHex, paintRoot } from './tint'
 import { altClickLabel, isMac, isWin, modClickLabel } from '../../shared/platform'
 import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
+import { groupTabs, visibleRowsInOrder } from './tab-selection'
 import { DownloadsButton } from './Downloads'
 import { ExtensionsButton } from './ExtensionsButton'
 import { AutoFileSites } from './AutoFileSites'
@@ -174,34 +175,32 @@ export function App() {
   const [appMenuOpen, setAppMenuOpen] = useState(false)
   const [ruleFolderId, setRuleFolderId] = useState<string | null>(null)
   const [iconPickerFolderId, setIconPickerFolderId] = useState<string | null>(null)
-  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set())
+  const [selectedRows, setSelectedRows] = useState<Set<string>>(() => new Set())
   const selectionAnchorRef = useRef<string | null>(null)
   const contextMenuOpen = useRef(false)
 
   const clearSelection = useCallback(() => {
-    setSelectedPaths((prev) => (prev.size === 0 ? prev : new Set()))
+    setSelectedRows((prev) => (prev.size === 0 ? prev : new Set()))
     selectionAnchorRef.current = null
   }, [])
 
-  const closeSelectedPaths = useCallback(() => {
-    setSelectedPaths((prev) => {
-      if (prev.size === 0) return prev
-      void api.closePaths([...prev])
-      selectionAnchorRef.current = null
-      return new Set()
-    })
-  }, [])
+  const closeSelection = useCallback(() => {
+    if (!selectedRows.size) return
+    void api.closeSelection([...selectedRows])
+    clearSelection()
+  }, [selectedRows, clearSelection])
 
   useEffect(() => {
-    setSelectedPaths(new Set())
+    setSelectedRows(new Set())
     setRuleFolderId(null)
     selectionAnchorRef.current = null
   }, [s?.activeSpaceId])
 
   useEffect(() => {
     if (!s) return
-    const valid = new Set(s.paths.map((p) => p.id))
-    setSelectedPaths((prev) => {
+    const valid = new Set(s.paths.flatMap((p) => p.nodes.map((n) => n.id)))
+    for (const folder of s.folders) valid.add(folder.id)
+    setSelectedRows((prev) => {
       if (prev.size === 0) return prev
       let changed = false
       const next = new Set<string>()
@@ -211,10 +210,10 @@ export function App() {
       }
       return changed ? next : prev
     })
-  }, [s?.paths])
+  }, [s?.paths, s?.folders])
 
   useEffect(() => {
-    if (selectedPaths.size === 0) return
+    if (selectedRows.size === 0) return
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
@@ -223,12 +222,12 @@ export function App() {
         clearSelection()
       } else if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
-        closeSelectedPaths()
+        closeSelection()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedPaths.size, clearSelection, closeSelectedPaths])
+  }, [selectedRows.size, clearSelection, closeSelection])
 
   const toggleFold = useCallback(
     (id: string, currentlyOpen?: boolean) =>
@@ -481,41 +480,28 @@ export function App() {
     const loadingPins = new Set(s.loadingPinIds)
     const todayMs = startOfTodayMs()
 
-    let parkedNode: PathNode | undefined
-    if (s.currentNodeId && !liveNodes.has(s.currentNodeId)) {
-      outer: for (const t of s.paths) {
-        for (const n of t.nodes) {
-          if (n.id === s.currentNodeId) {
-            parkedNode = n
-            break outer
-          }
-        }
-      }
-    }
+    const currentPath = s.paths.find(path => path.id === s.currentPathId)
+    const currentNode = currentPath?.nodes.find(node => node.id === s.currentNodeId)
+    const parkedNode = currentNode && !liveNodes.has(currentNode.id) ? currentNode : undefined
+    const folder = currentPath?.folderId ? s.folders.find(f => f.id === currentPath.folderId) : undefined
+    const sectionId = folder?.sectionId ?? currentPath?.sectionId
+    const section = sectionId ? s.sections.find(sec => sec.id === sectionId) : undefined
+    // A collapsed Space hides the folder too, so it takes priority.
+    const container = section?.collapsed ? section : folder?.collapsed ? folder : undefined
+    const hiddenTab = container && currentNode && !s.activePinId && !s.downloadsOpen
+      ? { container, node: currentNode }
+      : undefined
 
-    const visiblePathIds: string[] = []
-    const collectFolder = (folder: Folder) => {
-      if (folder.collapsed) return
-      for (const p of pathsByFolder.get(folder.id) ?? []) visiblePathIds.push(p.id)
-    }
-    for (const entry of topItems) {
-      if (entry.kind === 'path') {
-        visiblePathIds.push(entry.item.id)
-      } else if (entry.kind === 'folder') {
-        collectFolder(entry.item)
-      } else if (!entry.item.collapsed) {
-        for (const child of itemsBySection.get(entry.item.id) ?? []) {
-          if (child.kind === 'path') visiblePathIds.push(child.item.id)
-          else collectFolder(child.item)
-        }
-      }
-    }
+    const visibleRowIds = visibleRowsInOrder(
+      topItems, itemsBySection, pathsByFolder, openOverrides, (path) => shouldAutoFold(path, s, todayMs)
+    )
 
     return {
+      hiddenTab,
       pathsByFolder,
       itemsBySection,
       topItems,
-      visiblePathIds,
+      visibleRowIds,
       liveNodes,
       loadingNodes,
       mutedNodes,
@@ -526,7 +512,7 @@ export function App() {
       todayMs,
       parkedNode
     }
-  }, [s])
+  }, [s, openOverrides])
 
   if (!s || !activeSpace || !derived) return null
 
@@ -568,9 +554,9 @@ export function App() {
       contextMenuOpen.current = false
     })
   }
-  const openSelectionMenu = (pathIds: string[]) => {
+  const openSelectionMenu = (rowIds: string[]) => {
     contextMenuOpen.current = true
-    void api.selectionMenu(pathIds).finally(() => {
+    void api.selectionMenu(rowIds).finally(() => {
       contextMenuOpen.current = false
     })
   }
@@ -618,7 +604,7 @@ export function App() {
     pathsByFolder,
     itemsBySection,
     topItems,
-    visiblePathIds,
+    visibleRowIds,
     liveNodes,
     loadingNodes,
     mutedNodes,
@@ -630,48 +616,59 @@ export function App() {
     parkedNode
   } = derived
 
-  const onPathRowClick = (pathId: string, e: React.MouseEvent): boolean => {
+  const onRowClick = (rowId: string, e: React.MouseEvent): boolean => {
     const mod = isMac() ? e.metaKey : e.ctrlKey
     if (e.shiftKey) {
       e.preventDefault()
       const anchor =
-        selectionAnchorRef.current && visiblePathIds.includes(selectionAnchorRef.current)
+        selectionAnchorRef.current && visibleRowIds.includes(selectionAnchorRef.current)
           ? selectionAnchorRef.current
-          : s.currentPathId && visiblePathIds.includes(s.currentPathId)
-            ? s.currentPathId
-            : pathId
-      const a = visiblePathIds.indexOf(anchor)
-      const b = visiblePathIds.indexOf(pathId)
+          : s.currentNodeId && visibleRowIds.includes(s.currentNodeId)
+            ? s.currentNodeId
+            : rowId
+      const a = visibleRowIds.indexOf(anchor)
+      const b = visibleRowIds.indexOf(rowId)
       const range =
-        a >= 0 && b >= 0 ? visiblePathIds.slice(Math.min(a, b), Math.max(a, b) + 1) : [pathId]
-      if (!selectionAnchorRef.current) selectionAnchorRef.current = anchor
-      setSelectedPaths((prev) => new Set(mod ? [...prev, ...range] : range))
+        a >= 0 && b >= 0 ? visibleRowIds.slice(Math.min(a, b), Math.max(a, b) + 1) : [rowId]
+      selectionAnchorRef.current = anchor
+      setSelectedRows((prev) => new Set(mod ? [...prev, ...range] : range))
       return true
     }
     if (mod) {
       e.preventDefault()
-      setSelectedPaths((prev) => {
+      setSelectedRows((prev) => {
         const next = new Set(prev)
-        if (next.size === 0 && s.currentPathId && s.currentPathId !== pathId && visiblePathIds.includes(s.currentPathId)) {
-          next.add(s.currentPathId)
-          next.add(pathId)
-        } else if (next.has(pathId)) {
-          next.delete(pathId)
+        if (next.size === 0 && s.currentNodeId && s.currentNodeId !== rowId && visibleRowIds.includes(s.currentNodeId)) {
+          next.add(s.currentNodeId)
+          next.add(rowId)
+        } else if (next.has(rowId)) {
+          next.delete(rowId)
         } else {
-          next.add(pathId)
+          next.add(rowId)
         }
         return next
       })
-      selectionAnchorRef.current = pathId
+      selectionAnchorRef.current = rowId
       return true
     }
-    if (selectedPaths.size > 0) clearSelection()
-    selectionAnchorRef.current = pathId
+    if (selectedRows.size > 0) clearSelection()
+    selectionAnchorRef.current = rowId
     return false
   }
 
+  const selectedFolderCount = s.folders.filter((folder) => selectedRows.has(folder.id)).length
+  const selectedTabCount = selectedFolderCount
+    ? s.paths.reduce((total, path) => total + (path.folderId && selectedRows.has(path.folderId)
+        ? path.nodes.length
+        : path.nodes.filter((node) => selectedRows.has(node.id)).length), 0)
+    : selectedRows.size
+  const selectionLabel = selectedFolderCount
+    ? `${selectedFolderCount} ${selectedFolderCount === 1 ? 'folder' : 'folders'}, ${selectedTabCount} ${selectedTabCount === 1 ? 'tab' : 'tabs'}`
+    : `${selectedRows.size} selected`
+
   const ctx: TreeCtx = {
     s,
+    hiddenTab: derived.hiddenTab,
     liveNodes,
     loadingNodes,
     mutedNodes,
@@ -689,10 +686,10 @@ export function App() {
     menuSectionId,
     iconPickerFolderId,
     setIconPickerFolderId,
-    selectedPaths,
-    onPathRowClick,
+    selectedRows,
+    onRowClick,
     clearSelection,
-    closeSelectedPaths,
+    closeSelection,
     openNodeMenu,
     openSelectionMenu,
     openFolderMenu,
@@ -853,7 +850,7 @@ export function App() {
                   }
                 }}
                 onClick={(e) => {
-                  if (e.target === e.currentTarget && selectedPaths.size > 0) clearSelection()
+                  if (e.target === e.currentTarget && selectedRows.size > 0) clearSelection()
                 }}
                 onContextMenu={(e) => {
                   if ((e.target as HTMLElement).closest('input')) return
@@ -956,7 +953,7 @@ export function App() {
         <MediaPlayer sessions={s.mediaSessions} pictureInPicture={s.prefs.pictureInPicture} hidden={contentsHidden} />
 
         <AnimatePresence initial={false}>
-          {selectedPaths.size > 0 && !contentsHidden && (
+          {selectedRows.size > 0 && !contentsHidden && (
             <m.div
               key="selection-bar"
               className="selection-bar"
@@ -965,17 +962,17 @@ export function App() {
               exit={{ opacity: 0, y: 6 }}
               transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
               role="region"
-              aria-label="Selected paths"
+              aria-label="Selected tabs and folders"
             >
-              <span className="selection-bar-count">
-                {selectedPaths.size} selected
+              <span className="selection-bar-count" title={selectionLabel}>
+                {selectionLabel}
               </span>
               <div className="selection-bar-actions">
                 <button
                   type="button"
                   className="selection-bar-btn selection-bar-close"
-                  title="Close selected paths (Backspace)"
-                  onClick={closeSelectedPaths}
+                  title="Close selected tabs and folders, including their contents (Backspace)"
+                  onClick={closeSelection}
                 >
                   <IconX size={12} stroke={2.2} aria-hidden />
                   Close
@@ -1067,24 +1064,76 @@ export function SidebarFooter({
   )
 }
 
+const UPDATE_RING_R = 11.5
+const UPDATE_RING_C = 2 * Math.PI * UPDATE_RING_R
+
 const UpdatePill = memo(function UpdatePill({ update }: { update: UpdateState }) {
-  const actionable =
-    update.status === 'ready' || (update.status === 'available' && update.manualDownload)
-  if (!actionable) return null
+  const visible =
+    update.status === 'available' ||
+    update.status === 'downloading' ||
+    update.status === 'ready' ||
+    update.status === 'installing' ||
+    (update.status === 'error' && Boolean(update.version))
+  if (!visible) return null
+
   const name = update.channel === 'beta' ? 'Cooper Beta' : 'Cooper'
   const ver = update.version ? ` v${update.version}` : ''
-  const title = update.manualDownload
-    ? `${name}${ver} available — click to download`
-    : `${name}${ver} ready — click to restart and update`
+  const busy = update.status === 'downloading' || update.status === 'installing'
+  const indeterminate = update.status === 'downloading' && (update.progress === null || update.progress <= 0)
+  const pct = update.status === 'installing' ? 100 : Math.max(0, Math.min(100, update.progress ?? 0))
+  const dashOffset = indeterminate ? UPDATE_RING_C * 0.72 : UPDATE_RING_C * (1 - pct / 100)
+
+  const title =
+    update.status === 'installing'
+      ? `Restarting to update ${name}${ver}…`
+      : update.status === 'downloading'
+        ? update.progress !== null && update.progress > 0
+          ? `Downloading ${name}${ver} (${update.progress}%)…`
+          : `Downloading ${name}${ver}…`
+        : update.status === 'error'
+          ? `${update.error || 'Update failed'} — click to retry`
+          : update.status === 'ready'
+            ? update.manualDownload
+              ? `${name}${ver} downloaded — click to open installer`
+              : `${name}${ver} ready — click to restart and update`
+            : update.manualDownload
+              ? `${name}${ver} available — click to download`
+              : `${name}${ver} available — click to update`
+
   return (
     <button
       className="update-pill"
+      data-busy={busy ? update.status : undefined}
       title={title}
       aria-label={title}
+      aria-busy={busy || undefined}
+      disabled={busy}
       onClick={() => void api.installUpdate()}
     >
+      {busy && (
+        <svg
+          className="update-pill-ring"
+          data-indeterminate={indeterminate ? '' : undefined}
+          viewBox="0 0 28 28"
+          aria-hidden
+        >
+          <circle className="update-pill-ring-track" cx="14" cy="14" r={UPDATE_RING_R} />
+          <circle
+            className="update-pill-ring-fill"
+            cx="14"
+            cy="14"
+            r={UPDATE_RING_R}
+            strokeDasharray={UPDATE_RING_C}
+            strokeDashoffset={dashOffset}
+          />
+        </svg>
+      )}
       <IconArrowUp size={13} stroke={2.2} className="update-pill-icon" aria-hidden />
-      <span className="update-pill-label">Update</span>
+      {!busy && (
+        <span className="update-pill-label">
+          {update.status === 'error' ? 'Retry' : 'Update'}
+        </span>
+      )}
     </button>
   )
 })
@@ -1207,6 +1256,7 @@ function shouldAutoFold(path: PathWithNodes, s: Snapshot, todayMs: number): bool
 // ── path & node rows ─────────────────────────────────────────
 
 interface TreeCtx {
+  hiddenTab?: { container: Folder | Section; node: PathNode }
   s: Snapshot
   liveNodes: Set<string>
   loadingNodes: Set<string>
@@ -1227,15 +1277,23 @@ interface TreeCtx {
   menuSectionId: string | null
   iconPickerFolderId: string | null
   setIconPickerFolderId: (id: string | null) => void
-  selectedPaths: Set<string>
-  onPathRowClick: (pathId: string, e: React.MouseEvent) => boolean
+  selectedRows: Set<string>
+  onRowClick: (rowId: string, e: React.MouseEvent) => boolean
   clearSelection: () => void
-  closeSelectedPaths: () => void
+  closeSelection: () => void
   openNodeMenu: (nodeId: string, open: boolean) => void
-  openSelectionMenu: (pathIds: string[]) => void
+  openSelectionMenu: (rowIds: string[]) => void
   openFolderMenu: (folderId: string) => void
   openSectionMenu: (sectionId: string) => void
   openPathMenu: (target: Parameters<typeof api.pathMenu>[0]) => void
+}
+
+function HiddenTabIcon({ node, s }: { node: PathNode; s: Snapshot }) {
+  return (
+    <span className="hidden-tab-icon" role="img" aria-label={`Active tab: ${node.title || node.url}`}>
+      <Favicon src={node.favicon} url={node.url} loading={false} lettersOnly={s.prefs.pathIcons === 'letters'} />
+    </span>
+  )
 }
 
 function SectionRow({
@@ -1251,6 +1309,7 @@ function SectionRow({
 }) {
   const { s, editing, setEditing } = ctx
   const open = !section.collapsed
+  const activeTab = ctx.hiddenTab?.container === section ? ctx.hiddenTab.node : undefined
   const renaming = editing?.kind === 'rename-section' && editing.sectionId === section.id
   const [dropHere, setDropHere] = useState<'before' | 'into' | 'after' | null>(null)
   const [dropEmpty, setDropEmpty] = useState(false)
@@ -1264,6 +1323,9 @@ function SectionRow({
     <div className="section">
       <div
         className="row section-row"
+        data-active={activeTab ? true : undefined}
+        aria-current={activeTab ? 'true' : undefined}
+        title={activeTab && (activeTab.title || activeTab.url)}
         draggable={!renaming}
         data-menu-open={ctx.menuSectionId === section.id || undefined}
         data-drop={dropHere ?? undefined}
@@ -1376,7 +1438,7 @@ function SectionRow({
         ) : (
           <span
             className="node-text"
-            title={`${section.name}\nDouble-click to rename`}
+            title={activeTab ? (activeTab.title || activeTab.url) : `${section.name}\nDouble-click to rename`}
             onDoubleClick={(e) => {
               e.stopPropagation()
               setEditing({ kind: 'rename-section', sectionId: section.id })
@@ -1385,7 +1447,8 @@ function SectionRow({
             <span className="node-title section-title">{section.name}</span>
           </span>
         )}
-        {s.prefs.showSpaceCounts && !open && totalPaths > 0 && !renaming && (
+        {activeTab && !renaming && <HiddenTabIcon node={activeTab} s={s} />}
+        {!activeTab && s.prefs.showSpaceCounts && !open && totalPaths > 0 && !renaming && (
           <span className="folder-count">{totalPaths}</span>
         )}
         {!renaming && (
@@ -1492,7 +1555,16 @@ function FolderRow({
   ctx: TreeCtx
 }) {
   const { s, editing, setEditing } = ctx
+  const openMenu = () => {
+    if (ctx.selectedRows.has(folder.id)) {
+      ctx.openSelectionMenu([...ctx.selectedRows])
+    } else {
+      ctx.clearSelection()
+      ctx.openFolderMenu(folder.id)
+    }
+  }
   const open = !folder.collapsed
+  const activeTab = ctx.hiddenTab?.container === folder ? ctx.hiddenTab.node : undefined
   const renaming = editing?.kind === 'rename-folder' && editing.folderId === folder.id
   const [dropHere, setDropHere] = useState<'before' | 'into' | 'after' | null>(null)
   const [dropEmpty, setDropEmpty] = useState(false)
@@ -1501,17 +1573,23 @@ function FolderRow({
     <div className="folder">
       <div
         className="row folder-row"
+        data-active={activeTab ? true : undefined}
+        aria-current={activeTab ? 'true' : undefined}
+        title={activeTab && (activeTab.title || activeTab.url)}
         data-folder-id={folder.id}
         style={{ paddingLeft: 4 + depth * 16 }}
         draggable={!renaming}
         data-menu-open={ctx.menuFolderId === folder.id || ctx.iconPickerFolderId === folder.id || undefined}
         data-drop={dropHere ?? undefined}
-        onClick={() => !renaming && api.toggleFolder(folder.id)}
+        data-selected={ctx.selectedRows.has(folder.id) || undefined}
+        onClick={(e) => {
+          if (!renaming && !ctx.onRowClick(folder.id, e)) void api.toggleFolder(folder.id)
+        }}
         onContextMenu={(e) => {
           if ((e.target as HTMLElement).closest('input')) return
           e.preventDefault()
           e.stopPropagation()
-          ctx.openFolderMenu(folder.id)
+          openMenu()
         }}
         onDragStart={(e) => {
           e.stopPropagation()
@@ -1627,7 +1705,7 @@ function FolderRow({
         ) : (
           <span
             className="node-text"
-            title={`${folder.name}\nDouble-click to rename`}
+            title={activeTab ? (activeTab.title || activeTab.url) : `${folder.name}\nDouble-click to rename`}
             onDoubleClick={(e) => {
               e.stopPropagation()
               setEditing({ kind: 'rename-folder', folderId: folder.id })
@@ -1636,7 +1714,8 @@ function FolderRow({
             <span className="node-title folder-title">{folder.name}</span>
           </span>
         )}
-        {!open && paths.length > 0 && !renaming && <span className="folder-count">{paths.length}</span>}
+        {activeTab && !renaming && <HiddenTabIcon node={activeTab} s={s} />}
+        {!activeTab && !open && paths.length > 0 && !renaming && <span className="folder-count">{paths.length}</span>}
         {!renaming && (
           <button
             className="close-btn folder-add-btn"
@@ -1696,7 +1775,7 @@ function FolderRow({
                   onContextMenu={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
-                    ctx.openFolderMenu(folder.id)
+                    openMenu()
                   }}
                 >
                   Empty folder
@@ -1722,15 +1801,7 @@ function PathRow({
   autoFold: boolean
 }) {
   const { s, setEditing, openPathMenu } = ctx
-  const byParent = useMemo(() => {
-    const m = new Map<string | null, PathNode[]>()
-    for (const n of path.nodes) {
-      const arr = m.get(n.parentId)
-      if (arr) arr.push(n)
-      else m.set(n.parentId, [n])
-    }
-    return m
-  }, [path.nodes])
+  const byParent = useMemo(() => groupTabs(path.nodes), [path.nodes])
   const roots = byParent.get(null) ?? []
   const isCurrent = s.currentPathId === path.id
 
@@ -2398,7 +2469,7 @@ function NodeRow({
         className="row node-row"
         style={{ paddingLeft: 4 + depth * 16 }}
         data-active={active || undefined}
-        data-selected={ctx.selectedPaths.has(path.id) || undefined}
+        data-selected={ctx.selectedRows.has(node.id) || undefined}
         data-menu-open={ctx.menuNodeId === node.id || undefined}
         data-unloaded={!live || undefined}
         data-sound={sound || undefined}
@@ -2408,16 +2479,16 @@ function NodeRow({
         onMouseLeave={() => { if (!live) void api.hoverPage(null) }}
         onClick={(e) => {
           if (editingThis) return
-          if (!ctx.onPathRowClick(path.id, e)) void api.selectNode(node.id)
+          if (!ctx.onRowClick(node.id, e)) void api.selectNode(node.id)
         }}
         onContextMenu={(e) => {
           if ((e.target as HTMLElement).closest('input')) return
           e.preventDefault()
           e.stopPropagation()
-          if (ctx.selectedPaths.size > 1 && ctx.selectedPaths.has(path.id)) {
-            ctx.openSelectionMenu([...ctx.selectedPaths])
+          if (ctx.selectedRows.has(node.id)) {
+            ctx.openSelectionMenu([...ctx.selectedRows])
           } else {
-            if (ctx.selectedPaths.size > 0) ctx.clearSelection()
+            if (ctx.selectedRows.size > 0) ctx.clearSelection()
             ctx.openNodeMenu(node.id, open)
           }
         }}
@@ -2517,15 +2588,15 @@ function NodeRow({
         ) : (
           <CloseButton
             label={
-              ctx.selectedPaths.size > 1 && ctx.selectedPaths.has(path.id)
-                ? `Close ${ctx.selectedPaths.size} selected paths`
+              ctx.selectedRows.has(node.id)
+                ? ctx.selectedRows.size === 1 ? 'Close selected tab' : `Close ${ctx.selectedRows.size} selected items`
                 : s.prefs.defaultCloseMode === 'branch'
                   ? `Close branch (${altClickLabel()} closes only this page)`
                   : `Close page (${altClickLabel()} closes its whole branch)`
             }
             onClose={(alt) => {
-              if (ctx.selectedPaths.size > 1 && ctx.selectedPaths.has(path.id)) {
-                return ctx.closeSelectedPaths()
+              if (ctx.selectedRows.has(node.id)) {
+                return ctx.closeSelection()
               }
               const mode = alt
                 ? s.prefs.defaultCloseMode === 'branch'

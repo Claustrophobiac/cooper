@@ -4,8 +4,10 @@ import {
   detectReleaseChannel,
   friendlyUpdateError,
   isMacCodeSignatureAdHoc,
+  pickMacDmgAsset,
   pickNewestGitHubRelease,
   releasePageUrl,
+  type GitHubReleaseAsset,
   type GitHubReleaseSummary
 } from './updater-logic'
 
@@ -79,6 +81,37 @@ describe('pickNewestGitHubRelease', () => {
       releaseUrl: 'https://example.com/0.2.1-beta.2'
     })
     expect(pickNewestGitHubRelease(releases, 'beta', '0.2.1-beta.2')).toBeNull()
+  })
+})
+
+describe('pickMacDmgAsset', () => {
+  const assets: GitHubReleaseAsset[] = [
+    { name: 'Cooper-0.2.0-arm64.dmg.blockmap', browser_download_url: 'https://example.com/arm64.dmg.blockmap' },
+    { name: 'Cooper-0.2.0-arm64.dmg', browser_download_url: 'https://example.com/arm64.dmg' },
+    { name: 'Cooper-0.2.0-x64.dmg', browser_download_url: 'https://example.com/x64.dmg' },
+    { name: 'Cooper-0.2.0-arm64.zip', browser_download_url: 'https://example.com/arm64.zip' }
+  ]
+
+  it('picks matching arch dmg and ignores blockmaps/zips', () => {
+    expect(pickMacDmgAsset(assets, 'arm64')).toEqual({
+      name: 'Cooper-0.2.0-arm64.dmg',
+      url: 'https://example.com/arm64.dmg'
+    })
+    expect(pickMacDmgAsset(assets, 'x64')).toEqual({
+      name: 'Cooper-0.2.0-x64.dmg',
+      url: 'https://example.com/x64.dmg'
+    })
+  })
+
+  it('falls back to universal dmg or single dmg', () => {
+    const universal: GitHubReleaseAsset[] = [
+      { name: 'Cooper-0.2.0-universal.dmg', browser_download_url: 'https://example.com/universal.dmg' }
+    ]
+    expect(pickMacDmgAsset(universal, 'arm64')).toEqual({
+      name: 'Cooper-0.2.0-universal.dmg',
+      url: 'https://example.com/universal.dmg'
+    })
+    expect(pickMacDmgAsset([], 'arm64')).toBeNull()
   })
 })
 

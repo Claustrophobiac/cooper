@@ -868,6 +868,77 @@ describe('pinned favorite tabs', () => {
     expect(new Set(ids.slice(1))).toEqual(new Set([path.id, inFolder.id]))
   })
 
+  it('closes folders and tabs once, preserving spaces and restoring everything together', () => {
+    const { e, path, tea, google, matcha } = teaPath()
+    const space = e.createSection(e.activeSpace.id)
+    const folder = e.createFolder(e.activeSpace.id, 'Reading', space.id)
+    const empty = e.createFolder(e.activeSpace.id, 'Empty', space.id)
+    const inside = e.createPath(e.activeSpace.id, folder.id)
+    const tab = e.addNode(inside.id, null, 'https://example.org', { focus: true })
+    const hidden = e.addNode(inside.id, tab.id, 'https://example.org/page', { focus: true })
+    const blank = e.createPath(e.activeSpace.id, folder.id)
+    e.setFolderCollapsed(folder.id, true)
+
+    const removed = e.closeSelection([space.id, folder.id, tab.id, tea.id, empty.id])
+    expect(removed.sort()).toEqual([tab.id, hidden.id, tea.id].sort())
+    expect(e.sections.has(space.id)).toBe(true)
+    expect(e.folders.has(folder.id)).toBe(false)
+    expect(e.folders.has(empty.id)).toBe(false)
+    expect(e.paths.has(blank.id)).toBe(false)
+    expect(e.paths.has(path.id)).toBe(true)
+    expect(e.node(matcha.id)?.parentId).toBe(google.id)
+
+    e.undoClose()
+    expect(e.folders.get(folder.id)?.collapsed).toBe(true)
+    expect(e.folders.get(empty.id)?.sectionId).toBe(space.id)
+    expect(e.paths.get(blank.id)?.folderId).toBe(folder.id)
+    expect(e.node(hidden.id)?.parentId).toBe(tab.id)
+    expect(e.node(matcha.id)?.parentId).toBe(tea.id)
+    expect(e.canUndoClose).toBe(false)
+  })
+
+  it('can close and restore a selection of only empty folders', () => {
+    const { e } = setup()
+    const folder = e.createFolder(e.activeSpace.id)
+    expect(e.closeSelection([folder.id])).toEqual([])
+    expect(e.folders.has(folder.id)).toBe(false)
+    e.undoClose()
+    expect(e.folders.has(folder.id)).toBe(true)
+  })
+
+  it('closes only selected nested tabs and restores their hierarchy in one undo', () => {
+    const { e, path, google, tea, matcha, sencha } = teaPath()
+    const other = e.createPath(e.activeSpace.id)
+    const root = e.addNode(other.id, null, 'https://other.com', { focus: true })
+    const child = e.addNode(other.id, root.id, 'https://other.com/page', { focus: true })
+
+    expect(e.closeSelection([matcha.id, tea.id, child.id, tea.id, 'missing'])).toEqual([
+      matcha.id, tea.id, child.id
+    ])
+    expect(e.node(sencha.id)?.parentId).toBe(google.id)
+    expect(path.currentNodeId).toBe(sencha.id)
+    expect(other.currentNodeId).toBe(root.id)
+    expect(e.peekUndoLabel()).toBe('3 tabs')
+
+    expect(e.undoClose()).toBe(child.id)
+    expect(e.node(sencha.id)?.parentId).toBe(matcha.id)
+    expect(e.node(matcha.id)?.parentId).toBe(tea.id)
+    expect(other.currentNodeId).toBe(child.id)
+    expect(e.canUndoClose).toBe(false)
+  })
+
+  it('keeps unselected descendants when closing a root alongside a whole path', () => {
+    const { e, path, google, tea } = teaPath()
+    const other = e.createPath(e.activeSpace.id)
+    const tab = e.addNode(other.id, null, 'https://other.com', { focus: true })
+    e.closeSelection([google.id, tab.id])
+    expect(e.paths.has(other.id)).toBe(false)
+    expect(e.children(null, path.id).map((n) => n.id)).toEqual([tea.id])
+    e.undoClose()
+    expect(e.paths.has(other.id)).toBe(true)
+    expect(e.node(tea.id)?.parentId).toBe(google.id)
+  })
+
   it('closes multiple selected paths in a single undoable step', () => {
     const { e, path } = setup()
     const space = e.activeSpace
@@ -877,13 +948,13 @@ describe('pinned favorite tabs', () => {
     const p3 = e.createPath(space.id)
     const c = e.addNode(p3.id, null, 'https://c.com', { focus: true })
 
-    const removed = e.closePaths([path.id, p3.id])
+    const removed = e.closeSelection([a.id, c.id])
     expect(new Set(removed)).toEqual(new Set([a.id, c.id]))
     expect(e.paths.has(path.id)).toBe(false)
     expect(e.paths.has(p2.id)).toBe(true)
     expect(e.paths.has(p3.id)).toBe(false)
     expect(e.currentPathId).toBe(p2.id)
-    expect(e.peekUndoLabel()).toBe('2 paths')
+    expect(e.peekUndoLabel()).toBe('2 tabs')
 
     // Single undo restores both closed paths and their nodes together
     e.undoClose()

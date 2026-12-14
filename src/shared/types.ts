@@ -271,6 +271,7 @@ export type UpdateStatus =
   | 'available'
   | 'downloading'
   | 'ready'
+  | 'installing'
   | 'error'
 
 export interface UpdateState {
@@ -305,6 +306,7 @@ export interface DefaultBrowserResult {
 }
 
 export interface PrivacyStats {
+  filters: { updated: number; updating: boolean; failed: boolean }
   blockedRequests: number
   strippedLinks: number
   upgradedHttps: number
@@ -638,7 +640,7 @@ export interface CooperApi {
   hoverPage(nodeId: string | null): Promise<void>
   unloadNode(nodeId: string): Promise<void>
   closePath(pathId: string): Promise<void>
-  closePaths(pathIds: string[]): Promise<void>
+  closeSelection(rowIds: string[]): Promise<void>
   renamePath(pathId: string, title: string): Promise<void>
   togglePath(pathId: string): Promise<void>
   back(): Promise<void>
@@ -657,7 +659,7 @@ export interface CooperApi {
   choosePathMenu(request: number, id?: number): void
   nodeMenu(nodeId: string, opts: { open: boolean }): Promise<void>
   /** Opens the native right-click menu for multiple selected paths. */
-  selectionMenu(pathIds: string[]): Promise<void>
+  selectionMenu(rowIds: string[]): Promise<void>
   /** Opens the native right-click menu for an empty path row, downloads row, or paths list background. */
   pathMenu(target: { kind: 'empty'; pathId: string } | { kind: 'downloads' } | { kind: 'list' }): Promise<void>
   /** Opens the Windows top-left application menu anchored below its trigger button. */
@@ -718,6 +720,7 @@ export interface CooperApi {
   checkForUpdates(): Promise<UpdateState>
   installUpdate(): Promise<void>
   getPrivacyStats(): Promise<PrivacyStats>
+  updateFilters(): Promise<PrivacyStats>
   setDefaultBrowser(): Promise<DefaultBrowserResult>
   openDefaultBrowserSettings(): Promise<boolean>
   clearBrowsingData(kind: 'cache' | 'site-data', scope?: ClearDataScope): Promise<void>

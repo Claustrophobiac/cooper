@@ -17,6 +17,7 @@ import {
   type WebContents
 } from 'electron'
 import { evictionBatch, pressureLevel, type Pressure, type Candidate } from './memory'
+import { insertionIndex, VIEW_LAYER } from './view-stack'
 import { cacheableDocument, captureRequested, editing, submittedUrls, uploading } from './page-activity'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -129,6 +130,7 @@ import stableWinIcon from './assets/cooper-win.png?asset'
 import betaWinIcon from './assets/cooper-beta-win.png?asset'
 import devWinIcon from './assets/cooper-dev-win.png?asset'
 import { detectReleaseChannel, Updater } from './updater'
+import { compareSemver } from './updater-logic'
 
 const RELEASE_CHANNEL = detectReleaseChannel(app.isPackaged, app.getVersion(), app.name)
 
@@ -227,11 +229,14 @@ const updater = new Updater({
   },
   onBeforeInstall: () => {
     quitConfirmed = true
+    installingUpdate = true
   },
   openExternal: (url) => {
     if (engine && win && !win.isDestroyed()) openInNewPath(url)
     else void shell.openExternal(url)
-  }
+  },
+  openPath: (filePath) => shell.openPath(filePath),
+  downloadsDir: () => app.getPath('downloads')
 })
 
 /** Undo records live in the database, so an import stays undoable after a restart. */
@@ -602,6 +607,33 @@ function layout(): void {
     view?.setBounds(r)
   }
   if (downloadsOpen) downloadsView?.setBounds(r)
+  if (passwordBubble && !passwordBubble.webContents.isDestroyed()) {
+    const pw = Math.min(354, width)
+    passwordBubble.setBounds({ x: Math.max(0, width - pw - 12), y: 40, width: pw, height: 268 })
+  }
+}
+
+function viewLayer(view: WebContentsView): number {
+  if (view === sidebar) return peekRaised ? VIEW_LAYER.sidebarPeek : VIEW_LAYER.sidebarDocked
+  if (view === loadBarView) return VIEW_LAYER.loadBar
+  if (view === downloadsView) return VIEW_LAYER.downloads
+  if (view === linkPeekShell) return VIEW_LAYER.linkPeekShell
+  if (view === linkPeekPage) return VIEW_LAYER.linkPeekPage
+  if (view === findBar) return VIEW_LAYER.find
+  if (view === swipeView) return VIEW_LAYER.swipe
+  if (view === tipView || view === linkHintView) return VIEW_LAYER.tip
+  if (view === passwordBubble) return VIEW_LAYER.popover
+  if (view === palette) return VIEW_LAYER.palette
+  if (view === settingsView || view === welcomeView) return VIEW_LAYER.modal
+  if (view === cycleView) return VIEW_LAYER.cycle
+  if (view === pathMenuView) return VIEW_LAYER.menu
+  return VIEW_LAYER.page
+}
+
+/** Inserts or reorders a child view according to its z-order layer. */
+function stackView(view: WebContentsView): void {
+  const index = insertionIndex(win.contentView.children as WebContentsView[], view, viewLayer)
+  win.contentView.addChildView(view, index)
 }
 
 function syncLoadBar(): void {
@@ -619,7 +651,7 @@ function syncLoadBar(): void {
   if (activeLoading) {
     if (!loadBarOpen) {
       loadBarOpen = true
-      win.contentView.addChildView(view)
+      stackView(view)
       layout()
     }
     sendOverlay(view, {
@@ -1130,7 +1162,7 @@ function closeFloatingVideo(
     if (samePipTarget(target, activeTabTarget()) && view && !view.webContents.isDestroyed() && win && !win.isDestroyed()) {
       if (!win.contentView.children.includes(view)) {
         if (placeholderIdx >= 0) win.contentView.addChildView(view, placeholderIdx)
-        else win.contentView.addChildView(view)
+        else stackView(view)
       }
       layout()
     } else if (target.kind === 'pin') {
@@ -1146,7 +1178,7 @@ function closeFloatingVideo(
   } else if (!opts.skipReattach && samePipTarget(target, activeTabTarget()) && view && !view.webContents.isDestroyed() && win && !win.isDestroyed()) {
     if (!win.contentView.children.includes(view)) {
       if (placeholderIdx >= 0) win.contentView.addChildView(view, placeholderIdx)
-      else win.contentView.addChildView(view)
+      else stackView(view)
     }
     layout()
   }
@@ -1759,7 +1791,7 @@ function showPin(pinId: string): void {
   if (activePinId !== pinId) {
     closeFind()
     detach()
-    win.contentView.addChildView(view)
+    stackView(view)
     activePinId = pinId
     extensions.selectTab(view.webContents)
   }
@@ -1920,7 +1952,7 @@ function showNode(nodeId: string, newRoot = false): void {
   if (attached !== nodeId) {
     closeFind()
     detach()
-    win.contentView.addChildView(view)
+    stackView(view)
     attached = nodeId
     extensions.selectTab(view.webContents)
   }
@@ -2063,7 +2095,7 @@ function cycleTab(direction: 1 | -1, held = false): void {
         const { width, height } = win.getContentBounds()
         cycleView.setBounds({ x: 0, y: 0, width, height })
         renderCycle()
-        win.contentView.addChildView(cycleView)
+        stackView(cycleView)
       }, 180)
     }
   }
@@ -2137,7 +2169,7 @@ function openPalette(): void {
   if (paletteOpen) return
   paletteOpen = true
   const view = ensurePalette()
-  win.contentView.addChildView(view) // re-adding puts it on top
+  stackView(view)
   layout()
   view.webContents.focus()
   sendOverlay(view, { type: 'palette-open', ...activeTint() })
@@ -2165,7 +2197,7 @@ function openFind(): void {
   const view = ensureFindBar()
   if (!findOpen) {
     findOpen = true
-    win.contentView.addChildView(view)
+    stackView(view)
     layout()
   }
   view.webContents.focus()
@@ -2274,7 +2306,7 @@ function openSettings(section?: SettingsSection): void {
   const view = ensureSettingsView()
   if (!settingsOpen) {
     settingsOpen = true
-    win.contentView.addChildView(view)
+    stackView(view)
     layout()
   }
   view.webContents.focus()
@@ -2298,7 +2330,7 @@ function openWelcome(mode: WelcomeMode = 'welcome'): void {
   const view = ensureWelcomeView()
   if (!welcomeOpen) {
     welcomeOpen = true
-    win.contentView.addChildView(view)
+    stackView(view)
     layout()
   }
   view.webContents.focus()
@@ -2547,7 +2579,7 @@ function openDownloads(): void {
   if (!downloadsOpen) {
     downloadsOpen = true
     handleTabTransitionBeforeAttach(null)
-    win.contentView.addChildView(view)
+    stackView(view)
     layout()
     changed()
     maybeAutoFloatTarget(leaving, 'tab-switch')
@@ -2767,7 +2799,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   shellView.setBorderRadius(pageRadius())
   shellView.setBounds(r)
   linkPeekShellAttached = true
-  win.contentView.addChildView(shellView)
+  stackView(shellView)
   syncLinkPeek()
   void wc.loadURL(url)
 
@@ -2775,7 +2807,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
     if (seq !== linkPeekSeq || !linkPeekOpen || linkPeekPage !== view || wc.isDestroyed()) return
     linkPeekPhase = 'open'
     view.setBounds(linkPeekPageBounds())
-    win.contentView.addChildView(view)
+    stackView(view)
     syncLinkPeek()
     wc.focus()
   }
@@ -2893,7 +2925,7 @@ async function expandLinkPeek(asNewPath = false): Promise<void> {
   const shellView = ensureLinkPeekShell()
   shellView.setBorderRadius(pageRadius())
   shellView.setBounds(pageRect())
-  win.contentView.addChildView(shellView)
+  stackView(shellView)
   syncLinkPeek()
   linkPeekTimer = setTimeout(() => {
     if (seq !== linkPeekSeq) return
@@ -2908,7 +2940,7 @@ function nodeIdOf(wc: WebContents): string | undefined {
   return metaOf.get(wc)?.nodeId
 }
 
-function websiteMenu(url: string): ContextCommand[] {
+function websiteMenu(url: string, wc?: WebContents): ContextCommand[] {
   const host = linkHost(url)
   if (!host) return []
   const selected = settings.linkExceptions[host]
@@ -2921,7 +2953,24 @@ function websiteMenu(url: string): ContextCommand[] {
       saveSettings({ linkExceptions: next })
     }
   })
-  return [{
+  const items: ContextCommand[] = []
+  if (settings.adBlock) {
+    const exact = new URL(url).hostname
+    const hostname = settings.adBlockAllowlist.includes(exact) ? exact : host
+    const allowed = adblock.isAllowlisted(url)
+    const inherited = allowed && !settings.adBlockAllowlist.includes(hostname)
+    items.push({
+      icon: 'privacy', type: 'checkbox', checked: !allowed,
+      label: inherited ? 'Ad blocking off for parent domain' : 'Block ads and trackers on this site',
+      enabled: !inherited,
+      click: () => {
+        const sites = settings.adBlockAllowlist
+        saveSettings({ adBlockAllowlist: allowed ? sites.filter(site => site !== hostname) : [...sites, hostname] })
+        if (wc && !wc.isDestroyed() && wc.getURL() === url && !editing.has(wc) && !uploading(wc)) wc.reload()
+      }
+    })
+  }
+  return [...items, {
     icon: 'branch', label: 'Links within this website',
     submenu: [
       choice(`Use default · ${settings.sameSiteLinks === 'branch' ? 'Add to path' : 'Stay on same page'}`),
@@ -2985,7 +3034,7 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
       { icon: 'back', label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: actions.back },
       { icon: 'forward', label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: actions.forward },
       { icon: 'reload', label: 'Reload', click: () => wc.reload() },
-      ...(metaOf.has(wc) && !engine.inDetour(metaOf.get(wc)!.nodeId) ? websiteMenu(wc.getURL()) : [])
+      ...(metaOf.has(wc) && !engine.inDetour(metaOf.get(wc)!.nodeId) ? websiteMenu(wc.getURL(), wc) : [])
     )
     sep()
   }
@@ -3129,7 +3178,7 @@ function setPeek(on: boolean): void {
   // painted it, so the page never sees a frame of the docked layout on top.
   if (!on && peekRaised) {
     peekRaised = false
-    win.contentView.addChildView(sidebar, 0)
+    stackView(sidebar)
   }
   syncWindowButtons()
   layout()
@@ -3478,6 +3527,10 @@ const actions = {
   installUpdate(): void {
     updater.installUpdate()
   },
+  async updateFilters(): Promise<PrivacyStats> {
+    await adblock.updates.check(true)
+    return privacy.getStats()
+  },
   getPrivacyStats(): PrivacyStats {
     return privacy.getStats()
   },
@@ -3759,7 +3812,7 @@ const actions = {
   raisePeek() {
     if (!peeking || peekRaised || sidebarVisible) return
     peekRaised = true
-    win.contentView.addChildView(sidebar)
+    stackView(sidebar)
     layout()
     syncWindowButtons()
   },
@@ -4269,17 +4322,15 @@ const actions = {
     // An empty path closes quietly: there's nothing to undo.
     if (nodes.length) command({ type: 'closed', label: engine.peekUndoLabel() ?? 'Path' })
   },
-  closePaths(pathIds: string[]) {
-    const validIds = [...new Set(pathIds)].filter((id) => engine.paths.has(id))
-    if (validIds.length === 0) return
-    if (validIds.length === 1) return actions.closePath(validIds[0])
-    const active = !activePinId && !!engine.currentPathId && validIds.includes(engine.currentPathId)
-    const removedNodes = engine.closePaths(validIds)
-    removedNodes.forEach(destroyView)
-    afterClose(active)
-    if (removedNodes.length) {
-      command({ type: 'closed', label: engine.peekUndoLabel() ?? `${validIds.length} paths` })
-    }
+  closeSelection(rowIds: string[]) {
+    const current = engine.currentNode?.id
+    const currentPath = engine.currentPathId
+    const hasFolder = rowIds.some((id) => engine.folders.has(id))
+    const removed = engine.closeSelection(rowIds)
+    if (!removed.length && !hasFolder) return
+    removed.forEach(destroyView)
+    afterClose(!activePinId && (currentPath !== engine.currentPathId || (!!current && removed.includes(current))))
+    command({ type: 'closed', label: engine.peekUndoLabel() ?? 'Tabs' })
   },
   renamePath(pathId: string, title: string) {
     engine.renamePath(pathId, title)
@@ -4328,7 +4379,7 @@ const actions = {
       // Pinning a peeking sidebar: it's already on top; put it back underneath.
       peeking = false
       peekRaised = false
-      win.contentView.addChildView(sidebar, 0)
+      stackView(sidebar)
     }
     const from = edgeX ?? pageRect().x
     if (sidebarVisible) {
@@ -4483,7 +4534,7 @@ const actions = {
           else changed()
         }
       })
-    } else items.push(...websiteMenu(node.url))
+    } else items.push(...websiteMenu(node.url, pages.get(node.id)?.webContents))
     items.push({
       type: 'checkbox',
       icon: 'hourglass',
@@ -4690,31 +4741,39 @@ const actions = {
 
     return popupMenu(items)
   },
-  selectionMenu(pathIds: string[]) {
-    const valid = [...new Set(pathIds)]
-      .map((id) => engine.paths.get(id))
-      .filter((p): p is NonNullable<typeof p> => Boolean(p))
-    if (valid.length === 0) return Promise.resolve()
-    if (valid.length === 1) {
-      const topNode = engine.pathNodes(valid[0].id)[0]
-      return topNode ? actions.nodeMenu(topNode.id, { open: false }) : actions.pathMenu({ kind: 'empty', pathId: valid[0].id })
-    }
-    const ids = valid.map((p) => p.id)
-    const count = ids.length
-    const spaceId = valid[0].spaceId
-    const liveIds = valid.flatMap((p) => engine.pathNodes(p.id)).filter((n) => pages.has(n.id)).map((n) => n.id)
-    const foldersInSpace = engine.foldersInSpace(spaceId)
-    const sectionsInSpace = engine.sectionsInSpace(spaceId)
-    const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== spaceId)
-
+  selectionMenu(rowIds: string[]) {
+    const { folders, groups } = engine.resolveSelection(rowIds)
+    const tabs = [...groups.values()].flat()
+    if (!tabs.length && !folders.length) return Promise.resolve()
+    const liveIds = tabs.map((n) => n.id).filter((id) => pages.has(id))
+    const label = tabs.length === 1 ? 'Tab' : `${tabs.length} Tabs`
     const items: ContextCommand[] = []
     if (liveIds.length) {
       items.push({
         icon: 'unload',
-        label: `Unload ${count} Paths`,
+        label: `Unload ${label}`,
         click: () => liveIds.forEach((id) => actions.unloadNode(id))
       })
     }
+    const close: ContextCommand = {
+      icon: 'close',
+      label: folders.length
+        ? `Close ${folders.length} ${folders.length === 1 ? 'Folder' : 'Folders'} and ${tabs.length} ${tabs.length === 1 ? 'Tab' : 'Tabs'}`
+        : `Close ${label}`,
+      click: () => actions.closeSelection(rowIds)
+    }
+
+    // Moves operate on whole paths. Never move unselected siblings or descendants.
+    const valid = [...groups.keys()]
+    const ids = valid.map((path) => path.id)
+    if (folders.length || ids.reduce((sum, id) => sum + engine.pathNodes(id).length, 0) !== tabs.length) {
+      return popupMenu([...items, close])
+    }
+    const count = ids.length
+    const spaceId = valid[0].spaceId
+    const foldersInSpace = engine.foldersInSpace(spaceId)
+    const sectionsInSpace = engine.sectionsInSpace(spaceId)
+    const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== spaceId)
 
     const folderSub: ContextCommand[] = []
     if (valid.some((p) => p.folderId !== null)) {
@@ -4739,7 +4798,7 @@ const actions = {
     if (folderSub.length) folderSub.push({ type: 'separator' })
     folderSub.push({
       icon: 'folderPlus',
-      label: `New Folder with ${count} Paths…`,
+      label: count === 1 ? 'New Folder with Path…' : `New Folder with ${count} Paths…`,
       click: () => {
         const f = engine.createFolder(spaceId, 'New Folder', null)
         for (const id of ids) engine.placePath(id, { folderId: f.id, ref: null })
@@ -4783,19 +4842,14 @@ const actions = {
           label: sp.name,
           click: () => {
             for (const id of ids) actions.movePath(id, sp.id)
-            command({ type: 'toast', label: `Moved ${count} paths to “${sp.name}”` }, false)
+            command({ type: 'toast', label: `Moved ${count} ${count === 1 ? 'path' : 'paths'} to “${sp.name}”` }, false)
           }
         }))
       })
     }
 
     items.push({ type: 'separator' })
-    items.push({
-      icon: 'close',
-      label: `Close ${count} Paths`,
-      click: () => actions.closePaths(ids)
-    })
-
+    items.push(close)
     return popupMenu(items)
   },
   saveFolderDomains(folderId: string, domains: string[], moveExisting: boolean) {
@@ -5178,7 +5232,7 @@ function popupMenu(
     source.once('destroyed', dismissPathMenu)
     source.once('did-navigate', dismissPathMenu)
     view.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height })
-    win.contentView.addChildView(view)
+    stackView(view)
     view.webContents.focus()
     sendOverlay(view, {
       type: 'path-menu', request, items: serialize(template),
@@ -5288,7 +5342,7 @@ ipcMain.on('cooper:tip', (e, y: number | null) => {
   view.setBounds({ x: pageRect().x + 6, y: Math.round(y) - 24, width: 200, height: 48 })
   if (tipOpen) return
   tipOpen = true
-  win.contentView.addChildView(view)
+  stackView(view)
   sendOverlay(view, { type: 'tip-show', ...activeTint() })
 })
 
@@ -5401,7 +5455,7 @@ function syncLinkHint(): void {
   if (!linkHintFollow) {
     place()
     linkHintFollow = setInterval(place, 16)
-    win.contentView.addChildView(view)
+    stackView(view)
   }
   sendOverlay(view, { type: 'tip-show', kind, ...activeTint() })
 }
@@ -5449,7 +5503,7 @@ function placeSwipeView(dir: 'back' | 'forward'): void {
   swipeViewClose = null
   if (swipeViewOpen) return
   swipeViewOpen = true
-  win.contentView.addChildView(view)
+  stackView(view)
 }
 
 function swipeMoved(d: number): void {
@@ -5545,7 +5599,7 @@ function displayPasswordPrompt(visible: boolean): void {
   passwordBubble = overlayView('password-prompt')
   const width = Math.min(354, win.getContentBounds().width)
   passwordBubble.setBounds({ x: Math.max(0, win.getContentBounds().width - width - 12), y: 40, width, height: 268 })
-  win.contentView.addChildView(passwordBubble)
+  stackView(passwordBubble)
 }
 
 function credentialPage(e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) {
@@ -5684,15 +5738,28 @@ function triggerMenuUpdateCheck(): void {
 
 function nativeUpdateMenuItem(): Electron.MenuItemConstructorOptions {
   const u = updater.getState()
+  if (u.status === 'installing') {
+    return {
+      label: 'Restarting to Update…',
+      enabled: false
+    }
+  }
+  if (u.status === 'downloading') {
+    return {
+      label: u.progress !== null ? `Downloading Update (${u.progress}%)…` : 'Downloading Update…',
+      enabled: false
+    }
+  }
   if (u.status === 'ready' && !u.manualDownload) {
     return {
       label: u.version ? `Restart to Update (v${u.version})…` : 'Restart to Update…',
       click: () => updater.installUpdate()
     }
   }
-  if (u.manualDownload && (u.status === 'available' || u.status === 'ready')) {
+  if (u.status === 'available' || (u.manualDownload && u.status === 'ready')) {
+    const verb = u.manualDownload ? (u.status === 'ready' ? 'Open Installer' : 'Download Update') : 'Update Cooper'
     return {
-      label: u.version ? `Download Update (v${u.version})…` : 'Download Update…',
+      label: u.version ? `${verb} (v${u.version})…` : `${verb}…`,
       click: () => updater.installUpdate()
     }
   }
@@ -5705,6 +5772,22 @@ function nativeUpdateMenuItem(): Electron.MenuItemConstructorOptions {
 
 function windowsUpdateMenuCommand(): ContextCommand {
   const u = updater.getState()
+  if (u.status === 'installing') {
+    return {
+      icon: 'download',
+      label: 'Restarting to Update…',
+      enabled: false,
+      click: () => {}
+    }
+  }
+  if (u.status === 'downloading') {
+    return {
+      icon: 'download',
+      label: u.progress !== null ? `Downloading Update (${u.progress}%)…` : 'Downloading Update…',
+      enabled: false,
+      click: () => {}
+    }
+  }
   if (u.status === 'ready' && !u.manualDownload) {
     return {
       icon: 'download',
@@ -5712,10 +5795,11 @@ function windowsUpdateMenuCommand(): ContextCommand {
       click: () => updater.installUpdate()
     }
   }
-  if (u.manualDownload && (u.status === 'available' || u.status === 'ready')) {
+  if (u.status === 'available' || (u.manualDownload && u.status === 'ready')) {
+    const verb = u.manualDownload ? (u.status === 'ready' ? 'Open Installer' : 'Download Update') : 'Update Cooper'
     return {
       icon: 'download',
-      label: u.version ? `Download Update (v${u.version})…` : 'Download Update…',
+      label: u.version ? `${verb} (v${u.version})…` : `${verb}…`,
       click: () => updater.installUpdate()
     }
   }
@@ -6214,7 +6298,11 @@ app.whenReady().then(() => {
   for (const sp of engine.spaces.values()) {
     if (sp.isolated) privacy.hookSession(session.fromPartition(`persist:space-${sp.id}`))
   }
-  void adblock.init({
+  powerMonitor.on('resume', () => {
+    void adblock.updates.check()
+    if (process.env.COOPER_E2E !== '1') void updater.checkIfStale()
+  })
+  adblock.init({
     enabled: settings.adBlock,
     allowlist: settings.adBlockAllowlist,
     customFiltersEnabled: settings.adBlockCustomFiltersEnabled,
@@ -6313,7 +6401,7 @@ app.whenReady().then(() => {
   }
   win.on('focus', onWinReturnFocus)
   win.on('restore', onWinReturnFocus)
-  win.contentView.addChildView(sidebar)
+  stackView(sidebar)
 
   // Wait for extensions.init() before loading the sidebar on session.defaultSession:
   // loading Chrome extensions concurrently resets Chromium's URLLoaderFactory on active
@@ -6367,7 +6455,22 @@ app.whenReady().then(() => {
     }
     // Refresh completed download existence asynchronously in the background.
     void downloads.refreshMissing()
-    if (process.env.COOPER_E2E !== '1') updater.start()
+    if (process.env.COOPER_E2E !== '1') {
+      updater.start()
+      if (app.isPackaged) {
+        const currentVer = app.getVersion()
+        const prevVer = store.getMeta('lastAppVersion')
+        if (prevVer && compareSemver(currentVer, prevVer) > 0) {
+          const appName = RELEASE_CHANNEL === 'beta' ? 'Cooper Beta' : 'Cooper'
+          setTimeout(() => {
+            if (!appQuitting && win && !win.isDestroyed()) {
+              command({ type: 'toast', label: `${appName} updated to v${currentVer}` }, false)
+            }
+          }, 1200)
+        }
+        if (prevVer !== currentVer) store.setMeta('lastAppVersion', currentVer)
+      }
+    }
     // Pre-warm only ⌘K palette after the initial tab starts so it stays instant.
     setTimeout(() => {
       if (win && !win.isDestroyed()) ensurePalette()
@@ -6384,6 +6487,7 @@ function saveWindowState(): void {
 
 let storeClosed = false
 let quitConfirmed = false
+let installingUpdate = false
 let confirmingQuit = false
 let clearedOnQuit = false
 let clearingOnQuit = false
@@ -6410,7 +6514,7 @@ app.on('before-quit', (e) => {
       })
     return
   }
-  if (settings && settings.clearOnQuit !== 'off' && !clearedOnQuit && engine) {
+  if (settings && settings.clearOnQuit !== 'off' && !clearedOnQuit && !installingUpdate && engine) {
     e.preventDefault()
     if (clearingOnQuit) return
     clearingOnQuit = true

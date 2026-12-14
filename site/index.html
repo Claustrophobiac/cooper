@@ -330,6 +330,21 @@ footer a:hover, .theme:hover { color: var(--text); }
 .wordmark { padding-top: 32px; color: var(--focus); }
 .wordmark svg { width: 100%; height: auto; display: block; }
 
+/* ── Bottom viewport lens distortion (raggededge.com curve) ── */
+.bottom-warp-defs { position: fixed; width: 0; height: 0; pointer-events: none; }
+.bottom-warp {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  height: 144px;
+  pointer-events: none;
+  z-index: 50;
+  backdrop-filter: url(#bottom-curve);
+  -webkit-backdrop-filter: url(#bottom-curve);
+}
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .bottom-warp { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .001ms !important; animation: none !important; }
 }
@@ -516,6 +531,17 @@ footer a:hover, .theme:hover { color: var(--text); }
   </div>
 </div>
 
+<svg class="bottom-warp-defs" aria-hidden="true">
+  <defs>
+    <filter id="bottom-curve" x="0" y="0" width="1440" height="160" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feOffset id="warp-off" in="SourceGraphic" dx="0" dy="0" result="src" />
+      <feImage id="warp-img" x="0" y="0" width="1440" height="160" preserveAspectRatio="none" result="map" />
+      <feDisplacementMap id="warp-disp" in="src" in2="map" scale="0" xChannelSelector="R" yChannelSelector="G" />
+    </filter>
+  </defs>
+</svg>
+<div class="bottom-warp" id="bottom-warp" aria-hidden="true"></div>
+
 <script>
 (() => {
   /* ── Theme toggle ── */
@@ -634,6 +660,90 @@ footer a:hover, .theme:hover { color: var(--text); }
     if (e.isIntersecting && !visible) { visible = true; timer = setTimeout(tick, 2000); }
     else if (!e.isIntersecting && visible) { visible = false; clearTimeout(timer); }
   }).observe(document.getElementById('demo'));
+
+  /* ── Bottom viewport distortion (raggededge.com CurveEffect) ── */
+  if (!reduce && !matchMedia('(pointer: coarse)').matches) {
+    const warp = document.getElementById('bottom-warp');
+    const filter = document.getElementById('bottom-curve');
+    const feOff = document.getElementById('warp-off');
+    const feImg = document.getElementById('warp-img');
+    const feDisp = document.getElementById('warp-disp');
+    const DIST = 34;
+    const STR = 0.05; // matches uv.x += (uv.x * 2 - 1) * -0.05 * pow(1 - uv.y, 34)
+    const BIAS = 128 / 255 - 0.5;
+    let baseScale = 0;
+    let lastRatio = 0;
+
+    const buildMap = (stripFrac) => {
+      const cw = 256, ch = 128;
+      const c = document.createElement('canvas');
+      c.width = cw; c.height = ch;
+      const ctx = c.getContext('2d');
+      const img = ctx.createImageData(cw, ch);
+      const d = img.data;
+      const floor = Math.pow(Math.max(0, 1 - stripFrac), DIST);
+      const inv = 1 / (1 - floor);
+      for (let y = 0; y < ch; y++) {
+        const yFromBottom = (1 - (y + 0.5) / ch) * stripFrac;
+        const raw = Math.pow(Math.max(0, 1 - yFromBottom), DIST);
+        const f = Math.max(0, (raw - floor) * inv);
+        for (let x = 0; x < cw; x++) {
+          const u = (x + 0.5) / cw;
+          const r = 0.5 + (0.5 - u) * f;
+          const idx = (y * cw + x) * 4;
+          d[idx] = Math.round(Math.min(1, Math.max(0, r)) * 255);
+          d[idx + 1] = 128;
+          d[idx + 2] = 128;
+          d[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      feImg.setAttribute('href', c.toDataURL('image/png'));
+    };
+
+    const syncScroll = () => {
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const remaining = Math.max(0, maxScroll - window.scrollY);
+      const k = maxScroll > 0 ? Math.min(1, remaining / 120) : 1;
+      const s = baseScale * k;
+      if (s < 0.2) {
+        warp.style.visibility = 'hidden';
+      } else {
+        warp.style.visibility = '';
+        const b = (s * BIAS).toFixed(3);
+        feOff.setAttribute('dx', b);
+        feOff.setAttribute('dy', b);
+        feDisp.setAttribute('scale', s.toFixed(2));
+      }
+    };
+
+    const syncSize = () => {
+      const w = Math.max(1, Math.round(document.documentElement.clientWidth));
+      const h = Math.max(1, Math.round(window.innerHeight));
+      const stripH = Math.round(Math.min(220, Math.max(100, h * 0.18)));
+      const ratio = stripH / h;
+      warp.style.height = stripH + 'px';
+      filter.setAttribute('width', w);
+      filter.setAttribute('height', stripH);
+      feImg.setAttribute('width', w);
+      feImg.setAttribute('height', stripH);
+      baseScale = w * STR * 2;
+      if (Math.abs(ratio - lastRatio) > 0.005) {
+        lastRatio = ratio;
+        buildMap(ratio);
+      }
+      syncScroll();
+    };
+
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; syncScroll(); });
+    };
+    syncSize();
+    addEventListener('resize', syncSize, { passive: true });
+    addEventListener('scroll', onScroll, { passive: true });
+  }
 })();
 </script>
 </body>

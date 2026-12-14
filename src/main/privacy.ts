@@ -125,6 +125,7 @@ export class PrivacyManager {
 
   getStats(): PrivacyStats {
     return {
+      filters: this.adblock.updates.status,
       blockedRequests: this.blockedRequests,
       strippedLinks: this.strippedLinks,
       upgradedHttps: this.upgradedHttps,

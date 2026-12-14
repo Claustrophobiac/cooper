@@ -24,7 +24,7 @@ import {
   IconX
 } from '@tabler/icons-react'
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, createElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   DEFAULT_ZOOM_OPTIONS,
@@ -210,6 +210,7 @@ export function SettingsView() {
   const [hosts, setHosts] = useState('')
   const [customFilters, setCustomFilters] = useState('')
   const [privacyStats, setPrivacyStats] = useState<PrivacyStats | null>(null)
+  const [updatingFilters, setUpdatingFilters] = useState(false)
   const [vaultStatus, setVaultStatus] = useState<PasswordVaultStatus | null>(null)
   const [exts, setExts] = useState<ExtensionInfo[]>([])
   const [loadingUnpacked, setLoadingUnpacked] = useState(false)
@@ -224,6 +225,18 @@ export function SettingsView() {
   const [recordingId, setRecordingId] = useState<ShortcutId | null>(null)
   const [heldMods, setHeldMods] = useState('')
   const [shortcutNotice, setShortcutNotice] = useState<{ id: ShortcutId; text: string } | null>(null)
+
+  useEffect(() => {
+    if (!open || !s?.adBlock || (page !== 'privacy' && !q)) return
+    let active = true
+    const refresh = async () => {
+      const stats = await api.getPrivacyStats()
+      if (active) setPrivacyStats(stats)
+    }
+    void refresh()
+    const timer = setInterval(refresh, privacyStats?.filters.updating ? 1500 : 30000)
+    return () => { active = false; clearInterval(timer) }
+  }, [open, s?.adBlock, page, !!q, privacyStats?.filters.updating])
 
   const lastSpaceSig = useRef('')
   const lastUpdateSig = useRef('')
@@ -1339,6 +1352,15 @@ export function SettingsView() {
                   spaces={spaces}
                   activeSpaceId={activeSpaceId}
                   stats={privacyStats}
+                  updatingFilters={updatingFilters}
+                  onUpdateFilters={async () => {
+                    setUpdatingFilters(true)
+                    try {
+                      setPrivacyStats(await api.updateFilters())
+                    } finally {
+                      setUpdatingFilters(false)
+                    }
+                  }}
                   customFilters={customFilters}
                   onCustomFiltersChange={setCustomFilters}
                   onSaveCustomFilters={saveCustomFilters}
@@ -1594,12 +1616,16 @@ export function SettingsView() {
                             return 'Checking for updates…'
                           case 'downloading':
                             return `Downloading v${updateState.version ?? ''}${updateState.progress !== null ? ` (${updateState.progress}%)` : ''}…`
+                          case 'installing':
+                            return `Restarting to finish updating to v${updateState.version ?? ''}…`
                           case 'ready':
                             return updateState.manualDownload
-                              ? `${appLabel} v${updateState.version ?? ''} is available to download.`
+                              ? `${appLabel} v${updateState.version ?? ''} is downloaded — open the installer to finish updating.`
                               : `${appLabel} v${updateState.version ?? ''} is ready — restart to finish updating.`
                           case 'available':
-                            return `${appLabel} v${updateState.version ?? ''} is available to download.`
+                            return updateState.manualDownload
+                              ? `${appLabel} v${updateState.version ?? ''} is available to download.`
+                              : `${appLabel} v${updateState.version ?? ''} is available.`
                           case 'up-to-date':
                             return 'You’re up to date.'
                           case 'error':
@@ -1618,13 +1644,21 @@ export function SettingsView() {
                         >
                           Restart to update
                         </button>
-                      ) : updateState.manualDownload &&
-                        (updateState.status === 'available' || updateState.status === 'ready') ? (
+                      ) : updateState.status === 'available' ||
+                        (updateState.manualDownload && updateState.status === 'ready') ? (
                         <button
                           className="settings-btn settings-btn-primary"
                           onClick={() => void api.installUpdate()}
                         >
-                          {updateState.version ? `Download v${updateState.version}` : 'Download update'}
+                          {updateState.manualDownload
+                            ? updateState.status === 'ready'
+                              ? 'Open installer'
+                              : updateState.version
+                                ? `Download v${updateState.version}`
+                                : 'Download update'
+                            : updateState.version
+                              ? `Update to v${updateState.version}`
+                              : 'Update'}
                         </button>
                       ) : (
                         <button
@@ -1632,7 +1666,8 @@ export function SettingsView() {
                           disabled={
                             updateState.channel === 'dev' ||
                             updateState.status === 'checking' ||
-                            updateState.status === 'downloading'
+                            updateState.status === 'downloading' ||
+                            updateState.status === 'installing'
                           }
                           onClick={() => void api.checkForUpdates()}
                         >
@@ -1640,7 +1675,9 @@ export function SettingsView() {
                             ? 'Checking…'
                             : updateState.status === 'downloading'
                               ? 'Downloading…'
-                              : 'Check for updates'}
+                              : updateState.status === 'installing'
+                                ? 'Restarting…'
+                                : 'Check for updates'}
                         </button>
                       )}
                     </Row>
@@ -1829,6 +1866,7 @@ function ProfileSpaceItem({
             if (e.target.value !== section.spaceId) void api.moveSection(section.id, e.target.value)
           }}
         >
+          <button type="button">{createElement('selectedcontent')}</button>
           {[...allSpaces]
             .sort((a, b) => a.order - b.order)
             .map((sp) => (
@@ -2480,6 +2518,8 @@ function PrivacySection({
   spaces,
   activeSpaceId,
   stats,
+  updatingFilters,
+  onUpdateFilters,
   customFilters,
   onCustomFiltersChange,
   onSaveCustomFilters,
@@ -2491,6 +2531,8 @@ function PrivacySection({
   spaces: Space[]
   activeSpaceId: string | null
   stats: PrivacyStats | null
+  updatingFilters: boolean
+  onUpdateFilters: () => Promise<void>
   customFilters: string
   onCustomFiltersChange: (value: string) => void
   onSaveCustomFilters: () => Promise<void>
@@ -2506,6 +2548,11 @@ function PrivacySection({
   const scopeLabel =
     clearScope === 'all' ? 'all profiles' : activeSpace ? `“${activeSpace.name}”` : 'this profile'
 
+  const filters = stats?.filters
+  const busy = updatingFilters || filters?.updating
+  const lastUpdate = filters?.updated
+    ? `Last updated ${new Date(filters.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+    : 'Waiting for the first update'
   const blockedBadge =
     s.adBlock && stats && stats.blockedRequests > 0
       ? `${stats.blockedRequests.toLocaleString()} blocked`
@@ -2540,6 +2587,16 @@ function PrivacySection({
           />
         </Row>
         <Reveal show={s.adBlock} gap={2} className="settings-reveal-rows">
+            <Row
+              label="Filter lists"
+              info="Cooper updates lists daily and checks for quick fixes every four hours. Reload open pages to apply new page filters."
+              hint={filters?.failed && !busy ? `${lastUpdate}. Update failed. Cooper will retry automatically.` : lastUpdate}
+              hintError={filters?.failed && !busy}
+            >
+              <button className="settings-btn" disabled={busy} onClick={onUpdateFilters}>
+                {busy ? 'Updating…' : 'Update now'}
+              </button>
+            </Row>
             <AllowlistRow
               sites={s.adBlockAllowlist}
               onChange={(adBlockAllowlist) => void onUpdate({ adBlockAllowlist })}

@@ -3,11 +3,17 @@ import type { ReleaseChannel } from '../shared/types'
 export const GITHUB_OWNER = 'Claustrophobiac'
 export const GITHUB_REPO = 'cooper'
 
+export interface GitHubReleaseAsset {
+  name: string
+  browser_download_url: string
+}
+
 export interface GitHubReleaseSummary {
   tag_name: string
   prerelease: boolean
   draft: boolean
   html_url: string
+  assets?: GitHubReleaseAsset[]
 }
 
 /** Determine whether this process is Cooper (stable), Cooper Beta, or Cooper Dev. */
@@ -81,6 +87,30 @@ export function isMacCodeSignatureAdHoc(codesignOutput: string): boolean {
   if (/Signature=adhoc/i.test(codesignOutput)) return true
   if (/code object is not signed/i.test(codesignOutput)) return true
   return !/Authority=Developer ID Application:/i.test(codesignOutput)
+}
+
+/** Pick the best macOS `.dmg` release asset for the given CPU architecture. */
+export function pickMacDmgAsset(
+  assets: GitHubReleaseAsset[] | undefined,
+  arch: string
+): { name: string; url: string } | null {
+  if (!assets || assets.length === 0) return null
+  const dmgs = assets.filter(
+    (a) =>
+      typeof a?.name === 'string' &&
+      typeof a?.browser_download_url === 'string' &&
+      /\.dmg$/i.test(a.name) &&
+      !/\.blockmap$/i.test(a.name)
+  )
+  if (dmgs.length === 0) return null
+  const normArch = arch === 'arm64' ? 'arm64' : 'x64'
+  const archRe = normArch === 'arm64' ? /(?:^|[-_.])(arm64|aarch64)(?:[-_.]|$)/i : /(?:^|[-_.])(x64|x86_64|amd64)(?:[-_.]|$)/i
+  const archMatch = dmgs.find((a) => archRe.test(a.name))
+  if (archMatch) return { name: archMatch.name, url: archMatch.browser_download_url }
+  const universalMatch = dmgs.find((a) => /(?:^|[-_.])universal(?:[-_.]|$)/i.test(a.name))
+  if (universalMatch) return { name: universalMatch.name, url: universalMatch.browser_download_url }
+  if (dmgs.length === 1) return { name: dmgs[0].name, url: dmgs[0].browser_download_url }
+  return null
 }
 
 /** Pick the newest matching GitHub release for a channel when falling back to the Releases API. */

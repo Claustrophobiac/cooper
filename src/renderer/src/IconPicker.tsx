@@ -58,9 +58,65 @@ export function FolderGlyph({ icon, open = false }: { icon: string; open?: boole
   return open ? <IconFolderOpenFilled size={15} aria-hidden /> : <IconFolderFilled size={15} aria-hidden />
 }
 
+const ICON_PICKER_WIDTH = 224
+const ICON_PICKER_ESTIMATED_HEIGHT = 276
+
+export interface IconPickerRect {
+  left: number
+  right: number
+  top: number
+  bottom: number
+  width: number
+}
+
+export interface IconPickerBounds {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+export interface IconPickerPlacement {
+  top: number
+  left: number
+  width: number
+  above: boolean
+  originX: number
+}
+
+/**
+ * Places the icon picker inside the visible sidebar bounds so it never slides
+ * underneath the browser page view sitting to the sidebar's right.
+ */
+export function computeIconPickerPlacement(
+  btn: IconPickerRect,
+  bounds: IconPickerBounds,
+  measuredHeight?: number
+): IconPickerPlacement {
+  const pad = 8
+  const gap = 6
+  const availW = Math.max(0, Math.floor(bounds.right - bounds.left - pad * 2))
+  const width = availW > 0 ? Math.min(ICON_PICKER_WIDTH, availW) : ICON_PICKER_WIDTH
+  const minLeft = bounds.left + pad
+  const maxLeft = Math.max(minLeft, bounds.right - pad - width)
+  const left = Math.round(Math.max(minLeft, Math.min(btn.left - 8, maxLeft)))
+  const popH = measuredHeight && measuredHeight > 0 ? measuredHeight : ICON_PICKER_ESTIMATED_HEIGHT
+  const minTop = bounds.top + pad
+  const maxBottom = bounds.bottom - pad
+  const above = btn.bottom + gap + popH > maxBottom && btn.top - gap - popH >= minTop
+  const top = Math.round(
+    above
+      ? Math.max(minTop, btn.top - popH - gap)
+      : Math.max(minTop, Math.min(maxBottom - popH, btn.bottom + gap))
+  )
+  const originX = Math.max(12, Math.min(width - 12, Math.round(btn.left + btn.width / 2 - left)))
+  return { top, left, width, above, originX }
+}
+
 /**
  * A folder's clickable icon: opens a raised borderless popover to pick a
- * built-in icon or any emoji, rendered in a portal so it never clips.
+ * built-in icon or any emoji, rendered in a portal so scroll containers never
+ * clip it while still staying inside the sidebar bounds above the page edge.
  */
 export function FolderIconButton({
   icon,
@@ -78,19 +134,46 @@ export function FolderIconButton({
 }) {
   const btnRef = useRef<HTMLButtonElement>(null)
   const popRef = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ top: number; left: number; above: boolean }>({ top: 0, left: 8, above: false })
+  const [pos, setPos] = useState<IconPickerPlacement>({
+    top: 0,
+    left: 8,
+    width: ICON_PICKER_WIDTH,
+    above: false,
+    originX: 24
+  })
   const [custom, setCustom] = useState('')
 
   useLayoutEffect(() => {
     if (!open || !btnRef.current) return
-    const r = btnRef.current.getBoundingClientRect()
-    const popW = 224
-    const popH = 216
-    const above = r.bottom + popH + 12 > window.innerHeight && r.top > popH + 12
-    const top = above ? Math.max(8, r.top - popH - 6) : Math.min(window.innerHeight - popH - 8, r.bottom + 6)
-    const left = Math.max(8, Math.min(r.left - 8, window.innerWidth - popW - 8))
-    setPos({ top, left, above })
+    const btn = btnRef.current
+    const sidebar = btn.closest('.sidebar')
+    const place = () => {
+      const r = btn.getBoundingClientRect()
+      const sb = sidebar?.getBoundingClientRect()
+      const bounds: IconPickerBounds = sb
+        ? { left: sb.left, right: sb.right, top: sb.top, bottom: sb.bottom }
+        : { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight }
+      const next = computeIconPickerPlacement(r, bounds, popRef.current?.offsetHeight)
+      setPos((prev) =>
+        prev.top === next.top &&
+        prev.left === next.left &&
+        prev.width === next.width &&
+        prev.above === next.above &&
+        prev.originX === next.originX
+          ? prev
+          : next
+      )
+    }
+    place()
     setCustom('')
+    const ro = new ResizeObserver(place)
+    if (sidebar) ro.observe(sidebar)
+    if (popRef.current) ro.observe(popRef.current)
+    window.addEventListener('resize', place)
+    return () => {
+      window.removeEventListener('resize', place)
+      ro.disconnect()
+    }
   }, [open])
 
   const onOpenChangeRef = useRef(onOpenChange)
@@ -153,7 +236,8 @@ export function FolderIconButton({
                 style={{
                   top: pos.top,
                   left: pos.left,
-                  transformOrigin: pos.above ? '24px bottom' : '24px top'
+                  width: pos.width,
+                  transformOrigin: `${pos.originX}px ${pos.above ? 'bottom' : 'top'}`
                 }}
                 initial={{ opacity: 0, transform: 'scale(0.97)' }}
                 animate={{ opacity: 1, transform: 'scale(1)' }}
