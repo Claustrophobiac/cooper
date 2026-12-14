@@ -40,6 +40,24 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.12',
+    date: '2026-12-14',
+    highlights: [
+      {
+        title: 'A new About page',
+        body: 'Shows the Cooper logo, update status and full build details, plus a Credits section with links.',
+        icon: 'sparkles',
+        link: { section: 'about' }
+      },
+      {
+        title: 'Redesigned password manager',
+        body: 'The password manager now matches Settings, with a sidebar, search and grouped details. Backup, restore and CSV import or export are under the More menu.',
+        icon: 'lock',
+        link: { section: 'passwords' }
+      }
+    ]
+  },
+  {
     version: '0.1.11',
     date: '2026-12-14',
     highlights: [
