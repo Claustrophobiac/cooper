@@ -1,6 +1,5 @@
 import {
   IconArrowBigDownFilled,
-  IconArrowUp,
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
@@ -1090,9 +1089,6 @@ export function SidebarFooter({
   )
 }
 
-const UPDATE_RING_R = 11.5
-const UPDATE_RING_C = 2 * Math.PI * UPDATE_RING_R
-
 const UpdatePill = memo(function UpdatePill({ update }: { update: UpdateState }) {
   const visible =
     update.status === 'available' ||
@@ -1106,15 +1102,14 @@ const UpdatePill = memo(function UpdatePill({ update }: { update: UpdateState })
   const ver = update.version ? ` v${update.version}` : ''
   const busy = update.status === 'downloading' || update.status === 'installing'
   const indeterminate = update.status === 'downloading' && (update.progress === null || update.progress <= 0)
-  const pct = update.status === 'installing' ? 100 : Math.max(0, Math.min(100, update.progress ?? 0))
-  const dashOffset = indeterminate ? UPDATE_RING_C * 0.72 : UPDATE_RING_C * (1 - pct / 100)
+  const pct = update.status === 'installing' ? 100 : Math.round(Math.max(0, Math.min(100, update.progress ?? 0)))
 
   const title =
     update.status === 'installing'
       ? `Restarting to update ${name}${ver}…`
       : update.status === 'downloading'
         ? update.progress !== null && update.progress > 0
-          ? `Downloading ${name}${ver} (${update.progress}%)…`
+          ? `Downloading ${name}${ver} (${pct}%)…`
           : `Downloading ${name}${ver}…`
         : update.status === 'error'
           ? `${update.error || 'Update failed'} — click to retry`
@@ -1136,26 +1131,20 @@ const UpdatePill = memo(function UpdatePill({ update }: { update: UpdateState })
       disabled={busy}
       onClick={() => void api.installUpdate()}
     >
-      {busy && (
-        <svg
-          className="update-pill-ring"
-          data-indeterminate={indeterminate ? '' : undefined}
-          viewBox="0 0 28 28"
-          aria-hidden
-        >
-          <circle className="update-pill-ring-track" cx="14" cy="14" r={UPDATE_RING_R} />
-          <circle
-            className="update-pill-ring-fill"
-            cx="14"
-            cy="14"
-            r={UPDATE_RING_R}
-            strokeDasharray={UPDATE_RING_C}
-            strokeDashoffset={dashOffset}
+      {busy ? (
+        <>
+          <span
+            className="update-pill-fill"
+            data-indeterminate={indeterminate ? '' : undefined}
+            style={indeterminate ? undefined : { clipPath: `inset(0 ${100 - pct}% 0 0)` }}
+            aria-hidden
           />
-        </svg>
-      )}
-      <IconArrowUp size={13} stroke={2.2} className="update-pill-icon" aria-hidden />
-      {!busy && (
+          <span className="update-pill-pct" aria-hidden>
+            <span>{pct}</span>
+            <span className="update-pill-pct-sym">%</span>
+          </span>
+        </>
+      ) : (
         <span className="update-pill-label">
           {update.status === 'error' ? 'Retry' : 'Update'}
         </span>
