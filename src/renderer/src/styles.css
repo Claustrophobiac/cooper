@@ -186,18 +186,10 @@ button {
   flex: 1;
   -webkit-app-region: drag;
 }
-:root[data-platform='win32'] .topbar {
-  padding: 0 10px 0 8px;
-}
 /* No window buttons to clear on Windows: the menu button sits 8px in (matching
    the sidebar grid). */
-:root[data-platform='win32'] .space-switch {
-  gap: 6px;
-  padding-left: 6px;
-}
-:root[data-platform='win32'] .space-switch .space-orb {
-  width: 14px;
-  height: 14px;
+:root[data-platform='win32'] .topbar {
+  padding: 0 10px 0 8px;
 }
 
 .icon-btn {
@@ -293,13 +285,17 @@ button {
   height: 28px;
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 7px 0 9px;
+  gap: 6px;
+  padding: 0 7px 0 6px;
   border-radius: 999px;
   color: var(--text);
   font: inherit;
   font-weight: 500;
   transition: background-color 120ms ease-out, transform 120ms ease-out;
+}
+.space-switch .space-orb {
+  width: 14px;
+  height: 14px;
 }
 .space-switch:hover,
 .space-switch[data-open] {

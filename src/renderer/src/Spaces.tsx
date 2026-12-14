@@ -103,7 +103,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
         {renamingActive ? (
           // Same look as the switcher, but not a button: an input can't live in one.
           <div className="space-switch" data-open>
-            {!isMac() && <SpaceOrb hue={active.hue} />}
+            <SpaceOrb hue={active.hue} />
             <SpaceNameInput space={active} className="space-switch-input" onDone={() => setRenamingId(null)} />
           </div>
         ) : (
@@ -134,7 +134,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
               setOpen(true)
             }}
           >
-            {!isMac() && <SpaceOrb hue={active.hue} />}
+            <SpaceOrb hue={active.hue} />
             <span className="space-switch-name">{active.name}</span>
             {active.isolated && <LockIcon />}
             <IconChevronDown className="space-switch-chev" size={12} stroke={2} aria-hidden />
