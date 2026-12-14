@@ -488,6 +488,7 @@ export interface LinkPeekState {
   url: string
   title: string
   favicon: string | null
+  backdrop: string | null
   snapshot: string | null
   loading: boolean
   canGoBack: boolean

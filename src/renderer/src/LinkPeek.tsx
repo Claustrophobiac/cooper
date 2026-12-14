@@ -89,7 +89,9 @@ export function LinkPeek() {
           onMouseDown={(e) => {
             if (e.target === e.currentTarget && !leaving) void api.closeLinkPeek()
           }}
-        />
+        >
+          {st.backdrop && <img src={st.backdrop} alt="" draggable={false} />}
+        </m.div>
 
         <m.div
           className="link-peek-bar"

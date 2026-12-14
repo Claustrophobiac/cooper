@@ -300,6 +300,7 @@ let linkPeekPage: WebContentsView | null = null
 let linkPeekOpen = false
 let linkPeekShellAttached = false
 let linkPeekPhase: LinkPeekState['phase'] = 'open'
+let linkPeekBackdrop: string | null = null
 let linkPeekSnapshot: string | null = null
 let linkPeekSeq = 0
 let linkPeekTimer: ReturnType<typeof setTimeout> | null = null
@@ -3048,6 +3049,7 @@ function linkPeekState(): LinkPeekState {
     url: linkPeekUrl,
     title: linkPeekTitle,
     favicon: linkPeekFavicon,
+    backdrop: linkPeekBackdrop,
     snapshot: linkPeekSnapshot,
     loading: linkPeekLoading,
     canGoBack: !!hist?.canGoBack(),
@@ -3091,6 +3093,7 @@ function destroyPeekPage(view: WebContentsView | null): void {
 function detachPeekShell(): void {
   if (!linkPeekShellAttached) return
   linkPeekShellAttached = false
+  linkPeekBackdrop = null
   linkPeekSnapshot = null
   syncLinkPeek()
   if (linkPeekShell) win.contentView.removeChildView(linkPeekShell)
@@ -3122,6 +3125,9 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
 
   linkPeekOpen = true
   linkPeekPhase = 'opening'
+  linkPeekBackdrop = null
+  const source = activeWebContents()
+  if (source) void captureLinkPeekBackdrop(source, seq)
   linkPeekSnapshot = null
   linkPeekUrl = url
   linkPeekTitle = ''
@@ -3230,6 +3236,21 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   const openMs = reducedMotion() ? 0 : 190
   if (openMs === 0) settle()
   else linkPeekTimer = setTimeout(settle, openMs)
+}
+
+// The shell cannot sample another WebContentsView with backdrop-filter.
+// Capture before covering the page and let Peek open without waiting on a frame.
+async function captureLinkPeekBackdrop(source: WebContents, seq: number): Promise<void> {
+  try {
+    const frame = await source.capturePage()
+    if (seq !== linkPeekSeq || source !== activeWebContents() || frame.isEmpty()) return
+    const width = Math.max(1, Math.round(pageRect().width / 4))
+    const small = frame.resize({ width, quality: 'good' })
+    linkPeekBackdrop = 'data:image/jpeg;base64,' + small.toJPEG(75).toString('base64')
+    syncLinkPeek()
+  } catch {
+    // An unavailable frame leaves the normal dim layer in place.
+  }
 }
 
 async function capturePeekSnapshot(view: WebContentsView | null): Promise<string | null> {
