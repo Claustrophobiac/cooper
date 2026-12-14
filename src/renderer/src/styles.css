@@ -2064,14 +2064,17 @@ kbd {
   padding: 0 10px;
   margin-bottom: 6px;
   border-radius: 8px;
-  color: var(--muted);
-  background: var(--active);
+  color: var(--icon);
+  background: var(--hover);
+  transition: background-color 120ms ease, color 120ms ease;
 }
 .settings-search:hover {
-  background: var(--field-focus);
+  background: var(--active);
+  color: var(--muted);
 }
 .settings-search:focus-within {
-  background: var(--field-focus);
+  background: light-dark(rgb(255 255 255 / 0.42), oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.12));
+  color: var(--muted);
 }
 .settings-search input {
   flex: 1;
