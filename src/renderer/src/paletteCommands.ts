@@ -1,5 +1,6 @@
 import {
   IconPlus,
+  IconPuzzle,
   IconStack2,
   IconFolder,
   IconGitBranch,
@@ -92,12 +93,11 @@ export interface Memory {
   recent: string[]
   uses: Record<string, number>
 }
-export interface Context {
+export type PaletteContext = Awaited<ReturnType<CooperApi['paletteContext']>>
+export interface Context extends PaletteContext {
   api: CooperApi
   s: Snapshot
   prefs: Settings
-  folded: string[]
-  fullscreen: boolean
   memory: Memory
   push: (screen: Screen, text?: string) => void
   back: () => void
@@ -920,6 +920,15 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
     action('updates', 'Check for Updates', IconRefresh, async () => {
       await api.openSettings('about')
       await api.checkForUpdates()
+    }),
+    ...c.extensions.map(({ id, name, icon }) => {
+      const label = name.trim() || 'Unnamed extension'
+      return action('extension:' + id, label, IconPuzzle, () => task({ type: 'activate-extension', id }), {
+        group: 'Extensions',
+        favicon: icon,
+        detail: 'Extension',
+        aliases: 'open ' + label + '|extensions'
+      })
     }),
     ...settings
   ]

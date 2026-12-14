@@ -168,7 +168,33 @@ if (!process.versions.electron) {
     await query('@Design')
     assert.equal(await title(), 'Design')
     await key('Escape')
-    console.log('Passed palette actions, favorites, creation, moves, preferences, branches and page actions')
+    const { mkdirSync, writeFileSync } = require('node:fs')
+    const dir = join(app.getPath('userData'), 'palette-extension')
+    mkdirSync(dir)
+    const logo = require('electron').nativeImage.createFromBitmap(Buffer.alloc(32 * 32 * 4, 255), {
+      width: 32, height: 32
+    })
+    writeFileSync(join(dir, 'icon.png'), logo.toPNG())
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
+      manifest_version: 3,
+      name: 'Palette Test Extension',
+      version: '1.0',
+      action: { default_popup: 'popup.html', default_icon: 'icon.png' }
+    }))
+    writeFileSync(join(dir, 'popup.html'), '<title>Palette popup</title>')
+    const extension = await view('').session.extensions.loadExtension(dir)
+    await open()
+    await query(extension.name)
+    assert.equal(await title(), extension.name)
+    await until(() => read(
+      'document.querySelector(".palette-row[aria-selected=true] .command-icon img")?.naturalWidth === 32'
+    ), 'extension logo')
+    await key('Enter')
+    await until(() => webContents.getAllWebContents().some(
+      (w) => w.getURL() === extension.url + 'popup.html'
+    ), 'extension popup')
+    assert.equal(await visible(), false)
+    console.log('Passed palette actions, favorites, creation, moves, preferences, branches, page actions and extension launch')
   }
   run()
     .then(() => app.exit(0))

@@ -41,6 +41,7 @@ function setup() {
     s,
     prefs: DEFAULT_SETTINGS,
     fullscreen: false,
+    extensions: [],
     folded: [],
     memory: { favorites: [], uses: {}, recent: [] },
     push,
@@ -54,6 +55,19 @@ function setup() {
 }
 
 describe('palette search and command registry', () => {
+  it('launches the selected extension by ID through the palette finish handler', async () => {
+    const { c, rows } = setup()
+    const icon = 'data:image/png;base64,AAAA'
+    c.extensions = [{ id: 'abc', name: 'Bitwarden', icon }]
+    c.api.paletteTask = vi.fn().mockResolvedValue(undefined)
+    expect(rows('bitwarden')[0]).toMatchObject({ id: 'extension:abc', favicon: icon })
+    expect(rows('extensions').some((r) => r.id === 'extension:abc')).toBe(true)
+    await rows('>open bitwarden')[0].run()
+    expect(c.api.paletteTask).not.toHaveBeenCalled()
+    await vi.mocked(c.finish).mock.calls[0][0]()
+    expect(c.api.paletteTask).toHaveBeenCalledWith({ type: 'activate-extension', id: 'abc' })
+  })
+
   it.each([
     ['picture in picture', 'pictureInPicture'],
     ['pip', 'pictureInPicture'],

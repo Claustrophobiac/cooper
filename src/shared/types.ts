@@ -577,6 +577,7 @@ export type UiCommand =
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-actions' | 'palette-close' }
   | { type: 'reveal-row'; id: string; parents: string[] }
+  | { type: 'activate-extension'; id: string }
   | { type: 'palette-open'; commandId?: string; hue?: number; vivid?: number; colorway?: Colorway }
   | { type: 'tip-show'; kind?: 'branch' | 'peek'; hue?: number; vivid?: number; colorway?: Colorway }
   | { type: 'load-line'; progress: number | null; hue: number; vivid: number; colorway: Colorway }
@@ -705,7 +706,11 @@ export interface CooperApi {
   deleteSpace(spaceId: string): Promise<void>
   reportFolded(ids: string[]): Promise<void>
   paletteTask(task: import('./palette').PaletteTask): Promise<string | undefined>
-  paletteContext(): Promise<{ fullscreen: boolean; folded: string[] }>
+  paletteContext(): Promise<{
+    fullscreen: boolean
+    folded: string[]
+    extensions: Pick<ExtensionInfo, 'id' | 'name' | 'icon'>[]
+  }>
   openPalette(): Promise<void>
   cyclePointer(session: number, action: 'hover' | 'select' | 'cancel' | 'step', value: number): void
   closePalette(): Promise<void>

@@ -3785,6 +3785,7 @@ async function runPaletteTask(task: import('../shared/palette').PaletteTask): Pr
       revealRow(item.id)
       return item.id
     }
+    case 'activate-extension': command({ type: 'activate-extension', id: task.id }, false); break
     case 'reveal': revealRow(task.id); break
     case 'path':
       if (engine.paths.has(task.id)) {
@@ -3886,7 +3887,13 @@ const ABOUT_LINKS: Record<AboutLink, string> = {
 
 const actions = {
   paletteTask: runPaletteTask,
-  paletteContext: () => ({ fullscreen: win.isFullScreen(), folded: foldedRows }),
+  paletteContext: () => ({
+    fullscreen: win.isFullScreen(),
+    folded: foldedRows,
+    extensions: extensions.list()
+      .filter((ext) => !ext.error)
+      .map(({ id, name, icon }) => ({ id, name, icon }))
+  }),
   reportFolded(ids: string[]) { foldedRows = ids },
   newPath,
   openPalette: () => openPalette(),

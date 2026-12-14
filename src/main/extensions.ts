@@ -42,7 +42,10 @@ export function pickManifestIcon(icons: unknown, want = 48): string | undefined 
 /** An extension's app icon as a data: URL, so any view can show it without crx://. */
 function extensionIconDataUrl(dir: string | undefined, manifest: unknown): string | undefined {
   if (!dir) return undefined
-  const rel = pickManifestIcon((manifest as { icons?: unknown } | undefined)?.icons)
+  type Action = { default_icon?: unknown }
+  const info = manifest as { icons?: unknown; action?: Action; browser_action?: Action } | undefined
+  const toolbar = (info?.action ?? info?.browser_action)?.default_icon
+  const rel = pickManifestIcon(info?.icons) ?? (typeof toolbar === 'string' ? toolbar : pickManifestIcon(toolbar))
   const mime = rel && ICON_MIME[extname(rel).toLowerCase()]
   if (!rel || !mime) return undefined
   try {

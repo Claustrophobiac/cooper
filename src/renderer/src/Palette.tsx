@@ -12,7 +12,7 @@ import {
   shortcutHint
 } from '../../shared/shortcuts'
 import { parseQuery } from '../../shared/palette'
-import { buildPalette, colors, ranked, type Memory, type Row, type Screen } from './paletteCommands'
+import { buildPalette, colors, ranked, type Memory, type PaletteContext, type Row, type Screen } from './paletteCommands'
 import { ShortcutHint } from './ShortcutHint'
 import { paintRoot } from './tint'
 import './palette.css'
@@ -20,11 +20,9 @@ import './palette.css'
 const api = window.cooper
 const ease = [0.23, 1, 0.32, 1] as const
 type Frame = { screen?: Screen; query: string; selected?: string; scroll?: number; color?: string }
-type Session = {
+type Session = PaletteContext & {
   s: Snapshot
   settings: Settings
-  folded: string[]
-  fullscreen: boolean
   key: number
   commandId?: string
 }
@@ -181,6 +179,7 @@ function PaletteSession({ session }: { session: Session }) {
               api,
               s,
               prefs,
+              extensions: session.extensions,
               folded,
               fullscreen,
               memory,
@@ -194,7 +193,7 @@ function PaletteSession({ session }: { session: Session }) {
             query,
             search && response?.query === parsed.text ? response.hits : []
           ),
-    [screen, query, prefs, memory, s, folded, fullscreen, response, parsed.text, search]
+    [screen, query, prefs, memory, s, session.extensions, folded, fullscreen, response, parsed.text, search]
   )
   const requested = rows.findIndex((r) => r.id === frame.selected)
   const sel =

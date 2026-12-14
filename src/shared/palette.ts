@@ -6,7 +6,7 @@ export type PaletteTask =
   | { type: 'create'; kind: 'section' | 'folder'; name: string; icon?: string; sectionId?: string; pathId?: string }
   | { type: 'branch'; id: string; input: string }
   | { type: 'window'; input: string }
-  | { type: 'reveal' | 'duplicate' | 'keep' | 'fold' | 'path'; id: string }
+  | { type: 'reveal' | 'duplicate' | 'keep' | 'fold' | 'path' | 'activate-extension'; id: string }
   | { type: 'copy'; links: string[]; markdown?: string }
   | { type: 'toast'; label: string }
   | { type: 'mute'; host: string; muted: boolean }

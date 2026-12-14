@@ -74,23 +74,30 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
 
   const actions = new Map(state.actions.map((a) => [a.id, a]))
 
-  const run = (ext: ExtensionInfo, row: HTMLElement) => {
-    const action = actions.get(ext.id)
-    if (!browserAction || !action) {
-      setOpen(false)
+  const run = (id: string, row: HTMLElement, current: ActionState) => {
+    setOpen(false)
+    if (!browserAction || !current.actions.some((action) => action.id === id)) {
       void api.openSettings('extensions')
       return
     }
     const r = row.getBoundingClientRect()
     void browserAction.activate(part, {
       eventType: 'click',
-      extensionId: ext.id,
-      tabId: state.activeTabId,
+      extensionId: id,
+      tabId: current.activeTabId,
       alignment: 'top right',
       anchorRect: { x: r.left, y: r.top, width: r.width, height: r.height }
     })
-    setOpen(false)
   }
+
+  useEffect(() => {
+    // The palette closes before dispatch. Anchor the popup to the footer button.
+    return api?.onCommand(async (cmd) => {
+      if (cmd.type !== 'activate-extension') return
+      const current = await browserAction?.getState(part).catch(() => undefined)
+      if (ref.current) run(cmd.id, ref.current, current ?? { actions: [] })
+    })
+  }, [part])
 
   const iconUrl = (id: string) => {
     const a = actions.get(id)
@@ -140,7 +147,7 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
                   className="row ext-tile"
                   aria-label={label(ext)}
                   title={actions.has(ext.id) ? `${label(ext)} ${ext.version}` : `${label(ext)} — no button to show`}
-                  onClick={(e) => run(ext, e.currentTarget)}
+                  onClick={(e) => run(ext.id, e.currentTarget, state)}
                   onContextMenu={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
