@@ -1,5 +1,6 @@
 import { PasswordManager } from './PasswordManager'
 import {
+  IconAlertCircle,
   IconArrowRight,
   IconBinaryTreeFilled,
   IconChevronDown,
@@ -7,6 +8,8 @@ import {
   IconBoltFilled,
   IconClickFilled,
   IconCommand,
+  IconCircleArrowDown,
+  IconCircleCheck,
   IconFolder,
   IconFolderFilled,
   IconGiftFilled,
@@ -18,6 +21,7 @@ import {
   IconAppWindowFilled,
   IconPictureInPictureFilled,
   IconSparklesFilled,
+  IconLoader2,
   IconMinus,
   IconPaletteFilled,
   IconPlus,
@@ -91,6 +95,7 @@ import {
   SPACE_HUES,
   SPACE_VIVID_MAX,
   SPACE_VIVID_MIN,
+  type AboutLink,
   type AppInfo,
   type ClearDataScope,
   type DefaultBrowserStatus,
@@ -109,6 +114,7 @@ import {
   type ChangelogHighlight,
   type ChangelogIcon
 } from '../../shared/changelog'
+import { CooperLogotype } from './CooperLogo'
 import { SpaceOrb } from './SpaceOrb'
 import { COLORWAY_TINT, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
 
@@ -1640,104 +1646,16 @@ export function SettingsView() {
 
             {show('about') && (
               <SettingsPage id="about" q={q.trim()}>
-                <Group title={info?.channel === 'beta' ? 'Cooper Beta' : 'Cooper'} keywords="version update updates beta channel electron chromium node license">
-                  <Row label="Version" detail="A browser where every click shapes your path.">
-                    <span className="settings-value">
-                      {info
-                        ? `v${info.version}${info.channel === 'beta' ? ' · Beta' : info.channel === 'dev' ? ' · Dev' : ''}`
-                        : '—'}
-                    </span>
-                  </Row>
-                  {updateState && (
-                    <Row
-                      label="Updates"
-                      detail={(() => {
-                        const appLabel = updateState.channel === 'beta' ? 'Cooper Beta' : 'Cooper'
-                        switch (updateState.status) {
-                          case 'disabled':
-                            return 'Automatic updates are disabled in Cooper Dev.'
-                          case 'checking':
-                            return 'Checking for updates…'
-                          case 'downloading':
-                            return `Downloading v${updateState.version ?? ''}${updateState.progress !== null ? ` (${updateState.progress}%)` : ''}…`
-                          case 'installing':
-                            return `Restarting to finish updating to v${updateState.version ?? ''}…`
-                          case 'ready':
-                            return updateState.manualDownload
-                              ? `${appLabel} v${updateState.version ?? ''} is downloaded — open the installer to finish updating.`
-                              : `${appLabel} v${updateState.version ?? ''} is ready — restart to finish updating.`
-                          case 'available':
-                            return updateState.manualDownload
-                              ? `${appLabel} v${updateState.version ?? ''} is available to download.`
-                              : `${appLabel} v${updateState.version ?? ''} is available.`
-                          case 'up-to-date':
-                            return 'You’re up to date.'
-                          case 'error':
-                            return updateState.error || 'Could not check for updates.'
-                          default:
-                            return updateState.channel === 'beta'
-                              ? 'Cooper Beta checks automatically for new beta builds.'
-                              : 'Cooper checks automatically for new releases.'
-                        }
-                      })()}
-                    >
-                      {updateState.status === 'ready' && !updateState.manualDownload ? (
-                        <button
-                          className="settings-btn settings-btn-primary"
-                          onClick={() => void api.installUpdate()}
-                        >
-                          Restart to update
-                        </button>
-                      ) : updateState.status === 'available' ||
-                        (updateState.manualDownload && updateState.status === 'ready') ? (
-                        <button
-                          className="settings-btn settings-btn-primary"
-                          onClick={() => void api.installUpdate()}
-                        >
-                          {updateState.manualDownload
-                            ? updateState.status === 'ready'
-                              ? 'Open installer'
-                              : updateState.version
-                                ? `Download v${updateState.version}`
-                                : 'Download update'
-                            : updateState.version
-                              ? `Update to v${updateState.version}`
-                              : 'Update'}
-                        </button>
-                      ) : (
-                        <button
-                          className="settings-btn"
-                          disabled={
-                            updateState.channel === 'dev' ||
-                            updateState.status === 'checking' ||
-                            updateState.status === 'downloading' ||
-                            updateState.status === 'installing'
-                          }
-                          onClick={() => void api.checkForUpdates()}
-                        >
-                          {updateState.status === 'checking'
-                            ? 'Checking…'
-                            : updateState.status === 'downloading'
-                              ? 'Downloading…'
-                              : updateState.status === 'installing'
-                                ? 'Restarting…'
-                                : 'Check for updates'}
-                        </button>
-                      )}
+                <AboutMasthead info={info} updateState={updateState} />
+                <div className="settings-group">
+                  <div className="settings-group-rows">
+                    <Row label="Welcome guide" hint="Revisit the quick start, browser import, and shortcuts.">
+                      <button className="settings-btn" onClick={() => void api.openWelcome('welcome')}>
+                        Show…
+                      </button>
                     </Row>
-                  )}
-                  {info && (
-                    <Row label="Engine" detail={`Chromium ${info.chrome} · Electron ${info.electron} · Node ${info.node}`} />
-                  )}
-                  <Row label="License">
-                    <span className="settings-value">MIT</span>
-                  </Row>
-                  <Row label="Welcome guide" hint="Revisit the quick start, browser import, and shortcuts.">
-                    <button className="settings-btn" onClick={() => void api.openWelcome('welcome')}>
-                      Show…
-                    </button>
-                  </Row>
-                </Group>
+                  </div>
+                </div>
                 <Group title="Data & storage" keywords="sqlite database folder stats">
                   {info && (
                     <Row
@@ -1755,6 +1673,7 @@ export function SettingsView() {
                     </button>
                   </Row>
                 </Group>
+                <AboutCredits />
               </SettingsPage>
             )}
 
@@ -3818,6 +3737,155 @@ function InfoTip({ text, label }: { text: string; label: string }) {
 }
 
 /** Label (and optional detail) on the left, its control on the right. */
+/** "Version 0.1.10 (Official build, Chromium 146…) (arm64)", like Chrome's About line. */
+function buildLine(info: AppInfo): string {
+  const kind = info.channel === 'beta' ? 'Beta build' : info.channel === 'dev' ? 'Development build' : 'Official build'
+  return `Version ${info.version} (${kind}, Chromium ${info.chrome}) (${info.arch})`
+}
+
+/** What the About status line says, and which glyph sits beside it. */
+function aboutStatus(
+  info: AppInfo | null,
+  u: UpdateState | null
+): { tone: 'good' | 'accent' | 'muted' | 'error'; icon: typeof IconCircleCheck; spin?: boolean; title: string; sub: string } {
+  const app = (u?.channel ?? info?.channel) === 'beta' ? 'Cooper Beta' : 'Cooper'
+  const build = info ? buildLine(info) : ''
+  const v = u?.version ? `v${u.version}` : ''
+  switch (u?.status) {
+    case 'disabled':
+      return { tone: 'muted', icon: IconInfoCircle, title: `Automatic updates are off in Cooper Dev`, sub: build }
+    case 'checking':
+      return { tone: 'muted', icon: IconLoader2, spin: true, title: 'Checking for updates…', sub: build }
+    case 'downloading':
+      return {
+        tone: 'accent',
+        icon: IconCircleArrowDown,
+        title: `Downloading ${app} ${v}…`,
+        sub: u.progress !== null ? `${u.progress}% · keep browsing, this happens in the background` : 'Keep browsing, this happens in the background'
+      }
+    case 'installing':
+      return { tone: 'muted', icon: IconLoader2, spin: true, title: `Restarting to finish updating to ${v}…`, sub: 'Your windows and paths come back after restart.' }
+    case 'ready':
+      return u.manualDownload
+        ? { tone: 'accent', icon: IconCircleArrowDown, title: `${app} ${v} is downloaded`, sub: 'Open the installer to finish updating.' }
+        : { tone: 'accent', icon: IconRefresh, title: `${app} ${v} is ready`, sub: 'Restart to finish updating. Your windows and paths come back after restart.' }
+    case 'available':
+      return { tone: 'accent', icon: IconCircleArrowDown, title: `${app} ${v} is available`, sub: info ? `You have v${info.version}.` : '' }
+    case 'up-to-date':
+      return { tone: 'good', icon: IconCircleCheck, title: `${app} is up to date`, sub: build }
+    case 'error':
+      return { tone: 'error', icon: IconAlertCircle, title: 'Could not check for updates', sub: u.error || build }
+    default:
+      return {
+        tone: 'muted',
+        icon: IconCircleCheck,
+        title: u?.channel === 'beta' ? 'Cooper Beta checks for new beta builds automatically' : `${app} checks for updates automatically`,
+        sub: build
+      }
+  }
+}
+
+/** The About masthead: logotype and channel, then the live update status under a hairline. */
+function AboutMasthead({ info, updateState }: { info: AppInfo | null; updateState: UpdateState | null }) {
+  const m = useMatch('Cooper', 'version update updates beta channel electron chromium node architecture')
+  const page = useContext(PageOf)
+  if (!m.show) return null
+
+  const u = updateState
+  const status = aboutStatus(info, u)
+  const StatusIcon = status.icon
+  const channel = (u?.channel ?? info?.channel) ?? 'stable'
+  const busy = u?.status === 'checking' || u?.status === 'downloading' || u?.status === 'installing'
+
+  let action: React.ReactNode = null
+  if (u) {
+    if (u.status === 'ready' && !u.manualDownload) {
+      action = (
+        <button className="settings-btn settings-btn-primary" onClick={() => void api.installUpdate()}>
+          Restart to update
+        </button>
+      )
+    } else if (u.status === 'available' || (u.manualDownload && u.status === 'ready')) {
+      action = (
+        <button className="settings-btn settings-btn-primary" onClick={() => void api.installUpdate()}>
+          {u.manualDownload
+            ? u.status === 'ready'
+              ? 'Open installer'
+              : u.version
+                ? `Download v${u.version}`
+                : 'Download update'
+            : u.version
+              ? `Update to v${u.version}`
+              : 'Update'}
+        </button>
+      )
+    } else {
+      action = (
+        <button
+          className="settings-btn"
+          disabled={u.channel === 'dev' || busy}
+          onClick={() => void api.checkForUpdates()}
+        >
+          {u.status === 'checking'
+            ? 'Checking…'
+            : u.status === 'downloading'
+              ? 'Downloading…'
+              : u.status === 'installing'
+                ? 'Restarting…'
+                : 'Check for updates'}
+        </button>
+      )
+    }
+  }
+
+  return (
+    <div className="settings-group" data-title="Cooper">
+      {m.q && page && <Crumb page={page} group="Cooper" />}
+      <div className="about-card">
+        <div className="about-hero">
+          <CooperLogotype className="about-logotype" role="img" aria-label="Cooper" aria-hidden={undefined} />
+          <span className="about-channel">{channel === 'beta' ? 'Beta' : channel === 'dev' ? 'Dev' : 'Stable'}</span>
+        </div>
+        {/* A settings-row, so a search for "version" keeps this card on screen. */}
+        <div className="settings-row about-status">
+          <span className="about-status-icon" data-tone={status.tone}>
+            <StatusIcon key={`${status.title}`} size={24} stroke={1.6} className={status.spin ? 'about-spin' : undefined} aria-hidden />
+          </span>
+          <div className="settings-row-text">
+            <span className="about-status-title">{status.title}</span>
+            {status.sub && <span className="about-status-sub">{status.sub}</span>}
+            {u?.status === 'downloading' && (
+              <span className="about-progress" aria-hidden>
+                <i style={{ transform: `scaleX(${(u.progress ?? 0) / 100})` }} />
+              </span>
+            )}
+          </div>
+          {action}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Copyright and open-source credits, in their own quiet card at the foot of About. */
+function AboutCredits() {
+  if (!useMatch('copyright license mit open source credits chromium electron').show) return null
+  const link = (to: AboutLink, text: string) => (
+    <button className="about-link" onClick={() => void api.openAboutLink(to)}>
+      {text}
+    </button>
+  )
+  return (
+    <div className="about-credits">
+      <p>Copyright 2026 The Cooper Authors. Released under the {link('license', 'MIT License')}.</p>
+      <p>
+        Cooper is made possible by the {link('chromium', 'Chromium')} and {link('electron', 'Electron')} open source
+        projects and other {link('credits', 'open source software')}.
+      </p>
+    </div>
+  )
+}
+
 function Row({
   label,
   badge,

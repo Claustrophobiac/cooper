@@ -161,6 +161,7 @@ const api: CooperApi = {
   revealExtension: call('revealExtension'),
   removeExtension: call('removeExtension') as CooperApi['removeExtension'],
   openWebStore: call('openWebStore'),
+  openAboutLink: call('openAboutLink'),
   setSidebarWidth: call('setSidebarWidth'),
   endSidebarResize: call('endSidebarResize'),
   resizeLive: (x: number) => ipcRenderer.send('cooper:resize', x),

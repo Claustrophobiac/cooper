@@ -2903,6 +2903,136 @@ kbd {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+/* About: the masthead card (logotype over a hairline, then the update status). */
+.about-card {
+  border-radius: 12px;
+  overflow: hidden;
+  background: oklch(from var(--bg) calc(l + 0.03) c h);
+}
+.about-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 18px;
+  border-bottom: 1px solid var(--active);
+}
+.about-logotype {
+  display: block;
+  height: 22px;
+  width: auto;
+  color: var(--focus);
+}
+.about-channel {
+  margin-left: auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--active);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+/* Overrides the plain row: roomier, and no tone of its own (the card has it). */
+.settings-row.about-status {
+  min-height: 64px;
+  gap: 14px;
+  padding: 12px 18px;
+  background: none;
+}
+.about-status-icon {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.about-status-icon[data-tone='good'] {
+  color: var(--focus);
+}
+.about-status-icon[data-tone='accent'] {
+  color: var(--focus);
+}
+.about-status-icon[data-tone='error'] {
+  color: oklch(0.6 0.16 25);
+}
+/* Swapping status: a small scale + fade, never from nothing. */
+.about-status-icon > svg {
+  animation: about-glyph-in 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.about-status-icon > svg.about-spin {
+  animation: about-spin 800ms linear infinite;
+}
+@keyframes about-glyph-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+@keyframes about-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.about-status-title {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.about-status-sub {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.about-progress {
+  display: block;
+  max-width: 260px;
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--active);
+}
+.about-progress > i {
+  display: block;
+  height: 100%;
+  background: var(--focus);
+  transform-origin: left;
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.about-credits {
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: oklch(from var(--bg) calc(l + 0.03) c h);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  user-select: text;
+}
+.about-credits p {
+  margin: 0;
+}
+.about-link {
+  color: var(--focus);
+  text-decoration: underline;
+  text-decoration-color: oklch(from var(--focus) l c h / 0.4);
+  text-underline-offset: 2px;
+}
+.about-link:hover {
+  text-decoration-color: currentColor;
+}
+@media (prefers-reduced-motion: reduce) {
+  .about-status-icon > svg {
+    animation: none;
+  }
+  .about-status-icon > svg.about-spin {
+    animation-duration: 1.6s;
+  }
+  .about-progress > i {
+    transition: none;
+  }
+}
 .settings-foot {
   display: flex;
   flex-direction: column;

@@ -80,7 +80,8 @@ import type {
   PathMenuItem,
   PathNode,
   UiCommand,
-  WelcomeMode
+  WelcomeMode,
+  AboutLink
 } from '../shared/types'
 import { searchSuggestions } from './suggest'
 import { extractExternalUrls, resolveInput as resolveRaw, resolveMailto, siteLabel } from '../shared/url'
@@ -3782,6 +3783,14 @@ async function runPaletteTask(task: import('../shared/palette').PaletteTask): Pr
   }
 }
 
+/** The only pages Settings → About may open: the renderer names a link, never a URL. */
+const ABOUT_LINKS: Record<AboutLink, string> = {
+  license: 'https://github.com/Claustrophobiac/cooper/blob/main/LICENSE',
+  chromium: 'https://www.chromium.org/',
+  electron: 'https://www.electronjs.org/',
+  credits: 'https://github.com/Claustrophobiac/cooper/blob/main/package.json'
+}
+
 const actions = {
   paletteTask: runPaletteTask,
   paletteContext: () => ({ fullscreen: win.isFullScreen(), folded: foldedRows }),
@@ -4117,6 +4126,7 @@ const actions = {
       electron: process.versions.electron,
       chrome: process.versions.chrome,
       node: process.versions.node,
+      arch: process.arch,
       isDefaultBrowser: await checkIsDefaultBrowser(defaultBrowserDeps()),
       counts: {
         spaces: engine.spaces.size,
@@ -4338,6 +4348,12 @@ const actions = {
   async removeExtension(id: string) {
     await extensions.remove(id)
     return extensions.list()
+  },
+  openAboutLink(link: AboutLink) {
+    const target = ABOUT_LINKS[link]
+    if (!target) return
+    closeSettings()
+    openInNewPath(target)
   },
   openWebStore(url?: string) {
     closeSettings()
