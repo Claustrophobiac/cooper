@@ -133,12 +133,13 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
                 No extensions yet
               </p>
             )}
-            <div className="downloads-list">
+            <div className="downloads-list ext-grid">
               {exts.map((ext) => (
                 <button
                   key={ext.id}
-                  className="row ext-row"
-                  title={actions.has(ext.id) ? `${ext.name} ${ext.version}` : `${ext.name} — no button to show`}
+                  className="row ext-tile"
+                  aria-label={label(ext)}
+                  title={actions.has(ext.id) ? `${label(ext)} ${ext.version}` : `${label(ext)} — no button to show`}
                   onClick={(e) => run(ext, e.currentTarget)}
                   onContextMenu={(e) => {
                     e.preventDefault()
@@ -148,7 +149,6 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
                   }}
                 >
                   <ExtIcon src={iconUrl(ext.id)} name={ext.name} />
-                  <span className="ext-name">{ext.name}</span>
                 </button>
               ))}
             </div>
@@ -169,13 +169,25 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
   )
 })
 
-/** The extension's own icon, or its first letter when it has none. */
+const label = (ext: ExtensionInfo) => ext.name.trim() || 'Unnamed extension'
+
+/** First user-perceived character, so an emoji or a combined letter stays whole. */
+const firstGrapheme = (s: string) => [...new Intl.Segmenter().segment(s.trim())][0]?.segment ?? ''
+
+/** The extension's own icon, or its first letter when it has none (a puzzle piece when it has no name either). */
 function ExtIcon({ src, name }: { src: string; name: string }) {
   const [failed, setFailed] = useState(false)
   useEffect(() => setFailed(false), [src])
+  const letter = firstGrapheme(name).toUpperCase()
   return (
     <span className="ext-icon" aria-hidden>
-      {failed ? name.charAt(0).toUpperCase() : <img src={src} alt="" onError={() => setFailed(true)} />}
+      {!failed ? (
+        <img src={src} alt="" onError={() => setFailed(true)} />
+      ) : letter ? (
+        letter
+      ) : (
+        <IconPuzzle size={14} stroke={1.75} />
+      )}
     </span>
   )
 }
