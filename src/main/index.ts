@@ -5548,7 +5548,7 @@ function dismissPathMenu(): void {
   if (pathMenuView && !win.isDestroyed()) {
     sendOverlay(pathMenuView, { type: 'path-menu-dismiss' })
     const restore = win.isFocused() && pathMenuView.webContents.isFocused()
-    win.contentView.removeChildView(pathMenuView)
+    if (win.contentView.children.includes(pathMenuView)) win.contentView.removeChildView(pathMenuView)
     if (restore && !pending.source.isDestroyed()) pending.source.focus()
   }
   pending.source.off('destroyed', dismissPathMenu)
@@ -5611,14 +5611,26 @@ function popupMenu(
     pendingPathMenu = { source, request, callbacks, resolve }
     source.once('destroyed', dismissPathMenu)
     source.once('did-navigate', dismissPathMenu)
-    view.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height })
-    stackView(view)
-    view.webContents.focus()
+    const show = () => {
+      if (pendingPathMenu?.request !== request || win.isDestroyed() || view.webContents.isDestroyed()) return
+      const current = win.getContentBounds()
+      view.setBounds({ x: 0, y: 0, width: current.width, height: current.height })
+      stackView(view)
+      view.webContents.focus()
+    }
     sendOverlay(view, {
       type: 'path-menu', request, items: serialize(template),
       x, y, label: opts?.label, ...activeTint(),
       highContrast: settings.highContrastText, reduceMotion: settings.reduceMotion
     })
+    if (overlayLoaded.has(view.webContents)) {
+      show()
+    } else {
+      // Keep the newly created overlay detached until its document finishes loading
+      // so an uninitialized full-window WebContentsView never flashes over the browser.
+      view.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height })
+      view.webContents.once('did-finish-load', show)
+    }
   })
 }
 

@@ -22,7 +22,7 @@ const loaders: Record<string, () => Promise<ReactNode>> = {
   'pip-placeholder': () => import('./FloatingVideo').then((m) => <m.FloatingVideoPlaceholder />),
   'win-controls': () => import('./WinControls').then((m) => <m.WinControls />)
 }
-if (loaders[view]) document.documentElement.dataset.view = 'overlay'
+document.documentElement.dataset.view = loaders[view] ? 'overlay' : 'sidebar'
 document.documentElement.dataset.platform = window.cooper?.platform ?? 'darwin'
 
 const load = loaders[view] ?? (() => import('./App').then((m) => <m.App />))
