@@ -12,6 +12,8 @@ import {
   trimCrossSiteReferer
 } from './privacy-rules'
 
+import { PageCompatibility, siteOrigin } from './compatibility'
+
 const SAFE_AUTO_ALLOW_PERMISSIONS = new Set([
   'fullscreen',
   'pointerLock',
@@ -45,16 +47,6 @@ const HTTPS_FALLBACK_ERRORS = new Set([
   -207, // ERR_CERT_INVALID
   -210 // ERR_CERT_NON_UNIQUE_NAME
 ])
-
-function originOf(rawUrl: string): string {
-  try {
-    const u = new URL(rawUrl)
-    if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin
-  } catch {
-    // ignore
-  }
-  return ''
-}
 
 function hostOf(rawUrl: string): string {
   try {
@@ -99,6 +91,12 @@ function formatKindsLabel(kinds: SitePermissionKind[]): string {
  * - Proxy configuration & WebRTC IP protection
  */
 export class PrivacyManager {
+  private compatibility = new Map<number, PageCompatibility>()
+
+  pageCompatibility(id?: number): PageCompatibility | undefined {
+    return id === undefined ? undefined : this.compatibility.get(id)
+  }
+
   private sessions = new Set<Session>()
   private ignoredWebContents = new Set<number>()
   private pageUrls = new Map<number, string>()
@@ -120,7 +118,7 @@ export class PrivacyManager {
     private savePermission: (origin: string, kinds: SitePermissionKind[], decision: PermissionDecision) => void,
     private getWindow: () => BaseWindow | null
   ) {
-    this.adblock.setIgnoreCheck((wcId) => this.ignoredWebContents.has(wcId))
+    this.adblock.setIgnoreCheck((wcId) => this.ignoredWebContents.has(wcId) || !!this.pageCompatibility(wcId)?.exceptions.has('ads'))
   }
 
   getStats(): PrivacyStats {
@@ -175,6 +173,11 @@ export class PrivacyManager {
   attachWebContents(wc: WebContents): void {
     this.applyWebRTC(wc)
     const wcId = wc.id
+    const page = new PageCompatibility()
+    this.compatibility.set(wcId, page)
+    wc.on('did-navigate', (_event, url) => {
+      if (page.origin !== siteOrigin(url)) page.begin(url)
+    })
     wc.on('did-fail-load', (_e, errorCode, _desc, validatedURL, isMainFrame) => {
       if (!isMainFrame || !HTTPS_FALLBACK_ERRORS.has(errorCode)) return
       const upgraded = this.httpsUpgradedHosts.get(wcId)
@@ -190,6 +193,7 @@ export class PrivacyManager {
       this.httpsUpgradedHosts.delete(wcId)
     })
     wc.on('destroyed', () => {
+      this.compatibility.delete(wcId)
       this.pageUrls.delete(wcId)
       this.httpsUpgradedHosts.delete(wcId)
     })
@@ -209,8 +213,12 @@ export class PrivacyManager {
 
     const httpUrls = ['http://*/*', 'https://*/*']
 
-    ses.webRequest.onCompleted({ urls: httpUrls }, finishRequest)
-    ses.webRequest.onErrorOccurred({ urls: httpUrls }, finishRequest)
+    const finish = (details: Electron.OnCompletedListenerDetails | Electron.OnErrorOccurredListenerDetails) => {
+      finishRequest(details)
+      this.pageCompatibility(details.webContentsId)?.finish(details)
+    }
+    ses.webRequest.onCompleted({ urls: httpUrls }, finish)
+    ses.webRequest.onErrorOccurred({ urls: httpUrls }, finish)
     // 1. onBeforeRequest: HTTPS-First, click-tracker stripping, and AdBlock
     ses.webRequest.onBeforeRequest({ urls: httpUrls }, (details, callback) => {
       trackRequest(details)
@@ -222,6 +230,7 @@ export class PrivacyManager {
       const s = this.getSettings()
 
       if (details.resourceType === 'mainFrame') {
+        this.pageCompatibility(wcId)?.begin(details.url, details.id)
         if (wcId !== undefined) this.pageUrls.set(wcId, details.url)
 
         // HTTPS-First upgrade on main-frame http:// navigations
@@ -263,8 +272,13 @@ export class PrivacyManager {
 
       // Sub-resources: Ad & tracker blocking
       const pageUrl = (wcId !== undefined ? this.pageUrls.get(wcId) : '') || details.referrer || ''
+      const page = this.pageCompatibility(wcId)
+      if (page?.exceptions.has('ads')) return callback({})
       const res = this.adblock.matchRequest(details, pageUrl)
-      if (res.blocked) this.blockedRequests++
+      if (res.blocked) {
+        this.blockedRequests++
+        if (page) page.blocked++
+      }
       if (res.redirectURL) {
         callback({ redirectURL: res.redirectURL })
       } else if (res.cancel) {
@@ -284,7 +298,7 @@ export class PrivacyManager {
       if (mapped === 'deny') return false
       const s = this.getSettings()
       if (mapped.includes('notifications') && !s.allowNotifications) return false
-      const origin = originOf(requestingOrigin)
+      const origin = siteOrigin(requestingOrigin)
       if (!origin) return false
       const saved = s.sitePermissions[origin]
       if (!saved) return false
@@ -314,7 +328,7 @@ export class PrivacyManager {
         return
       }
 
-      const origin = originOf(details.requestingUrl || (!wc.isDestroyed() ? wc.getURL() : ''))
+      const origin = siteOrigin(details.requestingUrl || (!wc.isDestroyed() ? wc.getURL() : ''))
       if (!origin) {
         callback(false)
         return
@@ -392,8 +406,9 @@ export class PrivacyManager {
           modified = true
         }
 
-        const checkCookies = s.blockThirdPartyCookies && details.resourceType !== 'mainFrame'
-        const checkReferer = s.trimReferrer
+        const page = this.pageCompatibility(details.webContentsId)
+        const checkCookies = !page?.exceptions.has('cookies') && s.blockThirdPartyCookies && details.resourceType !== 'mainFrame'
+        const checkReferer = s.trimReferrer && !page?.exceptions.has('referrer')
         if (checkCookies || checkReferer) {
           let cookieKeys: string[] | null = null
           let refererKey: string | null = null
@@ -411,6 +426,7 @@ export class PrivacyManager {
               details.referrer ||
               ''
             if (isThirdPartyRequest(details.url, pageUrl)) {
+              if (page) page.cookies++
               for (const k of cookieKeys) delete headers[k]
               modified = true
             }
@@ -418,6 +434,7 @@ export class PrivacyManager {
           if (refererKey !== null) {
             const trimmed = trimCrossSiteReferer(headers[refererKey], details.url)
             if (trimmed !== null) {
+              if (page) page.referrers++
               headers[refererKey] = trimmed
               modified = true
             }
@@ -459,18 +476,20 @@ export class PrivacyManager {
           return pageUrl
         }
 
-        if (s.blockThirdPartyCookies && details.resourceType !== 'mainFrame') {
+        const page = this.pageCompatibility(details.webContentsId)
+        if (!page?.exceptions.has('cookies') && s.blockThirdPartyCookies && details.resourceType !== 'mainFrame') {
           let setCookieKeys: string[] | null = null
           for (const key in responseHeaders) {
             if (key.toLowerCase() === 'set-cookie') (setCookieKeys ??= []).push(key)
           }
           if (setCookieKeys && isThirdPartyRequest(details.url, getPageUrl())) {
+            if (page) page.cookies++
             for (const k of setCookieKeys) delete responseHeaders[k]
             modified = true
           }
         }
 
-        if (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame') {
+        if (!page?.exceptions.has('ads') && (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame')) {
           const rawCsp = this.adblock.getCspDirectives(details, getPageUrl())
           if (rawCsp) {
             const policies = rawCsp

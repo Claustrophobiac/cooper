@@ -14,3 +14,10 @@ export function adjustWhatsAppUserAgent(url: string, headers: Record<string, str
   }
   return false
 }
+
+// Use one product name across release channels. Retain the runtime's real
+// Chromium and Electron versions and leave platform/language detection native.
+export function browserIdentity(native: string, version: string): string {
+  const base = native.replace(/ Cooper(?:-?(?:Dev|Beta))?\/\S+(?= Chrome\/)/i, '')
+  return base.replace(' Chrome/', ` Cooper/${version} Chrome/`)
+}

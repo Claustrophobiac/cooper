@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adjustWhatsAppUserAgent } from './ua'
+import { adjustWhatsAppUserAgent, browserIdentity } from './ua'
 
 const ua = 'Mozilla/5.0 Cooper/0.1.0 Chrome/156.0.8078.129 Electron/45.7.0 Safari/537.36'
 
@@ -20,5 +20,14 @@ describe('adjustWhatsAppUserAgent', () => {
     const headers = { 'User-Agent': ua }
     expect(adjustWhatsAppUserAgent(url, headers)).toBe(false)
     expect(headers['User-Agent']).toBe(ua)
+  })
+})
+
+describe('browserIdentity', () => {
+  it.each(['Cooper', 'CooperDev', 'CooperBeta'])('normalizes %s once without changing the engine', name => {
+    const input = ua.replace('Cooper', name)
+    const normalized = browserIdentity(input, '0.1.0')
+    expect(normalized).toBe(ua)
+    expect(browserIdentity(normalized, '0.1.0')).toBe(ua)
   })
 })

@@ -118,6 +118,8 @@ import {
 import { minimumSize, restoreWindowState } from './window-state'
 import { peekPage } from './peek'
 import { PasswordVault } from './passwords'
+import { browserIdentity } from './ua'
+import { siteOrigin, type Exception } from './compatibility'
 import { PrivacyManager } from './privacy'
 import { formatHistoryHtml, formatHistoryJson } from './privacy-rules'
 import { PageFrame } from './page-frame'
@@ -3336,6 +3338,71 @@ function nodeIdOf(wc: WebContents): string | undefined {
   return metaOf.get(wc)?.nodeId
 }
 
+function compatibilityMenu(url: string, wc: WebContents): ContextCommand[] {
+  const origin = siteOrigin(url)
+  const page = privacy.pageCompatibility(wc.id)
+  if (!origin || !page || page.origin !== origin) return []
+  const current = () => !wc.isDestroyed() && siteOrigin(wc.getURL()) === origin && page.origin === origin
+  const reload = () => {
+    if (current() && !editing.has(wc) && !uploading(wc)) wc.reload()
+  }
+  const toggle = (key: Exception, label: string, enabled: boolean): ContextCommand => ({
+    type: 'checkbox', icon: 'privacy', label, enabled,
+    checked: page.exceptions.has(key),
+    click: () => {
+      if (!current()) return
+      if (page.exceptions.has(key)) page.exceptions.delete(key)
+      else page.exceptions.add(key)
+      reload()
+    }
+  })
+  return [{
+    label: 'Site compatibility', icon: 'privacy',
+    submenu: [
+      {
+        label: 'Show page diagnostics…', icon: 'privacy',
+        click: () => {
+          if (!current()) return
+          void dialog.showMessageBox(win, {
+            message: origin, detail: page.report(wc.getTitle()), buttons: ['Done']
+          })
+        }
+      },
+      { type: 'separator' },
+      { label: 'For this page until you leave the site', icon: 'privacy', enabled: false, click: () => {} },
+      toggle('ads', 'Pause ad and tracker blocking', settings.adBlock && !adblock.isAllowlisted(url)),
+      toggle('cookies', 'Allow third-party cookies', settings.blockThirdPartyCookies),
+      toggle('referrer', 'Use standard referrer policy', settings.trimReferrer),
+      { type: 'separator' },
+      {
+        label: 'Reset site data and permissions…', icon: 'privacy',
+        click: async () => {
+          if (!current()) return
+          const { response } = await dialog.showMessageBox(win, {
+            message: `Reset ${origin}?`,
+            detail: 'Deletes site storage and cookies in this profile, which may sign you out of related subdomains. Saved permissions for this origin will reset across profiles.',
+            buttons: ['Cancel', 'Reset'], cancelId: 0, defaultId: 0
+          })
+          if (response !== 1 || !current()) return
+          try {
+            await wc.session.clearData({
+              origins: [origin], originMatchingMode: 'origin-in-all-contexts',
+              dataTypes: ['cookies', 'indexedDB', 'localStorage', 'serviceWorkers', 'fileSystems', 'webSQL']
+            })
+            const next = { ...settings.sitePermissions }
+            delete next[origin]
+            saveSettings({ sitePermissions: next })
+            if (current()) page.exceptions.clear()
+            reload()
+          } catch {
+            void dialog.showMessageBox(win, { message: 'Could not reset all site data.', buttons: ['OK'] })
+          }
+        }
+      }
+    ]
+  }]
+}
+
 function websiteMenu(url: string, wc?: WebContents): ContextCommand[] {
   const host = linkHost(url)
   if (!host) return []
@@ -3366,6 +3433,7 @@ function websiteMenu(url: string, wc?: WebContents): ContextCommand[] {
       }
     })
   }
+  if (wc && !wc.isDestroyed()) items.push(...compatibilityMenu(url, wc))
   return [...items, {
     icon: 'branch', label: 'Links within this website',
     submenu: [
@@ -6926,6 +6994,7 @@ function openExternal(url: string): void {
 
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return
+  app.userAgentFallback = browserIdentity(app.userAgentFallback, app.getVersion())
   if (!app.isPackaged) app.dock?.setIcon(cooperDevDockIcon)
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
   importedHistoryCache = store.loadImportedHistory()

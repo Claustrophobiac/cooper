@@ -25,7 +25,9 @@ if (!process.versions.electron) {
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
   let failures = 0
   let posts = 0
+  let homeAgent
   const server = createServer((req, res) => {
+    if (req.url === '/home') homeAgent = req.headers['user-agent']
     if (req.url === '/failed' && !failures++) return res.writeHead(503).end('Temporary error')
     if (req.method === 'POST') posts++
     if (req.url === '/media.wav') {
@@ -104,6 +106,9 @@ if (!process.versions.electron) {
     }
     await api('updateSettings', { httpsFirst: false, sameSiteLinks: 'branch' })
     await api('openInput', origin + '/home')
+    await until(() => view('/home') && !view('/home').isLoading(), 'home')
+    assert.equal(await view('/home').executeJavaScript('navigator.userAgent'), homeAgent)
+    assert.match(homeAgent, / Cooper\/[^ ]+ Chrome\/[^ ]+ Electron\//)
     const home = await current()
     await click('/home', '#a')
     const a = await current()
@@ -147,7 +152,6 @@ if (!process.versions.electron) {
     await until(() => view('/home'), 'sign-in cancellation')
     console.log('Passed sign-in continuity, cancellation and close selection')
 
-    const picked = api('nodeMenu', home, { open: false })
     const overlay = hash => webContents.getAllWebContents().find(w => w.getURL().endsWith('#' + hash))
     const press = async (hash, label) => {
       await until(async () => {
@@ -167,6 +171,14 @@ if (!process.versions.electron) {
         })()`)
       }, label)
     }
+    const compatibility = api('nodeMenu', home, { open: false })
+    await press('path-menu', 'Site compatibility')
+    await press('path-menu', 'Use standard referrer policy')
+    await compatibility
+    await until(() => view('/home') && !view('/home').isLoading(), 'compatibility reload')
+    assert.equal((await api('getSettings')).trimReferrer, true)
+    console.log('Passed temporary site control without changing global settings')
+    const picked = api('nodeMenu', home, { open: false })
     await press('path-menu', 'Links within this website')
     await press('path-menu', 'Stay on same page')
     await picked
