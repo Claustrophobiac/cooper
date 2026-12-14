@@ -482,7 +482,7 @@ button {
 }
 /* A Space is a quiet heading over its folders and paths: no icon, small
    caps in a soft tint, so the rows under it lead. */
-.section-title {
+.section-row .section-title {
   font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.04em;
