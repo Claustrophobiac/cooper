@@ -40,6 +40,22 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.16',
+    date: '2026-12-14',
+    highlights: [
+      {
+        title: 'Calmer drag and drop in the sidebar',
+        body: 'Dropping into a page, folder or space now tints it like a selection, lines show the exact depth a page will land, and a "New path" tile waits below your paths for the whole drag.',
+        icon: 'click'
+      },
+      {
+        title: 'Extensions at a glance',
+        body: 'The extensions popover in the footer now shows your extensions as a grid of logos.',
+        icon: 'sparkles'
+      }
+    ]
+  },
+  {
     version: '0.1.15',
     date: '2026-12-14',
     highlights: [
