@@ -95,6 +95,7 @@ const api: CooperApi = {
   paletteTask: call('paletteTask'),
   paletteContext: call('paletteContext'),
   openPalette: call('openPalette'),
+  cyclePointer: (session, action, value) => ipcRenderer.send('cooper:cycle-pointer', session, action, value),
   closePalette: call('closePalette'),
   search: call('search') as CooperApi['search'],
   openResult: call('openResult'),

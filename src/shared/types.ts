@@ -548,7 +548,7 @@ export type PathMenuItem =
 
 /** Commands main asks the sidebar UI to perform. */
 export type UiCommand =
-  | { type: 'tab-cycle'; forward: string[]; back: string[]; rows: { title: string; subtitle: string; pinned: boolean; favicon: string | null }[]
+  | { type: 'tab-cycle'; session: number; forward: string[]; back: string[]; rows: { title: string; subtitle: string; pinned: boolean; favicon: string | null }[]
       index: number; start: number; total: number; hue: number; vivid: number; colorway: Colorway; highContrast: boolean }
   | { type: 'path-menu'; request: number; items: PathMenuItem[]; x: number; y: number; label?: string;
       hue: number; vivid: number; colorway: Colorway; highContrast: boolean; reduceMotion: boolean }
@@ -705,6 +705,7 @@ export interface CooperApi {
   paletteTask(task: import('./palette').PaletteTask): Promise<string | undefined>
   paletteContext(): Promise<{ fullscreen: boolean; folded: string[] }>
   openPalette(): Promise<void>
+  cyclePointer(session: number, action: 'hover' | 'select' | 'cancel' | 'step', value: number): void
   closePalette(): Promise<void>
   search(query: string): Promise<SearchHit[]>
   suggest(query: string): Promise<Suggestions>

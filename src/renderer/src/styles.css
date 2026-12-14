@@ -5353,6 +5353,7 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 .tab-switcher .palette-row {
+  cursor: pointer;
   height: 48px;
   gap: 12px;
   padding: 0 10px;

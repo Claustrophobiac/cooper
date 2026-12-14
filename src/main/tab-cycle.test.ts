@@ -35,6 +35,27 @@ describe('recent tab cycling', () => {
     expect(recent.start(engine, active)!.step(1).targetId).toBe(child.id)
   })
 
+  it('holds the visible rows still on hover and resumes stepping from the pointed row', () => {
+    const { engine, recent, active } = setup()
+    for (let i = 0; i < 5; i++) {
+      recent.visit('pin', engine.createPin(engine.activeSpace.id, 'https://test.example/' + i).id)
+    }
+    recent.visit(active.kind, active.targetId)
+    const cycle = recent.start(engine, active)!
+    cycle.step(1)
+    const rows = cycle.visibleTabs
+    expect(rows).toHaveLength(5)
+    expect(cycle.pointAt(4)).toBe(true)
+    expect(cycle.visibleTabs).toEqual(rows)
+    expect(cycle.step(1)).toEqual(cycle.tabs[5])
+    expect(cycle.start).toBe(3)
+    for (const invalid of [2, 3.5, NaN, 8]) expect(cycle.pointAt(invalid)).toBe(false)
+    expect(cycle.index).toBe(5)
+    expect(cycle.pointAt(3)).toBe(true)
+    expect(cycle.step(-1)).toEqual(rows[2])
+    expect(recent.start(engine, active)!.session).not.toBe(cycle.session)
+  })
+
   it('skips closed pages, other profiles and never visited background pages', () => {
     const { engine, recent, root, child, active } = setup()
     engine.addNode(root.pathId, root.id, 'https://background.test', { focus: false })

@@ -2420,10 +2420,9 @@ let cycleTimer: NodeJS.Timeout | undefined
 
 function renderCycle(): void {
   if (!cycle || !cycleView) return
-  const { tabs, index } = cycle
+  const { tabs, index, session, start } = cycle
   // Send only the visible rows, even for profiles with thousands of pages.
-  const start = Math.max(0, Math.min(index - 2, tabs.length - 5))
-  const rows = tabs.slice(start, start + 5).map(({ kind, targetId }) => {
+  const rows = cycle.visibleTabs.map(({ kind, targetId }) => {
     const pin = kind === 'pin' ? engine.pins.get(targetId) : undefined
     const node = kind === 'node' ? engine.node(targetId) : undefined
     const page = pin ?? node
@@ -2437,12 +2436,24 @@ function renderCycle(): void {
     }
   })
   sendOverlay(cycleView, {
-    type: 'tab-cycle', rows, index, start, total: tabs.length, ...activeTint(),
+    type: 'tab-cycle', session, rows, index, start, total: tabs.length, ...activeTint(),
     forward: acceleratorKeys(resolveShortcut('nextTab', settings.shortcuts)),
     back: acceleratorKeys(resolveShortcut('previousTab', settings.shortcuts)),
     highContrast: settings.highContrastText
   })
 }
+
+ipcMain.on('cooper:cycle-pointer', (event, session, action, value) => {
+  if (!cycleVisible || !cycle || event.sender !== cycleView?.webContents || session !== cycle.session) return
+  if (action === 'cancel') return finishCycle(false)
+  if (action === 'step' && (value === 1 || value === -1)) {
+    cycle.step(value)
+    renderCycle()
+  } else if ((action === 'hover' || action === 'select') && cycle.pointAt(value)) {
+    if (action === 'select') finishCycle(true)
+    else renderCycle()
+  }
+})
 
 function finishCycle(commit: boolean): void {
   if (!cycle) return
@@ -2450,9 +2461,12 @@ function finishCycle(commit: boolean): void {
   cycle = null
   clearTimeout(cycleTimer)
   if (cycleInput && !cycleInput.isDestroyed()) cycleInput.setIgnoreMenuShortcuts(false)
+  const restore = cycleVisible && cycleView?.webContents.isFocused() ? cycleInput : null
   cycleInput = null
   if (cycleVisible && cycleView) win.contentView.removeChildView(cycleView)
   cycleVisible = false
+  // A mouse press can move native focus to the temporary overlay.
+  if (restore && !restore.isDestroyed() && win.isFocused() && !restore.isFocused()) restore.focus()
   const target = tabs[index]
   if (!commit || engine.activeSpace.id !== profile || tabProfile(engine, target) !== profile) return
   if (samePipTarget(target, activeTabTarget())) return

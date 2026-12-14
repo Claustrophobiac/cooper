@@ -43,14 +43,33 @@ export class RecentTabs {
   }
 }
 
+const VISIBLE_ROWS = 5
+
 /** The snapshot stays fixed until release. Only the committed target becomes a visit. */
 export class TabCycle {
+  private static nextSession = 0
+  readonly session = ++TabCycle.nextSession
+  start = 0
+
+  get visibleTabs(): RecentTab[] {
+    return this.tabs.slice(this.start, this.start + VISIBLE_ROWS)
+  }
+
+  // Keep the window stationary under the pointer. Only stepping recenters it.
+  pointAt(index: number): boolean {
+    const end = Math.min(this.start + VISIBLE_ROWS, this.tabs.length)
+    if (!Number.isInteger(index) || index < this.start || index >= end) return false
+    this.index = index
+    return true
+  }
+
   constructor(readonly tabs: RecentTab[], public index: number, readonly profile: string) {}
 
   step(direction: 1 | -1): RecentTab {
     const count = this.tabs.length
     const from = this.index < 0 && direction < 0 ? 0 : this.index
     this.index = (from + direction + count) % count
+    this.start = Math.max(0, Math.min(this.index - Math.floor(VISIBLE_ROWS / 2), count - VISIBLE_ROWS))
     return this.tabs[this.index]
   }
 }
