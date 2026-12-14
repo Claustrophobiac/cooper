@@ -73,4 +73,18 @@ describe('view-stack', () => {
     stack = applyStack(stack, 'linkPeekPage', layerOf)
     expect(stack).toEqual(['page', 'linkPeekShell', 'linkPeekPage', 'sidebarPeek'])
   })
+
+  it('keeps Windows caption controls above modals and menus', () => {
+    const layers = new Map<string, number>([
+      ['page', VIEW_LAYER.page],
+      ['settings', VIEW_LAYER.modal],
+      ['pathMenu', VIEW_LAYER.menu],
+      ['winControls', VIEW_LAYER.winControls]
+    ])
+    const layerOf = (id: string) => layers.get(id) ?? VIEW_LAYER.page
+
+    let stack = ['page', 'settings', 'pathMenu']
+    stack = applyStack(stack, 'winControls', layerOf)
+    expect(stack).toEqual(['page', 'settings', 'pathMenu', 'winControls'])
+  })
 })

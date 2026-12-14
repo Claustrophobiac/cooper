@@ -18,7 +18,8 @@ export const VIEW_LAYER = {
   palette: 11,
   modal: 12,
   cycle: 13,
-  menu: 14
+  menu: 14,
+  winControls: 15
 } as const
 
 /**

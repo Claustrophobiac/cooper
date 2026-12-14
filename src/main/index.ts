@@ -18,6 +18,13 @@ import {
 } from 'electron'
 import { evictionBatch, pressureLevel, type Pressure, type Candidate } from './memory'
 import { insertionIndex, VIEW_LAYER } from './view-stack'
+import {
+  initialWinControlsState,
+  stepWinControls,
+  WIN_CONTROLS_POLL_MS,
+  winControlsBounds,
+  type WinControlsState
+} from './win-controls'
 import { cacheableDocument, captureRequested, editing, submittedUrls, uploading } from './page-activity'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -172,9 +179,6 @@ if (process.platform === 'win32') {
 
 const IS_MAC = process.platform === 'darwin'
 const IS_WIN = process.platform === 'win32'
-const WIN_TITLEBAR_H = 32
-/** Width of the three native caption buttons (46px each). */
-const WIN_CONTROLS_W = 138
 const PRIMARY_MOD_KEY = IS_MAC ? 'Meta' : 'Control'
 const INSET = 4
 /** Concentric with the outer window corners (Windows 11 rounds to 8px: 8 - 4 = 4px). */
@@ -201,6 +205,7 @@ let linkHintView: WebContentsView | null = null
 let loadBarView: WebContentsView | null = null
 let loadBarOpen = false
 let loadBarHideTimer: ReturnType<typeof setTimeout> | null = null
+let winControlsView: WebContentsView | null = null
 let settingsOpen = false
 let welcomeView: WebContentsView | null = null
 let welcomeOpen = false
@@ -623,6 +628,9 @@ function layout(): void {
     const pw = Math.min(354, width)
     passwordBubble.setBounds({ x: Math.max(0, width - pw - 12), y: 40, width: pw, height: 268 })
   }
+  if (IS_WIN && winControlsState.shown && winControlsView && !winControlsView.webContents.isDestroyed()) {
+    winControlsView.setBounds(winControlsBounds(bounds))
+  }
 }
 
 function viewLayer(view: WebContentsView): number {
@@ -639,6 +647,7 @@ function viewLayer(view: WebContentsView): number {
   if (view === settingsView || view === welcomeView) return VIEW_LAYER.modal
   if (view === cycleView) return VIEW_LAYER.cycle
   if (view === pathMenuView) return VIEW_LAYER.menu
+  if (view === winControlsView) return VIEW_LAYER.winControls
   return VIEW_LAYER.page
 }
 
@@ -862,6 +871,15 @@ function ensureLinkHintView(): WebContentsView {
 function ensureLoadBarView(): WebContentsView {
   if (!loadBarView || loadBarView.webContents.isDestroyed()) loadBarView = overlayView('load-bar')
   return loadBarView
+}
+
+function ensureWinControlsView(): WebContentsView {
+  if (!winControlsView || winControlsView.webContents.isDestroyed()) {
+    winControlsView = overlayView('win-controls', () => {
+      if (winControlsState.shown) syncWinControls(false)
+    })
+  }
+  return winControlsView
 }
 
 function ensurePipPlaceholder(): WebContentsView {
@@ -3445,47 +3463,72 @@ const tabHost = {
 }
 
 // ── Windows caption buttons ──
-// No title bar: the native min/max/close buttons float over the page's
-// top-right corner, invisible until the cursor reaches them.
+// No native titleBarOverlay: Electron's native caption buttons stay clickable
+// even when painted transparent, causing accidental window closes over top-right
+// webpage controls. Instead, attach a compact overlay view only while the cursor
+// intentionally activates the narrow top-right edge strip.
 
-let winChrome = { color: '#e3e5c2', symbolColor: '#2a2d24' }
-let winControlsShown = false
-let winControlsHideAt = 0
+let winControlsState: WinControlsState = initialWinControlsState()
+let winControlsTimer: ReturnType<typeof setInterval> | null = null
 
-function applyWinControls(): void {
+function syncWinControls(animate: boolean): void {
+  if (!IS_WIN || !winControlsView || winControlsView.webContents.isDestroyed() || !win || win.isDestroyed()) return
+  const sp = engine?.activeSpace
+  sendOverlay(winControlsView, {
+    type: 'win-controls',
+    maximized: win.isMaximized(),
+    hue: sp?.hue ?? 110,
+    vivid: sp?.vivid ?? 1,
+    colorway: settings?.colorway ?? 'vivid',
+    highContrast: !!settings?.highContrastText,
+    reduceMotion: !!settings?.reduceMotion,
+    animate
+  })
+}
+
+function setWinControlsShown(show: boolean): void {
   if (!IS_WIN || !win || win.isDestroyed()) return
-  try {
-    win.setTitleBarOverlay(
-      winControlsShown
-        ? { ...winChrome, height: WIN_TITLEBAR_H }
-        : { color: '#00000000', symbolColor: '#00000000', height: WIN_TITLEBAR_H }
-    )
-  } catch {
-    // Ignore if titleBarOverlay is unavailable.
+  if (show) {
+    const view = ensureWinControlsView()
+    if (view.webContents.isDestroyed()) return
+    stackView(view)
+    view.setBounds(winControlsBounds(win.getContentBounds()))
+    syncWinControls(true)
+  } else if (winControlsView && !winControlsView.webContents.isDestroyed()) {
+    const hadFocus = winControlsView.webContents.isFocused()
+    if (win.contentView.children.includes(winControlsView)) {
+      win.contentView.removeChildView(winControlsView)
+    }
+    if (hadFocus) focusPage()
   }
 }
 
+function hideWinControlsNow(): void {
+  const wasShown = winControlsState.shown
+  winControlsState = initialWinControlsState()
+  if (wasShown) setWinControlsShown(false)
+}
+
 function watchWinControls(): void {
-  const timer = setInterval(() => {
-    if (!win || win.isDestroyed()) return clearInterval(timer)
-    const b = win.getContentBounds()
-    const p = screen.getCursorScreenPoint()
-    const over =
-      win.isVisible() &&
-      !win.isMinimized() &&
-      !win.isFullScreen() &&
-      p.x >= b.x + b.width - WIN_CONTROLS_W - 8 &&
-      p.x <= b.x + b.width &&
-      p.y >= b.y &&
-      p.y <= b.y + WIN_TITLEBAR_H + 8
-    const now = Date.now()
-    if (over) winControlsHideAt = now + 350
-    const show = over || now < winControlsHideAt
-    if (show !== winControlsShown) {
-      winControlsShown = show
-      applyWinControls()
+  if (winControlsTimer) clearInterval(winControlsTimer)
+  winControlsTimer = setInterval(() => {
+    if (!win || win.isDestroyed()) {
+      if (winControlsTimer) clearInterval(winControlsTimer)
+      winControlsTimer = null
+      return
     }
-  }, 60)
+    const eligible = win.isVisible() && !win.isMinimized() && !win.isFullScreen()
+    const prevShown = winControlsState.shown
+    winControlsState = stepWinControls(winControlsState, {
+      bounds: win.getContentBounds(),
+      point: screen.getCursorScreenPoint(),
+      eligible,
+      now: Date.now()
+    })
+    if (winControlsState.shown !== prevShown) {
+      setWinControlsShown(winControlsState.shown)
+    }
+  }, WIN_CONTROLS_POLL_MS)
 }
 
 // ── sidebar peek ──
@@ -4103,13 +4146,18 @@ const actions = {
   setWindowColor(hex: string) {
     if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return
     win.setBackgroundColor(hex)
-    if (IS_WIN) {
-      const r = parseInt(hex.slice(1, 3), 16)
-      const g = parseInt(hex.slice(3, 5), 16)
-      const b = parseInt(hex.slice(5, 7), 16)
-      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-      winChrome = { color: hex, symbolColor: lum < 0.5 ? '#eceee6' : '#2a2d24' }
-      applyWinControls()
+    if (IS_WIN && winControlsState.shown) syncWinControls(false)
+  },
+  windowControl(action: 'minimize' | 'maximize' | 'close') {
+    if (!IS_WIN || !win || win.isDestroyed()) return
+    if (action === 'minimize') {
+      hideWinControlsNow()
+      win.minimize()
+    } else if (action === 'maximize') {
+      if (win.isMaximized()) win.unmaximize()
+      else win.maximize()
+    } else if (action === 'close') {
+      win.close()
     }
   },
   /**
@@ -6675,18 +6723,13 @@ app.whenReady().then(() => {
     ...(IS_MAC
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHTS }
       : IS_WIN
-        ? {
-            titleBarStyle: 'hidden' as const,
-            titleBarOverlay: { color: '#00000000', symbolColor: '#00000000', height: WIN_TITLEBAR_H },
-            autoHideMenuBar: true
-          }
+        ? { titleBarStyle: 'hidden' as const, autoHideMenuBar: true }
         : { autoHideMenuBar: true }),
     backgroundColor: '#e3e5c2'
   })
   if (maximized) win.maximize()
   win.on('close', saveWindowState)
   if (!IS_MAC) win.setMenuBarVisibility(false)
-  if (IS_WIN) watchWinControls()
   sidebar = new WebContentsView({
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
   })
@@ -6694,11 +6737,23 @@ app.whenReady().then(() => {
   sidebar.webContents.on('before-input-event', (e, i) => {
     if (handleFullscreenEsc(i)) e.preventDefault()
   })
-  win.on('enter-full-screen', layout)
+  win.on('enter-full-screen', () => {
+    hideWinControlsNow()
+    layout()
+  })
   win.on('leave-full-screen', () => {
     lastFullscreenEsc = 0
     layout()
   })
+  if (IS_WIN) {
+    const onWinSizeState = () => {
+      layout()
+      if (winControlsState.shown) syncWinControls(false)
+    }
+    win.on('maximize', onWinSizeState)
+    win.on('unmaximize', onWinSizeState)
+    win.on('hide', hideWinControlsNow)
+  }
   // A ⌘/⇧ let go of elsewhere never comes back up here.
   win.on('blur', () => {
     finishCycle(false)
@@ -6718,6 +6773,7 @@ app.whenReady().then(() => {
     }, 80)
   })
   win.on('minimize', () => {
+    hideWinControlsNow()
     if (!settings?.floatingVideo) return
     const active = activeTabTarget()
     maybeAutoFloatTarget(active, 'blur')
@@ -6749,6 +6805,7 @@ app.whenReady().then(() => {
   // renderers in that session, which can abort in-flight ES module fetches at startup.
   void extensionsReady.finally(() => {
     if (!sidebar.webContents.isDestroyed()) loadUi(sidebar)
+    if (IS_WIN && win && !win.isDestroyed()) watchWinControls()
   })
 
   // Overlays are created lazily on first use so cold startup only boots the sidebar
@@ -6763,6 +6820,10 @@ app.whenReady().then(() => {
   })
   win.on('closed', () => {
     clearTimeout(cycleTimer)
+    if (winControlsTimer) {
+      clearInterval(winControlsTimer)
+      winControlsTimer = null
+    }
     stopDefaultBrowserWatch()
     appQuitting = true
     if (pipWin && !pipWin.isDestroyed()) pipWin.destroy()

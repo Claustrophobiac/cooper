@@ -19,7 +19,8 @@ const loaders: Record<string, () => Promise<ReactNode>> = {
   'load-bar': () => import('./ResizeTip').then((m) => <m.LoadBar />),
   peek: () => import('./LinkPeek').then((m) => <m.LinkPeek />),
   pip: () => import('./FloatingVideo').then((m) => <m.FloatingVideoOverlay />),
-  'pip-placeholder': () => import('./FloatingVideo').then((m) => <m.FloatingVideoPlaceholder />)
+  'pip-placeholder': () => import('./FloatingVideo').then((m) => <m.FloatingVideoPlaceholder />),
+  'win-controls': () => import('./WinControls').then((m) => <m.WinControls />)
 }
 if (loaders[view]) document.documentElement.dataset.view = 'overlay'
 document.documentElement.dataset.platform = window.cooper?.platform ?? 'darwin'

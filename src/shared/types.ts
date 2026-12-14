@@ -569,6 +569,16 @@ export type UiCommand =
    *  letting go will go) and its end (go: it went). */
   | { type: 'swipe'; phase: 'move'; dir: 'back' | 'forward'; progress: number; hue?: number; vivid?: number; colorway?: Colorway }
   | { type: 'swipe'; phase: 'end'; go: boolean }
+  | {
+      type: 'win-controls'
+      maximized: boolean
+      hue: number
+      vivid: number
+      colorway: Colorway
+      highContrast: boolean
+      reduceMotion: boolean
+      animate?: boolean
+    }
 
 export interface CooperApi {
   /** Host OS platform (`'darwin'`, `'win32'`, `'linux'`, ...). */
@@ -767,6 +777,8 @@ export interface CooperApi {
   peekSidebar(on: boolean): Promise<void>
   /** The sidebar's color as #rrggbb, for the window behind the views. */
   setWindowColor(hex: string): Promise<void>
+  /** Performs a Windows caption button action (minimize, toggle maximize, close). */
+  windowControl(action: 'minimize' | 'maximize' | 'close'): Promise<void>
   peekBackdrop(): Promise<PeekBackdrop | null>
   raisePeek(): Promise<void>
   // link peek (Shift+Click preview)

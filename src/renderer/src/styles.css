@@ -5178,3 +5178,44 @@ kbd {
 .auto-file-actions button:last-child { background: var(--text); color: var(--bg); }
 .auto-file-actions button:last-child:hover { background: var(--text); opacity: 0.85; }
 .auto-file [role=alert] { margin-top: 7px; color: light-dark(#a12421, #ffaca6); }
+
+/* ── Windows floating caption controls (top-right overlay, only mounted on edge hover) ── */
+.win-controls {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  border-bottom-left-radius: 8px;
+  border-left: 1px solid light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 10%));
+  border-bottom: 1px solid light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 10%));
+  overflow: hidden;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+.win-control-btn {
+  flex: 1;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  transition: background-color 90ms ease, color 90ms ease;
+}
+.win-control-btn:hover {
+  background: var(--hover);
+}
+.win-control-btn:active {
+  background: var(--active);
+}
+.win-control-close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+.win-control-close:active {
+  background: #b22618;
+  color: #ffffff;
+}
