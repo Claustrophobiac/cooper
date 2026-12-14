@@ -40,6 +40,26 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.17',
+    date: '2026-12-14',
+    highlights: [
+      {
+        title: 'Cleaner update button in the footer',
+        body: 'The update prompt now reads "Update" without an icon, and shrinks into a compact progress pill with a live percentage while downloading.',
+        icon: 'sparkles'
+      },
+      {
+        title: 'Better site compatibility out of the box',
+        body: 'Cooper now uses a Chrome-style User-Agent, and Global Privacy Control and Do Not Track are opt-in for new profiles so fewer sites break.',
+        icon: 'shield'
+      }
+    ],
+    fixes: [
+      'Enlarged sidebar chevrons, softened leaf dots, and matched row plus and close icon stroke weights.',
+      'Kept sidebar drag-and-drop lines inside their rows so they are never clipped.'
+    ]
+  },
+  {
     version: '0.1.16',
     date: '2026-12-14',
     highlights: [

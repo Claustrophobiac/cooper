@@ -1,7 +1,7 @@
 {
   "name": "cooper",
   "productName": "Cooper",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "description": "A browser where every click shapes your path.",
   "license": "MIT",
   "private": true,
