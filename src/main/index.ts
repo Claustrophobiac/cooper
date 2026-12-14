@@ -551,7 +551,6 @@ function snapshot(): Snapshot {
       shortcuts: settings.shortcuts,
       spaceSpacing: settings.spaceSpacing,
       showSpaceCounts: settings.showSpaceCounts,
-      showNewSpaceButton: settings.showNewSpaceButton,
       colorway: settings.colorway
     },
     peeking,

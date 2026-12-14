@@ -238,8 +238,6 @@ export interface Settings {
   spaceSpacing: SpaceSpacingMode
   /** Show path counts on collapsed sidebar Spaces. */
   showSpaceCounts: boolean
-  /** Show the New Space button beside Downloads in the sidebar footer. */
-  showNewSpaceButton: boolean
   memoryMode: MemoryMode
   /** Show branch hint on the current row and cursor when holding ⌘ over a link. */
   showCmdHint: boolean
@@ -325,7 +323,6 @@ export const DEFAULT_SETTINGS: Settings = {
   singleOpenSpace: false,
   spaceSpacing: 'comfortable',
   showSpaceCounts: true,
-  showNewSpaceButton: true,
   memoryMode: 'balanced',
   showCmdHint: true,
   restoreScroll: true,
@@ -342,9 +339,10 @@ export const SIDEBAR_MAX = 420
 /** Fills in anything missing or malformed from an older/edited settings blob. */
 export function normalizeSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings> & { autoFoldPaths?: boolean }
-  const { warmPages, keepAudibleLoaded: _legacyAudio, ...current } = r as typeof r & {
+  const { warmPages, keepAudibleLoaded: _legacyAudio, showNewSpaceButton: _legacyNewSpaceBtn, ...current } = r as typeof r & {
     warmPages?: unknown
     keepAudibleLoaded?: unknown
+    showNewSpaceButton?: unknown
   }
   const s = { ...DEFAULT_SETTINGS, ...current }
   if (typeof r.memoryMode !== 'string' || !Object.hasOwn(MEMORY_MODES, r.memoryMode)) {

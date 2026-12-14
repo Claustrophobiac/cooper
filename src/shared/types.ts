@@ -453,7 +453,6 @@ export interface Snapshot {
     | 'shortcuts'
     | 'spaceSpacing'
     | 'showSpaceCounts'
-    | 'showNewSpaceButton'
     | 'pageCard'
     | 'colorway'
   >

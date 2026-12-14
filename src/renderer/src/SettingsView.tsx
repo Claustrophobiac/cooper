@@ -1327,13 +1327,6 @@ export function SettingsView() {
                   >
                     <Toggle checked={s.showSpaceCounts} onChange={(v) => update({ showSpaceCounts: v })} />
                   </Row>
-                  <Row
-                    label="Show New Space button in sidebar"
-                    hint="New Space button beside Downloads."
-                    info="Keeps the quick New Space button beside Downloads at the bottom-left of the sidebar."
-                  >
-                    <Toggle checked={s.showNewSpaceButton} onChange={(v) => update({ showNewSpaceButton: v })} />
-                  </Row>
                 </Group>
 
                 <div className="settings-foot" hidden={searching}>

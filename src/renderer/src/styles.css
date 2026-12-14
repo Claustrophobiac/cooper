@@ -4282,7 +4282,7 @@ kbd {
   transform: scale(0.97);
 }
 
-/* ── extensions button and popover (footer, beside New space) ── */
+/* ── extensions button and popover (footer) ── */
 /* The popover sits on the footer, not the button, so it starts at its left edge. */
 .ext-anchor {
   flex-shrink: 0;

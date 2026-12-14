@@ -49,7 +49,7 @@ function Example({ c }: { c: Scenario }) {
     total: c.unknown ? 0 : 100, received: c.state === 'completed' ? 100 : 48, startedAt: Date.now(), savePath: ''
   }))
   const spaces = [{ id: '1', name: c.name ?? 'Personal', icon: '', hue: 90, vivid: 1, isolated: false, currentPathId: null, order: 0, createdAt: 0 }]
-  const prefs = { ...DEFAULT_SETTINGS, showNewSpaceButton: !c.minimal, alwaysShowDownloadsButton: !c.minimal }
+  const prefs = { ...DEFAULT_SETTINGS, alwaysShowDownloadsButton: !c.minimal }
   return <section>
     <strong>{c.label} · {c.width}px</strong>
     {c.note && <div>{c.note}</div>}
