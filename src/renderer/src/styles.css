@@ -4103,6 +4103,7 @@ kbd {
   margin-bottom: 2px;
   padding-left: 4px;
   padding-right: 0;
+  gap: 8px;
   overflow: hidden;
   isolation: isolate;
   /* At rest a faint tint sets it apart from the paths; hover deepens it. */
@@ -4139,8 +4140,10 @@ kbd {
 }
 .media-art {
   position: relative;
-  width: 16px;
-  height: 16px;
+  /* 22px inside the 30px row gives an equal 4px inset on top, bottom, and left,
+     with a concentric 4px radius (row 8px - 4px inset). */
+  width: 22px;
+  height: 22px;
   flex-shrink: 0;
   display: grid;
   place-items: center;
@@ -4163,13 +4166,13 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 1px;
+  gap: 2px;
   background: rgb(0 0 0 / 0.45);
   pointer-events: none;
 }
 .media-eq span {
-  width: 1.5px;
-  height: 8px;
+  width: 2px;
+  height: 10px;
   border-radius: 1px;
   background: #fff;
   transform-origin: center;

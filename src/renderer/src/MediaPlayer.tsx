@@ -152,7 +152,7 @@ const MediaRow = memo(function MediaRow({ session, hidden, showFloat }: {
         ) : session.favicon && !favBroken ? (
           <img src={session.favicon} alt="" onError={() => setFavBroken(true)} />
         ) : (
-          <IconMusic size={12} stroke={1.75} className="media-art-glyph" />
+          <IconMusic size={14} stroke={1.75} className="media-art-glyph" />
         )}
         {session.playing && !session.muted && (
           <span className="media-eq">
