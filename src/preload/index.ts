@@ -112,6 +112,7 @@ const api: CooperApi = {
   closeDownloads: call('closeDownloads'),
   getSettings: call('getSettings') as CooperApi['getSettings'],
   updateSettings: call('updateSettings') as CooperApi['updateSettings'],
+  markWhatsNewSeen: call('markWhatsNewSeen'),
   chooseDownloadsDir: call('chooseDownloadsDir') as CooperApi['chooseDownloadsDir'],
   openSettings: call('openSettings'),
   closeSettings: call('closeSettings'),

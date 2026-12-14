@@ -327,6 +327,21 @@ export class Store {
     this.stmts.delPassword.run(id)
   }
 
+  /** False on a fresh install, before settings were ever saved. */
+  hasSettings(): boolean {
+    return !!this.db.prepare("SELECT 1 FROM meta WHERE key = 'settings'").get()
+  }
+
+  /** Newest What's New version the user has opened; '' = never. */
+  loadLastSeenChangelog(): string {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'lastSeenChangelog'").get() as Row | undefined
+    return typeof row?.value === 'string' ? row.value : ''
+  }
+
+  saveLastSeenChangelog(version: string): void {
+    this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('lastSeenChangelog', ?)").run(version)
+  }
+
   saveSettings(s: Settings): void {
     this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('settings', ?)").run(JSON.stringify(s))
   }

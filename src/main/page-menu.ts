@@ -13,6 +13,7 @@ export type ContextCommand =
       shortcut?: string
       label: string
       enabled?: boolean
+      dot?: boolean
     } & ({ click: () => void } | { submenu: ContextCommand[] }))
 
 export type MediaMenuAction =

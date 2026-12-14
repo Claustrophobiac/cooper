@@ -4,11 +4,20 @@ import {
   IconBinaryTreeFilled,
   IconChevronDown,
   IconChevronRight,
+  IconBoltFilled,
+  IconClickFilled,
+  IconCommand,
   IconFolder,
+  IconFolderFilled,
+  IconGiftFilled,
   IconInfoCircle,
   IconInfoCircleFilled,
   IconKeyFilled,
   IconKeyboardFilled,
+  IconLockFilled,
+  IconAppWindowFilled,
+  IconPictureInPictureFilled,
+  IconSparklesFilled,
   IconMinus,
   IconPaletteFilled,
   IconPlus,
@@ -94,6 +103,12 @@ import {
   type Space,
   type UpdateState
 } from '../../shared/types'
+import {
+  CHANGELOG,
+  type ChangelogEntry,
+  type ChangelogHighlight,
+  type ChangelogIcon
+} from '../../shared/changelog'
 import { SpaceOrb } from './SpaceOrb'
 import { COLORWAY_TINT, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
 
@@ -119,7 +134,8 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'passwords', label: 'Passwords', icon: IconKeyFilled },
   { id: 'extensions', label: 'Extensions', icon: IconPuzzleFilled },
   { id: 'shortcuts', label: 'Keyboard & Mouse', icon: IconKeyboardFilled },
-  { id: 'about', label: 'About', icon: IconInfoCircleFilled, divide: true }
+  { id: 'whatsnew', label: 'What’s New', icon: IconGiftFilled, divide: true },
+  { id: 'about', label: 'About', icon: IconInfoCircleFilled }
 ]
 
 /**
@@ -220,6 +236,7 @@ export function SettingsView() {
   const [defaultStatus, setDefaultStatus] = useState<DefaultBrowserStatus | null>(null)
   const [updateState, setUpdateState] = useState<UpdateState | null>(null)
   const [lastImport, setLastImport] = useState<ImportRecord | null>(null)
+  const [unseenNotes, setUnseenNotes] = useState(false)
   const [page, setPage] = useState<Page>('general')
   const [q, setQ] = useState('')
   const [recordingId, setRecordingId] = useState<ShortcutId | null>(null)
@@ -283,6 +300,7 @@ export function SettingsView() {
           setSections(secList)
           setInfo(appInfo)
           setUpdateState(snap.update)
+          setUnseenNotes(snap.whatsNewUnseen)
           lastUpdateSig.current = JSON.stringify(snap.update)
           setSpaces(snap.spaces)
           setActiveSpaceId(snap.activeSpaceId)
@@ -301,6 +319,7 @@ export function SettingsView() {
   useEffect(
     () =>
       api.onState((snap) => {
+        setUnseenNotes(snap.whatsNewUnseen)
         const updateSig = JSON.stringify(snap.update)
         if (updateSig !== lastUpdateSig.current) {
           lastUpdateSig.current = updateSig
@@ -510,6 +529,14 @@ export function SettingsView() {
     setPage(id)
   }
 
+  // Opening What's New is what counts as seeing it.
+  useEffect(() => {
+    if (open && unseenNotes && page === 'whatsnew' && !q.trim()) {
+      setUnseenNotes(false)
+      void api.markWhatsNewSeen()
+    }
+  }, [open, unseenNotes, page, q])
+
   if (!open || !s) return null
 
   const searching = q.trim() !== ''
@@ -558,6 +585,9 @@ export function SettingsView() {
                 >
                   <Icon size={16} aria-hidden />
                   <span className="settings-nav-label">{navLabel}</span>
+                  {id === 'whatsnew' && unseenNotes && !searching && (
+                    <span className="new-dot" aria-label="New" />
+                  )}
                   {!!n && (
                     <span className="settings-nav-count" aria-label={`${n} ${n === 1 ? 'match' : 'matches'}`}>
                       {n}
@@ -1600,6 +1630,14 @@ export function SettingsView() {
               </SettingsPage>
             )}
 
+            {show('whatsnew') && (
+              <SettingsPage id="whatsnew" q={q.trim()}>
+                {CHANGELOG.map((entry) => (
+                  <Release key={entry.version} entry={entry} current={info?.version === entry.version} />
+                ))}
+              </SettingsPage>
+            )}
+
             {show('about') && (
               <SettingsPage id="about" q={q.trim()}>
                 <Group title={info?.channel === 'beta' ? 'Cooper Beta' : 'Cooper'} keywords="version update updates beta channel electron chromium node license">
@@ -1992,6 +2030,107 @@ function Group({
         </Reveal>
       </div>
     </Search.Provider>
+  )
+}
+
+const CHANGELOG_ICONS: Record<ChangelogIcon, typeof IconSettingsFilled> = {
+  sparkles: IconSparklesFilled,
+  folder: IconFolderFilled,
+  lock: IconLockFilled,
+  shield: IconShieldFilled,
+  bolt: IconBoltFilled,
+  pip: IconPictureInPictureFilled,
+  click: IconClickFilled,
+  window: IconAppWindowFilled,
+  profile: IconUserFilled,
+  command: IconCommand
+}
+
+const releaseDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+
+/** One version in What's New: its highlights, then its smaller fixes folded away. */
+function Release({ entry, current }: { entry: ChangelogEntry; current: boolean }) {
+  const title = `Cooper ${entry.version}`
+  const m = useMatch(title, 'release notes changelog version updates new features')
+  const page = useContext(PageOf)
+  const date = releaseDate.format(new Date(entry.date + 'T00:00:00Z'))
+  return (
+    <Search.Provider value={{ q: m.q, hit: m.hit }}>
+      <div className="settings-group release" data-title={title}>
+        {m.q && page ? (
+          <Crumb page={page} group={title} />
+        ) : (
+          <h2 className="settings-group-title release-head">
+            <span>{title}</span>
+            <span className="release-date">{date}</span>
+            {current && <span className="settings-badge">Current version</span>}
+          </h2>
+        )}
+        <div className="settings-group-body">
+          <div className="settings-group-rows">
+            {entry.highlights.map((h) => (
+              <Highlight key={h.title} h={h} />
+            ))}
+            {!!entry.fixes?.length && <Fixes fixes={entry.fixes} />}
+          </div>
+        </div>
+      </div>
+    </Search.Provider>
+  )
+}
+
+function Highlight({ h }: { h: ChangelogHighlight }) {
+  const goTo = useContext(GoTo)
+  if (!useMatch(h.title, h.body).show) return null
+  const Icon = CHANGELOG_ICONS[h.icon ?? 'sparkles']
+  const link = h.link
+  return (
+    <div className="settings-row release-highlight">
+      <span className="release-icon" aria-hidden>
+        <Icon size={16} />
+      </span>
+      <div className="settings-row-text">
+        <span className="settings-row-label">{h.title}</span>
+        {h.body && <span className="release-body">{h.body}</span>}
+      </div>
+      {link && (
+        <button
+          className="settings-btn"
+          onClick={() =>
+            link.row
+              ? void api.openSettings(link.section, { group: link.group ?? '', row: link.row })
+              : goTo(link.section, link.group)
+          }
+        >
+          Show
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** "Fixes & tweaks": closed by default, open under a search that finds one. */
+function Fixes({ fixes }: { fixes: string[] }) {
+  const m = useMatch('Fixes & tweaks', 'bug fixes improvements', ...fixes)
+  const [expanded, setExpanded] = useState(false)
+  if (!m.show) return null
+  const shown = m.q && !m.hit ? fixes.filter((f) => matches(m.q, f)) : fixes
+  const open = !!m.q || expanded
+  return (
+    <div className="settings-row-block release-fixes">
+      <button className="release-fixes-toggle" aria-expanded={open} onClick={() => setExpanded((o) => !o)}>
+        <IconChevronDown className="chev" data-open={open || undefined} size={13} stroke={2} aria-hidden />
+        <span>Fixes & tweaks</span>
+        <span className="settings-group-count">{fixes.length}</span>
+      </button>
+      <Reveal show={open} instant={!!m.q}>
+        <ul className="release-fixes-list">
+          {shown.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
+      </Reveal>
+    </div>
   )
 }
 

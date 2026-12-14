@@ -149,6 +149,7 @@ const sections: Record<SettingsSection, string> = {
   passwords: 'password preferences',
   extensions: 'extension permissions|addons|plugins',
   shortcuts: 'keyboard shortcuts|hotkeys',
+  whatsnew: 'whats new|what is new|release notes|changelog|latest updates|new features',
   about: 'about cooper|version|welcome guide|engine version|license|chromium|electron'
 }
 const titleCase = (name: string) => name[0].toUpperCase() + name.slice(1)
@@ -789,7 +790,13 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
     ...(Object.keys(sections) as SettingsSection[]).map((key) =>
       action(
         'settings:' + key,
-        key === 'about' ? 'About Cooper' : key === 'shortcuts' ? 'Keyboard Shortcuts' : titleCase(key) + ' Settings',
+        key === 'about'
+          ? 'About Cooper'
+          : key === 'shortcuts'
+            ? 'Keyboard Shortcuts'
+            : key === 'whatsnew'
+              ? 'What’s New'
+              : titleCase(key) + ' Settings',
         IconSettings,
         () => api.openSettings(key),
         { aliases: sections[key], group: 'Settings' }

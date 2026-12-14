@@ -10,7 +10,7 @@ import {
   IconSparklesFilled, IconTrashFilled, IconVideoFilled, IconVolume, IconWorldFilled,
   IconZoomCodeFilled, IconZoomInFilled, IconZoomOutFilled, IconZoomScanFilled,
   IconChevronDownFilled, IconChevronRightFilled, IconCopyFilled, IconEditFilled,
-  IconFolderFilled, IconLinkFilled, IconMoonFilled, IconPencilFilled, IconPinFilled,
+  IconFolderFilled, IconGiftFilled, IconLinkFilled, IconMoonFilled, IconPencilFilled, IconPinFilled,
   IconPlusFilled, IconSearch, IconStackFilled, IconXFilled
 } from '@tabler/icons-react'
 import type { PathMenuIcon, PathMenuItem, UiCommand } from '../../shared/types'
@@ -33,7 +33,7 @@ const icons = {
   zoomOut: IconZoomOutFilled, zoomReset: IconZoomScanFilled, pip: IconPictureInPictureFilled,
   sidebar: IconLayoutSidebarFilled, world: IconWorldFilled, import: IconFileArrowRightFilled,
   help: IconHelpCircleFilled, shortcuts: IconKeyboardFilled, welcome: IconSparklesFilled,
-  info: IconInfoCircleFilled, view: IconAppWindowFilled,
+  info: IconInfoCircleFilled, view: IconAppWindowFilled, whatsnew: IconGiftFilled,
   print: IconPrinter, code: IconCode, play: IconPlayerPlayFilled, pause: IconPlayerPauseFilled,
   loop: IconRepeat, controls: IconAdjustmentsFilled, undo: IconArrowBackUp, redo: IconArrowForwardUp,
   delete: IconTrashFilled, mail: IconMailFilled, emoji: IconMoodSmileFilled, lookup: IconBookFilled,
@@ -216,6 +216,7 @@ function Menu({ request }: { request: Request }) {
                   ? <SpaceOrb hue={item.profileHue ?? request.hue} />
                   : <CommandIcon icon={item.icon} />}
               <span>{item.label}</span>
+              {item.dot && <span className="path-menu-dot" aria-label="New" />}
               {item.shortcut && <kbd className="path-menu-kbd">{item.shortcut}</kbd>}
               {item.check && item.checked && <IconCheckFilled size={15} />}
               {item.submenu && <IconChevronRightFilled size={14} />}

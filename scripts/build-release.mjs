@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 
@@ -33,6 +34,22 @@ if (channel !== 'stable' && channel !== 'beta') {
 if (platform !== 'mac' && platform !== 'win') {
   console.error(`Unknown --platform "${platform}". Expected "mac" or "win".`)
   process.exit(1)
+}
+
+// What's New: every stable release needs notes for its version, or the badge would lead nowhere.
+{
+  const { version } = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8'))
+  const base = version.replace(/-.*$/, '')
+  const changelog = readFileSync(resolve(ROOT, 'src/shared/changelog.ts'), 'utf8')
+  const noted = new Set([...changelog.matchAll(/^\s*version:\s*'([^']+)'/gm)].map((m) => m[1]))
+  if (!noted.has(version) && !noted.has(base)) {
+    const msg = `No What's New entry for ${version} in src/shared/changelog.ts.`
+    if (channel === 'stable') {
+      console.error(`${msg} Add one before releasing.`)
+      process.exit(1)
+    }
+    console.warn(`Warning: ${msg}`)
+  }
 }
 
 function run(bin, args, env = process.env) {

@@ -369,6 +369,7 @@ export type SettingsSection =
   | 'passwords'
   | 'extensions'
   | 'shortcuts'
+  | 'whatsnew'
   | 'about'
 
 export type MediaSourceKind = 'node' | 'pin'
@@ -461,6 +462,8 @@ export interface Snapshot {
     | 'pageCard'
     | 'colorway'
   >
+  /** What's New has notes the user hasn't opened yet. */
+  whatsNewUnseen: boolean
   /** Sidebar is hidden but shown floating because the pointer is at the edge. */
   peeking: boolean
   /** The downloads page is up, standing in for the page. */
@@ -516,7 +519,7 @@ export type PathMenuIcon =
   | 'cut' | 'paste' | 'select' | 'back' | 'forward' | 'inspect' | 'extension'
   | 'profile' | 'close' | 'add' | 'search' | 'folderPlus' | 'spacePlus' | 'folderMinus' | 'spaceMinus'
   | 'history' | 'privacy' | 'zoomIn' | 'zoomOut' | 'zoomReset' | 'pip' | 'sidebar' | 'world'
-  | 'import' | 'help' | 'shortcuts' | 'welcome' | 'info' | 'view'
+  | 'import' | 'help' | 'shortcuts' | 'welcome' | 'info' | 'view' | 'whatsnew'
   | 'print' | 'code' | 'play' | 'pause' | 'loop' | 'controls' | 'undo' | 'redo'
   | 'delete' | 'mail' | 'emoji' | 'lookup' | 'highlight' | 'video' | 'audio' | 'spellcheck'
 
@@ -533,6 +536,8 @@ export type PathMenuItem =
       id: number
       check?: 'radio' | 'checkbox'
       checked?: boolean
+      /** A small accent dot: something new behind this item. */
+      dot?: boolean
       submenu?: PathMenuItem[]
     }
 
@@ -723,6 +728,8 @@ export interface CooperApi {
   // settings
   getSettings(): Promise<Settings>
   updateSettings(patch: Partial<Settings>, animatePageFrame?: boolean): Promise<Settings>
+  /** Clears the What's New dot: the user opened the latest notes. */
+  markWhatsNewSeen(): Promise<void>
   chooseDownloadsDir(): Promise<Settings>
   openSettings(section?: SettingsSection, target?: SettingsTarget): Promise<void>
   closeSettings(): Promise<void>

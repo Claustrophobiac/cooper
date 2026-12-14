@@ -89,6 +89,7 @@ import { branchLink, linkMode, relatedPage, safeHistory, videoTransition } from 
 import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
 import { Extensions } from './extensions'
+import { hasUnseenChangelog, LATEST_CHANGELOG_VERSION } from '../shared/changelog'
 import { buildPageMenu, extensionNodesToCommands, type ContextCommand, type MediaMenuAction } from './page-menu'
 import { MediaTracker, type MediaTabContext } from './media'
 import {
@@ -325,6 +326,8 @@ const pipDismissals = new PipDismissalTracker()
 let engine: PathEngine
 let store: Store
 let settings: Settings
+/** Newest What's New version the user has opened; '' = never. */
+let lastSeenChangelog = ''
 let downloads: Downloads
 let extensions: Extensions
 let adblock: AdBlock
@@ -556,6 +559,7 @@ function snapshot(): Snapshot {
       showSpaceCounts: settings.showSpaceCounts,
       colorway: settings.colorway
     },
+    whatsNewUnseen: hasUnseenChangelog(lastSeenChangelog),
     peeking,
     downloadsOpen,
     downloads: downloads.list(),
@@ -3844,6 +3848,12 @@ const actions = {
   closeDownloads: () => closeDownloads(),
   getSettings: () => settings,
   updateSettings: (patch: Partial<Settings>, animatePageFrame?: boolean) => saveSettings(patch, animatePageFrame),
+  markWhatsNewSeen() {
+    if (lastSeenChangelog === LATEST_CHANGELOG_VERSION) return
+    lastSeenChangelog = LATEST_CHANGELOG_VERSION
+    store.saveLastSeenChangelog(lastSeenChangelog)
+    changed()
+  },
   async chooseDownloadsDir() {
     const r = await dialog.showOpenDialog(win, {
       properties: ['openDirectory', 'createDirectory'],
@@ -5749,11 +5759,15 @@ const actions = {
         { icon: 'import', label: 'Import from Another Browser…', click: () => openWelcome('import') },
         { type: 'separator' },
         { icon: 'settings', label: 'Settings…', shortcut: hint('settings'), click: () => openSettings() },
+        ...(hasUnseenChangelog(lastSeenChangelog)
+          ? [{ icon: 'whatsnew' as const, label: 'What’s New…', dot: true, click: () => openSettings('whatsnew') }]
+          : []),
         {
           icon: 'help',
           label: 'Help',
           submenu: [
             { icon: 'welcome', label: 'Welcome to Cooper…', click: () => openWelcome('welcome') },
+            { icon: 'whatsnew', label: 'What’s New…', click: () => openSettings('whatsnew') },
             { icon: 'shortcuts', label: 'Keyboard & Mouse Shortcuts…', click: () => openSettings('shortcuts') },
             ...(RELEASE_CHANNEL !== 'dev' ? [windowsUpdateMenuCommand()] : []),
             { icon: 'info', label: `About ${app.name}…`, click: () => openSettings('about') }
@@ -5824,7 +5838,7 @@ function popupMenu(
       const id = nextId++
       if ('click' in item && item.enabled !== false) callbacks.set(id, item.click)
       return {
-        type: 'item', id, label: item.label, icon: item.icon, iconImage: item.iconImage, profileHue: item.profileHue, shortcut: item.shortcut, disabled: item.enabled === false,
+        type: 'item', id, label: item.label, icon: item.icon, iconImage: item.iconImage, profileHue: item.profileHue, shortcut: item.shortcut, disabled: item.enabled === false, dot: item.dot,
         check: item.type === 'radio' || item.type === 'checkbox' ? item.type : undefined,
         checked: item.checked,
         submenu: 'submenu' in item ? serialize(item.submenu) : undefined
@@ -6716,6 +6730,7 @@ function buildMenu(): void {
         label: 'Help',
         submenu: [
           { label: 'Welcome to Cooper…', click: () => openWelcome('welcome') },
+          { label: 'What’s New…', click: () => openSettings('whatsnew') },
           { label: 'Keyboard & Mouse Shortcuts…', click: () => openSettings('shortcuts') },
           { label: 'About Cooper…', click: () => openSettings('about') }
         ]
@@ -6890,7 +6905,15 @@ app.whenReady().then(() => {
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
   importedHistoryCache = store.loadImportedHistory()
   loadImportBatches()
+  const freshInstall = !store.hasSettings()
   settings = store.loadSettings()
+  // New users have nothing to catch up on; only updates should light the What's New dot.
+  lastSeenChangelog = store.loadLastSeenChangelog()
+  if (freshInstall) {
+    lastSeenChangelog = LATEST_CHANGELOG_VERSION
+    store.saveLastSeenChangelog(lastSeenChangelog)
+    store.saveSettings(settings)
+  }
   nativeTheme.themeSource = settings.theme
   engine = new PathEngine(store.load())
   engine.ensureSpace()

@@ -781,6 +781,7 @@ export function App() {
               onClick={(e) => openAppMenu(e.currentTarget)}
             >
               <IconMenu2Filled size={16} aria-hidden />
+              {s.whatsNewUnseen && <span className="new-dot" aria-label="What’s New available" />}
             </button>
           )}
           <span className="topbar-spacer" />

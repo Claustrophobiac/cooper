@@ -5229,3 +5229,103 @@ kbd {
   background: #b22618;
   color: #ffffff;
 }
+
+/* ── What's New ─────────────────────────────────────────── */
+/* A small accent dot: there are release notes the user hasn't opened. */
+.new-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--focus);
+}
+.icon-btn:has(> .new-dot) {
+  position: relative;
+}
+.icon-btn > .new-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.path-menu .space-option span.path-menu-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--focus);
+}
+.release-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.release-date {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.release-head .settings-badge {
+  align-self: center;
+}
+.release-highlight {
+  align-items: flex-start;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.release-icon {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--muted);
+}
+.release-highlight .settings-row-text {
+  gap: 3px;
+  padding-top: 1px;
+}
+.release-body {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.release-highlight .settings-btn {
+  align-self: center;
+}
+.release-fixes {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+.release-fixes-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  font-weight: 500;
+  color: var(--text);
+  text-align: left;
+}
+.release-fixes-toggle:hover {
+  background: var(--hover);
+}
+.release-fixes-toggle .chev {
+  color: var(--muted);
+}
+.release-fixes-list {
+  margin: 0;
+  padding: 0 12px 12px 38px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  text-wrap: pretty;
+}

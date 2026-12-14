@@ -1,0 +1,120 @@
+import type { SettingsSection } from './types'
+
+/**
+ * Icons a highlight can show. These are names, not components, so this file stays free of React
+ * and the release script can read it. SettingsView maps each one to a Tabler icon.
+ */
+export type ChangelogIcon =
+  | 'sparkles'
+  | 'folder'
+  | 'lock'
+  | 'shield'
+  | 'bolt'
+  | 'pip'
+  | 'click'
+  | 'window'
+  | 'profile'
+  | 'command'
+
+export interface ChangelogHighlight {
+  title: string
+  body?: string
+  icon?: ChangelogIcon
+  /** Where in Settings the feature lives, for a "Show me" link. */
+  link?: { section: SettingsSection; group?: string; row?: string }
+}
+
+export interface ChangelogEntry {
+  /** Matches package.json, without a leading "v". */
+  version: string
+  /** ISO date, YYYY-MM-DD. */
+  date: string
+  highlights: ChangelogHighlight[]
+  /** Smaller changes. They start collapsed. */
+  fixes?: string[]
+}
+
+/**
+ * What's New, newest first. Add an entry before every release. A stable build won't run
+ * without an entry for its version (see scripts/build-release.mjs).
+ */
+export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.1.10',
+    date: '2026-12-14',
+    highlights: [
+      {
+        title: 'Better right-click menus',
+        body: 'Web pages have the standard right-click actions, and extension menu items work again.',
+        icon: 'click'
+      },
+      {
+        title: 'Smoother sign-ins',
+        body: 'Sites that offer “Sign in with Google” and similar options now open a normal sign-in pop-up.',
+        icon: 'lock'
+      }
+    ],
+    fixes: [
+      'The profile switcher at the bottom of the sidebar shows the profile’s color on macOS.',
+      'Spacing below spaces in the sidebar now matches the spacing between them.',
+      'Fixed a flash the first time a right-click menu opened.'
+    ]
+  },
+  {
+    version: '0.1.9',
+    date: '2026-12-14',
+    highlights: [
+      {
+        title: 'Faster YouTube',
+        body: 'Ad blocking does less work on busy pages like YouTube, so they stay responsive.',
+        icon: 'bolt'
+      },
+      {
+        title: 'Better floating video',
+        body: 'Picture-in-Picture opens faster, animates more smoothly and lands in a better spot.',
+        icon: 'pip',
+        link: { section: 'browsing', group: 'Pages' }
+      }
+    ],
+    fixes: [
+      'On Windows, the close button’s click area is smaller, so it’s harder to hit by accident.',
+      'Added a small gap between media players stacked in the sidebar.'
+    ]
+  },
+  {
+    version: '0.1.8',
+    date: '2026-12-14',
+    highlights: [
+      {
+        title: 'Auto-filing',
+        body: 'New paths go into folders automatically based on their website. Each profile has its own rules, and you can undo a filing.',
+        icon: 'folder'
+      },
+      {
+        title: 'Stronger password vault',
+        body: 'The built-in password manager is better protected, lets you manage saved accounts and can make encrypted backups.',
+        icon: 'lock',
+        link: { section: 'passwords' }
+      },
+      {
+        title: 'Ad filters stay up to date',
+        body: 'Ad and tracker filters now refresh in the background.',
+        icon: 'shield',
+        link: { section: 'privacy' }
+      }
+    ],
+    fixes: [
+      'Updates are more reliable.',
+      'Update and Downloads now sit together in the sidebar footer, and the footer no longer overlaps other items.',
+      'Improved sidebar navigation.'
+    ]
+  }
+]
+
+/** The newest version with notes, or '' when there are none. */
+export const LATEST_CHANGELOG_VERSION = CHANGELOG[0]?.version ?? ''
+
+/** True when there are notes newer than the last ones the user opened. */
+export function hasUnseenChangelog(lastSeen: string): boolean {
+  return !!LATEST_CHANGELOG_VERSION && lastSeen !== LATEST_CHANGELOG_VERSION
+}
