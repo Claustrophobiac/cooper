@@ -642,7 +642,9 @@ button {
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--focus) 36%, transparent);
 }
 /* Between rows: a line that starts at the depth the item will land, led by a
-   small ring under the chevron column. Rows set --indent to their left padding. */
+   small ring under the chevron column. Rows set --indent to their left padding.
+   It sits just inside the row's edge: path, folder and space wrappers clip
+   overflow (for the fold animation), so anything hanging outside gets cut. */
 .node-row[data-drop='before']::before,
 .folder-row[data-drop='before']::before,
 .section-row[data-drop='before']::before,
@@ -659,16 +661,18 @@ button {
     linear-gradient(var(--focus), var(--focus)) 8px 50% / calc(100% - 8px) 2px no-repeat;
   transform-origin: left center;
   pointer-events: none;
+  /* Above the neighbouring row's hover/active fill. */
+  z-index: 2;
 }
 .node-row[data-drop='before']::before,
 .folder-row[data-drop='before']::before,
 .section-row[data-drop='before']::before {
-  top: -4px;
+  top: 0;
 }
 .node-row[data-drop='after']::after,
 .folder-row[data-drop='after']::after,
 .section-row[data-drop='after']::after {
-  bottom: -4px;
+  bottom: 0;
 }
 /* Below the paths: a filled tile for the whole drag, lit when it's the target. */
 .paths[data-drag]::after {
