@@ -118,6 +118,9 @@ import {
   type ChangelogIcon
 } from '../../shared/changelog'
 import { CooperLogotype } from './CooperLogo'
+import protonPassIcon from './assets/ext-proton-pass.png'
+import bitwardenIcon from './assets/ext-bitwarden.png'
+import dashlaneIcon from './assets/ext-dashlane.png'
 import { SpaceOrb } from './SpaceOrb'
 import { COLORWAY_TINT, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
 
@@ -1443,9 +1446,7 @@ export function SettingsView() {
                 >
                   {exts.map((x) => (
                     <ListRow key={x.id} label={x.name} search={`${x.version} ${x.unpacked ? 'unpacked' : ''}`} tall>
-                      <span className="settings-list-letter settings-ext-letter" aria-hidden>
-                        {[...new Intl.Segmenter().segment(x.name.trim())][0]?.segment.toUpperCase() ?? ''}
-                      </span>
+                      <ExtIcon name={x.name} src={x.icon} />
                       <div className="settings-row-text">
                         <span className="settings-row-label">{x.name}</span>
                         <span className="settings-row-hint" data-error={x.error ? true : undefined}>
@@ -3086,6 +3087,20 @@ function AddRow({
   )
 }
 
+/** An extension's own app icon, or its first letter when it has none. */
+function ExtIcon({ name, src }: { name: string; src?: string }) {
+  const [broken, setBroken] = useState(false)
+  useEffect(() => setBroken(false), [src])
+  if (src && !broken) {
+    return <img className="settings-ext-icon" src={src} alt="" aria-hidden onError={() => setBroken(true)} />
+  }
+  return (
+    <span className="settings-list-letter settings-ext-letter" aria-hidden>
+      {[...new Intl.Segmenter().segment(name.trim())][0]?.segment.toUpperCase() ?? ''}
+    </span>
+  )
+}
+
 function SiteLetter({ host }: { host: string }) {
   return (
     <span className="settings-list-letter" aria-hidden>
@@ -3459,19 +3474,22 @@ const RECOMMENDED_PASSWORD_EXTENSIONS = [
   {
     id: 'ghmbeldphafepmbegfdlkpapadhbakde',
     name: 'Proton Pass',
-    detail: 'End-to-end encrypted logins, 2FA, and Hide-My-Email aliases',
+    icon: protonPassIcon,
+    detail: 'Encrypted logins, 2FA and email aliases',
     url: 'https://chromewebstore.google.com/detail/proton-pass-free-password/ghmbeldphafepmbegfdlkpapadhbakde'
   },
   {
     id: 'nngceckbapebfimnlniiiahkandclblb',
     name: 'Bitwarden',
-    detail: 'Open-source cross-platform password manager and passkeys',
+    icon: bitwardenIcon,
+    detail: 'Open source, with passkeys',
     url: 'https://chromewebstore.google.com/detail/bitwarden-password-manage/nngceckbapebfimnlniiiahkandclblb'
   },
   {
     id: 'fdjamakpfbbddfjaooikfcpapjohcfmg',
     name: 'Dashlane',
-    detail: 'Password autofill, generator, and breach alerts',
+    icon: dashlaneIcon,
+    detail: 'Autofill, generator and breach alerts',
     url: 'https://chromewebstore.google.com/detail/dashlane-password-manager/fdjamakpfbbddfjaooikfcpapjohcfmg'
   }
 ] as const
@@ -3505,24 +3523,10 @@ function PasswordsSection({
       <Group
         title="Password manager"
         keywords="manage passwords with cooper extension proton pass bitwarden dashlane chrome web store"
-        hint={
-          usingExtension
-            ? 'Extensions that require a desktop app bridge (like 1Password or iCloud Passwords) aren’t supported in Cooper.'
-            : undefined
-        }
       >
         <Row
           label="Manage passwords with"
-          info={
-            usingExtension
-              ? 'Cooper’s built-in save and autofill popups are paused so your extension handles sign-ins cleanly.'
-              : `Cooper saves and fills passwords using ${keychainName()}, and offers to save new ones as you sign in.`
-          }
-          hint={
-            usingExtension
-              ? 'Cooper’s own popups are paused.'
-              : `Protected with ${keychainName()} when available.`
-          }
+          hint={usingExtension ? 'Cooper’s own save and fill popups are paused.' : `Saved in ${keychainName()}.`}
         >
           <div className="settings-segmented" role="radiogroup" aria-label="Manage passwords with">
             {(
@@ -3544,51 +3548,64 @@ function PasswordsSection({
           </div>
         </Row>
 
-        {usingExtension && (
-          <>
-            {passwordExtensions.length > 0 ? (
-              <Row
-                label={passwordExtensions.map((x) => x.name).join(', ')}
-                badge="Connected"
-                hint="Your extension handles sign-ins."
-                info="Your extension’s own autofill and save prompts will appear on sign-in pages."
-              >
-                <button className="settings-btn" onClick={onOpenExtensions}>
-                  Manage
-                </button>
-              </Row>
-            ) : (
-              <Row
-                label="No password manager extension installed"
-                hint="Install one below, then sign in."
-                info="Install one below from the Chrome Web Store, then sign in from its toolbar icon."
-                muted
-              >
-                <button className="settings-btn" onClick={() => void api.openWebStore()}>
-                  Web Store…
-                </button>
-              </Row>
-            )}
-            <RecommendedExtensionsRow installedIds={installedIds} />
-          </>
-        )}
+        {usingExtension &&
+          passwordExtensions.map((x) => (
+            <ListRow key={x.id} label={x.name} search="connected extension" tall>
+              <ExtIcon name={x.name} src={x.icon} />
+              <div className="settings-row-text">
+                <span className="settings-row-label">{x.name}</span>
+                <span className="settings-row-hint">Handles your sign-ins</span>
+              </div>
+              <button className="settings-btn" onClick={onOpenExtensions}>
+                Manage
+              </button>
+            </ListRow>
+          ))}
 
-        {!usingExtension && passwordExtensions.length > 0 && (
-          <Row
-            label="Extension detected"
-            detail={passwordExtensions.map((x) => x.name).join(', ')}
-            hint="Switch to Extension above to pause popups."
-            info="Switch to Extension above to pause Cooper’s popups so they don’t overlap."
-          >
-            <button
-              className="settings-btn"
-              onClick={() => void onUpdate({ passwordManager: 'extension' })}
-            >
-              Use extension
-            </button>
-          </Row>
-        )}
+        {!usingExtension &&
+          passwordExtensions.map((x) => (
+            <ListRow key={x.id} label={x.name} search="extension detected" tall>
+              <ExtIcon name={x.name} src={x.icon} />
+              <div className="settings-row-text">
+                <span className="settings-row-label">{x.name} is installed</span>
+                <span className="settings-row-hint">Switch so popups don’t overlap.</span>
+              </div>
+              <button className="settings-btn" onClick={() => void onUpdate({ passwordManager: 'extension' })}>
+                Use extension
+              </button>
+            </ListRow>
+          ))}
       </Group>
+
+      {usingExtension && passwordExtensions.length === 0 && (
+        <Group
+          title="Get a password manager"
+          keywords="recommended extensions install chrome web store proton pass bitwarden dashlane 1password icloud"
+          hint="1Password and iCloud Passwords need their desktop app, which Cooper can’t connect to."
+        >
+          {RECOMMENDED_PASSWORD_EXTENSIONS.map((ext) => (
+            <ListRow key={ext.id} label={ext.name} search={ext.detail} tall>
+              <ExtIcon name={ext.name} src={ext.icon} />
+              <div className="settings-row-text">
+                <span className="settings-row-label">{ext.name}</span>
+                <span className="settings-row-hint">{ext.detail}</span>
+              </div>
+              {installedIds.has(ext.id) ? (
+                <span className="settings-row-hint">Installed</span>
+              ) : (
+                <button className="settings-btn" onClick={() => void api.openWebStore(ext.url)}>
+                  Install
+                </button>
+              )}
+            </ListRow>
+          ))}
+          <AddRow
+            label="Browse the Chrome Web Store"
+            icon={<IconExternalLink size={14} stroke={1.75} aria-hidden />}
+            onClick={() => void api.openWebStore()}
+          />
+        </Group>
+      )}
 
       <Group
         title="Your passwords"
@@ -3670,39 +3687,6 @@ function PasswordsSection({
         />
       </Group>
     </>
-  )
-}
-
-/** Quick 1-click Chrome Web Store installers for popular cloud password manager extensions. */
-function RecommendedExtensionsRow({ installedIds }: { installedIds: ReadonlySet<string> }) {
-  const m = useMatch(
-    'Recommended extensions',
-    'Proton Pass Bitwarden Dashlane install chrome web store password manager'
-  )
-  if (!m.show) return null
-  return (
-    <div className="settings-row settings-row-visual settings-row-sub">
-      <div className="pw-ext-list">
-        {RECOMMENDED_PASSWORD_EXTENSIONS.map((ext) => {
-          const installed = installedIds.has(ext.id)
-          return (
-            <div key={ext.id} className="pw-ext-item">
-              <div className="settings-row-text">
-                <span className="pw-ext-name">{ext.name}</span>
-                <span className="settings-row-hint">{ext.detail}</span>
-              </div>
-              {installed ? (
-                <span className="settings-badge">Installed</span>
-              ) : (
-                <button className="settings-btn" onClick={() => void api.openWebStore(ext.url)}>
-                  Install…
-                </button>
-              )}
-            </div>
-          )
-        })}
-      </div>
-    </div>
   )
 }
 

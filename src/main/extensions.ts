@@ -1,7 +1,7 @@
 import { BrowserWindow, dialog } from 'electron'
 import type { BaseWindow, ContextMenuParams, MenuItem, Session, WebContents } from 'electron'
-import { existsSync, realpathSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { extname, join } from 'node:path'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { installChromeWebStore, uninstallExtension } from 'electron-chrome-web-store'
 import type { ExtensionInfo, UnpackedExtensionResult } from '../shared/types'
@@ -18,6 +18,41 @@ import {
 } from './extensions-unpacked'
 
 export type { ContextMenuTabInfo, ExtensionMenuNode }
+
+const ICON_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.gif': 'image/gif'
+}
+
+/** The manifest icon closest to `want` px, preferring the next size up so it stays sharp. */
+export function pickManifestIcon(icons: unknown, want = 48): string | undefined {
+  if (!icons || typeof icons !== 'object') return undefined
+  const sizes = Object.entries(icons as Record<string, unknown>)
+    .filter((e): e is [string, string] => typeof e[1] === 'string' && Number(e[0]) > 0)
+    .map(([k, v]) => [Number(k), v] as const)
+    .sort((a, b) => a[0] - b[0])
+  if (!sizes.length) return undefined
+  return (sizes.find(([n]) => n >= want) ?? sizes[sizes.length - 1])[1]
+}
+
+/** An extension's app icon as a data: URL, so any view can show it without crx://. */
+function extensionIconDataUrl(dir: string | undefined, manifest: unknown): string | undefined {
+  if (!dir) return undefined
+  const rel = pickManifestIcon((manifest as { icons?: unknown } | undefined)?.icons)
+  const mime = rel && ICON_MIME[extname(rel).toLowerCase()]
+  if (!rel || !mime) return undefined
+  try {
+    const file = join(dir, rel.replace(/^\/+/, ''))
+    if (!file.startsWith(dir)) return undefined
+    return `data:${mime};base64,${readFileSync(file).toString('base64')}`
+  } catch {
+    return undefined
+  }
+}
 
 /** How extensions' chrome.tabs calls reach Cooper's paths. */
 export interface TabHost {
@@ -62,6 +97,8 @@ export class Extensions {
   private browserAliasPath: string | null = null
   private contextMenus: ExtensionContextMenus
   private startupDone = false
+  /** Store extensions' icons by id@version; unpacked ones are re-read since their files change in place. */
+  private iconCache = new Map<string, string | null>()
   private pendingLifecycleHint = new Map<string, 'install' | 'update'>()
 
   constructor(
@@ -437,17 +474,18 @@ export class Extensions {
 
     for (const e of this.defaultSession.extensions.getAllExtensions()) {
       const rec = unpackedById.get(e.id)
+      const key = `${e.id}@${e.version}`
+      let icon = rec ? undefined : this.iconCache.get(key)
+      if (icon === undefined) {
+        icon = extensionIconDataUrl(e.path, e.manifest) ?? null
+        if (!rec) this.iconCache.set(key, icon)
+      }
+      const base = { id: e.id, name: e.name, version: e.version, ...(icon ? { icon } : {}) }
       if (rec) {
         seenPaths.add(rec.path)
-        result.push({
-          id: e.id,
-          name: e.name,
-          version: e.version,
-          unpacked: true,
-          path: rec.path
-        })
+        result.push({ ...base, unpacked: true, path: rec.path })
       } else {
-        result.push({ id: e.id, name: e.name, version: e.version })
+        result.push(base)
       }
     }
 

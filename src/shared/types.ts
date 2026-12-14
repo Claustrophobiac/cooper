@@ -133,6 +133,8 @@ export interface ExtensionInfo {
   path?: string
   /** Set when a remembered unpacked extension failed to load. */
   error?: string
+  /** The extension's own app icon, as a data: URL. */
+  icon?: string
 }
 
 export interface UnpackedExtensionResult {

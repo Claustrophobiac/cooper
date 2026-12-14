@@ -45,7 +45,7 @@ vi.mock('electron-chrome-web-store', () => ({
   uninstallExtension: mocks.uninstallExtension
 }))
 
-import { Extensions, type TabHost } from './extensions'
+import { Extensions, pickManifestIcon, type TabHost } from './extensions'
 
 class FakeSession {
   private loaded = new Map<string, Electron.Extension>()
@@ -343,5 +343,19 @@ describe('Extensions unpacked lifecycle', () => {
     expect(good).toMatchObject({ unpacked: true, version: '2.0.0' })
     expect(good?.error).toBeUndefined()
     expect(bad).toMatchObject({ unpacked: true, error: 'Folder not found on disk.' })
+  })
+})
+
+describe('pickManifestIcon', () => {
+  it('prefers the next size up from the wanted size', () => {
+    expect(pickManifestIcon({ '16': 'a.png', '48': 'b.png', '128': 'c.png' })).toBe('b.png')
+    expect(pickManifestIcon({ '16': 'a.png', '64': 'b.png', '128': 'c.png' })).toBe('b.png')
+  })
+  it('falls back to the largest when every icon is smaller', () => {
+    expect(pickManifestIcon({ '16': 'a.png', '32': 'b.png' })).toBe('b.png')
+  })
+  it('ignores missing or malformed icons', () => {
+    expect(pickManifestIcon(undefined)).toBeUndefined()
+    expect(pickManifestIcon({ big: 'x.png', '32': 5 })).toBeUndefined()
   })
 })
