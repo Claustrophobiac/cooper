@@ -76,6 +76,7 @@ export type ShortcutId =
   | 'findPrev'
   | 'toggleSidebar'
   | 'toggleFloatingVideo'
+  | 'readerMode'
   | 'zoomIn'
   | 'zoomOut'
   | 'zoomReset'
@@ -122,6 +123,7 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
 
   { id: 'toggleSidebar', group: 'view', label: 'Toggle sidebar', defaultAccelerator: 'CmdOrCtrl+S' },
   { id: 'toggleFloatingVideo', group: 'view', label: 'Floating video', defaultAccelerator: 'Shift+CmdOrCtrl+P' },
+  { id: 'readerMode', group: 'view', label: 'Toggle Reader Mode', defaultAccelerator: 'Shift+CmdOrCtrl+R', nonMacAccelerator: 'F9' },
   { id: 'zoomIn', group: 'view', label: 'Zoom in', defaultAccelerator: 'CmdOrCtrl+Plus' },
   { id: 'zoomOut', group: 'view', label: 'Zoom out', defaultAccelerator: 'CmdOrCtrl+-' },
   { id: 'zoomReset', group: 'view', label: 'Actual size', defaultAccelerator: 'CmdOrCtrl+0' },

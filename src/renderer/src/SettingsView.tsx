@@ -884,6 +884,22 @@ export function SettingsView() {
                   </Row>
                 </Group>
 
+                <Group title="Reader Mode" keywords="automatic articles websites reading">
+                  <Row label="Reader Appearance" hint="Change the typeface, theme and spacing in Reader Mode’s Appearance menu.">
+                    <span className="settings-row-hint">{s.readerStyle.font} · {s.readerStyle.size}px · {s.readerStyle.theme}</span>
+                  </Row>
+                  {s.readerOrigins.length === 0 && (
+                    <Row label="Automatic Reader Mode" hint="Choose “Always use Reader Mode on this website” in the reader’s Appearance menu." />
+                  )}
+                  {s.readerOrigins.map(origin => (
+                    <Row key={origin} label={origin} hint="Automatically open articles in Reader Mode">
+                      <button className="settings-btn" onClick={() => update({ readerOrigins: s.readerOrigins.filter(o => o !== origin) })}>
+                        Remove
+                      </button>
+                    </Row>
+                  ))}
+                </Group>
+
                 <Group title="Window" keywords="card rounded corners edge to edge loading line progress bar">
                   <VisualRow
                     label="The page as a card"

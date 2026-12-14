@@ -536,7 +536,7 @@ export type PathMenuItem =
   | {
       type: 'item'
       label: string
-      icon: PathMenuIcon
+      icon: PathMenuIcon | null
       iconImage?: string
       profileHue?: number
       shortcut?: string

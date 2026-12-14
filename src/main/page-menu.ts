@@ -7,7 +7,7 @@ export type ContextCommand =
   | ({
       type?: 'item' | 'checkbox' | 'radio'
       checked?: boolean
-      icon: PathMenuIcon
+      icon: PathMenuIcon | null
       iconImage?: string
       profileHue?: number
       shortcut?: string

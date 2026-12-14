@@ -1,3 +1,4 @@
+import './reader'
 import { ipcRenderer, webFrame } from 'electron'
 
 // Apply page-level privacy flags (GPC + Passkeys toggle) and MediaSession hook in a single main-world script.

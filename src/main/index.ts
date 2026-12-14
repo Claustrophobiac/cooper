@@ -26,7 +26,12 @@ import {
   type WinControlsState
 } from './win-controls'
 import { cacheableDocument, captureRequested, editing, submittedUrls, uploading } from './page-activity'
-import { randomUUID } from 'node:crypto'
+import roman from '@fontsource-variable/newsreader/files/newsreader-latin-standard-normal.woff2?asset'
+import italic from '@fontsource-variable/newsreader/files/newsreader-latin-standard-italic.woff2?asset'
+import extended from '@fontsource-variable/newsreader/files/newsreader-latin-ext-standard-normal.woff2?asset'
+import extendedItalic from '@fontsource-variable/newsreader/files/newsreader-latin-ext-standard-italic.woff2?asset'
+import { readerStyle } from '../shared/reader'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
@@ -439,6 +444,70 @@ function activeWebContents(): WebContents | undefined {
   return wc && !wc.isDestroyed() ? wc : undefined
 }
 
+// Reader lives in the isolated page preload. Resolve the profile and URL here,
+// never from article markup or a subframe.
+type ReaderState = 'off' | 'ready' | 'open'
+const readerStates = new WeakMap<WebContents, ReaderState>()
+const readerEntries = new WeakMap<WebContents, Set<string>>()
+
+function readerState(): ReaderState {
+  const wc = activeWebContents()
+  return wc && !downloadsOpen && !settingsOpen && !welcomeOpen ? readerStates.get(wc) ?? 'off' : 'off'
+}
+
+function toggleReader(): void {
+  const wc = activeWebContents()
+  if (wc && readerState() !== 'off') wc.send('reader:toggle')
+}
+
+function watchReader(wc: WebContents): void {
+  const reset = () => {
+    readerStates.delete(wc)
+    changed()
+  }
+  wc.on('did-navigate', reset)
+  wc.on('did-navigate-in-page', (_, url, main) => {
+    if (main) wc.send('reader:navigate', url)
+  })
+}
+
+ipcMain.handle('reader:message', (event, url: string, action: string, value: unknown) => {
+  const wc = event.sender
+  if (wc.isDestroyed() || event.senderFrame !== wc.mainFrame || wc.getURL() !== url || !/^https?:\/\//.test(url)) return
+  const node = engine.node(metaOf.get(wc)?.nodeId ?? '')
+  const space = node ? engine.paths.get(node.pathId)?.spaceId : engine.pins.get(pinMeta.get(wc)?.pinId ?? '')?.spaceId
+  if (!space) return
+  const { origin } = new URL(url)
+  const article = createHash('sha256').update(url.split('#')[0]).digest('hex')
+  const entry = wc.navigationHistory.getActiveIndex() + ':' + article
+  const entries = readerEntries.get(wc) ?? new Set<string>()
+  const state = readerStates.get(wc)
+  if (action === 'ready' || action === 'open' || action === 'off') {
+    if (action === 'open') {
+      entries.add(entry)
+      readerEntries.set(wc, entries)
+    } else if (state === 'open') entries.delete(entry)
+    readerStates.set(wc, action)
+    if ((state === 'open') !== (action === 'open')) syncPageDark(wc)
+    if (state !== action) changed()
+  } else if (action === 'options') {
+    const always = settings.readerOrigins.includes(origin)
+    if (value === true && !always && !entries.has(entry)) return
+    const progress = store.readingProgress(space, article)
+    return Promise.all([roman, italic, extended, extendedItalic].map(file => readFile(file)))
+      .then(fonts => ({ style: settings.readerStyle, always, progress, fonts }))
+  } else if (state === 'open') {
+    if (action === 'progress' && typeof value === 'number' && value >= 0 && value <= 1) {
+      store.saveReadingProgress(space, article, value)
+    } else if (action === 'style' && value && typeof value === 'object') {
+      saveSettings({ readerStyle: readerStyle(value) })
+    } else if (action === 'always' && typeof value === 'boolean') {
+      const sites = settings.readerOrigins.filter(o => o !== origin)
+      saveSettings({ readerOrigins: value ? [...sites, origin] : sites })
+    }
+  }
+})
+
 // ── state broadcast & persistence ────────────────────────────
 
 const sidebarStream = new SidebarStream()
@@ -743,7 +812,7 @@ const darkCssKey = new WeakMap<WebContents, string>()
 /** Darkens pages that have no dark theme of their own when Cooper is dark. */
 function syncPageDark(wc: WebContents): void {
   if (wc.isDestroyed()) return
-  const want = !!settings?.forceDarkPages && nativeTheme.shouldUseDarkColors
+  const want = readerStates.get(wc) !== 'open' && !!settings?.forceDarkPages && nativeTheme.shouldUseDarkColors
   const existing = darkCssKey.get(wc)
   if (!want) {
     if (existing) {
@@ -769,7 +838,7 @@ function syncPageDark(wc: WebContents): void {
       })()`
     )
     .then(async (isLight) => {
-      if (!isLight || wc.isDestroyed() || darkCssKey.has(wc) || !settings.forceDarkPages || !nativeTheme.shouldUseDarkColors) return
+      if (!isLight || readerStates.get(wc) === 'open' || wc.isDestroyed() || darkCssKey.has(wc) || !settings.forceDarkPages || !nativeTheme.shouldUseDarkColors) return
       const key = await wc.insertCSS(FORCE_DARK_CSS)
       if (!wc.isDestroyed()) darkCssKey.set(wc, key)
     })
@@ -1697,7 +1766,7 @@ function createPage(nodeId: string): WebContentsView {
   const wc = view.webContents
   privacy.attachWebContents(wc)
   wc.on('before-input-event', (e, i) => {
-    if (handleFullscreenEsc(i)) e.preventDefault()
+    if (readerStates.get(wc) !== 'open' && handleFullscreenEsc(i)) e.preventDefault()
   })
   wc.on('update-target-url', (_e, url) => {
     if (meta.nodeId !== attached) return
@@ -1708,6 +1777,7 @@ function createPage(nodeId: string): WebContentsView {
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
   const meta: PageMeta = { nodeId, programmatic: false, lastGesture: 0, traversing: false, endedAt: 0, autoplay: false }
   metaOf.set(wc, meta)
+  watchReader(wc)
 
   wc.on('will-navigate', (e, url) => {
     if (handleMailto(url)) e.preventDefault()
@@ -2035,10 +2105,11 @@ function ensurePinView(pinId: string): WebContentsView | null {
   extensions.addTab(wc)
   const pmeta = { pinId, lastGesture: 0 }
   pinMeta.set(wc, pmeta)
+  watchReader(wc)
   pinViews.set(pinId, view)
 
   wc.on('before-input-event', (e, i) => {
-    if (handleFullscreenEsc(i)) e.preventDefault()
+    if (readerStates.get(wc) !== 'open' && handleFullscreenEsc(i)) e.preventDefault()
   })
   wc.on('update-target-url', (_e, url) => {
     if (activePinId !== pinId) return
@@ -2719,6 +2790,7 @@ function openSettings(section?: SettingsSection, target?: SettingsTarget): void 
   const view = ensureSettingsView()
   if (!settingsOpen) {
     settingsOpen = true
+    changed()
     stackView(view)
     layout()
   }
@@ -2731,6 +2803,7 @@ function closeSettings(): void {
   passwords?.lock()
   if (!settingsOpen) return
   settingsOpen = false
+  changed()
   if (settingsView) win.contentView.removeChildView(settingsView)
   focusPage()
 }
@@ -2743,6 +2816,7 @@ function openWelcome(mode: WelcomeMode = 'welcome'): void {
   const view = ensureWelcomeView()
   if (!welcomeOpen) {
     welcomeOpen = true
+    changed()
     stackView(view)
     layout()
   }
@@ -2761,6 +2835,7 @@ function closeWelcome(markDone = true): void {
   if (markDone) store.setMeta('onboardingDone', '1')
   if (!welcomeOpen) return
   welcomeOpen = false
+  changed()
   if (welcomeView) win.contentView.removeChildView(welcomeView)
   focusPage()
 }
@@ -4178,6 +4253,7 @@ const actions = {
       for (const nid of removedNodes) destroyView(nid)
     }
     if (batch.createdSpaceId && engine.spaces.has(batch.createdSpaceId) && engine.spaces.size > 1) {
+      store.clearReadingProgress(batch.createdSpaceId)
       const removedNodes = engine.deleteSpace(batch.createdSpaceId)
       for (const nid of removedNodes) destroyView(nid)
     }
@@ -4352,7 +4428,8 @@ const actions = {
     const targetPaths = [...engine.paths.values()].filter((t) => scope === 'all' || t.spaceId === space.id)
     const pageCount = targetPaths.reduce((sum, t) => sum + engine.pathNodes(t.id).length, 0)
     const importedCount = scope === 'all' ? importedHistoryCache.length : 0
-    if (pageCount === 0 && importedCount === 0) {
+    const progressScope = scope === 'all' ? undefined : space.id
+    if (pageCount === 0 && importedCount === 0 && !store.hasReadingProgress(progressScope)) {
       command({ type: 'toast', label: 'No saved pages to clear' }, false)
       return
     }
@@ -4363,12 +4440,19 @@ const actions = {
     const { response } = await dialog.showMessageBox(win, {
       type: 'warning',
       message: scope === 'all' ? 'Clear history across all profiles?' : `Clear history for “${space.name}”?`,
-      detail,
+      detail: detail + ' Saved reading positions will also be cleared.',
       buttons: ['Clear History', 'Cancel'],
       defaultId: 1,
       cancelId: 1
     })
     if (response !== 0) return
+    store.clearReadingProgress(progressScope)
+    for (const [id, view] of pinViews) {
+      if (!progressScope || engine.pins.get(id)?.spaceId === progressScope) {
+        readerEntries.delete(view.webContents)
+        if (!view.webContents.isDestroyed()) view.webContents.send('reader:clear')
+      }
+    }
     for (const t of targetPaths) {
       for (const n of engine.pathNodes(t.id)) destroyView(n.id)
       engine.closePath(t.id)
@@ -5864,6 +5948,9 @@ const actions = {
           icon: 'view',
           label: 'View',
           submenu: [
+            { icon: null, label: readerState() === 'open' ? 'Exit Reader Mode' : 'Enter Reader Mode',
+              shortcut: hint('readerMode'), enabled: readerState() !== 'off', click: toggleReader },
+            { type: 'separator' },
             { icon: 'zoomIn', label: 'Zoom In', shortcut: hint('zoomIn'), enabled: hasPage, click: () => zoom(1) },
             { icon: 'zoomOut', label: 'Zoom Out', shortcut: hint('zoomOut'), enabled: hasPage, click: () => zoom(-1) },
             { icon: 'zoomReset', label: 'Actual Size', shortcut: hint('zoomReset'), enabled: hasPage, click: () => zoom(0) },
@@ -6041,6 +6128,7 @@ async function deleteSpace(spaceId: string): Promise<void> {
   spaceNodeIds(spaceId).forEach(destroyView)
   engine.pinsInSpace(spaceId).forEach((p) => destroyPinView(p.id))
   const wasActive = engine.activeSpaceId === spaceId
+  store.clearReadingProgress(spaceId)
   engine.deleteSpace(spaceId)
   if (wasActive) {
     if (engine.currentPath) showCurrent()
@@ -6601,7 +6689,7 @@ function menuKey(state: MenuState): string {
     state.spaces.map(s => [s.id, s.name]), state.activeSpaceId,
     state.pins.map(p => [p.id, p.title || p.pinnedUrl]), state.activePinId, !!state.currentNodeId,
     attachedHistory()?.canGoBack(), attachedHistory()?.canGoForward(),
-    u.status, u.version, u.manualDownload
+    readerState(), u.status, u.version, u.manualDownload
   ])
 }
 
@@ -6824,6 +6912,8 @@ function buildMenu(): void {
       {
         label: 'View',
         submenu: [
+          { label: readerState() === 'open' ? 'Exit Reader Mode' : 'Enter Reader Mode',
+            enabled: !IS_MAC || readerState() !== 'off', accelerator: acc('readerMode'), click: toggleReader },
           { label: 'Toggle Sidebar', accelerator: acc('toggleSidebar'), click: () => actions.toggleSidebar() },
           { label: 'Floating Video', enabled: settings.pictureInPicture, accelerator: acc('toggleFloatingVideo'), click: () => void toggleFloatingVideo() },
           { label: 'Reload', accelerator: acc('reload'), click: actions.reload },

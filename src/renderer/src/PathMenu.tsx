@@ -214,7 +214,7 @@ function Menu({ request }: { request: Request }) {
                 ? <img className="path-menu-img" src={item.iconImage} alt="" aria-hidden="true" />
                 : item.icon === 'profile'
                   ? <SpaceOrb hue={item.profileHue ?? request.hue} />
-                  : <CommandIcon icon={item.icon} />}
+                  : item.icon && <CommandIcon icon={item.icon} />}
               <span>{item.label}</span>
               {item.dot && <span className="path-menu-dot" aria-label="New" />}
               {item.shortcut && <kbd className="path-menu-kbd">{item.shortcut}</kbd>}

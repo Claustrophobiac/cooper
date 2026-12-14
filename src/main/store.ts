@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS nodes (
   created_at INTEGER NOT NULL, last_visited_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS nodes_path ON nodes(path_id);
+CREATE TABLE IF NOT EXISTS reading_progress (
+  space TEXT NOT NULL, article TEXT NOT NULL, progress REAL NOT NULL, PRIMARY KEY(space, article)
+);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS downloads (
   id TEXT PRIMARY KEY, filename TEXT NOT NULL, url TEXT NOT NULL, state TEXT NOT NULL,
@@ -362,6 +365,23 @@ export class Store {
 
   setMeta(key: string, value: string): void {
     this.stmts.setMeta.run(key, value)
+  }
+
+  readingProgress(space: string, article: string): number {
+    const row = this.db.prepare('SELECT progress FROM reading_progress WHERE space = ? AND article = ?').get(space, article)
+    return Number(row?.progress ?? 0)
+  }
+
+  saveReadingProgress(space: string, article: string, progress: number): void {
+    this.db.prepare('INSERT OR REPLACE INTO reading_progress VALUES (?, ?, ?)').run(space, article, progress)
+  }
+
+  hasReadingProgress(space?: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM reading_progress WHERE ? IS NULL OR space = ? LIMIT 1').get(space ?? null, space ?? null)
+  }
+
+  clearReadingProgress(space?: string): void {
+    this.db.prepare('DELETE FROM reading_progress WHERE ? IS NULL OR space = ?').run(space ?? null, space ?? null)
   }
 
   loadImportedHistory(limit = 5000): ImportedHistoryItem[] {

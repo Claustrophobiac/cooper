@@ -1,3 +1,4 @@
+import { readerOrigins, readerStyle, type ReaderStyle } from './reader'
 import { normalizeShortcuts, type ShortcutOverrides } from './shortcuts'
 
 export const SEARCH_ENGINES = {
@@ -197,6 +198,8 @@ export interface Settings {
   /** Vivid tints, or soft near-neutral ones. Lightness is fixed either way. */
   colorway: Colorway
   /** Darken web pages that don't provide a dark theme when Cooper is dark. */
+  readerStyle: ReaderStyle
+  readerOrigins: string[]
   forceDarkPages: boolean
   /** Inset the page with rounded corners as a card, or run it edge to edge. */
   pageCard: boolean
@@ -301,6 +304,8 @@ export const DEFAULT_SETTINGS: Settings = {
   contactProfile: { ...DEFAULT_CONTACT_PROFILE },
   theme: 'system',
   colorway: 'vivid',
+  readerStyle: readerStyle(),
+  readerOrigins: [],
   forceDarkPages: false,
   pageCard: true,
   loadingLine: false,
@@ -350,6 +355,8 @@ export function normalizeSettings(raw: unknown): Settings {
     showNewSpaceButton?: unknown
   }
   const s = { ...DEFAULT_SETTINGS, ...current }
+  s.readerStyle = readerStyle(s.readerStyle)
+  s.readerOrigins = readerOrigins(s.readerOrigins)
   if (typeof r.memoryMode !== 'string' || !Object.hasOwn(MEMORY_MODES, r.memoryMode)) {
     s.memoryMode = warmPages === 1 ? 'saver' : warmPages === 8 || warmPages === 12 ? 'performance' : 'balanced'
   }

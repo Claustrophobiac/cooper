@@ -28,6 +28,8 @@ export const SETTINGS_LINKS = {
     'download folder|downloads directory|save to',
     'Save to'
   ),
+  readerStyle: link('appearance', 'Reader Mode', 'Reader Appearance', 'reader font|reader theme|newsreader'),
+  readerOrigins: link('appearance', 'Reader Mode', 'Automatic Reader Mode', 'reader sites|reader websites'),
   profileColor: link(
     'appearance',
     'Light and dark',
