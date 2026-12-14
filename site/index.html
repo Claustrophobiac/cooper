@@ -390,7 +390,12 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .afdemo .af-touch { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
 
 /* Import demo: the real importer (WelcomeView.tsx): pick a browser, choose what to copy, see what came over. */
-.mvdemo { position: relative; width: min(360px, 100%); height: 276px; padding: 18px; overflow: hidden; }
+.mvdemo.welcome { --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1); /* easeInOutCubic: gentler middle than the quart for a size morph */ --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  position: relative; padding: 18px; overflow: hidden; transition: height 420ms var(--ease-in-out); }
+.mvdemo.welcome.mv-instant { transition: none; }
+@media (max-width: 680px) {
+  .card:has(> .mvdemo) { padding-block: 12px; }
+}
 .mvdemo .welcome-lead { margin-top: 4px; }
 .mvdemo .welcome-card { margin-top: 12px; }
 .mvdemo .welcome-card-row { min-height: 36px; padding: 7px 12px; }
@@ -398,15 +403,21 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .mvdemo .welcome-browser svg { width: 15px; height: 15px; color: var(--muted); }
 .mvdemo .welcome-browser.hover { background: var(--active); }
 .mvdemo .welcome-browser.hover .welcome-row-title { color: var(--text); }
-.mvdemo .mv-step { position: absolute; inset: 18px; transition: opacity 220ms ease, transform 260ms cubic-bezier(0.23, 1, 0.32, 1); }
+.mvdemo .mv-step { position: absolute; inset: 18px 18px auto; transition: opacity 200ms ease, transform 380ms var(--ease-out); }
+/* Only the visible step contributes to the panel's height. */
 .mvdemo .mv-what { opacity: 0; transform: translateX(14px); pointer-events: none; }
+.mvdemo[data-step='pick'] .mv-pick, .mvdemo:not([data-step='pick']) .mv-what { transition-delay: 90ms; }
 .mvdemo[data-step='what'] .mv-pick, .mvdemo[data-step='done'] .mv-pick { opacity: 0; transform: translateX(-14px); }
 .mvdemo[data-step='what'] .mv-what, .mvdemo[data-step='done'] .mv-what { opacity: 1; transform: none; }
-.mvdemo .mv-swap { position: relative; }
-.mvdemo .mv-opts, .mvdemo .mv-result { transition: opacity 220ms ease, transform 260ms cubic-bezier(0.23, 1, 0.32, 1); }
-.mvdemo .mv-result { position: absolute; left: 0; right: 0; top: 12px; margin: 0; opacity: 0; transform: translateY(6px); }
+.mvdemo .mv-swap { position: relative; margin-top: 14px; }
+.mvdemo .mv-opts .welcome-card { margin-top: 0; }
+.mvdemo .mv-opts, .mvdemo .mv-result { transition: opacity 200ms ease, transform 380ms var(--ease-out); }
+.mvdemo[data-step='done'] .mv-result { transition-delay: 90ms; }
+.mvdemo .mv-result { margin: 0; opacity: 0; transform: translateY(6px); }
+.mvdemo .mv-result { position: absolute; inset: 0 0 auto; }
 .mvdemo[data-step='done'] .mv-opts { opacity: 0; transform: translateY(-4px); }
 .mvdemo[data-step='done'] .mv-result { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .mvdemo.welcome { transition: none; } .mvdemo .mv-step, .mvdemo .mv-opts, .mvdemo .mv-result { transform: none !important; transition: opacity 200ms ease; } }
 .mvdemo .welcome-result { padding: 12px 14px; border-radius: 10px; background: oklch(from var(--bg) calc(l + 0.03) c h); }
 .mvdemo .welcome-result-head { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .mvdemo .welcome-result-text { color: var(--text); font-weight: 500; }
@@ -447,7 +458,9 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .pipdemo .pd-vslot { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: rgb(0 0 0 / 0.12); }
 .pipdemo .pd-vt { margin: 8px 0 2px; font-size: 12px; font-weight: 600; color: var(--text); }
 .pipdemo .pd-vs { font-size: 11px; color: var(--muted); }
-.pipdemo .pd-site { width: 100%; height: 100%; object-fit: cover; object-position: top left; opacity: 0; }
+.pipdemo .pd-site { padding: 16px 14px; display: flex; flex-direction: column; gap: 9px; background: oklch(from var(--bg) calc(l + 0.03) c h); opacity: 0; }
+.pipdemo .pd-site i { display: block; height: 8px; border-radius: 999px; background: var(--active); }
+.pipdemo .pd-site .pd-block { width: 100%; height: 46px; border-radius: 8px; }
 .pipdemo[data-s='float'] .pd-vpage { opacity: 0; }
 .pipdemo[data-s='float'] .pd-site { opacity: 1; }
 .pipdemo .pd-video { position: absolute; z-index: 3; left: 142px; top: 14px; width: calc(100% - 156px); aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #111;
@@ -455,13 +468,10 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .pipdemo[data-s='float'] .pd-video { left: calc(100% - 150px); top: calc(100% - 66px); width: 176px; border-radius: 10px; box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.12); }
 .pipdemo .pd-vimg { position: absolute; inset: -6%; background: center / cover no-repeat; animation: pd-pan 14s ease-in-out infinite alternate; }
 @keyframes pd-pan { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.12) translate(-3%, 2%); } }
-.pipdemo .pd-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgb(255 255 255 / 0.25); }
-.pipdemo .pd-prog span { display: block; height: 100%; width: 100%; background: #fff; transform-origin: left; animation: pd-prog 30s linear infinite; }
-@keyframes pd-prog { from { transform: scaleX(0.2); } to { transform: scaleX(0.9); } }
 .pipdemo .pip-corner { opacity: 0; transition: opacity 180ms ease; }
 .pipdemo[data-s='float'].hov .pip-corner { opacity: 1; }
 .pipdemo .pip-btn.lit { background: rgb(255 255 255 / 0.18); }
-@media (prefers-reduced-motion: reduce) { .pipdemo .pd-vimg, .pipdemo .pd-prog span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pipdemo .pd-vimg { animation: none; } }
 
 /* Memory demo: quiet pages unload one by one and the meter falls. */
 .memdemo { position: relative; width: min(380px, 100%); padding: 12px 6px 6px; }
@@ -1024,16 +1034,16 @@ footer a:hover, .theme:hover { color: var(--text); }
             <div class="pipdemo surface app" id="pipdemo" data-s="page" aria-hidden="true">
               <div class="pd-side">
                 <div class="row" data-r="video" data-active><span class="favicon-btn"><span class="fv" style="--fh:25">▶</span></span><span class="node-text"><span class="node-title">A walk through the hills</span></span><svg class="pd-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8a5 5 0 0 1 0 8M17.7 5a9 9 0 0 1 0 14M6 15H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h2l3.5-4.5A.8.8 0 0 1 11 5v14a.8.8 0 0 1-1.5.5L6 15"/></svg></div>
-                <div class="row" data-r="fonts"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Fonts In Use</span></span></div>
-                <div class="row"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt=""></span><span class="node-text"><span class="node-title">Site of Sites</span></span></div>
-                <div class="row"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-logosystem.png" alt=""></span><span class="node-text"><span class="node-title">Logosystem</span></span></div>
+                <div class="row" data-r="fonts"><span class="favicon-btn"><span class="fv" style="--fh:150">N</span></span><span class="node-text"><span class="node-title">Notes</span></span></div>
+                <div class="row"><span class="favicon-btn"><span class="fv" style="--fh:255">R</span></span><span class="node-text"><span class="node-title">Recipes</span></span></div>
+                <div class="row"><span class="favicon-btn"><span class="fv" style="--fh:60">T</span></span><span class="node-text"><span class="node-title">Travel plans</span></span></div>
                 <div class="pd-dock"><div class="row media-row"><span class="media-row-fill" style="transform: scaleX(0.58)"></span><span class="media-art" style="background-image: url(assets/bg/cards/links.jpg)"><span class="media-eq"><span></span><span></span><span></span></span></span><span class="node-text media-row-text"><span class="node-title">A walk through the hills</span></span><span class="media-btn media-play"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></span></div></div>
               </div>
               <div class="pd-page">
                 <div class="pd-vpage"><div class="pd-vslot"></div><p class="pd-vt">A walk through the hills</p><p class="pd-vs">Field Recordings · 12 min</p></div>
-                <img class="pd-site" src="assets/shots/fontsinuse.jpg" alt="">
+                <div class="pd-site"><i style="width:46%;height:14px"></i><i style="width:88%"></i><i style="width:76%"></i><i style="width:82%"></i><i style="width:58%"></i><i class="pd-block"></i><i style="width:80%"></i><i style="width:64%"></i></div>
               </div>
-              <div class="pd-video"><div class="pd-vimg" style="background-image: url(assets/bg/cards/links.jpg)"></div><div class="pip-corner"><span class="pip-btn pd-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6M4 4l5 5M9 5v4H5"/></svg></span><span class="pip-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></span></div><div class="pd-prog"><span></span></div></div>
+              <div class="pd-video"><div class="pd-vimg" style="background-image: url(assets/bg/cards/links.jpg)"></div><div class="pip-corner"><span class="pip-btn pd-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6M4 4l5 5M9 5v4H5"/></svg></span><span class="pip-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></span></div></div>
               <svg class="cursor" viewBox="0 0 24 24"><path d="M5 2.5v16.2l4.2-4 2.9 6.6 2.6-1.1-2.9-6.5H18L5 2.5Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
             </div>
           </div>
@@ -1786,21 +1796,29 @@ footer a:hover, .theme:hover { color: var(--text); }
     const { cur, at, move, click } = demoCursor(mvd);
     const chrome = mvd.querySelector('#mv-chrome'), pw = mvd.querySelector('#mv-pw .settings-toggle'), go = mvd.querySelector('#mv-go');
     const rest = () => at(mvd, 0.85, 0.95);
+    const pick = mvd.querySelector('.mv-pick'), what = mvd.querySelector('.mv-what'), opts = mvd.querySelector('.mv-opts'), result = mvd.querySelector('.mv-result');
+    // Steps sit out of flow, so the panel's height is set to whatever the active step holds and morphs between them.
+    const contentHeight = (st) => st === 'pick' ? pick.offsetHeight : st === 'what' ? what.offsetHeight : what.offsetHeight - opts.offsetHeight + result.offsetHeight;
+    const pad = () => { const cs = getComputedStyle(mvd); return parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom); };
+    const fit = () => { mvd.style.height = contentHeight(mvd.dataset.step) + pad() + 'px'; };
+    const setStep = (st) => { mvd.dataset.step = st; fit(); };
+    mvd.classList.add('mv-instant'); fit(); mvd.offsetHeight; mvd.classList.remove('mv-instant');
+    new ResizeObserver(() => { mvd.classList.add('mv-instant'); fit(); requestAnimationFrame(() => mvd.classList.remove('mv-instant')); }).observe(pick);
     let on = false, running = false;
     const loop = async () => {
       if (running) return; running = true;
       while (on) {
-        mvd.dataset.step = 'pick'; chrome.classList.remove('hover'); pw.setAttribute('aria-checked', 'false');
+        setStep('pick'); chrome.classList.remove('hover'); pw.setAttribute('aria-checked', 'false');
         move(rest()); cur.classList.add('on'); await sleep(1100);
         let p = at(chrome, 0.3); move(p); await sleep(750); chrome.classList.add('hover'); await sleep(200); await click(p);
-        mvd.dataset.step = 'what'; await sleep(900);
+        setStep('what'); await sleep(900);
         p = at(pw); move(p); await sleep(750); await click(p); pw.setAttribute('aria-checked', 'true'); await sleep(600);
         p = at(go); move(p); await sleep(650); go.classList.add('press'); await click(p); go.classList.remove('press');
-        await sleep(250); mvd.dataset.step = 'done'; move(rest()); await sleep(3200);
+        await sleep(250); setStep('done'); move(rest()); await sleep(3200);
       }
       running = false;
     };
-    if (reduce) { mvd.dataset.step = 'done'; } else onVisible(mvd, (v) => { on = v; if (v) loop(); });
+    if (reduce) { setStep('done'); } else onVisible(mvd, (v) => { on = v; if (v) loop(); });
   }
 
   /* ── Privacy card: ads drop away as the count climbs ── */
