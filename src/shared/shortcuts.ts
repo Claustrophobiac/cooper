@@ -71,6 +71,7 @@ export type ShortcutId =
   | 'back'
   | 'forward'
   | 'reload'
+  | 'hardReload'
   | 'find'
   | 'findNext'
   | 'findPrev'
@@ -117,13 +118,14 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: 'back', group: 'navigation', label: 'Back', defaultAccelerator: 'CmdOrCtrl+[' },
   { id: 'forward', group: 'navigation', label: 'Forward', defaultAccelerator: 'CmdOrCtrl+]' },
   { id: 'reload', group: 'navigation', label: 'Reload page', defaultAccelerator: 'CmdOrCtrl+R' },
+  { id: 'hardReload', group: 'navigation', label: 'Hard reload (skip cache)', defaultAccelerator: 'Shift+CmdOrCtrl+R' },
   { id: 'find', group: 'navigation', label: 'Find in page', defaultAccelerator: 'CmdOrCtrl+F' },
   { id: 'findNext', group: 'navigation', label: 'Find next', defaultAccelerator: 'CmdOrCtrl+G' },
   { id: 'findPrev', group: 'navigation', label: 'Find previous', defaultAccelerator: 'Shift+CmdOrCtrl+G' },
 
   { id: 'toggleSidebar', group: 'view', label: 'Toggle sidebar', defaultAccelerator: 'CmdOrCtrl+S' },
   { id: 'toggleFloatingVideo', group: 'view', label: 'Floating video', defaultAccelerator: 'Shift+CmdOrCtrl+P' },
-  { id: 'readerMode', group: 'view', label: 'Toggle Reader Mode', defaultAccelerator: 'Shift+CmdOrCtrl+R', nonMacAccelerator: 'F9' },
+  { id: 'readerMode', group: 'view', label: 'Toggle Reader Mode', defaultAccelerator: '' },
   { id: 'zoomIn', group: 'view', label: 'Zoom in', defaultAccelerator: 'CmdOrCtrl+Plus' },
   { id: 'zoomOut', group: 'view', label: 'Zoom out', defaultAccelerator: 'CmdOrCtrl+-' },
   { id: 'zoomReset', group: 'view', label: 'Actual size', defaultAccelerator: 'CmdOrCtrl+0' },

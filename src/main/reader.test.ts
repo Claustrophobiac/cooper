@@ -23,9 +23,10 @@ describe('Reader Mode', () => {
     }).readerOrigins).toEqual([site, site + ':8080'])
   })
 
-  it('binds the platform defaults and respects overrides', () => {
-    expect(resolveShortcut('readerMode', {}, 'darwin')).toBe('Shift+CmdOrCtrl+R')
-    expect(resolveShortcut('readerMode', {}, 'win32')).toBe('F9')
+  it('is unbound by default and respects overrides', () => {
+    expect(resolveShortcut('readerMode', {}, 'darwin')).toBe('')
+    expect(resolveShortcut('readerMode', {}, 'win32')).toBe('')
+    expect(resolveShortcut('hardReload', {}, 'darwin')).toBe('Shift+CmdOrCtrl+R')
     expect(resolveShortcut('readerMode', { readerMode: 'F7' }, 'darwin')).toBe('F7')
   })
 

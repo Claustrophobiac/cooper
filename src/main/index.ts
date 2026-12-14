@@ -5183,6 +5183,15 @@ const actions = {
     else if (parked) showNode(parked)
     else if (attached) pages.get(attached)?.webContents.reload()
   },
+  /** Reload that bypasses the HTTP cache (Cmd/Ctrl+Shift+R). */
+  hardReload() {
+    if (activePinId) {
+      const wc = pinViews.get(activePinId)?.webContents
+      if (wc && !wc.isDestroyed()) wc.reloadIgnoringCache()
+      else showPin(activePinId)
+    } else if (parked) showNode(parked)
+    else if (attached) pages.get(attached)?.webContents.reloadIgnoringCache()
+  },
   /** The speaker on a row's favicon: mutes or unmutes that page. */
   toggleMute(nodeId: string) {
     const wc = pages.get(nodeId)?.webContents
@@ -6917,6 +6926,7 @@ function buildMenu(): void {
           { label: 'Toggle Sidebar', accelerator: acc('toggleSidebar'), click: () => actions.toggleSidebar() },
           { label: 'Floating Video', enabled: settings.pictureInPicture, accelerator: acc('toggleFloatingVideo'), click: () => void toggleFloatingVideo() },
           { label: 'Reload', accelerator: acc('reload'), click: actions.reload },
+          { label: 'Hard Reload', accelerator: acc('hardReload'), click: () => actions.hardReload() },
           { label: 'Downloads', accelerator: acc('downloads'), click: () => openDownloads() },
           { type: 'separator' },
           { label: 'Zoom In', accelerator: zoomInAcc, click: () => zoom(1) },
