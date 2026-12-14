@@ -336,6 +336,11 @@ export const DEFAULT_SETTINGS: Settings = {
 export const SIDEBAR_MIN = 220
 export const SIDEBAR_MAX = 420
 
+/** Sidebar hide and show use 500ms cubic-bezier(0.48, 0.01, 0.01, 1).
+ * The renderer waits for the native page edge to finish before hiding the contents.
+ */
+export const SIDEBAR_TOGGLE_MS = 500
+
 /** Fills in anything missing or malformed from an older/edited settings blob. */
 export function normalizeSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings> & { autoFoldPaths?: boolean }

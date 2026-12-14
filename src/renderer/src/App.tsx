@@ -30,7 +30,7 @@ import type {
   UpdateState
 } from '../../shared/types'
 import { applySidebarUpdate } from '../../shared/sidebar-state'
-import { SIDEBAR_MAX, SIDEBAR_MIN, type SearchEngineId } from '../../shared/settings'
+import { SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_TOGGLE_MS, type SearchEngineId } from '../../shared/settings'
 import { COLORWAY_TINT, oklchToHex, paintRoot } from './tint'
 import { altClickLabel, isMac, isWin, modClickLabel } from '../../shared/platform'
 import { shortcutHint } from '../../shared/shortcuts'
@@ -465,7 +465,7 @@ export function App() {
     wasShown.current = s.sidebarVisible
     if (shown) return setContentsHidden(false)
     if (!slidingShut) return setContentsHidden(true)
-    const t = setTimeout(() => setContentsHidden(true), 240)
+    const t = setTimeout(() => setContentsHidden(true), SIDEBAR_TOGGLE_MS + 20)
     return () => clearTimeout(t)
   }, [s?.sidebarVisible, s?.peeking])
 

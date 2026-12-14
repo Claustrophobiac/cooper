@@ -43,6 +43,7 @@ import {
   SEARCH_ENGINES,
   SIDEBAR_MAX,
   SIDEBAR_MIN,
+  SIDEBAR_TOGGLE_MS,
   type Colorway,
   type PermissionDecision,
   type SearchEngineId,
@@ -123,7 +124,7 @@ import { siteOrigin, type Exception } from './compatibility'
 import { PrivacyManager } from './privacy'
 import { formatHistoryHtml, formatHistoryJson } from './privacy-rules'
 import { PageFrame } from './page-frame'
-import { tween, type Tween } from './tween'
+import { cubicBezier, tween, type Tween } from './tween'
 import {
   detectInstalledBrowsers,
   extractBrowserProfile,
@@ -585,6 +586,7 @@ function snapshot(): Snapshot {
 /** While dragging or animating the sidebar edge: where the page starts. */
 let edgeX: number | null = null
 let edgeTween: Tween | null = null
+const sidebarToggleEase = cubicBezier(0.48, 0.01, 0.01, 1)
 /** Dragging this far below the minimum width hides the sidebar on release. */
 const COLLAPSE_PAST = 72
 
@@ -603,7 +605,7 @@ function pageRadius(): number {
 }
 
 /** Slides the page's left edge to `to`, then settles (edgeX back to the setting). */
-function moveEdge(to: number, ms: number, done?: () => void): void {
+function moveEdge(to: number, ms: number, done?: () => void, ease?: (t: number) => number): void {
   edgeTween?.cancel()
   const from = edgeX ?? pageRect().x
   edgeTween = tween(from, to, reducedMotion() ? 0 : ms, (v) => {
@@ -616,7 +618,7 @@ function moveEdge(to: number, ms: number, done?: () => void): void {
     edgeX = null
     done?.()
     layout()
-  })
+  }, { ease })
 }
 
 function pageRect(bounds?: { width: number; height: number }) {
@@ -5092,27 +5094,17 @@ const actions = {
     else showCurrent()
   },
   toggleSidebar() {
-    const ms = 220
     if (peeking) {
       // Pinning a peeking sidebar: it's already on top; put it back underneath.
       peeking = false
       peekRaised = false
       stackView(sidebar)
     }
-    const from = edgeX ?? pageRect().x
-    if (sidebarVisible) {
-      // Hide: slide the page over the sidebar, then mark it hidden.
-      sidebarVisible = false
-      edgeX = from
-      syncWindowButtons()
-      moveEdge(pageInset(), ms)
-    } else {
-      // Show: the sidebar is behind the page; slide the page off it.
-      sidebarVisible = true
-      edgeX = from
-      syncWindowButtons()
-      moveEdge(settings.sidebarWidth, ms)
-    }
+    edgeX = edgeX ?? pageRect().x
+    sidebarVisible = !sidebarVisible
+    syncWindowButtons()
+    const target = sidebarVisible ? settings.sidebarWidth : pageInset()
+    moveEdge(target, SIDEBAR_TOGGLE_MS, undefined, sidebarToggleEase)
     changed()
   },
   ready() {
