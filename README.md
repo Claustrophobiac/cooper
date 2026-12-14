@@ -16,7 +16,7 @@ Open the [latest stable release](https://github.com/Claustrophobiac/cooper/relea
 
 On a Mac, check **Apple menu → About This Mac** for the chip or processor. You can skip the ZIP, `.blockmap`, and `.yml` files.
 
-**First launch** — The v0.1.17 Mac builds are ad hoc signed and lack Apple notarization. The Windows installer is unsigned. Your system may warn you or block the app.
+**First launch** — The v0.1.18 Mac builds are ad hoc signed and lack Apple notarization. The Windows installer is unsigned. Your system may warn you or block the app.
 
 ## How Cooper works
 

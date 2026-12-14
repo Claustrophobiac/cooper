@@ -40,6 +40,28 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.18',
+    date: '2026-12-15',
+    highlights: [
+      {
+        title: 'Reader Mode',
+        body: 'Choose View → Enter Reader Mode (⌘⇧R on Mac, F9 on Windows) to read articles in a clean, distraction-free layout set in Newsreader. Pick Paper, Sepia or Dark, adjust the text size, line spacing and width, and jump between sections with Contents. Cooper remembers where you left off and can always open a website in Reader Mode.',
+        icon: 'sparkles'
+      },
+      {
+        title: 'Launch extensions from the command palette',
+        body: 'Search for an extension by name to open it, with its logo shown next to it.',
+        icon: 'command'
+      }
+    ],
+    fixes: [
+      'Hover, click and scroll with the mouse in the Ctrl+Tab switcher.',
+      'Rebuilt Blocking, Extensions and password manager settings as tidy lists with row menus and app icons.',
+      'Restored the blurred background behind Link Peek.',
+      'Smoother sidebar hide and show animation, and semibold space titles in the sidebar.'
+    ]
+  },
+  {
     version: '0.1.17',
     date: '2026-12-14',
     highlights: [
