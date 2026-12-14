@@ -354,6 +354,11 @@ export interface SavePasswordInput extends PasswordOptions {
   notes?: string
 }
 
+export interface SettingsTarget {
+  group: string
+  row?: string
+}
+
 export type SettingsSection =
   | 'general'
   | 'appearance'
@@ -553,12 +558,14 @@ export type UiCommand =
   | { type: 'find-open'; text: string }
   | { type: 'find-result'; result: FindResult }
   | { type: 'vault-locked' }
-  | { type: 'settings-open'; section?: SettingsSection }
+  | { type: 'settings-open'; section?: SettingsSection; target?: SettingsTarget }
   | { type: 'welcome-open'; mode: WelcomeMode; hue: number; vivid: number; colorway: Colorway }
   | { type: 'default-browser-changed'; isDefaultBrowser: boolean }
   | { type: 'downloads-open' }
   | { type: 'rename-space'; spaceId: string }
-  | { type: 'palette-open'; hue?: number; vivid?: number; colorway?: Colorway }
+  | { type: 'palette-actions' | 'palette-close' }
+  | { type: 'reveal-row'; id: string; parents: string[] }
+  | { type: 'palette-open'; commandId?: string; hue?: number; vivid?: number; colorway?: Colorway }
   | { type: 'tip-show'; kind?: 'branch' | 'peek'; hue?: number; vivid?: number; colorway?: Colorway }
   | { type: 'load-line'; progress: number | null; hue: number; vivid: number; colorway: Colorway }
   | { type: 'link-peek'; state: LinkPeekState }
@@ -684,6 +691,9 @@ export interface CooperApi {
   setSpaceColor(spaceId: string, hue: number, vivid: number): Promise<void>
   /** Asks to confirm, then deletes the space and its paths. */
   deleteSpace(spaceId: string): Promise<void>
+  reportFolded(ids: string[]): Promise<void>
+  paletteTask(task: import('./palette').PaletteTask): Promise<string | undefined>
+  paletteContext(): Promise<{ fullscreen: boolean; folded: string[] }>
   openPalette(): Promise<void>
   closePalette(): Promise<void>
   search(query: string): Promise<SearchHit[]>
@@ -714,7 +724,7 @@ export interface CooperApi {
   getSettings(): Promise<Settings>
   updateSettings(patch: Partial<Settings>, animatePageFrame?: boolean): Promise<Settings>
   chooseDownloadsDir(): Promise<Settings>
-  openSettings(section?: SettingsSection): Promise<void>
+  openSettings(section?: SettingsSection, target?: SettingsTarget): Promise<void>
   closeSettings(): Promise<void>
   // welcome & browser import
   openWelcome(mode?: WelcomeMode): Promise<void>

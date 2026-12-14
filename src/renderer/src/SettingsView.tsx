@@ -245,6 +245,7 @@ export function SettingsView() {
   const [hits, setHits] = useState<Partial<Record<Page, number>>>({})
   /** A group to scroll to once the page it's on has rendered. */
   const pendingGroup = useRef<string | null>(null)
+  const pendingRow = useRef<string | undefined>(undefined)
 
   useEffect(
     () =>
@@ -256,6 +257,8 @@ export function SettingsView() {
         }
         if (c.type !== 'settings-open') return
         setOpen(true)
+        arriveAt = pendingGroup.current = c.target?.group ?? null
+        pendingRow.current = c.target?.row
         setPage(c.section ?? 'general')
         setQ('')
         setExtError(null)
@@ -484,11 +487,21 @@ export function SettingsView() {
 
   useLayoutEffect(() => {
     const title = pendingGroup.current
-    if (!title || q) return
+    if (!title || q || !open || !s) return
     pendingGroup.current = null
     const el = bodyRef.current?.querySelector<HTMLElement>(`.settings-group[data-title="${CSS.escape(title)}"]`)
-    el?.scrollIntoView({ block: 'start' })
-  }, [page, q])
+    const label = pendingRow.current?.toLowerCase()
+    pendingRow.current = undefined
+    const row = label && Array.from(el?.querySelectorAll('.settings-row-label') ?? [])
+      .find(item => item.textContent?.trim().toLowerCase().startsWith(label))?.closest<HTMLElement>('.settings-row')
+    const destination = row || el
+    if (!destination) return
+    destination.scrollIntoView({ block: row ? 'center' : 'start' })
+    if (label) {
+      destination.tabIndex = -1
+      destination.focus({ preventScroll: true })
+    }
+  }, [page, q, open, s])
 
   const goTo = (id: Page, group?: string) => {
     pendingGroup.current = group ?? null

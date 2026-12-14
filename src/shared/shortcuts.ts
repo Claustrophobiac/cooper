@@ -1,6 +1,49 @@
+import { SETTINGS_LINK_LABELS } from './settings-links'
 import { currentPlatform, isMac } from './platform'
 
-export type ShortcutGroupId = 'paths' | 'navigation' | 'view'
+// Palette-only commands start unbound. Settings and the application menu use
+// these same IDs, including when the visible label depends on the active page.
+export const PALETTE_COMMANDS = {
+  ...SETTINGS_LINK_LABELS,
+  startupMode: 'On Startup', memoryMode: 'Memory Usage', defaultZoom: 'Default Page Zoom',
+  downloadsClickMode: 'Downloads Button Behavior', shiftReturnEngine: 'Shift-Return Searches With',
+  mailtoHandler: 'Email Links Open In', externalLinksSpaceId: 'Open Links From Other Apps In',
+  cmdClickLink: 'Modified Link Clicks', sameSiteLinks: 'Links Within a Website',
+  defaultCloseMode: 'Closing a Page With Children', middleClickRow: 'Middle-Click a Sidebar Row',
+  sidebarWidth: 'Sidebar Width', peekSidebar: 'Peek at Hidden Sidebar',
+  openNew: 'Open in New Path', branch: 'New Branch', window: 'New Window', switchSpace: 'Switch Space', folder: 'Jump to Folder',
+  paths: 'Jump to Path', switchProfile: 'Switch Profile', fullscreen: 'Toggle Full Screen',
+  copy: 'Copy Link', markdown: 'Copy as Markdown', duplicate: 'Duplicate Page',
+  unpin: 'Unpin Page', pin: 'Pin Page', renamePin: 'Rename Pin', mute: 'Mute or Unmute Site',
+  reveal: 'Reveal in Sidebar', keep: 'Toggle Keep Loaded', unload: 'Unload Page',
+  detach: 'Move Branch to New Path', foldBranch: 'Expand or Collapse Branch', foldPath: 'Expand or Collapse Path',
+  rename: 'Rename Path', moveSpace: 'Move Path to Space', moveFolder: 'Move Path to Folder',
+  moveProfile: 'Move to Profile', remove: 'Remove Path from Container', copyPath: 'Copy All Path Links',
+  unloadPath: 'Unload Path', closePath: 'Close Entire Path', duplicates: 'Review Duplicate Pages',
+  clipboard: 'Open Clipboard URL', searchClipboard: 'Search Clipboard', unloadOthers: 'Unload Other Paths',
+  theme: 'Change Appearance', colorway: 'Change Colorway', searchEngine: 'Change Search Engine',
+  newPathPosition: 'New Path Position', autoFoldMode: 'Auto-Fold Paths', spaceSpacing: 'Space Spacing',
+  pathIcons: 'Path Icons', roomierPaths: 'Roomier Paths', highContrastText: 'High Contrast Text',
+  reduceMotion: 'Reduce Animations', askWhereToSave: 'Ask Where to Save Downloads',
+  showSpaceCounts: 'Show Space Counts', pageCard: 'Page Card', loadingLine: 'Loading Line',
+  forceDarkPages: 'Darken Web Pages', autoOpenDownloads: 'Automatically Open Downloads',
+  pictureInPicture: 'Picture-in-Picture', floatingVideo: 'Open Picture-in-Picture Automatically',
+  searchSuggestions: 'Search Suggestions', confirmQuit: 'Confirm Before Quitting',
+  alwaysShowDownloadsButton: 'Always Show the Downloads Button', snappySpaces: 'Snappier Profile Switches',
+  newPathInActiveFolder: 'New Paths Stay in the Active Folder', newPathInActiveSpace: 'New Paths Stay in the Active Space',
+  singleOpenSpace: 'Keep Only One Space Open', shiftClickPeek: 'Shift-Click Links to Peek',
+  showCmdHint: 'Show Branch Hint', restoreScroll: 'Remember Scroll Position',
+  returnTakesTopSuggestion: 'Return Takes the Top Suggestion', reuseExistingPath: 'Go to a Path That Has the Page',
+  doubleEscFullscreen: 'Press Esc Twice to Leave Full Screen', swipeNavigation: 'Two-Finger Swipe to Navigate',
+  swipeSpaces: 'Swipe Sidebar to Switch Profiles',
+  'settings:general': 'General Settings', 'settings:appearance': 'Appearance Settings',
+  'settings:paths': 'Paths Settings', 'settings:browsing': 'Browsing Settings',
+  'settings:profiles': 'Profiles Settings', 'settings:privacy': 'Privacy Settings',
+  'settings:passwords': 'Passwords Settings', 'settings:extensions': 'Extensions Settings',
+  'settings:shortcuts': 'Keyboard Shortcuts', 'settings:about': 'About Cooper', updates: 'Check for Updates'
+} as const
+
+export type ShortcutGroupId = 'palette' | 'paths' | 'navigation' | 'view'
 
 export interface ShortcutDef {
   id: ShortcutId
@@ -13,6 +56,7 @@ export interface ShortcutDef {
 }
 
 export type ShortcutId =
+  | keyof typeof PALETTE_COMMANDS
   | 'newPath'
   | 'newFolder'
   | 'newSpace'
@@ -43,14 +87,18 @@ export type ShortcutId =
 export const SHORTCUT_GROUPS_META: { id: ShortcutGroupId; title: string }[] = [
   { id: 'paths', title: 'Paths, folders & spaces' },
   { id: 'navigation', title: 'Navigation' },
+  { id: 'palette', title: 'Command palette' },
   { id: 'view', title: 'View & profiles' }
 ]
 
 export const SHORTCUT_DEFS: ShortcutDef[] = [
+  ...Object.entries(PALETTE_COMMANDS).map(([id, label]): ShortcutDef => ({
+    id: id as ShortcutId, label, group: 'palette', defaultAccelerator: ''
+  })),
   { id: 'newPath', group: 'paths', label: 'New Path', defaultAccelerator: 'CmdOrCtrl+T' },
   { id: 'newFolder', group: 'paths', label: 'New folder', defaultAccelerator: 'Shift+CmdOrCtrl+N' },
   { id: 'newSpace', group: 'paths', label: 'New space', defaultAccelerator: 'Alt+Shift+CmdOrCtrl+N' },
-  { id: 'searchPaths', group: 'paths', label: 'Search Paths', defaultAccelerator: 'CmdOrCtrl+K' },
+  { id: 'searchPaths', group: 'paths', label: 'Search and commands', defaultAccelerator: 'CmdOrCtrl+K' },
   { id: 'openLocation', group: 'paths', label: 'Edit address in place', defaultAccelerator: 'CmdOrCtrl+L' },
   { id: 'closePage', group: 'paths', label: 'Close page', defaultAccelerator: 'CmdOrCtrl+W' },
   { id: 'closeBranch', group: 'paths', label: 'Close branch', defaultAccelerator: 'Alt+CmdOrCtrl+W' },

@@ -1,6 +1,7 @@
 import {
   app,
   BaseWindow,
+  BrowserWindow,
   clipboard,
   dialog,
   ipcMain,
@@ -48,7 +49,7 @@ import {
   type Settings,
   type SitePermissionKind
 } from '../shared/settings'
-import { acceleratorKeys, eventToAccelerator, resolveShortcut, shortcutHint, type ShortcutId } from '../shared/shortcuts'
+import { PALETTE_COMMANDS, acceleratorKeys, eventToAccelerator, resolveShortcut, shortcutHint, type ShortcutId } from '../shared/shortcuts'
 import type {
   AppInfo,
   ClearDataScope,
@@ -73,6 +74,7 @@ import type {
   SavePasswordInput,
   SectionSummary,
   SettingsSection,
+  SettingsTarget,
   Snapshot,
   Suggestions,
   PathMenuItem,
@@ -2528,7 +2530,7 @@ function loadUi(view: WebContentsView, hash?: string): void {
   else void view.webContents.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined)
 }
 
-function openPalette(): void {
+function openPalette(commandId?: string): void {
   closeLinkPeek(false, true)
   if (paletteOpen) return
   paletteOpen = true
@@ -2536,7 +2538,7 @@ function openPalette(): void {
   stackView(view)
   layout()
   view.webContents.focus()
-  sendOverlay(view, { type: 'palette-open', ...activeTint() })
+  sendOverlay(view, { type: 'palette-open', commandId, ...activeTint() })
 }
 
 function focusPage(): void {
@@ -2548,6 +2550,9 @@ function focusPage(): void {
 function closePalette(): void {
   if (!paletteOpen) return
   paletteOpen = false
+  if (win.isDestroyed()) return
+  setRecordingShortcut(false)
+  if (palette && !palette.webContents.isDestroyed()) sendOverlay(palette, { type: 'palette-close' })
   if (palette) win.contentView.removeChildView(palette)
   focusPage()
 }
@@ -2656,6 +2661,7 @@ function saveSettings(patch: Partial<Settings>, animatePageFrame = false): Setti
       if (p && !view.webContents.isDestroyed()) applyZoom(view.webContents, p.url)
     }
   }
+  if (!settings.peekSidebar && peeking) setPeek(false)
   if (!settings.showCmdHint) setCmdHeld(false)
   if (!settings.shiftClickPeek) setShiftHeld(false)
   if (patch.shortcuts !== undefined || prevPip !== settings.pictureInPicture) buildMenu()
@@ -2674,7 +2680,7 @@ function setRecordingShortcut(on: boolean): void {
   buildMenu()
 }
 
-function openSettings(section?: SettingsSection): void {
+function openSettings(section?: SettingsSection, target?: SettingsTarget): void {
   closeWelcome(false)
   closeLinkPeek(false, true)
   const view = ensureSettingsView()
@@ -2684,7 +2690,7 @@ function openSettings(section?: SettingsSection): void {
     layout()
   }
   view.webContents.focus()
-  sendOverlay(view, { type: 'settings-open', section })
+  sendOverlay(view, { type: 'settings-open', section, target })
 }
 
 function closeSettings(): void {
@@ -3631,7 +3637,7 @@ function syncWindowButtons(): void {
 }
 
 function setPeek(on: boolean): void {
-  if (sidebarVisible || peeking === on) return
+  if (sidebarVisible || peeking === on || (on && !settings.peekSidebar)) return
   peeking = on
   // Showing waits for raisePeek(): the renderer lifts the card once it has
   // painted it, so the page never sees a frame of the docked layout on top.
@@ -3644,9 +3650,140 @@ function setPeek(on: boolean): void {
   changed()
 }
 
+let foldedRows: string[] = []
+
+function revealRow(id: string) {
+  const node = engine.node(id)
+  const path = node && engine.paths.get(node.pathId)
+  const folderId = path?.folderId ?? (engine.folders.has(id) ? id : null)
+  const sectionId = folderId ? engine.folders.get(folderId)?.sectionId : path?.sectionId ?? id
+  if (folderId) engine.setFolderCollapsed(folderId, false)
+  if (sectionId && engine.sections.has(sectionId)) {
+    engine.setSectionCollapsed(sectionId, false)
+    if (settings.singleOpenSpace) engine.collapseOtherSections(engine.activeSpace.id, sectionId)
+  }
+  if (!sidebarVisible) actions.toggleSidebar()
+  const parents: string[] = []
+  let parent = node?.parentId
+  while (parent) {
+    parents.push(parent)
+    parent = engine.node(parent)?.parentId
+  }
+  changed()
+  setImmediate(() => command({ type: 'reveal-row', id, parents }, false))
+}
+
+async function runPaletteTask(task: import('../shared/palette').PaletteTask): Promise<string | undefined> {
+  const profile = engine.activeSpace.id
+  switch (task.type) {
+    case 'create': {
+      const name = task.name.trim()
+      if (!name) return
+      const item = task.kind === 'section'
+        ? engine.createSection(profile, name, task.icon)
+        : engine.createFolder(profile, name, task.sectionId ?? null)
+      if (task.pathId) actions.placePath(task.pathId, task.kind === 'section'
+        ? { folderId: null, sectionId: item.id } : { folderId: item.id })
+      revealRow(item.id)
+      return item.id
+    }
+    case 'reveal': revealRow(task.id); break
+    case 'path':
+      if (engine.paths.has(task.id)) {
+        engine.selectPath(task.id)
+        showCurrent()
+        if (!engine.currentNode) command({type:'edit-path',pathId:task.id})
+      }
+      break
+    case 'duplicate': {
+      const copy = engine.duplicateNode(task.id)
+      if (copy) showNode(copy.id)
+      break
+    }
+    case 'branch': {
+      const parent = engine.node(task.id)
+      const url = resolveInput(task.input)
+      if (parent && url) showNode(engine.addNode(parent.pathId, parent.id, url, {focus:true}).id)
+      break
+    }
+    case 'window': {
+      const url = resolveInput(task.input)
+      if (!/^https?:\/\//i.test(url)) return
+      const child = new BrowserWindow({width: 1050, height: 760, parent: win,
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: partitionForSpace(profile) }})
+      child.webContents.on('before-input-event', (event, input) => {
+        if (input.type !== 'keyDown' || !(IS_MAC ? input.meta : input.control)) return
+        if (input.key.toLowerCase() === 'w') { event.preventDefault(); child.close() }
+        if (input.key.toLowerCase() === 'r') { event.preventDefault(); child.reload() }
+      })
+      privacy.attachWebContents(child.webContents)
+      child.webContents.on('context-menu', (_event, params) => pageMenu(child.webContents, params))
+      void child.loadURL(url)
+      break
+    }
+    case 'keep': {
+      const node = engine.node(task.id)
+      if (!node) return
+      engine.setKeepLoaded(node.id, !node.keepLoaded)
+      if (node.keepLoaded && !pages.has(node.id)) {
+        if (parked === node.id) showNode(node.id)
+        else ensureView(node.id)
+      }
+      changed()
+      break
+    }
+    case 'fold': command({type:'toggle-fold',nodeId:task.id},false); break
+    case 'toast': command({type:'toast',label:task.label},false); break
+    case 'copy': {
+      const links = task.links.map(url => privacy.cleanLinkForCopy(url))
+      await clipboard.writeText(task.markdown === undefined ? links.join('\n') :
+        '[' + task.markdown.replace(/[\\[\]]/g, '\\$&') + '](' + links[0].replaceAll('(', '%28').replaceAll(')', '%29') + ')')
+      command({type:'toast',label:task.markdown ? 'Copied Markdown' : links.length > 1 ? 'Copied links' : 'Copied link'},false)
+      break
+    }
+    case 'clipboard':
+    case 'searchClipboard': {
+      const text = (await clipboard.readText()).trim()
+      const url = task.type === 'clipboard' ? resolveRaw(text, '') :
+        SEARCH_ENGINES[settings.searchEngine].url + encodeURIComponent(text)
+      if (!text || !/^https?:\/\//i.test(url) || !URL.canParse(url)) {
+        command({type:'toast',label:'No matching clipboard content'},false)
+        return
+      }
+      openInNewPath(url)
+      break
+    }
+    case 'fullscreen': win.setFullScreen(!win.isFullScreen()); break
+    case 'mute': {
+      for (const path of engine.pathsInSpace(profile)) for (const n of engine.pathNodes(path.id)) {
+        const wc = pages.get(n.id)?.webContents
+        if (wc && siteLabel(n.url) === task.host && wc.isAudioMuted() !== task.muted) actions.toggleMute(n.id)
+      }
+      for (const pin of engine.pinsInSpace(profile)) {
+        const wc = pinViews.get(pin.id)?.webContents
+        if (wc && siteLabel(pin.url || pin.pinnedUrl) === task.host && wc.isAudioMuted() !== task.muted) actions.toggleMutePin(pin.id)
+      }
+      break
+    }
+    case 'unloadOthers':
+      for (const [id,view] of pages) {
+        const node = engine.node(id)
+        const wc = view.webContents
+        if (!node || node.pathId === engine.currentPathId || engine.paths.get(node.pathId)?.spaceId !== profile ||
+          node.keepLoaded || engine.inDetour(id) || editing.has(wc) || uploading(wc) || captureRequested.has(wc) ||
+          wc.isBeingCaptured() || isFloatingTarget('node',id) || wc.isCurrentlyAudible() || media.isPlaying('node',id)) continue
+        actions.unloadNode(id)
+      }
+      break
+  }
+}
+
 const actions = {
+  paletteTask: runPaletteTask,
+  paletteContext: () => ({ fullscreen: win.isFullScreen(), folded: foldedRows }),
+  reportFolded(ids: string[]) { foldedRows = ids },
   newPath,
-  openPalette,
+  openPalette: () => openPalette(),
   closePalette,
   search(query: string) {
     return searchNodes(engine, query, { history: importedHistoryCache })
@@ -4975,8 +5112,7 @@ const actions = {
         icon: 'duplicate',
         label: 'Duplicate',
         click: () => {
-          const copy = engine.duplicateNode(nodeId)
-          if (copy) showNode(copy.id)
+          void runPaletteTask({ type: 'duplicate', id: nodeId })
         }
       }
     )
@@ -5005,12 +5141,7 @@ const actions = {
       label: 'Keep Loaded',
       checked: !!node.keepLoaded,
       click: () => {
-        engine.setKeepLoaded(nodeId, !node.keepLoaded)
-        if (node.keepLoaded && !pages.has(nodeId)) {
-          if (parked === nodeId) showNode(nodeId)
-          else ensureView(nodeId)
-        }
-        changed()
+        void runPaletteTask({type: 'keep', id: nodeId})
       }
     })
     items.push({
@@ -5510,7 +5641,7 @@ const actions = {
       { icon: 'spacePlus', label: 'New Space', click: () => actions.createSection() },
       { icon: 'reset', label: 'Reopen Closed', enabled: engine.canUndoClose, click: () => actions.undoClose() },
       { type: 'separator' },
-      { icon: 'search', label: 'Search Paths…', click: () => actions.openPalette() }
+      { icon: 'search', label: 'Search and Commands…', click: () => actions.openPalette() }
     ])
   },
   extensionMenu(extensionId: string, partition?: string) {
@@ -5566,7 +5697,7 @@ const actions = {
         { icon: 'add', label: 'New Path', shortcut: hint('newPath'), click: () => newPath() },
         { icon: 'folderPlus', label: 'New Folder', shortcut: hint('newFolder'), click: () => actions.createFolder() },
         { icon: 'spacePlus', label: 'New Space', shortcut: hint('newSpace'), click: () => actions.createSection() },
-        { icon: 'search', label: 'Search Paths…', shortcut: hint('searchPaths'), click: () => (paletteOpen ? closePalette() : openPalette()) },
+        { icon: 'search', label: 'Search and Commands…', shortcut: hint('searchPaths'), click: () => (paletteOpen ? sendOverlay(palette, { type: 'palette-actions' }) : openPalette()) },
         { type: 'separator' },
         {
           icon: 'history',
@@ -5885,11 +6016,19 @@ app.on('web-contents-created', (_e, wc) => {
     }
     // Preventing a held Tab keydown in Electron also drops subsequent keyups,
     // including Control. Suppress the native menu shortcut instead until release.
-    if (i.type !== 'keyDown' || i.code !== 'Tab' || recordingShortcut || settingsOpen || welcomeOpen) return
+    if (i.type !== 'keyDown' || recordingShortcut || settingsOpen || welcomeOpen) return
+    if (i.code !== 'Tab' && (!paletteBindings.size || paletteOpen)) return
     const key = eventToAccelerator({
       key: i.key, code: i.code, ctrlKey: i.control, shiftKey: i.shift, altKey: i.alt, metaKey: i.meta
     })
     if (!key) return
+    const paletteCommand = paletteBindings.get(key)
+    if (paletteCommand && !paletteOpen) {
+      event.preventDefault()
+      if (!i.isAutoRepeat) openPalette(paletteCommand)
+      return
+    }
+    if (i.code !== 'Tab') return
     for (const id of ['nextTab', 'previousTab'] as const) {
       if (key !== resolveShortcut(id, settings.shortcuts)) continue
       cycleTab(id === 'nextTab' ? 1 : -1, i.control)
@@ -6210,6 +6349,7 @@ ipcMain.on('cooper:peek-link', (e, url: unknown) => {
 
 ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
   if (typeof name !== 'string' || !Object.hasOwn(actions, name)) throw new Error('Unknown action')
+  if (name === 'paletteTask' && (_e.sender !== palette?.webContents || _e.senderFrame !== _e.sender.mainFrame)) throw new Error('Access denied')
   if (/password/i.test(name)) {
     const prompt = name === 'passwordPrompt' || name === 'answerPasswordPrompt'
     const expected = prompt ? passwordBubble : settingsOpen ? settingsView : null
@@ -6223,6 +6363,7 @@ ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
 // ── menu ─────────────────────────────────────────────────────
 
 let recordingShortcut = false
+const paletteBindings = new Map<string, string>()
 
 type MenuEntry = Electron.MenuItemConstructorOptions
 
@@ -6329,10 +6470,15 @@ function buildMenu(): void {
     if (recordingShortcut) return undefined
     return resolveShortcut(id, settings.shortcuts) || undefined
   }
+  paletteBindings.clear()
+  for (const id of Object.keys(PALETTE_COMMANDS)) {
+    const key = acc(id as ShortcutId)
+    if (key) paletteBindings.set(key, id)
+  }
   const zoomInAcc = acc('zoomIn')
   const searchPaths: MenuEntry = {
-    label: 'Search Paths…', accelerator: acc('searchPaths'),
-    click: () => (paletteOpen ? closePalette() : openPalette())
+    label: 'Search and Commands…', accelerator: acc('searchPaths'),
+    click: () => (paletteOpen ? sendOverlay(palette, { type: 'palette-actions' }) : openPalette())
   }
   const reopen: MenuEntry = { label: 'Reopen Closed', accelerator: acc('reopenClosed'), click: actions.undoClose }
   const backForward: MenuEntry[] = [

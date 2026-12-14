@@ -229,6 +229,20 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [selectedRows.size, clearSelection, closeSelection])
 
+  const lastFolded = useRef('')
+  useEffect(() => {
+    if (!s) return
+    const today = startOfTodayMs()
+    const ids = s.paths.flatMap(path => path.nodes.filter(n =>
+      !(openOverrides.get(n.id) ?? (n.parentId !== null || !shouldAutoFold(path, s, today)))
+    ).map(n => n.id))
+    const key = ids.join(',')
+    if (key !== lastFolded.current) {
+      lastFolded.current = key
+      void api.reportFolded(ids)
+    }
+  }, [s, openOverrides])
+
   const toggleFold = useCallback(
     (id: string, currentlyOpen?: boolean) =>
       setOpenOverrides((prev) => {
@@ -291,6 +305,15 @@ export function App() {
       if (c.type === 'edit-pin-url') setEditing({ kind: 'edit-pin-url', pinId: c.pinId })
       if (c.type === 'auto-file') setRuleFolderId(c.folderId)
       if (c.type === 'pick-folder-icon') setIconPickerFolderId(c.folderId)
+      if (c.type === 'reveal-row') {
+        c.parents.forEach(id => toggleFold(id, false))
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const id = CSS.escape(c.id)
+          const row = document.querySelector<HTMLElement>(`[data-folder-id="${id}"],[data-reveal-id="${id}"]`)
+          row?.scrollIntoView({block: 'nearest'})
+          row?.focus({preventScroll: true})
+        }))
+      }
       if (c.type === 'toggle-fold') toggleFold(c.nodeId)
       if (c.type === 'closed') setToast({ label: `Closed “${c.label || 'page'}”`, key: Date.now(), undo: true })
       if (c.type === 'toast') setToast({ label: c.label, key: Date.now(), undo: !!c.filingId, filingId: c.filingId })
@@ -1311,7 +1334,7 @@ function SectionRow({
   return (
     <div className="section">
       <div
-        className="row section-row"
+        className="row section-row" data-reveal-id={section.id} tabIndex={-1}
         data-active={activeTab ? true : undefined}
         aria-current={activeTab ? 'true' : undefined}
         title={activeTab && (activeTab.title || activeTab.url)}
@@ -1433,7 +1456,10 @@ function SectionRow({
               setEditing({ kind: 'rename-section', sectionId: section.id })
             }}
           >
-            <span className="node-title section-title">{section.name}</span>
+            <span className="node-title section-title">
+              {section.icon && !section.icon.startsWith('icon:') && <span aria-hidden>{section.icon} </span>}
+              {section.name}
+            </span>
           </span>
         )}
         {activeTab && !renaming && <HiddenTabIcon node={activeTab} s={s} />}
@@ -1565,7 +1591,7 @@ function FolderRow({
         data-active={activeTab ? true : undefined}
         aria-current={activeTab ? 'true' : undefined}
         title={activeTab && (activeTab.title || activeTab.url)}
-        data-folder-id={folder.id}
+        data-folder-id={folder.id} tabIndex={-1}
         style={{ paddingLeft: 4 + depth * 16 }}
         draggable={!renaming}
         data-menu-open={ctx.menuFolderId === folder.id || ctx.iconPickerFolderId === folder.id || undefined}
@@ -2455,7 +2481,7 @@ function NodeRow({
           }
           draggingNode = null
         }}
-        className="row node-row"
+        className="row node-row" data-reveal-id={node.id} tabIndex={-1}
         style={{ paddingLeft: 4 + depth * 16 }}
         data-active={active || undefined}
         data-selected={ctx.selectedRows.has(node.id) || undefined}
