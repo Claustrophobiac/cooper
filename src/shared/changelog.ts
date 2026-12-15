@@ -40,6 +40,21 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.23',
+    date: '2026-12-15',
+    highlights: [
+      {
+        title: 'Springier Link Peek',
+        body: 'Link Peek now pops in and out with a spring animation.',
+        icon: 'sparkles'
+      }
+    ],
+    fixes: [
+      'Signing in with Google on macOS no longer shows a "This browser or app may not be secure" warning after entering your email.',
+      'YouTube thumbnail previews no longer appear as playing media in the sidebar.'
+    ]
+  },
+  {
     version: '0.1.22',
     date: '2026-12-15',
     highlights: [
