@@ -40,6 +40,25 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.22',
+    date: '2026-12-15',
+    highlights: [
+      {
+        title: 'Cooper for Linux',
+        body: 'Cooper now ships for Linux (x64 and arm64) as an AppImage, .deb, and .rpm, with frameless floating window controls, a top-left Cooper menu, automatic updates, and default-browser setup.',
+        icon: 'window'
+      },
+      {
+        title: 'Polkit password verification',
+        body: 'Unlocking Cooper Passwords on Linux now uses your desktop’s native Polkit prompt (including fingerprint support when configured).',
+        icon: 'lock'
+      }
+    ],
+    fixes: [
+      'Linux browser import now detects Chromium, XDG_CONFIG_HOME, and Snap/Flatpak browser profiles.'
+    ]
+  },
+  {
     version: '0.1.21',
     date: '2026-12-15',
     highlights: [
