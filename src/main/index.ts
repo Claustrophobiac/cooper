@@ -2583,6 +2583,12 @@ function showTab(tab: TabRef): void {
   if (nodeId) showNode(nodeId)
 }
 
+// Explicit New Path commands need the address row even when edge hover is off.
+function newPathFromCommand(): void {
+  setPeek(true)
+  newPath()
+}
+
 function newPath(folderId?: string | null, sectionId?: string | null): ReturnType<PathEngine['createPath']> {
   const cur = engine.currentPath
   const space = engine.activeSpace
@@ -2610,6 +2616,12 @@ function newPath(folderId?: string | null, sectionId?: string | null): ReturnTyp
     engine.pathNodes(cur.id).length === 0
       ? cur
       : engine.createPath(space.id, targetFolder, { position: settings.newPathPosition, sectionId: targetSection })
+  if (path === cur) {
+    // Reusing an empty row skips createPath's usual ancestor expansion.
+    if (path.folderId) engine.setFolderCollapsed(path.folderId, false)
+    const section = engine.sectionOfPath(path)
+    if (section) engine.setSectionCollapsed(section, false)
+  }
   if (folderId !== undefined || sectionId !== undefined) engine.markManualPlacement(path)
   if (settings.singleOpenSpace) {
     const activeSec = engine.sectionOfPath(path)
@@ -2768,7 +2780,7 @@ function saveSettings(patch: Partial<Settings>, animatePageFrame = false): Setti
       if (p && !view.webContents.isDestroyed()) applyZoom(view.webContents, p.url)
     }
   }
-  if (!settings.peekSidebar && peeking) setPeek(false)
+  if (patch.peekSidebar === false && peeking) setPeek(false)
   if (!settings.showCmdHint) setCmdHeld(false)
   if (!settings.shiftClickPeek) setShiftHeld(false)
   if (patch.shortcuts !== undefined || prevPip !== settings.pictureInPicture) buildMenu()
@@ -3848,7 +3860,7 @@ function syncWindowButtons(): void {
 }
 
 function setPeek(on: boolean): void {
-  if (sidebarVisible || peeking === on || (on && !settings.peekSidebar)) return
+  if (sidebarVisible || peeking === on) return
   peeking = on
   // Showing waits for raisePeek(): the renderer lifts the card once it has
   // painted it, so the page never sees a frame of the docked layout on top.
@@ -4611,7 +4623,17 @@ const actions = {
     }
     actions.setSidebarWidth(raw)
   },
-  peekSidebar: (on: boolean) => setPeek(on),
+  peekSidebar(on: boolean) {
+    if (!on || settings.peekSidebar) setPeek(on)
+  },
+  pointerInPeek() {
+    if (!peekRaised || !win.isFocused()) return false
+    // Native macOS titlebar buttons sit above the web view and trigger DOM mouseleave.
+    const cursor = screen.getCursorScreenPoint()
+    const { x, y } = win.getContentBounds()
+    const { width, height } = sidebar.getBounds()
+    return cursor.x >= x && cursor.x < x + width && cursor.y >= y && cursor.y < y + height
+  },
   setWindowColor(hex: string) {
     if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return
     win.setBackgroundColor(hex)
@@ -5978,7 +6000,7 @@ const actions = {
         }
     return popupMenu(
       [
-        { icon: 'add', label: 'New Path', shortcut: hint('newPath'), click: () => newPath() },
+        { icon: 'add', label: 'New Path', shortcut: hint('newPath'), click: newPathFromCommand },
         { icon: 'folderPlus', label: 'New Folder', shortcut: hint('newFolder'), click: () => actions.createFolder() },
         { icon: 'spacePlus', label: 'New Space', shortcut: hint('newSpace'), click: () => actions.createSection() },
         { icon: 'search', label: 'Search and Commands…', shortcut: hint('searchPaths'), click: () => (paletteOpen ? sendOverlay(palette, { type: 'palette-actions' }) : openPalette()) },
@@ -6900,7 +6922,7 @@ function buildMenu(): void {
       {
         label: 'File',
         submenu: [
-          { label: 'New Path', accelerator: acc('newPath'), click: () => newPath() },
+          { label: 'New Path', accelerator: acc('newPath'), click: newPathFromCommand },
           { label: 'New Folder', accelerator: acc('newFolder'), click: () => actions.createFolder() },
           { label: 'New Space', accelerator: acc('newSpace'), click: () => actions.createSection() },
           ...(!IS_MAC ? [searchPaths] : []),

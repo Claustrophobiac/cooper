@@ -816,6 +816,7 @@ export interface CooperApi {
   /** The sidebar-edge hint beside the pointer at `y`, or hidden with null. */
   resizeTip(y: number | null): void
   peekSidebar(on: boolean): Promise<void>
+  pointerInPeek(): Promise<boolean>
   /** The sidebar's color as #rrggbb, for the window behind the views. */
   setWindowColor(hex: string): Promise<void>
   /** Performs a Windows caption button action (minimize, toggle maximize, close). */

@@ -170,6 +170,7 @@ const api: CooperApi = {
   resizeLive: (x: number) => ipcRenderer.send('cooper:resize', x),
   resizeTip: (y: number | null) => ipcRenderer.send('cooper:tip', y),
   peekSidebar: call('peekSidebar'),
+  pointerInPeek: call('pointerInPeek'),
   suggest: call('suggest'),
   setWindowColor: call('setWindowColor'),
   windowControl: call('windowControl'),

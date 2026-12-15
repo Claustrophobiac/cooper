@@ -59,6 +59,7 @@ const rowMotion = {
 }
 
 type Editing =
+  | { kind: 'path'; pathId: string }
   | { kind: 'rename'; pathId: string }
   | { kind: 'rename-folder'; folderId: string }
   | { kind: 'rename-section'; sectionId: string }
@@ -308,6 +309,10 @@ export function App() {
   useEffect(() => {
     const offState = api.onSidebarState(update => setS(prev => applySidebarUpdate(prev, update)))
     const offCmd = api.onCommand((c) => {
+      if (c.type === 'edit-path') {
+        peekHover.current.keep()
+        setEditing({ kind: 'path', pathId: c.pathId })
+      }
       if (c.type === 'edit-node') setEditing({ kind: 'node', nodeId: c.nodeId })
       if (c.type === 'rename-path') setEditing({ kind: 'rename', pathId: c.pathId })
       if (c.type === 'rename-folder') setEditing({ kind: 'rename-folder', folderId: c.folderId })
@@ -446,9 +451,16 @@ export function App() {
     const root = document.documentElement
     const enter = () => peekHover.current.keep()
     const leave = () => peekHover.current.end()
+    const blur = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target.matches('.new-path input')) leave()
+    }
+    root.addEventListener('focusout', blur)
     root.addEventListener('mouseenter', enter)
     root.addEventListener('mouseleave', leave)
     return () => {
+      if (peekTimer.current) clearTimeout(peekTimer.current)
+      peekTimer.current = null
+      root.removeEventListener('focusout', blur)
       root.removeEventListener('mouseenter', enter)
       root.removeEventListener('mouseleave', leave)
     }
@@ -468,6 +480,16 @@ export function App() {
     const t = setTimeout(() => setContentsHidden(true), SIDEBAR_TOGGLE_MS + 20)
     return () => clearTimeout(t)
   }, [s?.sidebarVisible, s?.peeking])
+
+  // The command can arrive before the snapshot, or target an already mounted blank row.
+  useEffect(() => {
+    if (editing?.kind !== 'path' || contentsHidden || s?.currentPathId !== editing.pathId) return
+    const input = document.querySelector<HTMLInputElement>('.new-path [data-active] input')
+    if (!input) return
+    input.focus()
+    input.scrollIntoView({ block: 'nearest' })
+    setEditing(null)
+  }, [editing, contentsHidden, s?.currentPathId, s?.peeking])
 
   const derived = useMemo(() => {
     if (!s) return null
@@ -563,13 +585,19 @@ export function App() {
   // Leaving the card: a grace period, then slide out, then drop it.
   const endPeekSoon = () => {
     clearPeekTimer()
-    peekTimer.current = setTimeout(() => {
+    const timer = setTimeout(async () => {
+      const inside = await api.pointerInPeek()
+      if (peekTimer.current !== timer) return
+      // Recheck if the pointer goes directly from native chrome out of the window.
+      if (inside) return endPeekSoon()
+      if (document.querySelector('.new-path input:focus')) return
       // An open menu or popover inside the card keeps it out.
       if (contextMenuOpen.current || document.querySelector('.space-menu, .downloads-pop, .icon-picker-pop, .auto-file')) return endPeekSoon()
       setPeekPhase('closing')
       const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
       peekTimer.current = setTimeout(() => api.peekSidebar(false), reduce ? 0 : 160)
     }, 300)
+    peekTimer.current = timer
   }
   const keepPeek = () => {
     clearPeekTimer()
@@ -1928,6 +1956,7 @@ function NewPathRow({
   ]
   const submit = (v: string, engine?: SearchEngineId) => {
     if (!v.trim()) return
+    input.current?.blur()
     onDone()
     void api.submitPath(path.id, v, engine)
   }
