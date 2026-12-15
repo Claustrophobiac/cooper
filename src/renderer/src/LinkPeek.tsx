@@ -17,11 +17,22 @@ import { paintRoot } from './tint'
 
 const api = window.cooper
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
-// "Pop": a centred scale with a small overshoot. Keep these in step with the
-// open/expand timers in main (LINK_PEEK_*_MS), which wait for the spring to settle.
-const POP_SPRING = { type: 'spring', visualDuration: 0.3, bounce: 0.25 } as const
-const EXPAND_SPRING = { type: 'spring', visualDuration: 0.32, bounce: 0.1 } as const
-const FADE_IN = { duration: 0.12, ease: 'easeOut' } as const
+// "Pop": a centred scale with a small overshoot. Main places the live page only when the
+// frame acks it has settled (linkPeekSettled), so the tight restDelta keeps that hand-off
+// from snapping the page into place.
+const POP_SPRING = { type: 'spring', visualDuration: 0.22, bounce: 0.2, restDelta: 0.001 } as const
+const EXPAND_SPRING = { type: 'spring', visualDuration: 0.25, bounce: 0, restDelta: 0.001 } as const
+const FADE_IN = { duration: 0.1, ease: 'easeOut' } as const
+// The frame opens from and closes to this scale; the bar shares it so the two stay one object.
+const REST_SCALE = 0.9
+// Pop out: the frame shrinks right away and only fades once the shrink has read, so the
+// dismiss is visible instead of a fast fade that looks like the page just vanished.
+const POP_OUT_MS = 0.2
+const POP_OUT = {
+  duration: POP_OUT_MS,
+  ease: EASE_OUT,
+  opacity: { duration: POP_OUT_MS, times: [0, 0.35, 1], ease: 'easeIn' }
+} as const
 
 /**
  * Arc-style Shift+Click Peek shell: bounded strictly to the website page area
@@ -31,6 +42,8 @@ export function LinkPeek() {
   const [st, setSt] = useState<LinkPeekState | null>(null)
   const [copied, setCopied] = useState(false)
   const [brokenIcon, setBrokenIcon] = useState(false)
+  // The close/expand snapshot that has decoded and painted, so the exit can start from it.
+  const [paintedSnap, setPaintedSnap] = useState<string | null>(null)
 
   useEffect(() => {
     return api.onCommand((c) => {
@@ -74,7 +87,12 @@ export function LinkPeek() {
   const heading = st.title || host || st.url
   const letter = (host || '?').slice(0, 1).toUpperCase()
   const leaving = phase === 'closing' || phase === 'expanding'
-  const expanding = phase === 'expanding'
+  // Hold every layer at rest until the snapshot standing in for the live page has painted;
+  // main keeps the live page on top until then.
+  const held = leaving && !!st.snapshot && paintedSnap !== st.snapshot
+  const exiting = leaving && !held
+  const expanding = exiting && phase === 'expanding'
+  const closing = exiting && phase === 'closing'
 
   const vw = window.innerWidth
   const vh = window.innerHeight
@@ -82,16 +100,20 @@ export function LinkPeek() {
   const expandY = vh / 2 - (rect.y + rect.height / 2)
   const expandSX = vw / Math.max(1, rect.width)
   const expandSY = vh / Math.max(1, rect.height)
+  // The bar scales about the frame's centre, so it rides the frame's top edge instead of
+  // drifting away from it while the frame pops in or out.
+  const barTop = Math.max(10, rect.y - 40)
+  const barOrigin = `50% ${rect.y + rect.height / 2 - barTop}px`
 
   return (
     <LazyMotion features={domAnimation}>
-      <MotionConfig reducedMotion="user">
+      <MotionConfig reducedMotion={st.reduceMotion ? 'always' : 'user'}>
       <div className="link-peek-root">
         <m.div
           className="link-peek-backdrop"
           initial={{ opacity: 0 }}
-          animate={{ opacity: leaving ? 0 : 1 }}
-          transition={{ duration: leaving ? 0.16 : 0.18, ease: EASE_OUT }}
+          animate={{ opacity: exiting ? 0 : 1 }}
+          transition={{ duration: exiting ? POP_OUT_MS : 0.15, ease: EASE_OUT }}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget && !leaving) void api.closeLinkPeek()
           }}
@@ -101,13 +123,21 @@ export function LinkPeek() {
 
         <m.div
           className="link-peek-bar"
-          style={{ left: rect.x, top: Math.max(10, rect.y - 40), width: rect.width }}
-          initial={{ opacity: 0, y: 6, scale: 0.96 }}
-          animate={leaving ? { opacity: 0, y: 4, scale: 0.96 } : { opacity: 1, y: 0, scale: 1 }}
+          style={{ left: rect.x, top: barTop, width: rect.width, transformOrigin: barOrigin }}
+          initial={{ opacity: 0, scale: REST_SCALE }}
+          animate={
+            expanding
+              ? { opacity: 0, scale: 1 }
+              : closing
+                ? { opacity: [1, 1, 0], scale: REST_SCALE }
+                : { opacity: 1, scale: 1 }
+          }
           transition={
-            leaving
-              ? { duration: expanding ? 0.1 : 0.11, ease: EASE_OUT }
-              : { ...POP_SPRING, opacity: FADE_IN }
+            expanding
+              ? { duration: 0.1, ease: EASE_OUT }
+              : closing
+                ? POP_OUT
+                : { ...POP_SPRING, opacity: FADE_IN }
           }
         >
         <div className="link-peek-pill link-peek-info">
@@ -161,7 +191,15 @@ export function LinkPeek() {
               void api.linkPeekCopy()
             }}
           >
-            {copied ? <IconCheck size={14} aria-hidden /> : <IconLink size={14} aria-hidden />}
+            <m.span
+              key={copied ? 'copied' : 'link'}
+              className="link-peek-copy-icon"
+              initial={{ opacity: 0, scale: 0.6 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.15, ease: EASE_OUT }}
+            >
+              {copied ? <IconCheck size={14} aria-hidden /> : <IconLink size={14} aria-hidden />}
+            </m.span>
           </button>
           <button
             className="link-peek-pill link-peek-action"
@@ -197,8 +235,8 @@ export function LinkPeek() {
           initial={{
             borderRadius: 14,
             opacity: 0,
-            scaleX: 0.9,
-            scaleY: 0.9,
+            scaleX: REST_SCALE,
+            scaleY: REST_SCALE,
             x: 0,
             y: 0
           }}
@@ -212,12 +250,12 @@ export function LinkPeek() {
                   x: expandX,
                   y: expandY
                 }
-              : phase === 'closing'
+              : closing
                 ? {
                     borderRadius: 14,
-                    opacity: 0,
-                    scaleX: 0.94,
-                    scaleY: 0.94,
+                    opacity: [1, 1, 0],
+                    scaleX: REST_SCALE,
+                    scaleY: REST_SCALE,
                     x: 0,
                     y: 0
                   }
@@ -230,15 +268,46 @@ export function LinkPeek() {
                     y: 0
                   }
           }
-          transition={
-            expanding
-              ? EXPAND_SPRING
-              : phase === 'closing'
-                ? { duration: 0.14, ease: EASE_OUT }
-                : { ...POP_SPRING, opacity: FADE_IN }
-          }
+          transition={expanding ? EXPAND_SPRING : closing ? POP_OUT : { ...POP_SPRING, opacity: FADE_IN }}
+          onAnimationComplete={() => {
+            if (held) return
+            const step = phase === 'opening' ? 'opened' : closing ? 'closed' : expanding ? 'expanded' : null
+            if (step) void api.linkPeekSettled(st.seq, step)
+          }}
         >
-          {st.snapshot && <img className="link-peek-snap" src={st.snapshot} alt="" />}
+          {!st.snapshot && (
+            // Stands in while the frame pops open, before the live page is placed over it.
+            <div className="link-peek-placeholder" aria-hidden>
+              <span className="link-peek-placeholder-fav">
+                {st.favicon && !brokenIcon ? <img src={st.favicon} alt="" /> : <span>{letter}</span>}
+              </span>
+              <span className="link-peek-placeholder-title">{heading}</span>
+            </div>
+          )}
+          {st.snapshot && (
+            <img
+              className="link-peek-snap"
+              src={st.snapshot}
+              alt=""
+              onError={() => setPaintedSnap(st.snapshot)}
+              onLoad={(e) => {
+                const snap = st.snapshot
+                const seq = st.seq
+                void e.currentTarget
+                  .decode()
+                  .catch(() => {})
+                  .then(() =>
+                    // Two frames: the decoded snapshot is on screen before main drops the live page.
+                    requestAnimationFrame(() =>
+                      requestAnimationFrame(() => {
+                        setPaintedSnap(snap)
+                        void api.linkPeekSettled(seq, 'snapshot')
+                      })
+                    )
+                  )
+              }}
+            />
+          )}
         </m.div>
       </div>
       </MotionConfig>

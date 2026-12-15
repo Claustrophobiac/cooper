@@ -178,6 +178,7 @@ const api: CooperApi = {
   raisePeek: call('raisePeek'),
   closeLinkPeek: call('closeLinkPeek'),
   expandLinkPeek: call('expandLinkPeek'),
+  linkPeekSettled: call('linkPeekSettled'),
   linkPeekBack: call('linkPeekBack'),
   linkPeekForward: call('linkPeekForward'),
   linkPeekReload: call('linkPeekReload'),

@@ -482,9 +482,15 @@ export interface Snapshot {
   update: UpdateState
 }
 
+export type LinkPeekStep = 'opened' | 'snapshot' | 'closed' | 'expanded'
+
 export interface LinkPeekState {
   open: boolean
   phase: 'opening' | 'open' | 'closing' | 'expanding'
+  /** Identifies one open/close/expand run, so a late renderer ack can't act on a newer one. */
+  seq: number
+  /** Cooper's Reduce motion setting or the system's: the shell drops movement and keeps fades. */
+  reduceMotion: boolean
   url: string
   title: string
   favicon: string | null
@@ -826,6 +832,8 @@ export interface CooperApi {
   // link peek (Shift+Click preview)
   closeLinkPeek(): Promise<void>
   expandLinkPeek(asNewPath?: boolean): Promise<void>
+  /** The Peek shell finished a step of its animation (see LinkPeekStep). */
+  linkPeekSettled(seq: number, step: LinkPeekStep): Promise<void>
   linkPeekBack(): Promise<void>
   linkPeekForward(): Promise<void>
   linkPeekReload(): Promise<void>

@@ -69,6 +69,7 @@ import type {
   ImportResult,
   ItemRef,
   LinkPeekState,
+  LinkPeekStep,
   MediaControlAction,
   MediaSourceKind,
   PeekBackdrop,
@@ -311,6 +312,10 @@ let linkPeekBackdrop: string | null = null
 let linkPeekSnapshot: string | null = null
 let linkPeekSeq = 0
 let linkPeekTimer: ReturnType<typeof setTimeout> | null = null
+// The step the shell renderer must ack next; the timer above is its fallback.
+let linkPeekPending: { seq: number; step: LinkPeekStep; run: () => void } | null = null
+// A peek page kept on screen until the shell's snapshot has painted over it.
+let linkPeekDying: WebContentsView | null = null
 let linkPeekUrl = ''
 let linkPeekTitle = ''
 let linkPeekFavicon: string | null = null
@@ -3106,11 +3111,14 @@ function closeDownloads(refocus = true): void {
 // Lives strictly inside `pageRect()` (never covers the sidebar) with generous
 // breathing room around the card and Arc-style open, close & expand transitions.
 
-// Shell (LinkPeek.tsx) motion lengths: pop spring settles to <0.5% by ~410ms,
-// the expand spring by ~340ms, and the close fade runs 140ms.
-const LINK_PEEK_OPEN_MS = 410
-const LINK_PEEK_CLOSE_MS = 160
-const LINK_PEEK_EXPAND_MS = 345
+// The shell (LinkPeek.tsx) acks each animation step via linkPeekSettled. These are
+// only fallbacks for a shell that never answers; normally the ack arrives first.
+const LINK_PEEK_FALLBACK_MS: Record<LinkPeekStep, number> = {
+  opened: 500,
+  snapshot: 250,
+  closed: 400,
+  expanded: 500
+}
 
 function linkPeekLocalRect(): { x: number; y: number; width: number; height: number } {
   const r = pageRect()
@@ -3134,6 +3142,33 @@ function clearLinkPeekTimer(): void {
     clearTimeout(linkPeekTimer)
     linkPeekTimer = null
   }
+  linkPeekPending = null
+  dropDyingPeekPage()
+}
+
+function dropDyingPeekPage(): void {
+  if (!linkPeekDying) return
+  destroyPeekPage(linkPeekDying)
+  linkPeekDying = null
+  syncActiveExtensionTab()
+}
+
+/** Run `run` once the shell acks `step` for this `seq`, or after the fallback delay. */
+function awaitLinkPeek(seq: number, step: LinkPeekStep, run: () => void): void {
+  if (linkPeekTimer) clearTimeout(linkPeekTimer)
+  linkPeekPending = { seq, step, run }
+  linkPeekTimer = setTimeout(() => linkPeekSettled(seq, step), LINK_PEEK_FALLBACK_MS[step])
+}
+
+function linkPeekSettled(seq: number, step: LinkPeekStep): void {
+  const p = linkPeekPending
+  if (!p || p.seq !== seq || p.step !== step || seq !== linkPeekSeq) return
+  linkPeekPending = null
+  if (linkPeekTimer) {
+    clearTimeout(linkPeekTimer)
+    linkPeekTimer = null
+  }
+  p.run()
 }
 
 function linkPeekState(): LinkPeekState {
@@ -3142,6 +3177,8 @@ function linkPeekState(): LinkPeekState {
   return {
     open: linkPeekShellAttached,
     phase: linkPeekPhase,
+    seq: linkPeekSeq,
+    reduceMotion: reducedMotion(),
     url: linkPeekUrl,
     title: linkPeekTitle,
     favicon: linkPeekFavicon,
@@ -3328,11 +3365,10 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
     wc.focus()
   }
 
-  // Let the shell's pop spring settle (incl. its overshoot) before placing the native page view,
+  // Place the native page view once the shell's pop spring has settled (overshoot included),
   // or the live page would snap in at a slightly different scale.
-  const openMs = reducedMotion() ? 0 : LINK_PEEK_OPEN_MS
-  if (openMs === 0) settle()
-  else linkPeekTimer = setTimeout(settle, openMs)
+  if (reducedMotion()) settle()
+  else awaitLinkPeek(seq, 'opened', settle)
 }
 
 // The shell cannot sample another WebContentsView with backdrop-filter.
@@ -3350,11 +3386,13 @@ async function captureLinkPeekBackdrop(source: WebContents, seq: number): Promis
   }
 }
 
-async function capturePeekSnapshot(view: WebContentsView | null): Promise<string | null> {
+async function capturePeekSnapshot(view: WebContentsView | null, maxWidth?: number): Promise<string | null> {
   if (!view || view.webContents.isDestroyed()) return null
   try {
-    const img = await view.webContents.capturePage()
+    let img = await view.webContents.capturePage()
     if (!img || img.isEmpty()) return null
+    // A shrinking, fading frame doesn't need retina pixels, and a smaller image decodes sooner.
+    if (maxWidth && img.getSize().width > maxWidth) img = img.resize({ width: maxWidth, quality: 'good' })
     return `data:image/jpeg;base64,${img.toJPEG(85).toString('base64')}`
   } catch {
     return null
@@ -3379,24 +3417,27 @@ function closeLinkPeek(refocus = true, immediate = false): void {
   }
 
   void (async () => {
-    const shot = wasOpen ? await capturePeekSnapshot(view) : null
+    const shot = wasOpen ? await capturePeekSnapshot(view, view?.getBounds().width) : null
     if (seq !== linkPeekSeq) {
       destroyPeekPage(view)
       return
     }
     linkPeekSnapshot = shot
     linkPeekPhase = 'closing'
+    linkPeekDying = view
     syncLinkPeek()
-    // Wait one paint so the shell's snapshot stands in seamlessly as the native view detaches.
-    setTimeout(() => {
-      destroyPeekPage(view)
-      syncActiveExtensionTab()
-    }, shot ? 16 : 0)
-    linkPeekTimer = setTimeout(() => {
-      if (seq !== linkPeekSeq) return
+    const finish = () => {
       detachPeekShell()
       if (refocus) focusPage()
-    }, LINK_PEEK_CLOSE_MS)
+    }
+    const startExit = () => {
+      dropDyingPeekPage()
+      awaitLinkPeek(seq, 'closed', finish)
+    }
+    // Keep the live page over the shell until its snapshot has painted underneath,
+    // so the exit animation starts from an exact stand-in instead of an empty frame.
+    if (shot) awaitLinkPeek(seq, 'snapshot', startExit)
+    else startExit()
   })()
 }
 
@@ -3414,21 +3455,49 @@ async function expandLinkPeek(asNewPath = false): Promise<void> {
   linkPeekPage = null
 
   const animate = !reducedMotion() && wasOpen
-  const shot = animate ? await capturePeekSnapshot(view) : null
+  const shot = animate && url ? await capturePeekSnapshot(view) : null
   if (seq !== linkPeekSeq) {
     destroyPeekPage(view)
     return
   }
-  destroyPeekPage(view)
 
   if (!url) {
+    destroyPeekPage(view)
     detachPeekShell()
     return
   }
 
-  // Create and attach the new path/branch page right underneath while keeping the shell ready to expand.
-  const keepShell = animate && !!shot
-  if (!keepShell) detachPeekShell()
+  if (!shot) {
+    destroyPeekPage(view)
+    detachPeekShell()
+    openExpandedPeek(url, title, favicon, parentId, asNewPath, false)
+    return
+  }
+
+  // Keep the live page up until the shell has painted the snapshot under it, then swap in
+  // the real page underneath and let the snapshot grow to fill it.
+  linkPeekSnapshot = shot
+  linkPeekPhase = 'expanding'
+  linkPeekDying = view
+  syncLinkPeek()
+  awaitLinkPeek(seq, 'snapshot', () => {
+    dropDyingPeekPage()
+    openExpandedPeek(url, title, favicon, parentId, asNewPath, true)
+    awaitLinkPeek(seq, 'expanded', () => {
+      detachPeekShell()
+      focusPage()
+    })
+  })
+}
+
+function openExpandedPeek(
+  url: string,
+  title: string,
+  favicon: string | null,
+  parentId: string | null,
+  asNewPath: boolean,
+  keepShell: boolean
+): void {
 
   const parent = !asNewPath && parentId ? engine.node(parentId) : undefined
   let newNodeId: string
@@ -3450,20 +3519,13 @@ async function expandLinkPeek(asNewPath = false): Promise<void> {
 
   if (!keepShell) return
 
-  // Re-stack the shell directly above the newly opened page and expand the Peek snapshot to fill pageRect().
+  // Re-stack the shell directly above the newly opened page so the snapshot expands over it.
   linkPeekShellAttached = wasAttached || true
-  linkPeekSnapshot = shot
-  linkPeekPhase = 'expanding'
   const shellView = ensureLinkPeekShell()
   shellView.setBorderRadius(pageRadius())
   shellView.setBounds(pageRect())
   stackView(shellView)
   syncLinkPeek()
-  linkPeekTimer = setTimeout(() => {
-    if (seq !== linkPeekSeq) return
-    detachPeekShell()
-    focusPage()
-  }, LINK_PEEK_EXPAND_MS)
 }
 
 // ── page context menu ──
@@ -3754,13 +3816,19 @@ const tabHost = {
     return pages.get(node.id)?.webContents ?? null
   },
   selectTab(wc: WebContents) {
+    // The extensions library echoes our own selectTab (syncActiveExtensionTab) back here.
+    // Re-showing the tab that's already on screen would cut short a closing Peek, so skip it.
     const id = nodeIdOf(wc)
     if (id) {
+      if (id === attached && !activePinId && !linkPeekOpen) return
       actions.openResult(id, false)
       return
     }
     const pmeta = pinMeta.get(wc)
-    if (pmeta) showPin(pmeta.pinId)
+    if (pmeta) {
+      if (pmeta.pinId === activePinId && !linkPeekOpen) return
+      showPin(pmeta.pinId)
+    }
   },
   removeTab(wc: WebContents) {
     // The extensions library also calls this when any page is destroyed,
@@ -4688,6 +4756,7 @@ const actions = {
     syncWindowButtons()
   },
   closeLinkPeek: () => closeLinkPeek(),
+  linkPeekSettled: (seq: number, step: LinkPeekStep) => linkPeekSettled(seq, step),
   expandLinkPeek: (asNewPath?: boolean) => expandLinkPeek(!!asNewPath),
   linkPeekBack() {
     const wc = linkPeekPage?.webContents
