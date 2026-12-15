@@ -404,6 +404,10 @@ export function App() {
   // lifted over the page and sliding in; 'closing': sliding out before main
   // drops it back under.
   const [peekPhase, setPeekPhase] = useState<'pre' | 'open' | 'closing'>('pre')
+  const peekButtonsTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const reduceMotionPref = useRef(false)
+  reduceMotionPref.current = !!s?.prefs.reduceMotion
+  const reduceMotion = () => reduceMotionPref.current || matchMedia('(prefers-reduced-motion: reduce)').matches
   const [backdrop, setBackdrop] = useState<PeekBackdrop | null>(null)
   useLayoutEffect(() => {
     const root = document.documentElement
@@ -436,10 +440,16 @@ export function App() {
       })
       if (!live) return
       await api.raisePeek()
-      if (live) setPeekPhase('open')
+      if (!live) return
+      setPeekPhase('open')
+      // The traffic lights are native and can't slide: show them as the card
+      // lands (~80% opaque, a few px from rest), not ahead of it.
+      peekButtonsTimer.current = setTimeout(() => void api.peekWindowButtons(true), reduceMotion() ? 0 : 80)
     })()
     return () => {
       live = false
+      if (peekButtonsTimer.current) clearTimeout(peekButtonsTimer.current)
+      peekButtonsTimer.current = null
     }
   }, [s?.peeking])
 
@@ -594,13 +604,18 @@ export function App() {
       // An open menu or popover inside the card keeps it out.
       if (contextMenuOpen.current || document.querySelector('.space-menu, .downloads-pop, .icon-picker-pop, .auto-file')) return endPeekSoon()
       setPeekPhase('closing')
-      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
-      peekTimer.current = setTimeout(() => api.peekSidebar(false), reduce ? 0 : 160)
+      // The traffic lights go the moment the card starts to leave.
+      if (peekButtonsTimer.current) clearTimeout(peekButtonsTimer.current)
+      peekButtonsTimer.current = null
+      void api.peekWindowButtons(false)
+      peekTimer.current = setTimeout(() => api.peekSidebar(false), reduceMotion() ? 0 : 160)
     }, 300)
     peekTimer.current = timer
   }
   const keepPeek = () => {
     clearPeekTimer()
+    // Back on the card mid-exit: it retargets in, and its traffic lights return.
+    if (peekPhase === 'closing') void api.peekWindowButtons(true)
     setPeekPhase((p) => (p === 'closing' ? 'open' : p))
   }
 

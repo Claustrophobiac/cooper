@@ -356,6 +356,8 @@ let sidebarVisible = true
 let peeking = false
 /** The peek card is drawn and lifted above the page (the renderer asks once it has painted). */
 let peekRaised = false
+/** The renderer shows the traffic lights on the card as it lands and hides them as it leaves. */
+let peekButtons = false
 /** The floating sidebar keeps its own width, whatever the docked one is. */
 const PEEK_W = 260
 const PEEK_MARGIN = 8
@@ -742,6 +744,8 @@ function layout(): void {
   if (HAS_CAPTION_CONTROLS && winControlsState.shown && winControlsView && !winControlsView.webContents.isDestroyed()) {
     winControlsView.setBounds(winControlsBounds(bounds))
   }
+  // The docked buttons wait for the sliding page edge to uncover them.
+  syncWindowButtons()
 }
 
 function viewLayer(view: WebContentsView): number {
@@ -3914,16 +3918,30 @@ function watchWinControls(): void {
 
 // ── sidebar peek ──
 
-/** The traffic lights live in the sidebar's top bar; with no sidebar they'd float over the page. */
+/** Three 12px buttons 8px apart, plus breathing room: the page edge must be past this to uncover them. */
+const TRAFFIC_LIGHTS_CLEAR = TRAFFIC_LIGHTS.x + 52 + 12
+let windowButtonsState = ''
+
+/**
+ * The traffic lights live in the sidebar's top bar; with no sidebar they'd
+ * float over the page. They're native, so they can't slide: they appear once
+ * the sidebar is under them and go the moment it starts to leave.
+ */
 function syncWindowButtons(): void {
   if (process.platform !== 'darwin') return
-  const show = sidebarVisible || peekRaised
+  // Docked: wait for the sliding page edge to uncover them.
+  const docked = sidebarVisible && (edgeX === null || edgeX >= TRAFFIC_LIGHTS_CLEAR)
+  const floating = !sidebarVisible && peekRaised && peekButtons
+  const show = docked || floating
+  const key = !show ? 'hidden' : floating ? 'peek' : 'docked'
+  if (key === windowButtonsState) return
+  windowButtonsState = key
   win.setWindowButtonVisibility(show)
   // macOS puts the buttons back at their default spot when they reappear.
-  // On the floating card they move in with it, into its top bar.
+  // On the floating card they sit in its top bar.
   if (show)
     win.setWindowButtonPosition(
-      peekRaised ? { x: TRAFFIC_LIGHTS.x + PEEK_MARGIN, y: TRAFFIC_LIGHTS.y + PEEK_MARGIN } : TRAFFIC_LIGHTS
+      floating ? { x: TRAFFIC_LIGHTS.x + PEEK_MARGIN, y: TRAFFIC_LIGHTS.y + PEEK_MARGIN } : TRAFFIC_LIGHTS
     )
 }
 
@@ -3936,6 +3954,7 @@ function setPeek(on: boolean): void {
     peekRaised = false
     stackView(sidebar)
   }
+  peekButtons = false
   syncWindowButtons()
   layout()
   changed()
@@ -4681,7 +4700,7 @@ const actions = {
    */
   endSidebarResize(raw: number) {
     if (raw < SIDEBAR_MIN - COLLAPSE_PAST) {
-      if (process.platform === 'darwin') win.setWindowButtonVisibility(false)
+      // The traffic lights go as the page edge slides over them (syncWindowButtons).
       moveEdge(pageInset(), 200, () => {
         sidebarVisible = false
         syncWindowButtons()
@@ -4693,6 +4712,12 @@ const actions = {
   },
   peekSidebar(on: boolean) {
     if (!on || settings.peekSidebar) setPeek(on)
+  },
+  /** The card has (nearly) landed, or has started to leave: show or hide its traffic lights. */
+  peekWindowButtons(show: boolean) {
+    if (!peeking) return
+    peekButtons = !!show
+    syncWindowButtons()
   },
   pointerInPeek() {
     if (!peekRaised || !win.isFocused()) return false
@@ -5353,6 +5378,7 @@ const actions = {
       // Pinning a peeking sidebar: it's already on top; put it back underneath.
       peeking = false
       peekRaised = false
+      peekButtons = false
       stackView(sidebar)
     }
     edgeX = edgeX ?? pageRect().x

@@ -829,6 +829,8 @@ export interface CooperApi {
   windowControl(action: 'minimize' | 'maximize' | 'close'): Promise<void>
   peekBackdrop(): Promise<PeekBackdrop | null>
   raisePeek(): Promise<void>
+  /** Shows the traffic lights on the floating card as it lands, hides them as it leaves. */
+  peekWindowButtons(show: boolean): Promise<void>
   // link peek (Shift+Click preview)
   closeLinkPeek(): Promise<void>
   expandLinkPeek(asNewPath?: boolean): Promise<void>

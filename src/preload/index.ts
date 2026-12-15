@@ -176,6 +176,7 @@ const api: CooperApi = {
   windowControl: call('windowControl'),
   peekBackdrop: call('peekBackdrop'),
   raisePeek: call('raisePeek'),
+  peekWindowButtons: call('peekWindowButtons'),
   closeLinkPeek: call('closeLinkPeek'),
   expandLinkPeek: call('expandLinkPeek'),
   linkPeekSettled: call('linkPeekSettled'),
