@@ -3094,6 +3094,12 @@ function closeDownloads(refocus = true): void {
 // Lives strictly inside `pageRect()` (never covers the sidebar) with generous
 // breathing room around the card and Arc-style open, close & expand transitions.
 
+// Shell (LinkPeek.tsx) motion lengths: pop spring settles to <0.5% by ~410ms,
+// the expand spring by ~340ms, and the close fade runs 140ms.
+const LINK_PEEK_OPEN_MS = 410
+const LINK_PEEK_CLOSE_MS = 160
+const LINK_PEEK_EXPAND_MS = 345
+
 function linkPeekLocalRect(): { x: number; y: number; width: number; height: number } {
   const r = pageRect()
   const marginX = Math.max(28, Math.min(56, Math.round(r.width * 0.055)))
@@ -3310,8 +3316,9 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
     wc.focus()
   }
 
-  // Let the shell's Arc-style rise/scale open animation settle before placing the native page view.
-  const openMs = reducedMotion() ? 0 : 190
+  // Let the shell's pop spring settle (incl. its overshoot) before placing the native page view,
+  // or the live page would snap in at a slightly different scale.
+  const openMs = reducedMotion() ? 0 : LINK_PEEK_OPEN_MS
   if (openMs === 0) settle()
   else linkPeekTimer = setTimeout(settle, openMs)
 }
@@ -3377,7 +3384,7 @@ function closeLinkPeek(refocus = true, immediate = false): void {
       if (seq !== linkPeekSeq) return
       detachPeekShell()
       if (refocus) focusPage()
-    }, 185)
+    }, LINK_PEEK_CLOSE_MS)
   })()
 }
 
@@ -3444,7 +3451,7 @@ async function expandLinkPeek(asNewPath = false): Promise<void> {
     if (seq !== linkPeekSeq) return
     detachPeekShell()
     focusPage()
-  }, 225)
+  }, LINK_PEEK_EXPAND_MS)
 }
 
 // ── page context menu ──

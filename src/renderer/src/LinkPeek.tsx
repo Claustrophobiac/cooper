@@ -8,7 +8,7 @@ import {
   IconReload,
   IconX
 } from './icons'
-import { LazyMotion, domAnimation, m } from 'motion/react'
+import { LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { modCombo } from '../../shared/platform'
 import type { LinkPeekState } from '../../shared/types'
@@ -17,6 +17,11 @@ import { paintRoot } from './tint'
 
 const api = window.cooper
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
+// "Pop": a centred scale with a small overshoot. Keep these in step with the
+// open/expand timers in main (LINK_PEEK_*_MS), which wait for the spring to settle.
+const POP_SPRING = { type: 'spring', visualDuration: 0.3, bounce: 0.25 } as const
+const EXPAND_SPRING = { type: 'spring', visualDuration: 0.32, bounce: 0.1 } as const
+const FADE_IN = { duration: 0.12, ease: 'easeOut' } as const
 
 /**
  * Arc-style Shift+Click Peek shell: bounded strictly to the website page area
@@ -80,6 +85,7 @@ export function LinkPeek() {
 
   return (
     <LazyMotion features={domAnimation}>
+      <MotionConfig reducedMotion="user">
       <div className="link-peek-root">
         <m.div
           className="link-peek-backdrop"
@@ -96,9 +102,13 @@ export function LinkPeek() {
         <m.div
           className="link-peek-bar"
           style={{ left: rect.x, top: Math.max(10, rect.y - 40), width: rect.width }}
-          initial={{ opacity: 0, y: 8, scale: 0.985 }}
-          animate={leaving ? { opacity: 0, y: 6, scale: 0.985 } : { opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: leaving ? 0.12 : 0.2, ease: EASE_OUT }}
+          initial={{ opacity: 0, y: 6, scale: 0.96 }}
+          animate={leaving ? { opacity: 0, y: 4, scale: 0.96 } : { opacity: 1, y: 0, scale: 1 }}
+          transition={
+            leaving
+              ? { duration: expanding ? 0.1 : 0.11, ease: EASE_OUT }
+              : { ...POP_SPRING, opacity: FADE_IN }
+          }
         >
         <div className="link-peek-pill link-peek-info">
           <button
@@ -187,10 +197,10 @@ export function LinkPeek() {
           initial={{
             borderRadius: 14,
             opacity: 0,
-            scaleX: 0.94,
-            scaleY: 0.94,
+            scaleX: 0.9,
+            scaleY: 0.9,
             x: 0,
-            y: 14
+            y: 0
           }}
           animate={
             expanding
@@ -209,7 +219,7 @@ export function LinkPeek() {
                     scaleX: 0.94,
                     scaleY: 0.94,
                     x: 0,
-                    y: 14
+                    y: 0
                   }
                 : {
                     borderRadius: 14,
@@ -220,11 +230,18 @@ export function LinkPeek() {
                     y: 0
                   }
           }
-          transition={{ duration: expanding ? 0.21 : phase === 'closing' ? 0.17 : 0.2, ease: EASE_OUT }}
+          transition={
+            expanding
+              ? EXPAND_SPRING
+              : phase === 'closing'
+                ? { duration: 0.14, ease: EASE_OUT }
+                : { ...POP_SPRING, opacity: FADE_IN }
+          }
         >
           {st.snapshot && <img className="link-peek-snap" src={st.snapshot} alt="" />}
         </m.div>
       </div>
+      </MotionConfig>
     </LazyMotion>
   )
 }
