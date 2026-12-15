@@ -4016,9 +4016,9 @@ function AboutMasthead({ info, updateState }: { info: AppInfo | null; updateStat
           <div className="settings-row-text">
             <span className="about-status-title">{status.title}</span>
             {status.sub && <span className="about-status-sub">{status.sub}</span>}
-            {u?.status === 'downloading' && (
+            {u?.status === 'downloading' && u.progress !== null && (
               <span className="about-progress" aria-hidden>
-                <i style={{ transform: `scaleX(${(u.progress ?? 0) / 100})` }} />
+                <i style={{ transform: `scaleX(${u.progress / 100})` }} />
               </span>
             )}
           </div>

@@ -1097,6 +1097,8 @@ const UpdatePill = memo(function UpdatePill({ update }: { update: UpdateState })
     update.status === 'installing' ||
     (update.status === 'error' && Boolean(update.version))
   if (!visible) return null
+  const silent = isWin() && !update.manualDownload
+  if (silent && update.status !== 'ready' && update.status !== 'error') return null
 
   const name = update.channel === 'beta' ? 'Cooper Beta' : 'Cooper'
   const ver = update.version ? ` v${update.version}` : ''
@@ -1146,7 +1148,7 @@ const UpdatePill = memo(function UpdatePill({ update }: { update: UpdateState })
         </>
       ) : (
         <span className="update-pill-label">
-          {update.status === 'error' ? 'Retry' : 'Update'}
+          {update.status === 'error' ? 'Retry' : silent ? 'Restart' : 'Update'}
         </span>
       )}
     </button>

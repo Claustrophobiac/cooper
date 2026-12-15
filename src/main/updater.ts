@@ -21,6 +21,7 @@ export { detectReleaseChannel } from './updater-logic'
 
 const execFileAsync = promisify(execFile)
 
+const backgroundDownload = process.platform === 'win32'
 const INITIAL_CHECK_DELAY_MS = 12_000
 const OFFLINE_RETRY_DELAY_MS = 60_000
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
@@ -191,8 +192,7 @@ export class Updater {
     autoUpdater.channel = isBeta ? 'beta' : 'latest'
     autoUpdater.allowPrerelease = isBeta
     autoUpdater.allowDowngrade = false
-    // Wait until the user clicks Update so the bottom prompt notifies first and shows progress on click.
-    autoUpdater.autoDownload = false
+    autoUpdater.autoDownload = backgroundDownload
     autoUpdater.autoInstallOnAppQuit = !manualDownload
   }
 
@@ -227,7 +227,8 @@ export class Updater {
         this.downloadedDmgVersion = null
       }
       this.setState({
-        status: 'available',
+        status: backgroundDownload ? 'downloading' : 'available',
+        manualDownload: backgroundDownload ? false : this.state.manualDownload,
         version,
         releaseUrl,
         progress: null,
@@ -252,6 +253,7 @@ export class Updater {
     })
 
     autoUpdater.on('download-progress', (p) => {
+      if (backgroundDownload) return
       const pct = Math.max(0, Math.min(100, Math.round(p.percent)))
       if (this.state.status === 'downloading' && this.state.progress === pct) return
       this.setState({
@@ -302,6 +304,7 @@ export class Updater {
   async checkForUpdates(opts: { userInitiated?: boolean } = {}): Promise<UpdateState> {
     if (this.state.channel === 'dev') return this.getState()
     if (this.state.status === 'downloading' || this.state.status === 'installing') return this.getState()
+    if (backgroundDownload && this.state.status === 'ready') return this.getState()
     if (this.inFlight) {
       if (opts.userInitiated) this.userInitiatedCheck = true
       return this.inFlight
@@ -384,7 +387,9 @@ export class Updater {
     }
 
     try {
-      await autoUpdater.checkForUpdates()
+      const result = await autoUpdater.checkForUpdates()
+      // The download outlives the check. Its errors are also emitted by electron-updater.
+      void result?.downloadPromise?.catch((err) => this.downloadFailed(err))
       return this.getState()
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err ?? '')
@@ -416,7 +421,7 @@ export class Updater {
     if (this.state.status === 'installing') return
     this.setState({ status: 'installing', progress: 100, error: null })
     this.onBeforeInstall()
-    autoUpdater.quitAndInstall(false, true)
+    autoUpdater.quitAndInstall(backgroundDownload, true)
   }
 
   private async resolveMacDmgAsset(version: string): Promise<{ name: string; url: string } | null> {
@@ -554,18 +559,22 @@ export class Updater {
     }
 
     if (this.state.status === 'available' || (this.state.status === 'error' && this.state.version)) {
-      this.installAfterDownload = true
-      this.setState({ status: 'downloading', progress: 0, error: null })
-      void autoUpdater.downloadUpdate().catch((err) => {
-        this.installAfterDownload = false
-        this.setState({
-          status: 'error',
-          progress: null,
-          checkedAt: Date.now(),
-          error: friendlyUpdateError(err)
-        })
-      })
+      // Retrying an automatic download must never restart the browser.
+      this.installAfterDownload = !backgroundDownload
+      this.setState({ status: 'downloading', progress: null, error: null })
+      void autoUpdater.downloadUpdate().catch((err) => this.downloadFailed(err))
     }
+  }
+
+  private downloadFailed(err: unknown): void {
+    if (this.state.status !== 'downloading') return
+    this.installAfterDownload = false
+    this.setState({
+      status: 'error',
+      progress: null,
+      checkedAt: Date.now(),
+      error: friendlyUpdateError(err)
+    })
   }
 
   dispose(): void {
