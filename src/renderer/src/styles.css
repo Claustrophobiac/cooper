@@ -1,5 +1,25 @@
 @import '@fontsource-variable/inter';
 
+/* Only switch the control's own glyph. A selected row can contain independent buttons. */
+:is(
+  button:enabled:active,
+  [role='button']:active:not([aria-disabled='true']),
+  [aria-pressed='true'],
+  [aria-checked='true'],
+  [aria-expanded='true'],
+  [aria-selected='true'],
+  [aria-current]:not([aria-current='false']),
+  [data-active]:not([data-active='false']),
+  [data-selected]:not([data-selected='false']),
+  button[data-open]:not([data-open='false'])
+) {
+  & > svg,
+  & > :is(.command-icon, .favicon-glyph, .downloads-path-icon, .space-new-icon) > svg {
+    & > .icon-outline { display: none; }
+    & > .icon-solid { display: inline; }
+  }
+}
+
 /* Every colour derives from the active space's hue (--h), so switching
    spaces re-tints the sidebar. @property lets the hue itself animate. */
 @property --h {
@@ -846,7 +866,7 @@ button {
   translate: 0 -50%;
 }
 /* Keep the + and × strokes at 2px when the 24px artwork renders at 12px. */
-.paths .row > button.close-btn > svg > path {
+.paths .row > button.close-btn > svg > .icon-outline > path {
   vector-effect: non-scaling-stroke;
 }
 /* The chevron sits 1px further in (8px from the highlight's edge) by

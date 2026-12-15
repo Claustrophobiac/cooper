@@ -616,7 +616,7 @@ function Vault({
             aria-pressed={!!current.favorite}
             onClick={() => change('favorite')}
           >
-            <IconStar size={16} fill={current.favorite ? 'currentColor' : 'none'} />
+            <IconStar size={16} />
           </button>
         </div>
         <section className="pm-group">
