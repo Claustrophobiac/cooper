@@ -40,6 +40,28 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.24',
+    date: '2026-12-16',
+    highlights: [
+      {
+        title: 'Keep watching in the tab',
+        body: 'Close a floating video and playback continues in its original tab.',
+        icon: 'pip'
+      },
+      {
+        title: 'New Path reveals the sidebar',
+        body: 'When the sidebar floats, opening a new path brings it into view.',
+        icon: 'window'
+      }
+    ],
+    fixes: [
+      'Link Peek dismisses more reliably and opens and closes faster.',
+      'On macOS, the window controls move in sync with the sidebar.',
+      'Active controls use solid icons, and folders and paths have new artwork.',
+      'Space separation now uses a dropdown, leaving more room for its description.'
+    ]
+  },
+  {
     version: '0.1.23',
     date: '2026-12-15',
     highlights: [
