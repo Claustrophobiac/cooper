@@ -141,6 +141,7 @@ body {
   background: transparent;
   color: var(--text);
   font: 13px/1.3 'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  font-weight: 500;
   -webkit-font-smoothing: antialiased;
   user-select: none;
   cursor: default;
@@ -290,7 +291,7 @@ button {
   border-radius: 999px;
   color: var(--text);
   font: inherit;
-  font-weight: 500;
+  font-weight: 600;
   transition: background-color 120ms ease-out, transform 120ms ease-out;
 }
 .space-switch .space-orb {
@@ -313,12 +314,12 @@ button {
 .space-switch-input {
   width: 110px;
   height: 22px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .space-option-input {
   flex: 1;
   height: 22px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .space-switch-chev {
   flex-shrink: 0;
@@ -378,7 +379,7 @@ button {
   white-space: nowrap;
   text-overflow: ellipsis;
   text-align: left;
-  font-weight: 500;
+  font-weight: 600;
 }
 .space-option-path {
   min-width: 24px;
@@ -478,7 +479,7 @@ button {
 }
 /* ── folders ── */
 .folder-title {
-  font-weight: 500;
+  font-weight: 600;
 }
 /* A Space is a quiet heading over its folders and paths: no icon, small
    caps in a soft tint, so the rows under it lead. */
@@ -513,7 +514,7 @@ button {
   position: absolute;
   right: 10px;
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
@@ -559,7 +560,7 @@ button {
 .icon-picker-label {
   padding: 0 4px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--muted);
 }
 .icon-picker-grid {
@@ -685,7 +686,7 @@ button {
   background: var(--hover);
   color: var(--muted);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   transition: background-color 120ms ease, color 120ms ease;
 }
 .paths[data-drag='new']::after {
@@ -874,7 +875,7 @@ button {
   flex-shrink: 0;
 }
 .selection-bar-count {
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -897,7 +898,7 @@ button {
   color: var(--muted);
   font: inherit;
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
 }
 .selection-bar-btn:hover {
@@ -914,7 +915,7 @@ button {
 
 .path-row {
   padding-left: 0;
-  font-weight: 500;
+  font-weight: 600;
 }
 .path-badge {
   width: 18px;
@@ -926,7 +927,7 @@ button {
   background: var(--active);
   color: var(--muted);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 800;
 }
 .path-title {
   flex: 1;
@@ -974,7 +975,7 @@ button {
   /* No tile behind it: a site without an icon shows its letter bare, so a
      touch larger than it was on the tile. */
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--muted);
 }
 .favicon img {
@@ -1015,7 +1016,7 @@ button {
   overflow: hidden;
 }
 .node-title {
-  font-weight: 500;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   flex-shrink: 1;
@@ -1028,7 +1029,7 @@ button {
   background: var(--active);
   color: var(--muted);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .close-btn {
@@ -1076,7 +1077,7 @@ button {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-weight: 500;
+  font-weight: 600;
   user-select: text;
 }
 .inline-input::placeholder {
@@ -1137,7 +1138,7 @@ button:focus-visible {
 .spacebar-toast-label {
   flex: 1;
   min-width: 0;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -1161,7 +1162,7 @@ button:focus-visible {
   gap: 6px;
   padding: 0 10px;
   border-radius: 999px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--focus);
   transition: background-color 120ms ease, transform 100ms ease;
 }
@@ -1174,7 +1175,7 @@ button:focus-visible {
 .spacebar-toast-undo kbd {
   font: inherit;
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--faint);
 }
 .spacebar-toast-dismiss {
@@ -1276,13 +1277,13 @@ button:focus-visible {
   color: var(--text);
   font: inherit;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.005em;
   user-select: text;
 }
 .palette-input::placeholder {
   color: var(--muted);
-  font-weight: 400;
+  font-weight: 500;
 }
 /* Rows, label and spacing match the sidebar's paths. */
 .palette-list {
@@ -1341,7 +1342,7 @@ button:focus-visible {
 .palette-label {
   padding: 8px 8px 4px;
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--muted);
 }
 .palette-row {
@@ -1356,7 +1357,7 @@ button:focus-visible {
   background: var(--active);
 }
 .palette-title {
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1367,7 +1368,7 @@ button:focus-visible {
 .palette-title mark {
   background: none;
   color: inherit;
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: underline;
   text-decoration-color: oklch(from var(--focus) l c h / 0.7);
   text-decoration-thickness: 1.5px;
@@ -1387,7 +1388,7 @@ button:focus-visible {
   padding: 0 6px;
   border-radius: 999px;
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 16px;
   color: oklch(0.98 0.02 var(--space-h));
   background: oklch(0.6 0.11 var(--space-h));
@@ -1438,7 +1439,7 @@ button:focus-visible {
 
 kbd {
   font: inherit;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text);
   margin-right: 3px;
 }
@@ -1605,7 +1606,7 @@ kbd {
   background: color-mix(in oklch, var(--focus) 15%, transparent);
   color: var(--text);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 650;
   letter-spacing: -0.005em;
   white-space: nowrap;
   flex-shrink: 0;
@@ -1660,7 +1661,7 @@ kbd {
   justify-content: center;
   line-height: 1;
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -1668,7 +1669,7 @@ kbd {
 }
 .update-pill-pct-sym {
   font-size: 0.85em;
-  font-weight: 550;
+  font-weight: 650;
   opacity: 0.72;
   margin-left: 0.5px;
 }
@@ -1752,7 +1753,7 @@ kbd {
   padding: 0 6px;
   border-radius: 999px;
   color: var(--icon);
-  font-weight: 500;
+  font-weight: 600;
   transition: background-color 120ms ease-out, color 120ms ease-out;
 }
 .downloads-pill[data-label] {
@@ -1823,11 +1824,11 @@ kbd {
 .downloads-head h2 {
   margin: 0;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
 }
 .downloads-count {
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1884,7 +1885,7 @@ kbd {
   gap: 2px;
 }
 .download-name {
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1940,7 +1941,7 @@ kbd {
   padding: 0 6px;
   gap: 8px;
   color: var(--muted);
-  font-weight: 500;
+  font-weight: 600;
 }
 .downloads-all span {
   flex: 1;
@@ -1980,7 +1981,7 @@ kbd {
 .dlpage-head h1 {
   margin: 0;
   font-size: 20px;
-  font-weight: 600;
+  font-weight: 700;
 }
 .dlpage-spacer {
   flex: 1;
@@ -2002,7 +2003,7 @@ kbd {
 .dlpage-group h2 {
   margin: 0 0 6px 10px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--muted);
 }
 .dlpage-rows {
@@ -2135,7 +2136,7 @@ kbd {
   flex: 1;
   min-width: 0;
   font: inherit;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
   background: transparent;
   border: 0;
@@ -2152,7 +2153,7 @@ kbd {
   gap: 9px;
   padding: 0 10px;
   border-radius: 8px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
   text-align: left;
   white-space: nowrap;
@@ -2192,7 +2193,7 @@ kbd {
   place-items: center;
   border-radius: 9px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--text);
   background: var(--active);
@@ -2213,7 +2214,7 @@ kbd {
 .settings-head h1 {
   margin: 0;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
 }
 .settings-body {
   flex: 1;
@@ -2258,7 +2259,7 @@ kbd {
 .settings-page-title {
   margin: 0 0 -12px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
@@ -2270,7 +2271,7 @@ kbd {
 .settings-crumb-wrap {
   margin: 0;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: normal;
   text-transform: none;
   color: var(--muted);
@@ -2356,7 +2357,7 @@ kbd {
 .settings-group-title {
   margin: 0;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
 }
 h2.settings-group-title {
   display: flex;
@@ -2381,7 +2382,7 @@ h2.settings-group-title {
 }
 .settings-group-count {
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2426,7 +2427,7 @@ h2.settings-group-title {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .settings-row[data-muted] .settings-row-label {
   color: var(--muted);
@@ -2472,7 +2473,7 @@ h2.settings-group-title {
   background: var(--toast-bg);
   color: var(--toast-text);
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 500;
   line-height: 1.4;
   pointer-events: none;
   transform: translate(-50%, -100%);
@@ -2570,7 +2571,7 @@ h2.settings-group-title {
 }
 :is(.settings select, .welcome-select) option:checked {
   background: var(--hover);
-  font-weight: 550;
+  font-weight: 650;
 }
 :is(.settings select, .welcome-select) option:enabled:is(:hover, :focus-visible) {
   background: var(--active);
@@ -2597,7 +2598,7 @@ h2.settings-group-title {
   padding: 5px 12px;
   border-radius: 999px;
   background: var(--active);
-  font-weight: 500;
+  font-weight: 600;
 }
 .settings-btn:hover:not(:disabled) {
   background: var(--hover);
@@ -2629,7 +2630,7 @@ h2.settings-group-title {
   background: var(--active);
   font: inherit;
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.02em;
 }
@@ -2658,7 +2659,7 @@ h2.settings-group-title {
 }
 .shortcut-kbd-btn[data-empty] {
   color: var(--faint);
-  font-weight: 400;
+  font-weight: 500;
 }
 .shortcut-kbd-btn[data-custom]:not([data-empty]) {
   box-shadow: inset 0 0 0 1px oklch(from var(--focus) l c h / 0.45);
@@ -2696,10 +2697,10 @@ h2.settings-group-title {
 }
 .visual-label {
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .visual-choice[aria-checked='true'] .visual-label {
-  font-weight: 600;
+  font-weight: 700;
 }
 .visual-thumb {
   position: relative;
@@ -2838,7 +2839,7 @@ h2.settings-group-title {
   padding: 4px 10px;
   border-radius: 6px;
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -2881,7 +2882,7 @@ h2.settings-group-title {
   padding: 0 4px;
   border-radius: 999px;
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -2940,7 +2941,7 @@ h2.settings-group-title {
   background: oklch(from var(--bg) calc(l + 0.01) c h);
 }
 .shortcut-item-name {
-  font-weight: 500;
+  font-weight: 600;
   flex-shrink: 0;
 }
 .shortcut-item-url {
@@ -2959,7 +2960,7 @@ h2.settings-group-title {
 .settings-value {
   flex-shrink: 0;
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2988,7 +2989,7 @@ h2.settings-group-title {
   border-radius: 999px;
   background: var(--active);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
@@ -3037,7 +3038,7 @@ h2.settings-group-title {
 }
 .about-status-title {
   font-size: 13.5px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .about-status-sub {
   font-size: 12px;
@@ -3152,7 +3153,7 @@ h2.settings-group-title {
   padding: 0 6px;
   margin-left: -4px;
   font: inherit;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text);
   background: transparent;
   border: 0;
@@ -3218,7 +3219,7 @@ h2.settings-group-title {
   margin-bottom: 10px;
 }
 .color-pop-title {
-  font-weight: 600;
+  font-weight: 700;
 }
 .color-pop-value {
   font-size: 12px;
@@ -3280,18 +3281,18 @@ h2.settings-group-title {
   box-shadow: inset 0 0 0 1px oklch(from var(--text) l c h / 0.08);
 }
 .color-meter-sample {
-  font-weight: 600;
+  font-weight: 700;
 }
 .color-meter-sample small {
   margin-left: 6px;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--muted);
 }
 .color-meter-badge {
   padding: 2px 7px;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   background: var(--input-bg);
 }
@@ -3341,7 +3342,7 @@ h2.settings-group-title {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-weight: 500;
+  font-weight: 600;
   outline: none;
 }
 .profile-space-name:hover {
@@ -3398,7 +3399,7 @@ h2.settings-group-title {
   background: var(--active);
   color: var(--muted);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   vertical-align: 1px;
 }
@@ -3430,7 +3431,7 @@ h2.settings-group-title {
   border-radius: 999px;
   background: var(--active);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
 }
 .privacy-chip-remove {
@@ -3464,7 +3465,7 @@ h2.settings-group-title {
   flex: 1;
   min-width: 0;
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3479,7 +3480,7 @@ h2.settings-group-title {
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   background: var(--active);
   color: var(--text);
   transition: background-color 120ms ease, opacity 120ms ease;
@@ -3593,7 +3594,7 @@ h2.settings-group-title {
   margin: 0;
   max-width: 420px;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3720,7 +3721,7 @@ h2.settings-group-title {
 }
 .suggest-label {
   flex: 1;
-  font-weight: 500;
+  font-weight: 600;
   min-width: 0;
   padding-right: 8px;
   overflow: hidden;
@@ -4003,7 +4004,7 @@ h2.settings-group-title {
   background: var(--active);
   color: var(--muted);
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 800;
   margin-right: 6px;
 }
 .link-peek-fav img {
@@ -4017,7 +4018,7 @@ h2.settings-group-title {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
 }
 .link-peek-host {
@@ -4050,7 +4051,7 @@ h2.settings-group-title {
   padding: 0 11px;
   gap: 5px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
   transition: background-color 120ms ease, transform 120ms ease;
 }
@@ -4152,7 +4153,7 @@ h2.settings-group-title {
   border-radius: 4px;
   overflow: hidden;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--muted);
   transition: opacity 200ms ease, filter 200ms ease;
 }
@@ -4214,7 +4215,7 @@ h2.settings-group-title {
   white-space: nowrap;
 }
 .pin-tip-name {
-  font-weight: 500;
+  font-weight: 600;
 }
 .pin-tip-detail {
   opacity: 0.62;
@@ -4234,7 +4235,7 @@ h2.settings-group-title {
   border-radius: 10px;
   background: var(--hover);
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -4250,7 +4251,7 @@ h2.settings-group-title {
 }
 .pin-editor-label {
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--muted);
 }
 .pin-editor .inline-input {
@@ -4486,7 +4487,7 @@ h2.settings-group-title {
   background: var(--active);
   color: var(--muted);
   font-size: 9px;
-  font-weight: 700;
+  font-weight: 800;
 }
 .settings-ext-letter {
   width: 24px;
@@ -4600,7 +4601,7 @@ h2.settings-group-title {
   gap: 9px;
   padding: 0 9px;
   border-radius: 7px;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   text-align: left;
   outline: none;
@@ -4733,7 +4734,7 @@ h2.settings-group-title {
   background: var(--active);
   color: var(--muted);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
 }
 .ext-icon:has(img) {
   background: none;
@@ -4882,7 +4883,7 @@ h2.settings-group-title {
   mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
 }
 .pip-dock-title {
-  font-weight: 500;
+  font-weight: 600;
 }
 .pip-dock-sub {
   font-size: 12px;
@@ -4983,7 +4984,7 @@ h2.settings-group-title {
 }
 .pip-placeholder-heading {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.015em;
 }
 .pip-placeholder-title {
@@ -5008,7 +5009,7 @@ h2.settings-group-title {
   align-items: center;
   gap: 6px;
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 650;
   background: var(--hover);
   color: var(--text);
   transition: background-color 120ms ease, transform 100ms ease;
@@ -5054,7 +5055,7 @@ h2.settings-group-title {
   padding: 0 9px;
   text-align: left;
   /* Same weight as the space menu, settings nav and path rows. */
-  font-weight: 500;
+  font-weight: 600;
 }
 .path-menu .space-option span:not(.space-orb) {
   flex: 1;
@@ -5067,7 +5068,7 @@ h2.settings-group-title {
   margin-left: 12px;
   font: inherit;
   font-size: 11px;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--faint);
 }
 .path-menu button > svg {
@@ -5217,7 +5218,7 @@ h2.settings-group-title {
 .welcome-title {
   margin: 0;
   font-size: 25px;
-  font-weight: 650;
+  font-weight: 750;
   letter-spacing: -0.025em;
   line-height: 1.18;
   color: var(--text);
@@ -5264,7 +5265,7 @@ h2.settings-group-title {
 }
 .welcome-row-title {
   font-size: 13.5px;
-  font-weight: 550;
+  font-weight: 650;
   color: var(--text);
 }
 .welcome-row-sub {
@@ -5311,7 +5312,7 @@ h2.settings-group-title {
   margin-top: 18px;
   font-size: 12.5px;
   line-height: 1.5;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
 }
 .welcome-file-link:hover {
@@ -5357,7 +5358,7 @@ h2.settings-group-title {
   background: var(--toast-bg);
   color: var(--toast-text);
   font-size: 13px;
-  font-weight: 560;
+  font-weight: 660;
   letter-spacing: -0.005em;
   transition: opacity 120ms ease, transform 120ms ease;
 }
@@ -5388,7 +5389,7 @@ h2.settings-group-title {
 }
 .welcome-result-text {
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
   line-height: 1.4;
 }
@@ -5418,7 +5419,7 @@ h2.settings-group-title {
   justify-content: space-between;
   gap: 8px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
 }
 .welcome-ext-chips {
@@ -5501,7 +5502,7 @@ h2.settings-group-title {
 .welcome-link-btn {
   padding: 6px 4px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
   transition: color 120ms ease;
 }
@@ -5531,7 +5532,7 @@ h2.settings-group-title {
   justify-content: space-between;
   padding: 12px 16px 9px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .tab-switcher .palette-row {
@@ -5581,7 +5582,7 @@ h2.settings-group-title {
   cursor: pointer;
 }
 .auto-file-head { padding: 14px 14px 10px; }
-.auto-file-head strong { font-size: 13.5px; font-weight: 650; }
+.auto-file-head strong { font-size: 13.5px; font-weight: 750; }
 .auto-file-head p { margin: 4px 0 0; color: var(--muted); line-height: 1.45; text-wrap: pretty; }
 .auto-file-search {
   display: flex;
@@ -5681,7 +5682,7 @@ h2.settings-group-title {
   height: 28px;
   padding: 0 12px;
   border-radius: 8px;
-  font-weight: 600;
+  font-weight: 700;
   transition: background-color 150ms ease-out, opacity 150ms ease-out, transform 120ms ease-out;
 }
 .auto-file .auto-file-actions button:first-of-type { color: var(--muted); }
@@ -5769,7 +5770,7 @@ h2.settings-group-title {
 }
 .release-date {
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--muted);
 }
 .release-head .settings-badge {
@@ -5816,7 +5817,7 @@ h2.settings-group-title {
      The open list carries its own bottom padding. */
   min-height: 42px;
   padding: 0 12px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
   text-align: left;
 }

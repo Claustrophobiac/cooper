@@ -46,7 +46,7 @@
   gap: 6px;
   padding: 10px 12px 0;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
 }
 .command-context span,
 .command-detail {
@@ -94,7 +94,7 @@
 }
 .command-switch[data-on='true'] {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 700;
 }
 .command-palette .command-browse {
   gap: 6px;
