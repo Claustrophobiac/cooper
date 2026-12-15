@@ -40,6 +40,34 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.20',
+    date: '2026-12-15',
+    highlights: [
+      {
+        title: 'New path below any path',
+        body: 'Hover a path and click + next to × to start a new path right below it, in the same folder or Space.',
+        icon: 'folder'
+      },
+      {
+        title: 'A tidier path menu',
+        body: 'Right-click a path for page actions first, then page state, then organizing. Ad blocking, site compatibility and link handling now live under Site Settings.',
+        icon: 'click'
+      },
+      {
+        title: 'Quieter Windows updates',
+        body: 'Updates download in the background and install the next time you restart Cooper.',
+        icon: 'window'
+      }
+    ],
+    fixes: [
+      'New Path at the bottom of the sidebar now opens a path at the very top, outside any folder or Space, and stays visible while an empty path is waiting.',
+      'While you type a new address, only the paths below it fade out.',
+      'An empty new path shows a blank square until you click into it.',
+      'Paths sit closer together, and nested rows highlight from their own indent.',
+      'Space names in the sidebar are bold, and text across the app is a step heavier.'
+    ]
+  },
+  {
     version: '0.1.19',
     date: '2026-12-15',
     highlights: [
