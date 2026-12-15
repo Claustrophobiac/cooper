@@ -40,6 +40,22 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.21',
+    date: '2026-12-15',
+    highlights: [
+      {
+        title: 'New icons across Cooper',
+        body: 'Look for the circled down arrow to open Downloads and the filled left panel to toggle the sidebar. Menus, Settings and media controls now share the same rounded outlines.',
+        icon: 'sparkles'
+      },
+      {
+        title: 'Solid folder icons',
+        body: 'The folder picker now uses solid icons that follow your theme. Your existing folder choices and emoji stay in place.',
+        icon: 'folder'
+      }
+    ]
+  },
+  {
     version: '0.1.20',
     date: '2026-12-15',
     highlights: [
