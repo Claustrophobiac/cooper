@@ -781,7 +781,7 @@ export function App() {
           )}
           {s.sidebarVisible && <ResizeHandle width={s.sidebarWidth} onDrag={handleEdgeDrag} />}
         <header className="topbar">
-          {isWin() && (
+          {!isMac() && (
             <button
               className="icon-btn"
               aria-label="Cooper menu"

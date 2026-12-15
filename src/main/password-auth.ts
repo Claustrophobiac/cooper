@@ -1,9 +1,79 @@
 import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { existsSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { join } from 'node:path'
-import { systemPreferences, type BaseWindow } from 'electron'
+import { promisify } from 'node:util'
+import { app, systemPreferences, type BaseWindow } from 'electron'
 
 const run = promisify(execFile)
+
+const POLKIT_ACTIONS_DIR = '/usr/share/polkit-1/actions'
+
+export function linuxPolkitPolicyId(appName: string): string {
+  return /\bbeta\b/i.test(appName) ? 'com.cooper.browser.beta' : 'com.cooper.browser'
+}
+
+export interface LinuxPolkitDeps {
+  appName?: string
+  pid?: number
+  username?: string
+  exists?: (filePath: string) => boolean
+  exec?: (file: string, args: string[], opts: { timeout: number }) => Promise<unknown>
+}
+
+/**
+ * Verifies the desktop user on Linux via Polkit.
+ *
+ * - Installed `.deb`/`.rpm` builds ship a Polkit `.policy` with `auth_self`, so `pkcheck`
+ *   prompts the current user (supporting non-admin users and PAM fingerprint sensors) with
+ *   Cooper's custom message.
+ * - AppImage and dev runs fall back to `pkexec --user <currentUser> true` so authentication
+ *   still goes through the desktop Polkit agent without elevating to root.
+ */
+export async function verifyLinuxPolkit(deps: LinuxPolkitDeps = {}): Promise<boolean> {
+  const exists = deps.exists ?? existsSync
+  const exec = deps.exec ?? ((file, args, opts) => run(file, args, opts))
+  const policyId = linuxPolkitPolicyId(deps.appName ?? app?.name ?? 'Cooper')
+  const actionId = `${policyId}.unlock-passwords`
+  const policyFile = `${POLKIT_ACTIONS_DIR}/${policyId}.policy`
+
+  if (exists(policyFile)) {
+    try {
+      await exec(
+        'pkcheck',
+        ['--action-id', actionId, '--process', String(deps.pid ?? process.pid), '--allow-user-interaction'],
+        { timeout: 60000 }
+      )
+      return true
+    } catch (err) {
+      const code = (err as { code?: string | number })?.code
+      const stderr = String((err as { stderr?: string })?.stderr ?? '')
+      // Only fall back when pkcheck or the policy action itself is missing; never re-prompt on cancel/deny.
+      const missing = code === 'ENOENT' || /not registered|unknown action/i.test(stderr)
+      if (!missing) return false
+    }
+  }
+
+  const trueBin = exists('/usr/bin/true') ? '/usr/bin/true' : exists('/bin/true') ? '/bin/true' : null
+  if (!trueBin) return false
+
+  let username = deps.username
+  if (!username) {
+    try {
+      username = userInfo().username
+    } catch {
+      return false
+    }
+  }
+  if (!/^[a-zA-Z0-9._-]+$/.test(username)) return false
+
+  try {
+    await exec('pkexec', ['--user', username, trueBin], { timeout: 60000 })
+    return true
+  } catch {
+    return false
+  }
+}
 
 // LAContext supports the device password on Macs without a biometric sensor.
 const macPrompt = `
@@ -68,6 +138,9 @@ export async function verifyDevice(reason: string, win: BaseWindow | null): Prom
         timeout: 60000
       })
       return result.stdout.trim() === 'verified'
+    }
+    if (process.platform === 'linux') {
+      return await verifyLinuxPolkit()
     }
   } catch {
     // Cancellation, unavailable providers and execution failures all deny access.

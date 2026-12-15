@@ -187,9 +187,9 @@ button {
   flex: 1;
   -webkit-app-region: drag;
 }
-/* No window buttons to clear on Windows: the menu button sits 8px in (matching
-   the sidebar grid). */
-:root[data-platform='win32'] .topbar {
+/* No window buttons to clear on Windows/Linux: the menu button sits 8px in
+   (matching the sidebar grid). */
+:root:is([data-platform='win32'], [data-platform='linux']) .topbar {
   padding: 0 10px 0 8px;
 }
 
@@ -2086,7 +2086,7 @@ kbd {
   align-items: center;
   padding: 16px;
 }
-:root[data-platform='win32'] .settings-backdrop {
+:root:is([data-platform='win32'], [data-platform='linux']) .settings-backdrop {
   padding-top: 36px;
 }
 .settings {
@@ -3570,7 +3570,7 @@ h2.settings-group-title {
   bottom: 4px;
   border-radius: 10px;
 }
-:root[data-platform='win32'] .page-well[data-card] {
+:root:is([data-platform='win32'], [data-platform='linux']) .page-well[data-card] {
   border-radius: 4px;
 }
 /* Once the floating card is lifted over the page, this view is just the card

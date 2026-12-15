@@ -2,6 +2,7 @@ appId: com.cooper.browser.beta
 productName: Cooper Beta
 extraMetadata:
   name: cooper-beta
+  desktopName: cooper-beta.desktop
 directories:
   output: release-beta
 files:
@@ -52,3 +53,30 @@ nsis:
   shortcutName: Cooper Beta
   uninstallDisplayName: Cooper Beta
   include: build/installer.nsh
+linux:
+  target:
+    - AppImage
+    - deb
+    - rpm
+  icon: src/main/assets/cooper-beta-win.png
+  category: Network;WebBrowser
+  maintainer: Cooper <noreply@github.com>
+  vendor: Cooper
+  synopsis: A browser where every click shapes your path.
+  syncDesktopName: true
+  artifactName: Cooper-Beta-${version}-${arch}.${ext}
+  mimeTypes:
+    - x-scheme-handler/http
+    - x-scheme-handler/https
+    - text/html
+    - application/xhtml+xml
+  desktop:
+    entry:
+      GenericName: Web Browser
+      Keywords: internet;web;browser;cooper;beta;
+deb:
+  fpm:
+    - build/polkit/com.cooper.browser.beta.policy=/usr/share/polkit-1/actions/com.cooper.browser.beta.policy
+rpm:
+  fpm:
+    - build/polkit/com.cooper.browser.beta.policy=/usr/share/polkit-1/actions/com.cooper.browser.beta.policy

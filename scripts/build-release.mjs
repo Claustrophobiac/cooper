@@ -7,7 +7,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const rawArgs = process.argv.slice(2)
 
 let channel = 'stable'
-let platform = process.platform === 'win32' ? 'win' : 'mac'
+let platform = process.platform === 'win32' ? 'win' : process.platform === 'linux' ? 'linux' : 'mac'
 let publish = 'never'
 let skipBuild = false
 const extraBuilderArgs = []
@@ -31,8 +31,8 @@ if (channel !== 'stable' && channel !== 'beta') {
   console.error(`Unknown --channel "${channel}". Expected "stable" or "beta".`)
   process.exit(1)
 }
-if (platform !== 'mac' && platform !== 'win') {
-  console.error(`Unknown --platform "${platform}". Expected "mac" or "win".`)
+if (platform !== 'mac' && platform !== 'win' && platform !== 'linux') {
+  console.error(`Unknown --platform "${platform}". Expected "mac", "win", or "linux".`)
   process.exit(1)
 }
 
@@ -103,8 +103,11 @@ if (platform === 'mac') {
     )
     builderArgs.push(`-c.mac.notarize=${hasNotarize ? 'true' : 'false'}`)
   }
-} else {
+} else if (platform === 'win') {
   builderArgs.push('--win', '--x64')
+} else {
+  const hasExplicitArch = extraBuilderArgs.some((a) => a === '--arm64' || a === '--x64')
+  builderArgs.push('--linux', ...(hasExplicitArch ? [] : ['--x64', '--arm64']))
 }
 
 // Optional Cloudflare R2 / custom domain update feed override (e.g. https://updates.yourdomain.com).

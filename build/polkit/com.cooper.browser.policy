@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<policyconfig>
+  <vendor>Cooper</vendor>
+  <vendor_url>https://github.com/Claustrophobiac/cooper</vendor_url>
+  <action id="com.cooper.browser.unlock-passwords">
+    <description>Verify your identity to access Cooper Passwords</description>
+    <message>Verify your identity for Cooper Passwords</message>
+    <defaults>
+      <allow_any>auth_self</allow_any>
+      <allow_inactive>auth_self</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

@@ -116,6 +116,10 @@ interface BrowserDef {
   roots: (home: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv) => string[]
 }
 
+function linuxConfigDir(home: string, env: NodeJS.ProcessEnv): string {
+  return env.XDG_CONFIG_HOME?.trim() || join(home, '.config')
+}
+
 const BROWSER_DEFS: BrowserDef[] = [
   {
     id: 'arc',
@@ -142,7 +146,28 @@ const BROWSER_DEFS: BrowserDef[] = [
         ? [join(home, 'Library/Application Support/Google/Chrome')]
         : platform === 'win32'
           ? [join(env.LOCALAPPDATA ?? join(home, 'AppData/Local'), 'Google/Chrome/User Data')]
-          : [join(home, '.config/google-chrome')]
+          : [
+              join(linuxConfigDir(home, env), 'google-chrome'),
+              join(home, '.var/app/com.google.Chrome/config/google-chrome')
+            ]
+  },
+  {
+    id: 'chromium',
+    name: 'Chromium',
+    kind: 'chromium',
+    keychainService: 'Chromium Safe Storage',
+    keychainAccount: 'Chromium',
+    linuxApp: 'chromium',
+    roots: (home, platform, env) =>
+      platform === 'darwin'
+        ? [join(home, 'Library/Application Support/Chromium')]
+        : platform === 'win32'
+          ? [join(env.LOCALAPPDATA ?? join(home, 'AppData/Local'), 'Chromium/User Data')]
+          : [
+              join(linuxConfigDir(home, env), 'chromium'),
+              join(home, 'snap/chromium/common/chromium'),
+              join(home, '.var/app/org.chromium.Chromium/config/chromium')
+            ]
   },
   {
     id: 'dia',
@@ -179,7 +204,11 @@ const BROWSER_DEFS: BrowserDef[] = [
         ? [join(home, 'Library/Application Support/BraveSoftware/Brave-Browser')]
         : platform === 'win32'
           ? [join(env.LOCALAPPDATA ?? join(home, 'AppData/Local'), 'BraveSoftware/Brave-Browser/User Data')]
-          : [join(home, '.config/BraveSoftware/Brave-Browser')]
+          : [
+              join(linuxConfigDir(home, env), 'BraveSoftware/Brave-Browser'),
+              join(home, 'snap/brave/current/.config/BraveSoftware/Brave-Browser'),
+              join(home, '.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser')
+            ]
   },
   {
     id: 'edge',
@@ -193,7 +222,10 @@ const BROWSER_DEFS: BrowserDef[] = [
         ? [join(home, 'Library/Application Support/Microsoft Edge')]
         : platform === 'win32'
           ? [join(env.LOCALAPPDATA ?? join(home, 'AppData/Local'), 'Microsoft/Edge/User Data')]
-          : [join(home, '.config/microsoft-edge')]
+          : [
+              join(linuxConfigDir(home, env), 'microsoft-edge'),
+              join(home, '.var/app/com.microsoft.Edge/config/microsoft-edge')
+            ]
   },
   {
     id: 'vivaldi',
@@ -207,7 +239,10 @@ const BROWSER_DEFS: BrowserDef[] = [
         ? [join(home, 'Library/Application Support/Vivaldi')]
         : platform === 'win32'
           ? [join(env.LOCALAPPDATA ?? join(home, 'AppData/Local'), 'Vivaldi/User Data')]
-          : [join(home, '.config/vivaldi')]
+          : [
+              join(linuxConfigDir(home, env), 'vivaldi'),
+              join(home, '.var/app/com.vivaldi.Vivaldi/config/vivaldi')
+            ]
   },
   {
     id: 'zen',
@@ -218,7 +253,7 @@ const BROWSER_DEFS: BrowserDef[] = [
         ? [join(home, 'Library/Application Support/zen/Profiles')]
         : platform === 'win32'
           ? [join(env.APPDATA ?? join(home, 'AppData/Roaming'), 'zen/Profiles')]
-          : [join(home, '.zen')]
+          : [join(home, '.zen'), join(home, '.var/app/app.zen_browser.zen/.zen')]
   },
   {
     id: 'firefox',
@@ -229,7 +264,11 @@ const BROWSER_DEFS: BrowserDef[] = [
         ? [join(home, 'Library/Application Support/Firefox/Profiles')]
         : platform === 'win32'
           ? [join(env.APPDATA ?? join(home, 'AppData/Roaming'), 'Mozilla/Firefox/Profiles')]
-          : [join(home, '.mozilla/firefox')]
+          : [
+              join(home, '.mozilla/firefox'),
+              join(home, 'snap/firefox/common/.mozilla/firefox'),
+              join(home, '.var/app/org.mozilla.firefox/.mozilla/firefox')
+            ]
   }
 ]
 

@@ -159,7 +159,7 @@ const RELEASE_CHANNEL = detectReleaseChannel(app.isPackaged, app.getVersion(), a
 
 // Set both paths before the single-instance lock or any Chromium session starts.
 const cooperWindowIcon =
-  process.platform === 'win32'
+  process.platform !== 'darwin'
     ? RELEASE_CHANNEL === 'stable'
       ? stableWinIcon
       : RELEASE_CHANNEL === 'beta'
@@ -205,10 +205,12 @@ if (process.platform === 'win32') {
 
 const IS_MAC = process.platform === 'darwin'
 const IS_WIN = process.platform === 'win32'
+const IS_LINUX = process.platform === 'linux'
+const HAS_CAPTION_CONTROLS = IS_WIN || IS_LINUX
 const PRIMARY_MOD_KEY = IS_MAC ? 'Meta' : 'Control'
 const INSET = 4
-/** Concentric with the outer window corners (Windows 11 rounds to 8px: 8 - 4 = 4px). */
-const PAGE_RADIUS = IS_WIN ? 4 : 10
+/** Concentric with the outer window corners (frameless Windows/Linux use 4px). */
+const PAGE_RADIUS = IS_MAC ? 10 : 4
 const TRAFFIC_LIGHTS = { x: 16, y: 16 }
 /** Chromium zoom levels are log base 1.2 of the factor; we step through these. */
 const ZOOM_STEPS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
@@ -732,7 +734,7 @@ function layout(): void {
     const pw = Math.min(354, width)
     passwordBubble.setBounds({ x: Math.max(0, width - pw - 12), y: 40, width: pw, height: 268 })
   }
-  if (IS_WIN && winControlsState.shown && winControlsView && !winControlsView.webContents.isDestroyed()) {
+  if (HAS_CAPTION_CONTROLS && winControlsState.shown && winControlsView && !winControlsView.webContents.isDestroyed()) {
     winControlsView.setBounds(winControlsBounds(bounds))
   }
 }
@@ -3764,7 +3766,7 @@ let winControlsState: WinControlsState = initialWinControlsState()
 let winControlsTimer: ReturnType<typeof setInterval> | null = null
 
 function syncWinControls(animate: boolean): void {
-  if (!IS_WIN || !winControlsView || winControlsView.webContents.isDestroyed() || !win || win.isDestroyed()) return
+  if (!HAS_CAPTION_CONTROLS || !winControlsView || winControlsView.webContents.isDestroyed() || !win || win.isDestroyed()) return
   const sp = engine?.activeSpace
   sendOverlay(winControlsView, {
     type: 'win-controls',
@@ -3779,7 +3781,7 @@ function syncWinControls(animate: boolean): void {
 }
 
 function setWinControlsShown(show: boolean): void {
-  if (!IS_WIN || !win || win.isDestroyed()) return
+  if (!HAS_CAPTION_CONTROLS || !win || win.isDestroyed()) return
   if (show) {
     const view = ensureWinControlsView()
     if (view.webContents.isDestroyed()) return
@@ -4606,10 +4608,10 @@ const actions = {
   setWindowColor(hex: string) {
     if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return
     win.setBackgroundColor(hex)
-    if (IS_WIN && winControlsState.shown) syncWinControls(false)
+    if (HAS_CAPTION_CONTROLS && winControlsState.shown) syncWinControls(false)
   },
   windowControl(action: 'minimize' | 'maximize' | 'close') {
-    if (!IS_WIN || !win || win.isDestroyed()) return
+    if (!HAS_CAPTION_CONTROLS || !win || win.isDestroyed()) return
     if (action === 'minimize') {
       hideWinControlsNow()
       win.minimize()
@@ -7278,7 +7280,7 @@ app.whenReady().then(() => {
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHTS }
       : IS_WIN
         ? { titleBarStyle: 'hidden' as const, autoHideMenuBar: true }
-        : { autoHideMenuBar: true }),
+        : { frame: false, autoHideMenuBar: true }),
     backgroundColor: '#e3e5c2'
   })
   if (maximized) win.maximize()
@@ -7299,7 +7301,7 @@ app.whenReady().then(() => {
     lastFullscreenEsc = 0
     layout()
   })
-  if (IS_WIN) {
+  if (HAS_CAPTION_CONTROLS) {
     const onWinSizeState = () => {
       layout()
       if (winControlsState.shown) syncWinControls(false)
@@ -7310,6 +7312,7 @@ app.whenReady().then(() => {
   }
   // A ⌘/⇧ let go of elsewhere never comes back up here.
   win.on('blur', () => {
+    if (IS_LINUX) hideWinControlsNow()
     finishCycle(false)
     dismissPathMenu()
     setCmdHeld(false)
@@ -7359,7 +7362,7 @@ app.whenReady().then(() => {
   // renderers in that session, which can abort in-flight ES module fetches at startup.
   void extensionsReady.finally(() => {
     if (!sidebar.webContents.isDestroyed()) loadUi(sidebar)
-    if (IS_WIN && win && !win.isDestroyed()) watchWinControls()
+    if (HAS_CAPTION_CONTROLS && win && !win.isDestroyed()) watchWinControls()
   })
 
   // Overlays are created lazily on first use so cold startup only boots the sidebar

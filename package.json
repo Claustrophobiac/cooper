@@ -1,6 +1,7 @@
 {
   "name": "cooper",
   "productName": "Cooper",
+  "desktopName": "cooper.desktop",
   "version": "0.1.21",
   "description": "A browser where every click shapes your path.",
   "license": "MIT",
@@ -16,8 +17,10 @@
     "test": "vitest run",
     "dist:mac": "node scripts/build-release.mjs --channel stable --platform mac",
     "dist:win": "node scripts/build-release.mjs --channel stable --platform win",
+    "dist:linux": "node scripts/build-release.mjs --channel stable --platform linux",
     "dist:beta:mac": "node scripts/build-release.mjs --channel beta --platform mac",
     "dist:beta:win": "node scripts/build-release.mjs --channel beta --platform win",
+    "dist:beta:linux": "node scripts/build-release.mjs --channel beta --platform linux",
     "build:release": "electron-vite build --outDir out-release"
   },
   "devDependencies": {

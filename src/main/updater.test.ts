@@ -77,3 +77,27 @@ it('leaves ad-hoc Mac downloads manual', async () => {
   expect(updater.getState()).toMatchObject({ status: 'available', manualDownload: true })
   expect(backend.downloadUpdate).not.toHaveBeenCalled()
 })
+
+it('enables in-place updates for Linux AppImage builds', async () => {
+  const env = { ...process.env, APPIMAGE: '/home/alex/Applications/Cooper.AppImage' }
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'linux' }, env: { value: env } }))
+  const { Updater } = await import('./updater')
+  backend.checkForUpdates.mockImplementation(async () => {
+    backend.emit('update-available', release)
+    return { downloadPromise: null }
+  })
+  updater = new Updater({
+    channel: 'stable',
+    currentVersion: '1.0.0',
+    onChange: vi.fn(),
+    onBeforeInstall: vi.fn(),
+    openExternal: vi.fn(),
+    openPath: vi.fn(),
+    downloadsDir: () => ''
+  })
+  updater.start()
+  await updater.checkForUpdates()
+  expect(backend.autoDownload).toBe(false)
+  expect(backend.autoInstallOnAppQuit).toBe(true)
+  expect(updater.getState()).toMatchObject({ status: 'available', manualDownload: false })
+})

@@ -170,8 +170,47 @@ jobs:
             release-beta/beta.yml
           if-no-files-found: error
 
+  release-linux:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install RPM packaging tools
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      - run: npm ci
+
+      - name: Build Linux installers
+        env:
+          COOPER_UPDATE_BASE_URL: ${{ vars.COOPER_UPDATE_BASE_URL }}
+        run: |
+          node scripts/build-release.mjs --channel "${{ needs.verify.outputs.channel }}" --platform linux --publish never
+
+      - name: Upload Linux release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: cooper-${{ needs.verify.outputs.channel }}-linux
+          path: |
+            release/*.AppImage
+            release/*.deb
+            release/*.rpm
+            release/*.blockmap
+            release/latest-linux*.yml
+            release-beta/*.AppImage
+            release-beta/*.deb
+            release-beta/*.rpm
+            release-beta/*.blockmap
+            release-beta/beta-linux*.yml
+          if-no-files-found: error
+
   publish:
-    needs: [verify, release-mac, release-win]
+    needs: [verify, release-mac, release-win, release-linux]
     if: ${{ needs.verify.outputs.publish == 'always' }}
     runs-on: ubuntu-latest
     steps:

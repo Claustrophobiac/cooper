@@ -71,6 +71,7 @@ import {
 import {
   altClickLabel,
   deviceNoun,
+  isLinux,
   isMac,
   isWin,
   keychainName,
@@ -658,13 +659,13 @@ export function SettingsView() {
                     <div className="settings-inline">
                       {!info?.isDefaultBrowser &&
                         info?.channel !== 'dev' &&
-                        (isMac() || isWin()) &&
+                        (isMac() || isWin() || isLinux()) &&
                         (defaultStatus === 'prompted' || defaultStatus === 'opened-settings' || defaultStatus === 'failed') && (
                           <button
                             className="settings-btn"
                             onClick={() => void api.openDefaultBrowserSettings()}
                           >
-                            {isMac() ? 'System Settings…' : 'Windows Settings…'}
+                            {isWin() ? 'Windows Settings…' : 'System Settings…'}
                           </button>
                         )}
                       <button

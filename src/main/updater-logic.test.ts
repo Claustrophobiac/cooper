@@ -4,6 +4,7 @@ import {
   detectReleaseChannel,
   friendlyUpdateError,
   isMacCodeSignatureAdHoc,
+  pickLinuxAsset,
   pickMacDmgAsset,
   pickNewestGitHubRelease,
   releasePageUrl,
@@ -115,6 +116,31 @@ describe('pickMacDmgAsset', () => {
   })
 })
 
+describe('pickLinuxAsset', () => {
+  const assets: GitHubReleaseAsset[] = [
+    { name: 'Cooper-0.2.0-x86_64.AppImage.blockmap', browser_download_url: 'https://example.com/x86_64.AppImage.blockmap' },
+    { name: 'Cooper-0.2.0-x86_64.AppImage', browser_download_url: 'https://example.com/x86_64.AppImage' },
+    { name: 'Cooper-0.2.0-arm64.AppImage', browser_download_url: 'https://example.com/arm64.AppImage' },
+    { name: 'Cooper-0.2.0-amd64.deb', browser_download_url: 'https://example.com/amd64.deb' },
+    { name: 'Cooper-0.2.0-aarch64.rpm', browser_download_url: 'https://example.com/aarch64.rpm' }
+  ]
+
+  it('picks matching arch and preferred format while ignoring blockmaps', () => {
+    expect(pickLinuxAsset(assets, 'x64')).toEqual({
+      name: 'Cooper-0.2.0-x86_64.AppImage',
+      url: 'https://example.com/x86_64.AppImage'
+    })
+    expect(pickLinuxAsset(assets, 'x64', 'deb')).toEqual({
+      name: 'Cooper-0.2.0-amd64.deb',
+      url: 'https://example.com/amd64.deb'
+    })
+    expect(pickLinuxAsset(assets, 'arm64', 'rpm')).toEqual({
+      name: 'Cooper-0.2.0-aarch64.rpm',
+      url: 'https://example.com/aarch64.rpm'
+    })
+  })
+})
+
 describe('releasePageUrl & friendlyUpdateError', () => {
   it('builds GitHub tag URLs', () => {
     expect(releasePageUrl('0.2.0-beta.1')).toBe('https://github.com/Claustrophobiac/cooper/releases/tag/v0.2.0-beta.1')
@@ -124,6 +150,9 @@ describe('releasePageUrl & friendlyUpdateError', () => {
   it('formats common updater errors concisely', () => {
     expect(friendlyUpdateError(new Error('net::ERR_INTERNET_DISCONNECTED'))).toContain('internet connection')
     expect(friendlyUpdateError(new Error('Cannot find beta-mac.yml in the latest release artifacts'))).toContain(
+      'update metadata'
+    )
+    expect(friendlyUpdateError(new Error('Cannot find latest-linux-arm64.yml in the latest release artifacts'))).toContain(
       'update metadata'
     )
   })

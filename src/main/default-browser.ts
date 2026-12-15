@@ -1,8 +1,19 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { DefaultBrowserResult, ReleaseChannel } from '../shared/types'
 
 const execFileAsync = promisify(execFile)
+
+export function linuxDesktopFile(channel: ReleaseChannel): string {
+  switch (channel) {
+    case 'beta':
+      return 'cooper-beta.desktop'
+    case 'dev':
+      return 'cooper-dev.desktop'
+    default:
+      return 'cooper.desktop'
+  }
+}
 
 export interface DefaultBrowserIdentity {
   appName: string
@@ -110,6 +121,54 @@ export interface DefaultBrowserDeps {
   openExternal(url: string): Promise<void>
   queryWindowsUserChoiceProgId?(scheme: 'http' | 'https'): Promise<string | null>
   registerWindowsBrowser?(channel: ReleaseChannel, execPath: string): Promise<void>
+  queryLinuxDefaultBrowser?(): Promise<string | null>
+  setLinuxDefaultBrowser?(desktopFile: string): Promise<boolean>
+  openLinuxDefaultBrowserSettings?(): Promise<boolean>
+}
+
+async function defaultQueryLinuxDefaultBrowser(): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync('xdg-settings', ['get', 'default-web-browser'], { timeout: 3_000 })
+    const value = stdout.trim()
+    return value || null
+  } catch {
+    return null
+  }
+}
+
+async function defaultSetLinuxDefaultBrowser(desktopFile: string): Promise<boolean> {
+  try {
+    await execFileAsync('xdg-settings', ['set', 'default-web-browser', desktopFile], { timeout: 5_000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function defaultOpenLinuxDefaultBrowserSettings(): Promise<boolean> {
+  const candidates: [string, string[]][] = [
+    ['gnome-control-center', ['default-apps']],
+    ['systemsettings', ['kcm_componentchooser']],
+    ['systemsettings5', ['kcm_componentchooser']],
+    ['xfce4-mime-settings', []],
+    ['cinnamon-settings', ['default']]
+  ]
+  for (const [cmd, args] of candidates) {
+    const launched = await new Promise<boolean>((resolve) => {
+      try {
+        const child = spawn(cmd, args, { detached: true, stdio: 'ignore' })
+        child.once('error', () => resolve(false))
+        child.once('spawn', () => {
+          child.unref()
+          resolve(true)
+        })
+      } catch {
+        resolve(false)
+      }
+    })
+    if (launched) return true
+  }
+  return false
 }
 
 async function defaultQueryWindowsUserChoiceProgId(scheme: 'http' | 'https'): Promise<string | null> {
@@ -172,6 +231,15 @@ export async function checkIsDefaultBrowser(deps: DefaultBrowserDeps): Promise<b
     return deps.isDefaultProtocolClient('http') && deps.isDefaultProtocolClient('https')
   }
 
+  if (deps.platform === 'linux') {
+    const query = deps.queryLinuxDefaultBrowser ?? defaultQueryLinuxDefaultBrowser
+    const current = await query()
+    if (current) {
+      return current.toLowerCase() === linuxDesktopFile(deps.channel).toLowerCase()
+    }
+    return deps.isDefaultProtocolClient('http') && deps.isDefaultProtocolClient('https')
+  }
+
   return deps.isDefaultProtocolClient('http') && deps.isDefaultProtocolClient('https')
 }
 
@@ -185,6 +253,10 @@ export async function openSystemDefaultBrowserSettings(deps: DefaultBrowserDeps)
       await register(deps.channel, deps.execPath)
     }
     return openFirstWorkingUrl(windowsDefaultAppsUrls(deps.channel), deps.openExternal)
+  }
+  if (deps.platform === 'linux') {
+    const openSettings = deps.openLinuxDefaultBrowserSettings ?? defaultOpenLinuxDefaultBrowserSettings
+    return openSettings()
   }
   return false
 }
@@ -229,6 +301,21 @@ export async function requestSetDefaultBrowser(deps: DefaultBrowserDeps): Promis
   }
 
   if (deps.platform === 'win32') {
+    const opened = await openSystemDefaultBrowserSettings(deps)
+    return { isDefaultBrowser: false, status: opened ? 'opened-settings' : 'failed' }
+  }
+
+  if (deps.platform === 'linux') {
+    const setLinux = deps.setLinuxDefaultBrowser ?? defaultSetLinuxDefaultBrowser
+    await setLinux(linuxDesktopFile(deps.channel))
+    if (await checkIsDefaultBrowser(deps)) {
+      return { isDefaultBrowser: true, status: 'default' }
+    }
+    deps.setAsDefaultProtocolClient('http')
+    deps.setAsDefaultProtocolClient('https')
+    if (await checkIsDefaultBrowser(deps)) {
+      return { isDefaultBrowser: true, status: 'default' }
+    }
     const opened = await openSystemDefaultBrowserSettings(deps)
     return { isDefaultBrowser: false, status: opened ? 'opened-settings' : 'failed' }
   }

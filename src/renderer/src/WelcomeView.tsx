@@ -8,7 +8,7 @@ import {
 } from './icons'
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
-import { isMac, isWin } from '../../shared/platform'
+import { isLinux, isMac, isWin } from '../../shared/platform'
 import type { Settings } from '../../shared/settings'
 import type {
   AppInfo,
@@ -679,13 +679,13 @@ export function WelcomeView() {
                                         : 'Choose Cooper in your system’s Default Apps settings.'
                                     : 'Could not switch automatically. Change it in System Settings.'}
                             </p>
-                            {info?.channel !== 'dev' && (isMac() || isWin()) && (
+                            {info?.channel !== 'dev' && (isMac() || isWin() || isLinux()) && (
                               <button
                                 type="button"
                                 className="welcome-link-btn"
                                 onClick={() => void api.openDefaultBrowserSettings()}
                               >
-                                {isMac() ? 'Open System Settings' : 'Open Windows Settings'}
+                                {isWin() ? 'Open Windows Settings' : 'Open System Settings'}
                               </button>
                             )}
                           </div>

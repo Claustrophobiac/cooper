@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { createWriteStream, existsSync, promises as fsp } from 'node:fs'
+import { createWriteStream, existsSync, promises as fsp, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { app, net } from 'electron'
@@ -10,6 +10,7 @@ import {
   GITHUB_OWNER,
   GITHUB_REPO,
   isMacCodeSignatureAdHoc,
+  pickLinuxAsset,
   pickMacDmgAsset,
   pickNewestGitHubRelease,
   releasePageUrl,
@@ -27,8 +28,27 @@ const OFFLINE_RETRY_DELAY_MS = 60_000
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 const STALE_CHECK_MS = 30 * 60 * 1000
 
-async function detectMacManualDownloadOnly(): Promise<boolean> {
-  if (process.platform !== 'darwin' || !app.isPackaged) return false
+function detectLinuxPackageType(): 'deb' | 'rpm' | 'pacman' | null {
+  if (process.platform !== 'linux' || !process.resourcesPath) return null
+  const identity = join(process.resourcesPath, 'package-type')
+  if (!existsSync(identity)) return null
+  try {
+    const raw = readFileSync(identity, 'utf8').trim()
+    if (raw === 'deb' || raw === 'rpm' || raw === 'pacman') return raw
+  } catch {
+    // Ignore unreadable package-type marker.
+  }
+  return null
+}
+
+async function detectManualDownloadOnly(): Promise<boolean> {
+  if (!app.isPackaged) return false
+  if (process.platform === 'linux') {
+    if (process.env.APPIMAGE) return false
+    if (detectLinuxPackageType()) return false
+    return true
+  }
+  if (process.platform !== 'darwin') return false
   // process.execPath is .../Cooper.app/Contents/MacOS/Cooper
   const marker = '.app/Contents/MacOS/'
   const idx = process.execPath.indexOf(marker)
@@ -163,7 +183,7 @@ export class Updater {
     if (this.started || this.state.channel === 'dev') return
     this.started = true
 
-    this.manualDownloadReady = detectMacManualDownloadOnly().then((manual) => {
+    this.manualDownloadReady = detectManualDownloadOnly().then((manual) => {
       if (manual !== this.state.manualDownload) {
         this.setState({ manualDownload: manual })
       }
@@ -342,6 +362,12 @@ export class Updater {
         const matchingRelease = releases.find((r) => r.tag_name.replace(/^v/i, '') === newer.version)
         const dmg = pickMacDmgAsset(matchingRelease?.assets, process.arch)
         this.manualAsset = dmg ? { version: newer.version, ...dmg } : null
+      } else if (process.platform === 'linux') {
+        const matchingRelease = releases.find((r) => r.tag_name.replace(/^v/i, '') === newer.version)
+        const pkg = detectLinuxPackageType()
+        const preferred = pkg === 'deb' || pkg === 'rpm' ? pkg : 'AppImage'
+        const asset = pickLinuxAsset(matchingRelease?.assets, process.arch, preferred)
+        this.manualAsset = asset ? { version: newer.version, ...asset } : null
       }
       if (this.state.status === 'ready' && this.state.version === newer.version) {
         return this.setState({
@@ -387,14 +413,19 @@ export class Updater {
     }
 
     try {
+      // On Linux outside AppImage/deb/rpm, electron-updater's AppImageUpdater.isUpdaterActive()
+      // returns false and resolves checkForUpdates() to null without emitting events.
+      if (manual && process.platform === 'linux' && (this.state.channel === 'beta' || this.state.channel === 'stable')) {
+        return await this.checkViaGitHubReleases(this.state.channel)
+      }
       const result = await autoUpdater.checkForUpdates()
       // The download outlives the check. Its errors are also emitted by electron-updater.
       void result?.downloadPromise?.catch((err) => this.downloadFailed(err))
       return this.getState()
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err ?? '')
-      // Fall back to the GitHub Releases API when update yml metadata is missing or on ad-hoc macOS builds.
-      const isChannelMetadataMissing = /404|Cannot find (?:latest|beta)(?:-mac)?\.yml/i.test(raw)
+      // Fall back to the GitHub Releases API when update yml metadata is missing or on manual-update builds.
+      const isChannelMetadataMissing = /404|Cannot find (?:latest|beta)(?:-mac|-linux(?:-arm64)?)?\.yml/i.test(raw)
       if ((isChannelMetadataMissing || manual) && (this.state.channel === 'beta' || this.state.channel === 'stable')) {
         try {
           return await this.checkViaGitHubReleases(this.state.channel)
@@ -424,17 +455,27 @@ export class Updater {
     autoUpdater.quitAndInstall(backgroundDownload, true)
   }
 
-  private async resolveMacDmgAsset(version: string): Promise<{ name: string; url: string } | null> {
-    if (process.platform !== 'darwin') return null
+  private async resolveManualAsset(version: string): Promise<{ name: string; url: string } | null> {
+    if (process.platform !== 'darwin' && process.platform !== 'linux') return null
     if (this.manualAsset && this.manualAsset.version === version) {
       return { name: this.manualAsset.name, url: this.manualAsset.url }
     }
     try {
       const release = await fetchGitHubReleaseByVersion(version)
-      const dmg = pickMacDmgAsset(release?.assets, process.arch)
-      if (dmg) {
-        this.manualAsset = { version, ...dmg }
-        return dmg
+      const picked =
+        process.platform === 'darwin'
+          ? pickMacDmgAsset(release?.assets, process.arch)
+          : pickLinuxAsset(
+              release?.assets,
+              process.arch,
+              (() => {
+                const pkg = detectLinuxPackageType()
+                return pkg === 'deb' || pkg === 'rpm' ? pkg : 'AppImage'
+              })()
+            )
+      if (picked) {
+        this.manualAsset = { version, ...picked }
+        return picked
       }
     } catch {
       // Fall back to release page when asset lookup fails.
@@ -442,7 +483,7 @@ export class Updater {
     return null
   }
 
-  private async downloadMacDmg(): Promise<void> {
+  private async downloadManualInstaller(): Promise<void> {
     const version = this.state.version
     if (!version) {
       this.openExternal(this.state.releaseUrl || releasePageUrl(null))
@@ -461,7 +502,7 @@ export class Updater {
     }
 
     this.setState({ status: 'downloading', progress: 0, error: null })
-    const asset = await this.resolveMacDmgAsset(version)
+    const asset = await this.resolveManualAsset(version)
     if (!asset) {
       this.setState({ status: 'available', progress: null, error: null })
       this.openExternal(this.state.releaseUrl || releasePageUrl(version))
@@ -519,6 +560,9 @@ export class Updater {
       }
 
       await fsp.rename(partPath, destPath)
+      if (process.platform === 'linux' && /\.AppImage$/i.test(destPath)) {
+        await fsp.chmod(destPath, 0o755).catch(() => {})
+      }
       this.downloadedDmgPath = destPath
       this.downloadedDmgVersion = version
       this.setState({
@@ -548,7 +592,7 @@ export class Updater {
 
     if (this.state.manualDownload) {
       if (this.state.status === 'available' || this.state.status === 'ready' || (this.state.status === 'error' && this.state.version)) {
-        void this.downloadMacDmg()
+        void this.downloadManualInstaller()
       }
       return
     }

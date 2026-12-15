@@ -124,7 +124,25 @@ if (process.platform === 'darwin') {
     env: { ...process.env, COOPER_SHORTCUT: shortcut, COOPER_NODE: process.execPath, COOPER_PROJECT: PROJECT_DIR }
   })
   console.log(`Created ${shortcut}`)
+} else if (process.platform === 'linux') {
+  const desktopPath = join(DIST_DIR, 'Cooper Dev.desktop')
+  const iconPath = join(PROJECT_DIR, 'src', 'main', 'assets', 'cooper-dev-win.png')
+  const escExec = (s) => `"${s.replace(/(["\\$`])/g, '\\$1')}"`
+  const desktop = `[Desktop Entry]
+Type=Application
+Name=Cooper Dev
+Comment=Cooper development build
+Exec=${escExec(process.execPath)} ${escExec(join(PROJECT_DIR, 'scripts', 'run-electron.mjs'))} electron-vite dev -w
+Path=${PROJECT_DIR}
+Icon=${iconPath}
+Terminal=false
+Categories=Network;WebBrowser;
+StartupWMClass=Cooper Dev
+`
+  writeFileSync(desktopPath, desktop)
+  chmodSync(desktopPath, 0o755)
+  console.log(`Created ${desktopPath}`)
 } else {
-  console.error('Launchers support macOS and Windows. Run npm run dev on this platform.')
+  console.error('Launchers support macOS, Windows, and Linux. Run npm run dev on this platform.')
   process.exit(1)
 }

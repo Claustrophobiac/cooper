@@ -1155,6 +1155,9 @@ footer a:hover, .theme:hover { color: var(--text); }
         <a class="btn btn-soft" data-installer="arm64" hidden>Mac · Apple Silicon</a>
         <a class="btn btn-soft" data-installer="x64" hidden>Mac · Intel</a>
         <a class="btn btn-soft" data-installer="windows" hidden>Windows · x64</a>
+        <a class="btn btn-soft" data-installer="linux-appimage" hidden>Linux · AppImage</a>
+        <a class="btn btn-soft" data-installer="linux-deb" hidden>Linux · .deb</a>
+        <a class="btn btn-soft" data-installer="linux-rpm" hidden>Linux · .rpm</a>
         <a class="btn" id="release-link" href="https://github.com/Claustrophobiac/cooper/releases/latest">Download Cooper</a>
       </div>
       <p class="meta" id="mac-help" hidden>To find your chip, open the Apple menu and choose About This Mac.</p>
@@ -1195,15 +1198,24 @@ async function preferredInstaller() {
   const hints = navigator.userAgentData;
   const platform = hints?.platform || navigator.platform;
   if (hints?.mobile || /Android|iPhone|iPad|iPod/.test(navigator.userAgent)) return;
-  if (/^Win/i.test(platform)) return 'windows';
+  if (/^Win/i.test(platform)) return { os: 'windows', arch: 'x64' };
+  if (/Linux/i.test(platform) || /Linux/i.test(navigator.userAgent)) {
+    let arch = /aarch64|arm64/i.test(navigator.userAgent) ? 'arm64' : 'x64';
+    try {
+      const { architecture } = await hints?.getHighEntropyValues?.(['architecture']) || {};
+      if (architecture === 'arm') arch = 'arm64';
+      else if (architecture === 'x86') arch = 'x64';
+    } catch { /* Some browsers restrict CPU hints. */ }
+    return { os: 'linux', arch };
+  }
   // iPads can report MacIntel, as can Apple Silicon Macs.
   if (!/^Mac/i.test(platform) || navigator.maxTouchPoints > 1) return;
   try {
     const { architecture } = await hints?.getHighEntropyValues?.(['architecture']) || {};
-    if (architecture === 'arm') return 'arm64';
-    if (architecture === 'x86') return 'x64';
+    if (architecture === 'arm') return { os: 'mac', key: 'arm64' };
+    if (architecture === 'x86') return { os: 'mac', key: 'x64' };
   } catch { /* Some browsers restrict CPU hints. */ }
-  return 'mac';
+  return { os: 'mac' };
 }
 
 async function setupDownloads() {
@@ -1217,33 +1229,49 @@ async function setupDownloads() {
     label.textContent = 'Version ' + version;
   }
 
+  const preferred = await preferredInstaller();
+  const linuxArch = preferred?.os === 'linux' ? preferred.arch : 'x64';
   const files = {
     arm64: `Cooper-${version}-arm64.dmg`,
     x64: `Cooper-${version}-x64.dmg`,
-    windows: `Cooper-Setup-${version}-x64.exe`
+    windows: `Cooper-Setup-${version}-x64.exe`,
+    'linux-appimage': `Cooper-${version}-${linuxArch === 'arm64' ? 'arm64' : 'x86_64'}.AppImage`,
+    'linux-deb': `Cooper-${version}-${linuxArch === 'arm64' ? 'arm64' : 'amd64'}.deb`,
+    'linux-rpm': `Cooper-${version}-${linuxArch === 'arm64' ? 'aarch64' : 'x86_64'}.rpm`
   };
-  const preferred = await preferredInstaller();
+  const preferredKey = preferred?.os === 'windows' ? 'windows' : preferred?.key;
   const primary = document.querySelector('[data-download]');
   let matched;
+  let hasLinux = false;
   for (const link of document.querySelectorAll('[data-installer]')) {
     const key = link.dataset.installer;
     const name = files[key];
     if (!release.assets.some(asset => asset.name === name && asset.state === 'uploaded')) continue;
     link.href = `https://github.com/${repo}/releases/download/${release.tag_name}/${name}`;
+    if (key.startsWith('linux-')) {
+      hasLinux = true;
+      const fmt = key === 'linux-appimage' ? 'AppImage' : key === 'linux-deb' ? '.deb' : '.rpm';
+      link.textContent = `Linux · ${fmt} (${linuxArch})`;
+    }
     link.hidden = false;
     document.getElementById('release-link').hidden = true;
-    if (key === preferred) {
+    if (key === preferredKey) {
       link.classList.remove('btn-soft');
       matched = link;
     }
   }
   if (matched) {
     primary.href = matched.href;
-    primary.querySelector('span').textContent = preferred === 'windows' ? 'Download for Windows' : 'Download for Mac';
+    primary.querySelector('span').textContent = preferred.os === 'windows' ? 'Download for Windows' : 'Download for Mac';
   } else if (document.getElementById('release-link').hidden) {
     primary.href = '#installers';
-    primary.querySelector('span').textContent = preferred === 'mac' ? 'Download for Mac' : 'Choose a download';
-    document.getElementById('mac-help').hidden = preferred !== 'mac';
+    primary.querySelector('span').textContent =
+      preferred?.os === 'mac'
+        ? 'Download for Mac'
+        : preferred?.os === 'linux' && hasLinux
+          ? 'Download for Linux'
+          : 'Choose a download';
+    document.getElementById('mac-help').hidden = preferred?.os !== 'mac';
   }
 }
 setupDownloads().catch(() => { /* Keep the GitHub release links on network failure. */ });

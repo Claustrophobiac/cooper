@@ -50,3 +50,30 @@ nsis:
   shortcutName: Cooper
   uninstallDisplayName: Cooper
   include: build/installer.nsh
+linux:
+  target:
+    - AppImage
+    - deb
+    - rpm
+  icon: src/main/assets/cooper-win.png
+  category: Network;WebBrowser
+  maintainer: Cooper <noreply@github.com>
+  vendor: Cooper
+  synopsis: A browser where every click shapes your path.
+  syncDesktopName: true
+  artifactName: Cooper-${version}-${arch}.${ext}
+  mimeTypes:
+    - x-scheme-handler/http
+    - x-scheme-handler/https
+    - text/html
+    - application/xhtml+xml
+  desktop:
+    entry:
+      GenericName: Web Browser
+      Keywords: internet;web;browser;cooper;
+deb:
+  fpm:
+    - build/polkit/com.cooper.browser.policy=/usr/share/polkit-1/actions/com.cooper.browser.policy
+rpm:
+  fpm:
+    - build/polkit/com.cooper.browser.policy=/usr/share/polkit-1/actions/com.cooper.browser.policy

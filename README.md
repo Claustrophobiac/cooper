@@ -2,7 +2,7 @@
 
 A browser where every click shapes your path.
 
-[**Download Cooper for macOS or Windows**](https://github.com/Claustrophobiac/cooper/releases/latest)
+[**Download Cooper for macOS, Windows, or Linux**](https://github.com/Claustrophobiac/cooper/releases/latest)
 
 ## Install Cooper
 
@@ -13,6 +13,9 @@ Open the [latest stable release](https://github.com/Claustrophobiac/cooper/relea
 | Mac with Apple silicon (M-series) | Ends in `-arm64.dmg` | Open the DMG, drag Cooper to Applications, then open Cooper from there. |
 | Mac with Intel processor | Ends in `-x64.dmg` | Open the DMG, drag Cooper to Applications, then open Cooper from there. |
 | Windows (x64) | Starts with `Cooper-Setup-` and ends in `.exe` | Run the installer, then open Cooper from the Start menu. |
+| Linux (Debian / Ubuntu, x64 or arm64) | Ends in `-amd64.deb` or `-arm64.deb` | Install with `sudo apt install ./Cooper-*.deb` (or open in Software), then launch Cooper from your apps menu. |
+| Linux (Fedora / RHEL / openSUSE, x64 or arm64) | Ends in `-x86_64.rpm` or `-aarch64.rpm` | Install with `sudo dnf install ./Cooper-*.rpm`, then launch Cooper from your apps menu. |
+| Linux (Universal AppImage, x64 or arm64) | Ends in `-x86_64.AppImage` or `-arm64.AppImage` | Make executable (`chmod +x Cooper-*.AppImage`) and run it directly. |
 
 On a Mac, check **Apple menu → About This Mac** for the chip or processor. You can skip the ZIP, `.blockmap`, and `.yml` files.
 
@@ -50,14 +53,14 @@ notarization; signed Mac builds auto-update in place, while unsigned Mac builds
 open the release page to download the new DMG.
 
 Use **Cooper Dev** for live changes. Run `npm run dev` or run `npm run launcher`
-once and open the generated `dist/Cooper Dev.app` or `dist/Cooper Dev.lnk`.
+once and open the generated `dist/Cooper Dev.app`, `dist/Cooper Dev.lnk`, or `dist/Cooper Dev.desktop`.
 The launcher needs this checkout and Node. Regenerate it if you move the checkout.
 Source runs including `npm start` and `npm run preview` use the Dev profile and
 keep automatic updates disabled.
 
 All three apps can run together. Each stores its database, extensions and browsing
 sessions in its own folder named `Cooper`, `Cooper Beta`, or `Cooper Dev` under
-`~/Library/Application Support` on macOS or `%APPDATA%` on Windows.
+`~/Library/Application Support` on macOS, `%APPDATA%` on Windows, or `~/.config` on Linux.
 
 ### Build an installer
 
@@ -67,12 +70,14 @@ After `npm ci`, run `npm run typecheck` and `npm test`. Set the version in
 ```sh
 npm run dist:mac        # Stable Cooper: Apple Silicon & Intel DMGs + ZIPs
 npm run dist:win        # Stable Cooper: Windows x64 NSIS installer
+npm run dist:linux      # Stable Cooper: Linux x64 & arm64 AppImage, .deb, .rpm
 npm run dist:beta:mac   # Cooper Beta: Apple Silicon & Intel DMGs + ZIPs
 npm run dist:beta:win   # Cooper Beta: Windows x64 NSIS installer
+npm run dist:beta:linux # Cooper Beta: Linux x64 & arm64 AppImage, .deb, .rpm
 ```
 
 Pushing a version tag triggers `.github/workflows/release.yml` to build and publish
-both platforms automatically (`v0.2.0` → **Cooper** stable release; `v0.2.0-beta.1` →
+all three platforms automatically (`v0.2.0` → **Cooper** stable release; `v0.2.0-beta.1` →
 **Cooper Beta** pre-release). Local stable builds land in `release/` and beta builds
 land in `release-beta/`.
 
@@ -134,6 +139,7 @@ The window is an Electron `BaseWindow`. The sidebar is one `WebContentsView`, an
 - [x] ⌘K search across every path, auto-collapse inactive paths
 - [x] Find in page, downloads, zoom, settings, sidebar resize + peek, scroll restore
 - [x] Ad and tracker blocking (Ghostery), Chrome Web Store extensions in every space (Bitwarden works; 1Password needs native messaging, not supported)
-- Later: split view, auto-update, Linux builds, sync
+- [x] macOS, Windows, and Linux builds (AppImage, `.deb`, `.rpm`)
+- Later: split view, sync
 
 MIT licensed.

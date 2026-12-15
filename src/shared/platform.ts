@@ -25,6 +25,10 @@ export function isWin(platform = currentPlatform()): boolean {
   return platform === 'win32'
 }
 
+export function isLinux(platform = currentPlatform()): boolean {
+  return platform === 'linux'
+}
+
 /** True when the OS primary shortcut modifier is held (⌘ on macOS, Ctrl on Windows/Linux). */
 export function hasPrimaryMod(
   e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>,
@@ -64,6 +68,7 @@ export function deviceNoun(platform = currentPlatform()): string {
 export function systemName(platform = currentPlatform()): string {
   if (isMac(platform)) return 'Mac'
   if (isWin(platform)) return 'Windows'
+  if (isLinux(platform)) return 'Linux'
   return 'system'
 }
 

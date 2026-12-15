@@ -3,6 +3,7 @@ import {
   buildWindowsRegistrationArgs,
   checkIsDefaultBrowser,
   defaultBrowserIdentity,
+  linuxDesktopFile,
   macDefaultBrowserSettingsUrls,
   openSystemDefaultBrowserSettings,
   parseRegQueryValue,
@@ -110,6 +111,29 @@ describe('checkIsDefaultBrowser', () => {
       )
     ).toBe(false)
   })
+
+  it('checks xdg-settings default-web-browser on Linux', async () => {
+    expect(linuxDesktopFile('stable')).toBe('cooper.desktop')
+    expect(linuxDesktopFile('beta')).toBe('cooper-beta.desktop')
+    expect(
+      await checkIsDefaultBrowser(
+        makeDeps({
+          platform: 'linux',
+          channel: 'stable',
+          queryLinuxDefaultBrowser: async () => 'cooper.desktop'
+        })
+      )
+    ).toBe(true)
+    expect(
+      await checkIsDefaultBrowser(
+        makeDeps({
+          platform: 'linux',
+          channel: 'beta',
+          queryLinuxDefaultBrowser: async () => 'cooper.desktop'
+        })
+      )
+    ).toBe(false)
+  })
 })
 
 describe('requestSetDefaultBrowser', () => {
@@ -191,5 +215,36 @@ describe('requestSetDefaultBrowser', () => {
     expect(ok).toBe(true)
     expect(openExternal).toHaveBeenNthCalledWith(1, 'ms-settings:defaultapps?registeredAppUser=Cooper')
     expect(openExternal).toHaveBeenNthCalledWith(2, 'ms-settings:defaultapps')
+  })
+
+  it('sets default-web-browser via xdg-settings on Linux and falls back to desktop settings', async () => {
+    let current = 'firefox.desktop'
+    const setLinuxDefaultBrowser = vi.fn(async (file: string) => {
+      current = file
+      return true
+    })
+    const res = await requestSetDefaultBrowser(
+      makeDeps({
+        platform: 'linux',
+        channel: 'stable',
+        queryLinuxDefaultBrowser: async () => current,
+        setLinuxDefaultBrowser
+      })
+    )
+    expect(setLinuxDefaultBrowser).toHaveBeenCalledWith('cooper.desktop')
+    expect(res).toEqual({ isDefaultBrowser: true, status: 'default' })
+
+    const openLinuxDefaultBrowserSettings = vi.fn().mockResolvedValue(true)
+    const fallback = await requestSetDefaultBrowser(
+      makeDeps({
+        platform: 'linux',
+        channel: 'stable',
+        queryLinuxDefaultBrowser: async () => 'firefox.desktop',
+        setLinuxDefaultBrowser: vi.fn().mockResolvedValue(false),
+        openLinuxDefaultBrowserSettings
+      })
+    )
+    expect(openLinuxDefaultBrowserSettings).toHaveBeenCalledOnce()
+    expect(fallback).toEqual({ isDefaultBrowser: false, status: 'opened-settings' })
   })
 })

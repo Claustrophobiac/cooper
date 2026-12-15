@@ -113,6 +113,39 @@ export function pickMacDmgAsset(
   return null
 }
 
+/** Pick the best Linux release asset (`.AppImage`, `.deb`, or `.rpm`) for the given CPU architecture. */
+export function pickLinuxAsset(
+  assets: GitHubReleaseAsset[] | undefined,
+  arch: string,
+  preferredExt?: 'AppImage' | 'deb' | 'rpm' | null
+): { name: string; url: string } | null {
+  if (!assets || assets.length === 0) return null
+  const normArch = arch === 'arm64' ? 'arm64' : 'x64'
+  const archRe =
+    normArch === 'arm64'
+      ? /(?:^|[-_.])(arm64|aarch64)(?:[-_.]|$)/i
+      : /(?:^|[-_.])(x64|x86_64|amd64)(?:[-_.]|$)/i
+  const exts: ('AppImage' | 'deb' | 'rpm')[] = preferredExt
+    ? [preferredExt, ...(['AppImage', 'deb', 'rpm'] as const).filter((e) => e !== preferredExt)]
+    : ['AppImage', 'deb', 'rpm']
+
+  for (const ext of exts) {
+    const extRe = new RegExp(`\\.${ext}$`, 'i')
+    const matching = assets.filter(
+      (a) =>
+        typeof a?.name === 'string' &&
+        typeof a?.browser_download_url === 'string' &&
+        extRe.test(a.name) &&
+        !/\.blockmap$/i.test(a.name)
+    )
+    if (matching.length === 0) continue
+    const archMatch = matching.find((a) => archRe.test(a.name))
+    if (archMatch) return { name: archMatch.name, url: archMatch.browser_download_url }
+    if (matching.length === 1) return { name: matching[0].name, url: matching[0].browser_download_url }
+  }
+  return null
+}
+
 /** Pick the newest matching GitHub release for a channel when falling back to the Releases API. */
 export function pickNewestGitHubRelease(
   releases: GitHubReleaseSummary[],
@@ -143,7 +176,7 @@ export function friendlyUpdateError(err: unknown): string {
   if (/ERR_INTERNET_DISCONNECTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|net::ERR_/i.test(raw)) {
     return 'Could not reach the update server. Check your internet connection.'
   }
-  if (/404|Cannot find (?:latest|beta)(?:-mac)?\.yml/i.test(raw)) {
+  if (/404|Cannot find (?:latest|beta)(?:-mac|-linux(?:-arm64)?)?\.yml/i.test(raw)) {
     return 'No published update metadata was found yet for this release channel.'
   }
   if (/401|403|404.*github/i.test(raw)) {
