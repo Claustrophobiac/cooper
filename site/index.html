@@ -216,7 +216,11 @@ section + section { padding-top: 88px; }
 .bg-search { background-image: url(assets/bg/search.jpg); }
 .bg-profiles { background-image: url(assets/bg/profiles.jpg); }
 .stage-caption { width: min(592px, 100%); margin: 16px auto 0; font-size: 13px; line-height: 20px; color: var(--muted); }
-@media (max-width: 760px) { .stage { padding: 28px 16px 72px; border-radius: 18px; } .stage.hero-stage { padding: 10px; border-radius: 18px; } }
+@media (max-width: 760px) {
+  .stage { padding: 28px 16px 64px; border-radius: 18px; }
+  .stage:not(:has(.stage-note)) { padding-bottom: 28px; }
+  .stage.hero-stage { padding: 10px; border-radius: 18px; }
+}
 
 section.feature { padding-top: 120px; }
 #features { padding-top: 72px; }
@@ -583,14 +587,8 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .app .parked .fvi { width: 20px; height: 20px; margin-bottom: 4px; }
 
 
-@media (max-width: 760px) {
-  .window { aspect-ratio: auto; height: 460px; }
-}
-@media (max-width: 600px) {
-  .window { height: 430px; }
-  .app .sidebar { width: 100%; }
-  .app .page-card { display: none; }
-}
+/* Small screens: snippets keep their desktop layout and are scaled down to fit (see fitSnippets). */
+[data-fit].is-fit { flex-shrink: 0; max-width: none; transform-origin: 0 0; }
 
 /* Popovers: raised, lighter than the sidebar, soft shadow, no border. */
 .pop { border-radius: 14px; background: oklch(from var(--bg) calc(l + 0.045) c h); box-shadow: var(--popover-shadow), 0 24px 60px -24px rgb(0 0 0 / 0.4); }
@@ -604,7 +602,7 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .app .palette-list { padding: 0 6px 6px; max-height: 330px; overflow: hidden; }
 /* The palette hangs from the top, like the app, so the list can grow and shrink without moving the page. */
 #search .stage { align-items: start; height: 540px; padding-top: 64px; }
-@media (max-width: 760px) { #search .stage { height: 500px; padding-top: 28px; } }
+@media (max-width: 760px) { #search .stage { height: 520px; padding-top: 24px; } }
 .app .palette-label { padding: 10px 9px 5px; font-size: 10px; font-weight: 600; letter-spacing: 0.065em; text-transform: uppercase; color: var(--muted); }
 .app .palette-row { display: flex; align-items: center; gap: 10px; height: 35px; padding: 0 9px; border-radius: 8px; cursor: pointer; }
 .app .command-icon { width: 18px; flex: none; display: grid; place-items: center; color: var(--muted); }
@@ -667,7 +665,7 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .cards figcaption { padding: 14px 4px 0; font-size: 14px; line-height: 22px; max-width: 460px; }
 .cards figcaption b { display: block; color: var(--text); font-weight: 500; }
 .cards figcaption span { color: var(--muted); }
-@media (max-width: 680px) { .cards { grid-template-columns: 1fr; width: calc(100vw - 32px); } .card { height: auto; min-height: 320px; padding: 24px 16px; } }
+@media (max-width: 680px) { .cards { grid-template-columns: 1fr; width: calc(100vw - 32px); } .card { height: auto; min-height: 300px; padding: 32px 20px; } }
 
 .panel { width: min(300px, 100%); padding: 10px 4px 6px; }
 .panel .pin-bar { padding: 2px 4px 8px; }
@@ -713,6 +711,38 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .rest li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 22px; color: var(--text); }
 .rest .keys { display: inline-flex; gap: 2px; flex-shrink: 0; }
 @media (max-width: 520px) { .rest { grid-template-columns: 1fr; } }
+
+/* ── Mobile rhythm: tighter gaps between sections, text and media ── */
+@media (max-width: 600px) {
+  .shell { padding-top: 28px; }
+  .intro { padding-top: 48px; }
+  .stage.hero-stage { margin-top: 40px; }
+  #features { padding-top: 56px; }
+  section.feature, section.feature + section.feature, section.feature + .close { padding-top: 88px; }
+  .stage, .cards { margin-top: 28px; }
+  .cards { row-gap: 36px; }
+  .cards figcaption { padding-top: 12px; }
+  .rest { margin-top: 20px; }
+  footer { padding-top: 72px; }
+  .wordmark { padding-top: 24px; }
+}
+
+/* ── Story structure: numbered consequences, grouped basics ── */
+.statement { padding-top: 120px; display: grid; gap: 12px; }
+.statement p:first-child { color: var(--text); font-weight: 500; }
+.statement p { max-width: 540px; }
+.lede .kicker .n { display: inline-grid; place-items: center; min-width: 22px; height: 18px; padding: 0 5px; margin-right: 8px; border-radius: 5px; background: var(--active); color: var(--text); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cards.one { grid-template-columns: minmax(0, 1fr); width: min(620px, 100vw - 32px); }
+@media (min-width: 900px) { .cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.group { padding-top: 72px; }
+.group + .group { padding-top: 64px; }
+.group-head { display: grid; gap: 6px; max-width: 540px; }
+.group-head h3 { font: inherit; font-weight: 500; color: var(--text); }
+.group-head p { color: var(--muted); }
+@media (max-width: 600px) {
+  .statement { padding-top: 88px; }
+  .group { padding-top: 56px; } .group + .group { padding-top: 48px; }
+}
 
 /* ── Close + footer ── */
 .close { display: grid; gap: 16px; }
@@ -781,20 +811,19 @@ footer a:hover, .theme:hover { color: var(--text); }
   </header>
 
   <main>
-    <section class="intro" id="download">
-      <h1>Cooper is a browser where every click shapes your path.</h1>
-      <p>Every link opens under the page you found it on. Jump back to any page, follow a different link, and the pages you already opened are still there.</p>
-      <div class="actions">
+<section class="intro" id="download">
+<h1>Forty tabs open, and no idea which one led you here.</h1>
+<p>Tabs forget where they came from. Cooper keeps track: every link opens under the page you found it on, so your browsing stays in the order you did it.</p>
+<div class="actions">
         <a class="btn" data-download href="https://github.com/Claustrophobiac/cooper/releases/latest">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg>
           <span>Download Cooper</span>
         </a>
       </div>
-      <p class="meta"><span data-version>Latest stable release</span> · Free and MIT licensed</p>
-    </section>
-
-    <figure class="stage hero-stage bg-hero" aria-label="A Cooper window. Links followed from Logosystem, Fonts In Use and Site of Sites open as pages nested under the page they came from.">
-      <div class="window surface app" id="demo">
+<p class="meta"><span data-version>Latest stable release</span> · Free and MIT licensed</p>
+</section>
+<figure class="stage hero-stage bg-hero" aria-label="A Cooper window. Links followed from Logosystem, Fonts In Use and Site of Sites open as pages nested under the page they came from.">
+      <div class="window surface app" id="demo" data-fit="800">
         <aside class="sidebar">
           <header class="topbar">
             <span class="lights"><i></i><i></i><i></i></span>
@@ -829,43 +858,44 @@ footer a:hover, .theme:hover { color: var(--text); }
         <svg class="cursor" id="cursor" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5v16.2l4.2-4 2.9 6.6 2.6-1.1-2.9-6.5H18L5 2.5Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
       </div>
     </figure>
-
-    <section class="feature" id="features">
-      <div class="lede">
-        <p class="kicker">Paths</p>
-        <h2>Tabs that remember where they came from.</h2>
-        <p>Follow a link and it opens as a child of the page you were on. Go back to any parent and follow something else, and you have a branch. Back and forward stay inside each page, and closing a page hands its place to its oldest child, so nothing gets lost.</p>
-      </div>
-    </section>
-
-    <section class="feature" id="search">
-      <div class="lede">
-        <p class="kicker">Search</p>
-        <h2>Find anything, or do anything, with ⌘K.</h2>
-        <p>One box finds pages in every path and profile, your history and the web. It also runs commands and flips settings, so “zoom”, “downloads” or “peek” work too.</p>
-      </div>
-      <figure class="stage bg-search" aria-label="The ⌘K palette. Type to search pages, commands and settings.">
-        <div class="palette pop app" id="palette">
-          <div class="palette-input-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M21 21l-6-6"/></svg><input class="palette-input" id="pal-input" placeholder="Search or run a command…" spellcheck="false" autocomplete="off" aria-label="Search the demo pages"></div>
-          <div class="palette-list" id="pal-list" role="listbox"></div>
-          <div class="palette-foot">
-            <span id="pal-hints"></span>
-            <span class="shortcut-hint"><span class="shortcut-keys"><kbd>esc</kbd></span>close</span>
+<div class="statement" id="features"><p>One idea: tabs that remember where they came from.</p><p>Follow a link and it becomes a child of the page you were on. Go back to any parent, follow something else, and you have a branch. Back and forward stay inside each page. Everything below comes from that one change.</p></div>
+<section class="feature" id="paths">
+<div class="lede"><p class="kicker"><span class="n">01</span>Paths</p><h2>You never lose your place.</h2><p>⌘-click to keep links for later, under the page you are reading. Close a page and its oldest child moves up, so the rest of the path stays put.</p></div>
+<div class="cards ">
+<figure>
+          <div class="card" style="background-image: url(assets/bg/cards/links.jpg)">
+            <div class="panel surface app" aria-hidden="true" style="position:relative">
+              <div class="row"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt=""></span><span class="node-text"><span class="node-title">Site of Sites</span></span></div>
+              <div class="row" style="padding-left:20px" data-active><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt=""></span><span class="node-text"><span class="node-title">Stripe Press</span></span><span class="close-btn branch-hint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="18" r="2"/><circle cx="7" cy="6" r="2"/><circle cx="17" cy="6" r="2"/><path d="M7 8v8M9 18h6a2 2 0 0 0 2-2v-5M14 14l3-3 3 3"/></svg></span></div>
+              <div class="row" style="padding-left:36px" data-unloaded><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt=""></span><span class="node-text"><span class="node-title">Nomad Letters</span></span></div>
+              <div class="row" style="padding-left:36px" data-unloaded><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt=""></span><span class="node-text"><span class="node-title">High Growth Handbook</span></span></div>
+              <div class="row" style="padding-left:36px" data-unloaded><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt=""></span><span class="node-text"><span class="node-title">Poor Charlie’s Almanack</span></span></div>
+              <span class="tip" style="right:6px; top:70px">⌘-clicked links open under this page</span>
+            </div>
           </div>
-          <span class="result-flash" id="pal-flash"></span>
-        </div>
-        <span class="stage-note" id="pal-note"><i></i>Live. Try “zoom”, “peek” or “fonts”.</span>
-      </figure>
-    </section>
-
-    <section class="feature" id="peek">
-      <div class="lede">
-        <p class="kicker">Peek</p>
-        <h2>Look before you leave the page.</h2>
-        <p>Shift-click a link and it opens in a card over the page you are on. Skim it, copy the link, or close it with Esc. If it is worth keeping, Expand drops it into your path, under the page you found it on.</p>
-      </div>
-      <figure class="stage peek-stage bg-peek" aria-label="A Shift-clicked link opens in a floating Peek card over the page, then expands into the path.">
-        <div class="window surface app" id="peek-demo" aria-hidden="true">
+          <figcaption><b>Open links for later</b><span>⌘-click to tuck links under the page you are reading. They wait, unloaded, with their titles already filled in.</span></figcaption>
+        </figure>
+<figure>
+          <div class="card" style="background-image: url(assets/bg/cards/pins.jpg); background-position: 50% 80%">
+            <div class="panel closing-panel surface app" aria-hidden="true">
+              <div class="rows">
+                <div class="row" style="padding-left:4px"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Fonts In Use</span></span></div>
+                <div class="row" data-active style="padding-left:20px"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Traulha in use</span></span></div>
+                <div class="row" style="padding-left:36px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Bureau Brut</span></span></div>
+                <div class="row" style="padding-left:36px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Neue Haas Grotesk</span></span></div>
+                <div class="row" style="padding-left:4px"><span class="chevron"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt=""></span><span class="node-text"><span class="node-title">Site of Sites</span></span></div>
+              </div>
+              <div class="spacebar-toast"><span class="spacebar-toast-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14l-4-4l4-4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></svg></span><span class="spacebar-toast-label">Closed Bonjour Monsieur Gauguin</span><span class="spacebar-toast-undo">Undo<kbd>⇧⌘T</kbd></span><span class="spacebar-toast-dismiss"><svg class="spacebar-toast-ring" viewBox="0 0 22 22"><circle cx="11" cy="11" r="10"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></span></div>
+            </div>
+          </div>
+          <figcaption><b>Close a page, keep the branch</b><span>Its oldest child moves up and takes its place, so the rest of the path stays put. Changed your mind? Undo, or ⇧⌘T.</span></figcaption>
+        </figure>
+</div>
+</section>
+<section class="feature" id="peek">
+<div class="lede"><p class="kicker"><span class="n">02</span>Peek</p><h2>You can look without leaving.</h2><p>Shift-click a link and it opens in a card over the page. Skim it and press Esc, or Expand it into your path under the page you found it on.</p></div>
+<figure class="stage peek-stage bg-peek" aria-label="A Shift-clicked link opens in a floating Peek card over the page, then expands into the path.">
+        <div class="window surface app" id="peek-demo" data-fit="800" aria-hidden="true">
           <aside class="sidebar">
           <header class="topbar">
             <span class="lights"><i></i><i></i><i></i></span>
@@ -907,40 +937,45 @@ footer a:hover, .theme:hover { color: var(--text); }
           <svg class="cursor" id="peek-cursor" viewBox="0 0 24 24"><path d="M5 2.5v16.2l4.2-4 2.9 6.6 2.6-1.1-2.9-6.5H18L5 2.5Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
         </div>
       </figure>
-    </section>
-
-    <section class="feature" id="profiles">
-      <div class="lede">
-        <p class="kicker">Profiles</p>
-        <h2>Work, home and everything else, kept apart.</h2>
-        <p>Each profile has its own paths, pins and colour, and can keep its own sign-ins. Switch from the footer or with ⌃1–9.</p>
-      </div>
-      <figure class="stage bg-profiles" aria-label="The profile switcher. Pick a profile to switch.">
-        <div class="profiles-demo surface app">
-          <div class="pin-bar" style="padding-top:10px"><div class="pin-grid" id="prof-pins"></div></div>
-          <nav class="paths" id="prof-paths"></nav>
-          <footer class="spacebar">
-            <div class="space-switch-anchor">
-              <div class="space-menu pop" role="listbox" aria-label="Profiles" id="prof-menu"></div>
-              <div class="space-switch" data-open><img class="space-orb" data-orb alt=""><span class="space-switch-name" data-space-name>Reading</span><svg class="space-switch-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></div>
-            </div>
-          </footer>
+</section>
+<section class="feature" id="search">
+<div class="lede"><p class="kicker"><span class="n">03</span>Search</p><h2>You can find anything again.</h2><p>One box searches every path and profile, your history and the web, and runs commands too. Ctrl-Tab walks back through recent pages.</p></div>
+<figure class="stage bg-search" aria-label="The ⌘K palette. Type to search pages, commands and settings.">
+        <div class="palette pop app" id="palette">
+          <div class="palette-input-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M21 21l-6-6"/></svg><input class="palette-input" id="pal-input" placeholder="Search or run a command…" spellcheck="false" autocomplete="off" aria-label="Search the demo pages"></div>
+          <div class="palette-list" id="pal-list" role="listbox"></div>
+          <div class="palette-foot">
+            <span id="pal-hints"></span>
+            <span class="shortcut-hint"><span class="shortcut-keys"><kbd>esc</kbd></span>close</span>
+          </div>
+          <span class="result-flash" id="pal-flash"></span>
         </div>
-        <span class="stage-note"><i></i>Live. Pick a profile and the whole page follows.</span>
+        <span class="stage-note" id="pal-note"><i></i>Live. Try “zoom”, “peek” or “fonts”.</span>
       </figure>
-    </section>
-
-    <section class="feature" id="basics">
-      <div class="lede">
-        <p class="kicker">The basics, done properly</p>
-        <h2>Everything you expect from a browser.</h2>
-        <p>Cooper runs on Chromium, so sites work the way they do in Chrome. The rest is built in from the first launch.</p>
-      </div>
-
-      <div class="cards">
-        <figure>
+<div class="cards one">
+<figure>
+          <div class="card" style="background-image: url(assets/bg/cards/links.jpg); background-position: 50% 30%">
+            <div class="switcher pop app" data-fit="340" aria-hidden="true">
+              <div class="switcher-head"><span>Recent pages</span><span>2 / 6</span></div>
+              <div class="switcher-list">
+                <div class="palette-row"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""><div class="switcher-copy"><b>Traulha in use</b><span>Fonts In Use</span></div></div>
+                <div class="palette-row" aria-selected="true"><img class="fvi" src="assets/shots/fav-deepgram.png" alt=""><div class="switcher-copy"><b>Deepgram | Voice AI</b><span>Site of Sites</span></div></div>
+                <div class="palette-row"><span class="fv" style="--fh:25">M</span><div class="switcher-copy"><b>Inbox</b><span>Pinned</span></div><svg class="pin-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5-1.5l1.5-4l4-4M9 15l-4.5 4.5M14.5 4l5.5 5.5"/></svg></div>
+                <div class="palette-row"><img class="fvi" src="assets/shots/fav-logosystem.png" alt=""><div class="switcher-copy"><b>Flooben logo by Dmitri</b><span>Logo Inspiration | Logosystem</span></div></div>
+              </div>
+              <div class="palette-foot"><span class="shortcut-hint"><span class="shortcut-keys"><kbd>⌃</kbd><kbd>⇥</kbd></span>forward</span><span class="shortcut-hint"><span class="shortcut-keys"><kbd>⌃</kbd><kbd>⇧</kbd><kbd>⇥</kbd></span>back</span></div>
+            </div>
+          </div>
+          <figcaption><b>Ctrl-Tab, back to where you were</b><span>Tap it to return to the last page. Hold Ctrl and keep pressing Tab to walk back through recent pages, pins included.</span></figcaption>
+        </figure>
+</div>
+</section>
+<section class="feature" id="basics">
+<div class="lede"><p class="kicker">The basics</p><h2>And it is still a real browser.</h2><p>Cooper runs on Chromium, so sites work the way they do in Chrome. The rest is built in from the first launch.</p></div>
+<div class="group"><div class="group-head"><h3>Switching takes a minute</h3><p>Bring your tabs, history and passwords. Keep your extensions.</p></div><div class="cards three">
+<figure>
           <div class="card" style="background-image: url(assets/bg/cards/import.jpg)">
-            <div class="mvdemo welcome surface app" id="mvdemo" data-step="pick" aria-hidden="true">
+            <div class="mvdemo welcome surface app" id="mvdemo" data-fit="380" data-step="pick" aria-hidden="true">
               <div class="mv-step mv-pick">
                 <h3 class="welcome-title">Choose a browser.</h3>
                 <p class="welcome-lead">Next, choose what to copy.</p>
@@ -966,112 +1001,7 @@ footer a:hover, .theme:hover { color: var(--text); }
           </div>
           <figcaption><b>Move in, in a minute</b><span>Bring open tabs and groups, bookmarks, history, shortcuts and passwords from Chrome, Arc, Safari, Firefox, Brave, Edge and more. Nothing changes in the old browser.</span></figcaption>
         </figure>
-
-        <figure>
-          <div class="card" style="background-image: url(assets/bg/cards/ext.jpg)">
-            <div class="ext-stack app" aria-hidden="true">
-              <section class="ext-pop pop">
-                <header class="downloads-head"><h4>Extensions</h4><span class="downloads-count">9</span></header>
-                <div class="ext-grid"><span class="row ext-tile" title="Bitwarden"><span class="fv " style="--fh:255">B</span></span><span class="row ext-tile" title="Dark Reader"><span class="fv ink" style="--fh:250">D</span></span><span class="row ext-tile" title="Raindrop.io"><span class="fv " style="--fh:220">R</span></span><span class="row ext-tile" title="Grammarly"><span class="fv " style="--fh:150">G</span></span><span class="row ext-tile" title="Refined GitHub"><span class="fv ink" style="--fh:250">R</span></span><span class="row ext-tile" title="Wappalyzer"><span class="fv " style="--fh:290">W</span></span><span class="row ext-tile" title="ColorZilla"><span class="fv " style="--fh:25">C</span></span><span class="row ext-tile" title="Momentum"><span class="fv " style="--fh:60">M</span></span><span class="row ext-tile" title="Return YouTube Dislike"><span class="fv " style="--fh:0">R</span></span></div>
-                <div class="row downloads-all"><span>Manage extensions</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6l-6 6"/></svg></div>
-              </section>
-              <footer class="spacebar surface">
-                <div class="space-switch-anchor"><div class="space-switch"><img class="space-orb" data-orb alt=""><span class="space-switch-name" data-space-name>Reading</span></div></div>
-                <div class="spacebar-end"><span class="icon-btn" data-open><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 2a3 3 0 0 1 2.995 2.824L13 5v1h3a2 2 0 0 1 1.995 1.85L18 8v3h1a3 3 0 0 1 .176 5.995L19 17h-1v3a2 2 0 0 1-1.85 1.995L16 22h-3a2 2 0 0 1-1.995-1.85L11 20v-1a1 1 0 0 0-1.993-.117L9 19v1a2 2 0 0 1-1.85 1.995L7 22H4a2 2 0 0 1-1.995-1.85L2 20v-3a2 2 0 0 1 1.85-1.995L4 15h1a1 1 0 0 0 .117-1.993L5 13H4a2 2 0 0 1-1.995-1.85L2 11V8a2 2 0 0 1 1.85-1.995L4 6h3V5a3 3 0 0 1 3-3Z"/></svg></span></div>
-              </footer>
-            </div>
-          </div>
-          <figcaption><b>Chrome extensions</b><span>Install from the Chrome Web Store. Password managers, readers and clippers work in every profile.</span></figcaption>
-        </figure>
-
-        <figure>
-          <div class="card" style="background-image: url(assets/bg/cards/privacy.jpg)">
-            <div class="qdemo surface app" id="qdemo" aria-hidden="true">
-              <div class="q-page">
-                <div class="q-ad"><span>Ad</span></div>
-                <i class="q-line" style="width:72%"></i><i class="q-line" style="width:90%"></i><i class="q-line" style="width:64%"></i>
-                <div class="q-ad"><span>Ad</span></div>
-                <i class="q-line" style="width:84%"></i>
-              </div>
-              <div class="q-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1-8.5 15a12 12 0 0 1-8.5-15a12 12 0 0 0 8.5-3"/><path d="M9 12l2 2l4-4"/></svg><b id="q-n">0</b><span>ads and trackers blocked</span></div>
-            </div>
-          </div>
-          <figcaption><b>Ads and trackers blocked</b><span>On from the first launch, and tracking junk is stripped from links before pages load. Per-site exceptions when a page needs them.</span></figcaption>
-        </figure>
-
-        <figure>
-          <div class="card" style="background-image: url(assets/bg/cards/pins.jpg)">
-            <div class="panel surface app" aria-hidden="true">
-              <div class="pin-bar"><div class="pin-grid">
-                <div class="pin-tile" data-active><span class="fv" style="--fh:25">M</span></div>
-                <div class="pin-tile"><span class="fv" style="--fh:255">C</span></div>
-                <div class="pin-tile"><span class="fv round" style="--fh:150">S</span></div>
-                <div class="pin-tile" data-unloaded><span class="fv ink" style="--fh:250">N</span></div>
-                <div class="pin-tile" data-unloaded><span class="fv" style="--fh:300">F</span></div>
-                <div class="pin-tile"><span class="fv" style="--fh:60">D</span></div>
-              </div></div>
-              <div class="paths" style="padding:0 0 4px">
-                <div class="row"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Fonts In Use</span></span></div>
-                <div class="row" style="padding-left:20px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Architects of Liberation</span></span></div>
-              </div>
-            </div>
-          </div>
-          <figcaption><b>Pins for the sites you live in</b><span>Mail, calendar and chat sit above your paths and keep their own place. Ctrl-Tab flips back to the last one.</span></figcaption>
-        </figure>
-
-        <figure>
-          <div class="card" style="background-image: url(assets/bg/cards/memory.jpg)">
-            <div class="memdemo surface app" id="memdemo" aria-hidden="true">
-              <div class="mem-head"><span class="mem-label">Memory</span><span class="mem-val" id="mem-val">2.1 GB</span><span class="mem-mode">Balanced</span></div>
-              <div class="mem-bar"><span id="mem-fill" style="transform: scaleX(0.81)"></span></div>
-              <div class="mem-list">
-                <div class="row" data-i="0" data-mb="380" data-active style="padding-left:4px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Fonts In Use</span></span><span class="mem-meta"><span class="mem-idle">now</span><span class="mem-size">380 MB</span></span></div>
-                <div class="row" data-i="1" data-mb="210" style="padding-left:20px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Traulha in use</span></span><span class="mem-meta"><span class="mem-idle">4m</span><span class="mem-size">210 MB</span></span></div>
-                <div class="row" data-i="2" data-mb="520" style="padding-left:4px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt=""></span><span class="node-text"><span class="node-title">Site of Sites</span></span><span class="mem-meta"><span class="mem-idle">2h</span><span class="mem-size">520 MB</span></span></div>
-                <div class="row" data-i="3" data-mb="460" style="padding-left:20px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-deepgram.png" alt=""></span><span class="node-text"><span class="node-title">Deepgram | Voice AI</span></span><span class="mem-meta"><span class="mem-idle">1h</span><span class="mem-size">460 MB</span></span></div>
-                <div class="row" data-i="4" data-mb="290" style="padding-left:4px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-logosystem.png" alt=""></span><span class="node-text"><span class="node-title">Logo Inspiration | Logosystem</span></span><span class="mem-meta"><span class="mem-idle">45m</span><span class="mem-size">290 MB</span></span></div>
-                <div class="row" data-i="5" data-mb="240" style="padding-left:4px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt=""></span><span class="node-text"><span class="node-title">Stripe Press</span></span><span class="mem-meta"><span class="mem-idle">3h</span><span class="mem-size">240 MB</span></span></div>
-              </div>
-              <svg class="cursor" viewBox="0 0 24 24"><path d="M5 2.5v16.2l4.2-4 2.9 6.6 2.6-1.1-2.9-6.5H18L5 2.5Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
-            </div>
-          </div>
-          <figcaption><b>Light on memory</b><span>Pages you haven’t touched in a while unload on their own and hand the memory back. Their title, icon and history stay. Click one and it reloads where you left off.</span></figcaption>
-        </figure>
-
-        <figure>
-          <div class="card" style="background-image: url(assets/bg/cards/links.jpg)">
-            <div class="panel surface app" aria-hidden="true" style="position:relative">
-              <div class="row"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt=""></span><span class="node-text"><span class="node-title">Site of Sites</span></span></div>
-              <div class="row" style="padding-left:20px" data-active><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt=""></span><span class="node-text"><span class="node-title">Stripe Press</span></span><span class="close-btn branch-hint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="18" r="2"/><circle cx="7" cy="6" r="2"/><circle cx="17" cy="6" r="2"/><path d="M7 8v8M9 18h6a2 2 0 0 0 2-2v-5M14 14l3-3 3 3"/></svg></span></div>
-              <div class="row" style="padding-left:36px" data-unloaded><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt=""></span><span class="node-text"><span class="node-title">Nomad Letters</span></span></div>
-              <div class="row" style="padding-left:36px" data-unloaded><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt=""></span><span class="node-text"><span class="node-title">High Growth Handbook</span></span></div>
-              <div class="row" style="padding-left:36px" data-unloaded><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt=""></span><span class="node-text"><span class="node-title">Poor Charlie’s Almanack</span></span></div>
-              <span class="tip" style="right:6px; top:70px">⌘-clicked links open under this page</span>
-            </div>
-          </div>
-          <figcaption><b>Open links for later</b><span>⌘-click to tuck links under the page you are reading. They wait, unloaded, with their titles already filled in.</span></figcaption>
-        </figure>
-        <figure>
-          <div class="card" style="background-image: url(assets/bg/cards/privacy.jpg); background-position: 30% 60%">
-            <div class="pipdemo surface app" id="pipdemo" data-s="page" aria-hidden="true">
-              <div class="pd-side">
-                <div class="row" data-r="video" data-active><span class="favicon-btn"><span class="fv" style="--fh:25">▶</span></span><span class="node-text"><span class="node-title">A walk through the hills</span></span><svg class="pd-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8a5 5 0 0 1 0 8M17.7 5a9 9 0 0 1 0 14M6 15H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h2l3.5-4.5A.8.8 0 0 1 11 5v14a.8.8 0 0 1-1.5.5L6 15"/></svg></div>
-                <div class="row" data-r="fonts"><span class="favicon-btn"><span class="fv" style="--fh:150">N</span></span><span class="node-text"><span class="node-title">Notes</span></span></div>
-                <div class="row"><span class="favicon-btn"><span class="fv" style="--fh:255">R</span></span><span class="node-text"><span class="node-title">Recipes</span></span></div>
-                <div class="row"><span class="favicon-btn"><span class="fv" style="--fh:60">T</span></span><span class="node-text"><span class="node-title">Travel plans</span></span></div>
-                <div class="pd-dock"><div class="row media-row"><span class="media-row-fill" style="transform: scaleX(0.58)"></span><span class="media-art" style="background-image: url(assets/bg/cards/links.jpg)"><span class="media-eq"><span></span><span></span><span></span></span></span><span class="node-text media-row-text"><span class="node-title">A walk through the hills</span></span><span class="media-btn media-play"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></span></div></div>
-              </div>
-              <div class="pd-page">
-                <div class="pd-vpage"><div class="pd-vslot"></div><p class="pd-vt">A walk through the hills</p><p class="pd-vs">Field Recordings · 12 min</p></div>
-                <div class="pd-site"><i style="width:46%;height:14px"></i><i style="width:88%"></i><i style="width:76%"></i><i style="width:82%"></i><i style="width:58%"></i><i class="pd-block"></i><i style="width:80%"></i><i style="width:64%"></i></div>
-              </div>
-              <div class="pd-video"><div class="pd-vimg" style="background-image: url(assets/bg/cards/links.jpg)"></div><div class="pip-corner"><span class="pip-btn pd-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6M4 4l5 5M9 5v4H5"/></svg></span><span class="pip-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></span></div></div>
-              <svg class="cursor" viewBox="0 0 24 24"><path d="M5 2.5v16.2l4.2-4 2.9 6.6 2.6-1.1-2.9-6.5H18L5 2.5Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
-            </div>
-          </div>
-          <figcaption><b>Video that follows you</b><span>Switch away from a playing video and it lifts into a floating window that stays on top, with controls in the sidebar. Double-click it to go back to the page.</span></figcaption>
-        </figure>
-        <figure>
+<figure>
           <div class="card" style="background-image: url(assets/bg/cards/import.jpg)">
             <div class="afdemo app" id="afdemo" data-s="idle" aria-hidden="true">
               <div class="af-sheet surface app">
@@ -1094,45 +1024,115 @@ footer a:hover, .theme:hover { color: var(--text); }
           </div>
           <figcaption><b>Passwords, built in</b><span>Cooper saves logins as you sign in and offers them right under the field. It unlocks with Touch ID, suggests strong passwords, and imports or exports whenever you like.</span></figcaption>
         </figure>
-        <figure>
-          <div class="card" style="background-image: url(assets/bg/cards/links.jpg); background-position: 50% 30%">
-            <div class="switcher pop app" aria-hidden="true">
-              <div class="switcher-head"><span>Recent pages</span><span>2 / 6</span></div>
-              <div class="switcher-list">
-                <div class="palette-row"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""><div class="switcher-copy"><b>Traulha in use</b><span>Fonts In Use</span></div></div>
-                <div class="palette-row" aria-selected="true"><img class="fvi" src="assets/shots/fav-deepgram.png" alt=""><div class="switcher-copy"><b>Deepgram | Voice AI</b><span>Site of Sites</span></div></div>
-                <div class="palette-row"><span class="fv" style="--fh:25">M</span><div class="switcher-copy"><b>Inbox</b><span>Pinned</span></div><svg class="pin-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5-1.5l1.5-4l4-4M9 15l-4.5 4.5M14.5 4l5.5 5.5"/></svg></div>
-                <div class="palette-row"><img class="fvi" src="assets/shots/fav-logosystem.png" alt=""><div class="switcher-copy"><b>Flooben logo by Dmitri</b><span>Logo Inspiration | Logosystem</span></div></div>
-              </div>
-              <div class="palette-foot"><span class="shortcut-hint"><span class="shortcut-keys"><kbd>⌃</kbd><kbd>⇥</kbd></span>forward</span><span class="shortcut-hint"><span class="shortcut-keys"><kbd>⌃</kbd><kbd>⇧</kbd><kbd>⇥</kbd></span>back</span></div>
+<figure>
+          <div class="card" style="background-image: url(assets/bg/cards/ext.jpg)">
+            <div class="ext-stack app" aria-hidden="true">
+              <section class="ext-pop pop">
+                <header class="downloads-head"><h4>Extensions</h4><span class="downloads-count">9</span></header>
+                <div class="ext-grid"><span class="row ext-tile" title="Bitwarden"><span class="fv " style="--fh:255">B</span></span><span class="row ext-tile" title="Dark Reader"><span class="fv ink" style="--fh:250">D</span></span><span class="row ext-tile" title="Raindrop.io"><span class="fv " style="--fh:220">R</span></span><span class="row ext-tile" title="Grammarly"><span class="fv " style="--fh:150">G</span></span><span class="row ext-tile" title="Refined GitHub"><span class="fv ink" style="--fh:250">R</span></span><span class="row ext-tile" title="Wappalyzer"><span class="fv " style="--fh:290">W</span></span><span class="row ext-tile" title="ColorZilla"><span class="fv " style="--fh:25">C</span></span><span class="row ext-tile" title="Momentum"><span class="fv " style="--fh:60">M</span></span><span class="row ext-tile" title="Return YouTube Dislike"><span class="fv " style="--fh:0">R</span></span></div>
+                <div class="row downloads-all"><span>Manage extensions</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6l-6 6"/></svg></div>
+              </section>
+              <footer class="spacebar surface">
+                <div class="space-switch-anchor"><div class="space-switch"><img class="space-orb" data-orb alt=""><span class="space-switch-name" data-space-name>Reading</span></div></div>
+                <div class="spacebar-end"><span class="icon-btn" data-open><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 2a3 3 0 0 1 2.995 2.824L13 5v1h3a2 2 0 0 1 1.995 1.85L18 8v3h1a3 3 0 0 1 .176 5.995L19 17h-1v3a2 2 0 0 1-1.85 1.995L16 22h-3a2 2 0 0 1-1.995-1.85L11 20v-1a1 1 0 0 0-1.993-.117L9 19v1a2 2 0 0 1-1.85 1.995L7 22H4a2 2 0 0 1-1.995-1.85L2 20v-3a2 2 0 0 1 1.85-1.995L4 15h1a1 1 0 0 0 .117-1.993L5 13H4a2 2 0 0 1-1.995-1.85L2 11V8a2 2 0 0 1 1.85-1.995L4 6h3V5a3 3 0 0 1 3-3Z"/></svg></span></div>
+              </footer>
             </div>
           </div>
-          <figcaption><b>Ctrl-Tab, back to where you were</b><span>Tap it to return to the last page. Hold Ctrl and keep pressing Tab to walk back through recent pages, pins included.</span></figcaption>
+          <figcaption><b>Chrome extensions</b><span>Install from the Chrome Web Store. Password managers, readers and clippers work in every profile.</span></figcaption>
         </figure>
-        <figure>
-          <div class="card" style="background-image: url(assets/bg/cards/pins.jpg); background-position: 50% 80%">
-            <div class="panel closing-panel surface app" aria-hidden="true">
-              <div class="rows">
-                <div class="row" style="padding-left:4px"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Fonts In Use</span></span></div>
-                <div class="row" data-active style="padding-left:20px"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Traulha in use</span></span></div>
-                <div class="row" style="padding-left:36px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Bureau Brut</span></span></div>
-                <div class="row" style="padding-left:36px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Neue Haas Grotesk</span></span></div>
-                <div class="row" style="padding-left:4px"><span class="chevron"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt=""></span><span class="node-text"><span class="node-title">Site of Sites</span></span></div>
+</div></div>
+<div class="group"><div class="group-head"><h3>It stays out of the way</h3><p>No ads, no memory creep, no hunting for the tab that is playing.</p></div><div class="cards three">
+<figure>
+          <div class="card" style="background-image: url(assets/bg/cards/privacy.jpg)">
+            <div class="qdemo surface app" id="qdemo" data-fit="340" aria-hidden="true">
+              <div class="q-page">
+                <div class="q-ad"><span>Ad</span></div>
+                <i class="q-line" style="width:72%"></i><i class="q-line" style="width:90%"></i><i class="q-line" style="width:64%"></i>
+                <div class="q-ad"><span>Ad</span></div>
+                <i class="q-line" style="width:84%"></i>
               </div>
-              <div class="spacebar-toast"><span class="spacebar-toast-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14l-4-4l4-4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></svg></span><span class="spacebar-toast-label">Closed Bonjour Monsieur Gauguin</span><span class="spacebar-toast-undo">Undo<kbd>⇧⌘T</kbd></span><span class="spacebar-toast-dismiss"><svg class="spacebar-toast-ring" viewBox="0 0 22 22"><circle cx="11" cy="11" r="10"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></span></div>
+              <div class="q-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1-8.5 15a12 12 0 0 1-8.5-15a12 12 0 0 0 8.5-3"/><path d="M9 12l2 2l4-4"/></svg><b id="q-n">0</b><span>ads and trackers blocked</span></div>
             </div>
           </div>
-          <figcaption><b>Close a page, keep the branch</b><span>Its oldest child moves up and takes its place, so the rest of the path stays put. Changed your mind? Undo, or ⇧⌘T.</span></figcaption>
+          <figcaption><b>Ads and trackers blocked</b><span>On from the first launch, and tracking junk is stripped from links before pages load. Per-site exceptions when a page needs them.</span></figcaption>
         </figure>
-      </div>
-    </section>
-
-    <section class="feature" id="shortcuts">
-      <div class="lede">
-        <h2>And the rest of the day.</h2>
-        <p>The small things, mostly a keystroke away.</p>
-      </div>
-      <ul class="rest">
+<figure>
+          <div class="card" style="background-image: url(assets/bg/cards/memory.jpg)">
+            <div class="memdemo surface app" id="memdemo" data-fit="380" aria-hidden="true">
+              <div class="mem-head"><span class="mem-label">Memory</span><span class="mem-val" id="mem-val">2.1 GB</span><span class="mem-mode">Balanced</span></div>
+              <div class="mem-bar"><span id="mem-fill" style="transform: scaleX(0.81)"></span></div>
+              <div class="mem-list">
+                <div class="row" data-i="0" data-mb="380" data-active style="padding-left:4px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Fonts In Use</span></span><span class="mem-meta"><span class="mem-idle">now</span><span class="mem-size">380 MB</span></span></div>
+                <div class="row" data-i="1" data-mb="210" style="padding-left:20px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Traulha in use</span></span><span class="mem-meta"><span class="mem-idle">4m</span><span class="mem-size">210 MB</span></span></div>
+                <div class="row" data-i="2" data-mb="520" style="padding-left:4px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt=""></span><span class="node-text"><span class="node-title">Site of Sites</span></span><span class="mem-meta"><span class="mem-idle">2h</span><span class="mem-size">520 MB</span></span></div>
+                <div class="row" data-i="3" data-mb="460" style="padding-left:20px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-deepgram.png" alt=""></span><span class="node-text"><span class="node-title">Deepgram | Voice AI</span></span><span class="mem-meta"><span class="mem-idle">1h</span><span class="mem-size">460 MB</span></span></div>
+                <div class="row" data-i="4" data-mb="290" style="padding-left:4px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-logosystem.png" alt=""></span><span class="node-text"><span class="node-title">Logo Inspiration | Logosystem</span></span><span class="mem-meta"><span class="mem-idle">45m</span><span class="mem-size">290 MB</span></span></div>
+                <div class="row" data-i="5" data-mb="240" style="padding-left:4px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt=""></span><span class="node-text"><span class="node-title">Stripe Press</span></span><span class="mem-meta"><span class="mem-idle">3h</span><span class="mem-size">240 MB</span></span></div>
+              </div>
+              <svg class="cursor" viewBox="0 0 24 24"><path d="M5 2.5v16.2l4.2-4 2.9 6.6 2.6-1.1-2.9-6.5H18L5 2.5Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
+            </div>
+          </div>
+          <figcaption><b>Light on memory</b><span>Pages you haven’t touched in a while unload on their own and hand the memory back. Their title, icon and history stay. Click one and it reloads where you left off.</span></figcaption>
+        </figure>
+<figure>
+          <div class="card" style="background-image: url(assets/bg/cards/privacy.jpg); background-position: 30% 60%">
+            <div class="pipdemo surface app" id="pipdemo" data-fit="440" data-s="page" aria-hidden="true">
+              <div class="pd-side">
+                <div class="row" data-r="video" data-active><span class="favicon-btn"><span class="fv" style="--fh:25">▶</span></span><span class="node-text"><span class="node-title">A walk through the hills</span></span><svg class="pd-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8a5 5 0 0 1 0 8M17.7 5a9 9 0 0 1 0 14M6 15H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h2l3.5-4.5A.8.8 0 0 1 11 5v14a.8.8 0 0 1-1.5.5L6 15"/></svg></div>
+                <div class="row" data-r="fonts"><span class="favicon-btn"><span class="fv" style="--fh:150">N</span></span><span class="node-text"><span class="node-title">Notes</span></span></div>
+                <div class="row"><span class="favicon-btn"><span class="fv" style="--fh:255">R</span></span><span class="node-text"><span class="node-title">Recipes</span></span></div>
+                <div class="row"><span class="favicon-btn"><span class="fv" style="--fh:60">T</span></span><span class="node-text"><span class="node-title">Travel plans</span></span></div>
+                <div class="pd-dock"><div class="row media-row"><span class="media-row-fill" style="transform: scaleX(0.58)"></span><span class="media-art" style="background-image: url(assets/bg/cards/links.jpg)"><span class="media-eq"><span></span><span></span><span></span></span></span><span class="node-text media-row-text"><span class="node-title">A walk through the hills</span></span><span class="media-btn media-play"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></span></div></div>
+              </div>
+              <div class="pd-page">
+                <div class="pd-vpage"><div class="pd-vslot"></div><p class="pd-vt">A walk through the hills</p><p class="pd-vs">Field Recordings · 12 min</p></div>
+                <div class="pd-site"><i style="width:46%;height:14px"></i><i style="width:88%"></i><i style="width:76%"></i><i style="width:82%"></i><i style="width:58%"></i><i class="pd-block"></i><i style="width:80%"></i><i style="width:64%"></i></div>
+              </div>
+              <div class="pd-video"><div class="pd-vimg" style="background-image: url(assets/bg/cards/links.jpg)"></div><div class="pip-corner"><span class="pip-btn pd-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6M4 4l5 5M9 5v4H5"/></svg></span><span class="pip-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></span></div></div>
+              <svg class="cursor" viewBox="0 0 24 24"><path d="M5 2.5v16.2l4.2-4 2.9 6.6 2.6-1.1-2.9-6.5H18L5 2.5Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
+            </div>
+          </div>
+          <figcaption><b>Video that follows you</b><span>Switch away from a playing video and it lifts into a floating window that stays on top, with controls in the sidebar. Double-click it to go back to the page.</span></figcaption>
+        </figure>
+</div></div>
+<div class="group"><div class="group-head"><h3>Work and life stay apart</h3><p>Profiles with their own paths, pins and sign-ins.</p></div><figure class="stage bg-profiles" aria-label="The profile switcher. Pick a profile to switch.">
+        <div class="profiles-demo surface app">
+          <div class="pin-bar" style="padding-top:10px"><div class="pin-grid" id="prof-pins"></div></div>
+          <nav class="paths" id="prof-paths"></nav>
+          <footer class="spacebar">
+            <div class="space-switch-anchor">
+              <div class="space-menu pop" role="listbox" aria-label="Profiles" id="prof-menu"></div>
+              <div class="space-switch" data-open><img class="space-orb" data-orb alt=""><span class="space-switch-name" data-space-name>Reading</span><svg class="space-switch-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></div>
+            </div>
+          </footer>
+        </div>
+        <span class="stage-note"><i></i>Live. Pick a profile and the whole page follows.</span>
+      </figure>
+<div class="cards one">
+<figure>
+          <div class="card" style="background-image: url(assets/bg/cards/pins.jpg)">
+            <div class="panel surface app" aria-hidden="true">
+              <div class="pin-bar"><div class="pin-grid">
+                <div class="pin-tile" data-active><span class="fv" style="--fh:25">M</span></div>
+                <div class="pin-tile"><span class="fv" style="--fh:255">C</span></div>
+                <div class="pin-tile"><span class="fv round" style="--fh:150">S</span></div>
+                <div class="pin-tile" data-unloaded><span class="fv ink" style="--fh:250">N</span></div>
+                <div class="pin-tile" data-unloaded><span class="fv" style="--fh:300">F</span></div>
+                <div class="pin-tile"><span class="fv" style="--fh:60">D</span></div>
+              </div></div>
+              <div class="paths" style="padding:0 0 4px">
+                <div class="row"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6l6-6"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Fonts In Use</span></span></div>
+                <div class="row" style="padding-left:20px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt=""></span><span class="node-text"><span class="node-title">Architects of Liberation</span></span></div>
+              </div>
+            </div>
+          </div>
+          <figcaption><b>Pins for the sites you live in</b><span>Mail, calendar and chat sit above your paths and keep their own place. Ctrl-Tab flips back to the last one.</span></figcaption>
+        </figure>
+</div></div>
+</section>
+<section class="feature" id="shortcuts">
+<div class="lede"><h2>And the rest of the day.</h2><p>The small things, mostly a keystroke away.</p></div>
+<ul class="rest">
         <li>New Path <span class="keys"><kbd>⌘</kbd><kbd>T</kbd></span></li>
         <li>Search every page <span class="keys"><kbd>⌘</kbd><kbd>K</kbd></span></li>
         <li>Back within the page <span class="keys"><kbd>⌘</kbd><kbd>[</kbd></span></li>
@@ -1146,9 +1146,8 @@ footer a:hover, .theme:hover { color: var(--text); }
         <li>Floating video</li>
         <li>Import from Safari and Chrome</li>
       </ul>
-    </section>
-
-    <section class="close" id="installers" tabindex="-1">
+</section>
+<section class="close" id="installers" tabindex="-1">
       <p>Open a page. Follow a link. Find your way back.</p>
       <p class="meta">Stable downloads · <a data-version href="https://github.com/Claustrophobiac/cooper/releases/latest">View latest release</a></p>
       <div class="actions">
@@ -1273,6 +1272,30 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
   const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5l10-10"/></svg>';
   const fv = (f, h, cls = '') => `<span class="fv ${cls}" style="--fh:${h}">${f}</span>`;
   const onVisible = (el, cb, threshold = 0.35) => new IntersectionObserver(([e]) => cb(e.isIntersecting), { threshold }).observe(el);
+  // How much an element is drawn smaller than its layout size (1 unless fitSnippets scaled it or an ancestor).
+  const scaleOf = (el) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1;
+
+  /* ── Fit: on narrow screens a snippet keeps its desktop layout (data-fit = design width) and is scaled to the space it has ── */
+  {
+    const els = [...document.querySelectorAll('[data-fit]')];
+    const fit = (el) => {
+      const W = +el.dataset.fit, box = el.parentElement, cs = getComputedStyle(box);
+      const avail = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const s = Math.min(1, avail / W);
+      if (s >= 0.999) {
+        if (el.classList.contains('is-fit')) { el.classList.remove('is-fit'); Object.assign(el.style, { width: '', transform: '', marginRight: '', marginBottom: '' }); }
+        return;
+      }
+      el.classList.add('is-fit');
+      Object.assign(el.style, { width: W + 'px', transform: `scale(${s})`, marginRight: W * (s - 1) + 'px', marginBottom: el.offsetHeight * (s - 1) + 'px' });
+    };
+    const fitAll = () => els.forEach(fit);
+    fitAll();
+    addEventListener('resize', fitAll, { passive: true });
+    // Snippets change height as they animate (import steps, palette results); keep the reserved space in step.
+    const ro = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target)));
+    els.forEach((el) => ro.observe(el));
+  }
 
   /* ── Profile orbs: the app's lit sphere (SpaceOrb.tsx), drawn once per hue ── */
   const oklchToSrgb = (L, C, H) => {
@@ -1388,13 +1411,13 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     cursor.classList.add('press'); await sleep(140); cursor.classList.remove('press'); await sleep(120);
   };
   const inShot = (fx, fy) => {
-    const wr = demo.getBoundingClientRect(), r = imgs[front].getBoundingClientRect();
+    const wr = demo.getBoundingClientRect(), r = imgs[front].getBoundingClientRect(), z = scaleOf(demo);
     const k = Math.max(r.width / SHOT_W, r.height / SHOT_H);
-    return [r.left - wr.left + fx * SHOT_W * k, r.top - wr.top + fy * SHOT_H * k];
+    return [(r.left - wr.left + fx * SHOT_W * k) / z, (r.top - wr.top + fy * SHOT_H * k) / z];
   };
   const onRow = (el) => {
-    const wr = demo.getBoundingClientRect(), r = el.querySelector('.node-title').getBoundingClientRect();
-    return [r.left - wr.left + Math.min(r.width / 2, 48), r.top - wr.top + r.height * 0.6];
+    const wr = demo.getBoundingClientRect(), r = el.querySelector('.node-title').getBoundingClientRect(), z = scaleOf(demo);
+    return [(r.left - wr.left) / z + Math.min(r.width / z / 2, 48), (r.top - wr.top + r.height * 0.6) / z];
   };
   const clickAt = async ([x, y]) => { await moveTo(x, y); await press(x, y); };
   // Fetch the next screenshot during the existing pause and cursor movement.
@@ -1607,7 +1630,7 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     const pc = document.getElementById('peek-cursor');
     const prow = (fav, t, depth, chev, active) => `<div class="grow-in"><div class="row"${active ? ' data-active' : ''} style="padding-left:${4 + depth * 16}px"><span class="chevron">${chev === null ? '<span class="dot"></span>' : CHEV(chev)}</span><span class="favicon-btn">${FAV(fav)}</span><span class="node-text"><span class="node-title">${esc(t)}</span></span></div></div>`;
     const before = () => prow('logosystem', 'Logo Inspiration | Logosystem', 0, false) + prow('fontsinuse', 'Fonts In Use', 0, false) + prow('siteofsites', 'Site of Sites', 0, null, true);
-    const rel = (el) => { const a = pd.getBoundingClientRect(), r = el.getBoundingClientRect(); return { x: r.left - a.left, y: r.top - a.top, w: r.width, h: r.height }; };
+    const rel = (el) => { const a = pd.getBoundingClientRect(), r = el.getBoundingClientRect(), z = scaleOf(pd); return { x: (r.left - a.left) / z, y: (r.top - a.top) / z, w: r.width / z, h: r.height / z }; };
     const place = (el, r) => Object.assign(el.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
     // Same geometry as the app: inset inside the page area, room above for the bar.
     const layout = () => {
@@ -1790,7 +1813,7 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
   const pdm = document.getElementById('pipdemo');
   const demoCursor = (root) => {
     const cur = root.querySelector('.cursor');
-    const at = (el, fx = 0.5, fy = 0.5) => { const a = root.getBoundingClientRect(), b = el.getBoundingClientRect(); return [b.left - a.left + b.width * fx, b.top - a.top + b.height * fy]; };
+    const at = (el, fx = 0.5, fy = 0.5) => { const a = root.getBoundingClientRect(), b = el.getBoundingClientRect(), z = scaleOf(root); return [(b.left - a.left + b.width * fx) / z, (b.top - a.top + b.height * fy) / z]; };
     const move = ([x, y]) => { cur.style.left = x + 'px'; cur.style.top = y + 'px'; };
     const click = async ([x, y]) => {
       cur.classList.add('press'); const r = document.createElement('span'); r.className = 'click-ring'; r.style.left = x + 'px'; r.style.top = y + 'px'; root.appendChild(r); setTimeout(() => r.remove(), 450);
