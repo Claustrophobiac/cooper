@@ -7182,7 +7182,8 @@ function openExternal(url: string): void {
 
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return
-  app.userAgentFallback = browserIdentity(app.userAgentFallback)
+  const nativeUserAgent = app.userAgentFallback
+  app.userAgentFallback = browserIdentity(nativeUserAgent)
   if (!app.isPackaged) app.dock?.setIcon(cooperDevDockIcon)
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
   importedHistoryCache = store.loadImportedHistory()
@@ -7222,7 +7223,8 @@ app.whenReady().then(() => {
       next[origin] = entry
       saveSettings({ sitePermissions: next })
     },
-    () => win ?? null
+    () => win ?? null,
+    nativeUserAgent
   )
   passwords = new PasswordVault(
     store,

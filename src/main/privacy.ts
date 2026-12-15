@@ -2,7 +2,8 @@ import { captureRequested, finishRequest, trackRequest } from './page-activity'
 import { dialog, type BaseWindow, type Session, type WebContents } from 'electron'
 import type { PermissionDecision, ProxySettings, Settings, SitePermissionKind } from '../shared/settings'
 import type { PrivacyStats } from '../shared/types'
-import { AdBlock } from './adblock'
+import type { AdBlock } from './adblock'
+import { GOOGLE_ACCOUNTS, restoreGoogleUserAgent } from './ua'
 import {
   buildProxyConfig,
   isThirdPartyRequest,
@@ -115,7 +116,8 @@ export class PrivacyManager {
     private adblock: AdBlock,
     private getSettings: () => Settings,
     private savePermission: (origin: string, kinds: SitePermissionKind[], decision: PermissionDecision) => void,
-    private getWindow: () => BaseWindow | null
+    private getWindow: () => BaseWindow | null,
+    private readonly nativeUserAgent: string
   ) {
     this.adblock.setIgnoreCheck((wcId) => this.ignoredWebContents.has(wcId) || !!this.pageCompatibility(wcId)?.exceptions.has('ads'))
   }
@@ -385,63 +387,62 @@ export class PrivacyManager {
     const s0 = this.getSettings()
     const httpUrls = ['http://*/*', 'https://*/*']
 
-    // 2. Only intercept outgoing headers when a privacy setting needs it.
-    if (!s0.globalPrivacyControl && !s0.blockThirdPartyCookies && !s0.trimReferrer) {
-      ses.webRequest.onBeforeSendHeaders(null)
-    } else {
-      ses.webRequest.onBeforeSendHeaders({ urls: httpUrls }, (details, callback) => {
-        if (details.webContentsId !== undefined && this.ignoredWebContents.has(details.webContentsId)) {
-          callback({})
-          return
-        }
-        const s = this.getSettings()
-        const headers = details.requestHeaders
-        let modified = false
+    // 2. Keep Google sign-in working even when all outgoing privacy controls are off.
+    const urls = s0.globalPrivacyControl || s0.blockThirdPartyCookies || s0.trimReferrer
+      ? httpUrls
+      : [`${GOOGLE_ACCOUNTS}*`]
+    ses.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
+      if (details.webContentsId !== undefined && this.ignoredWebContents.has(details.webContentsId)) {
+        callback({})
+        return
+      }
+      const s = this.getSettings()
+      const headers = details.requestHeaders
+      let modified = restoreGoogleUserAgent(details.url, headers, this.nativeUserAgent)
 
-        if (s.globalPrivacyControl) {
-          headers['Sec-GPC'] = '1'
-          headers['DNT'] = '1'
-          modified = true
-        }
+      if (s.globalPrivacyControl) {
+        headers['Sec-GPC'] = '1'
+        headers['DNT'] = '1'
+        modified = true
+      }
 
-        const page = this.pageCompatibility(details.webContentsId)
-        const checkCookies = !page?.exceptions.has('cookies') && s.blockThirdPartyCookies && details.resourceType !== 'mainFrame'
-        const checkReferer = s.trimReferrer && !page?.exceptions.has('referrer')
-        if (checkCookies || checkReferer) {
-          let cookieKeys: string[] | null = null
-          let refererKey: string | null = null
-          for (const key in headers) {
-            const lower = key.toLowerCase()
-            if (checkCookies && lower === 'cookie') {
-              ;(cookieKeys ??= []).push(key)
-            } else if (checkReferer && lower === 'referer') {
-              refererKey = key
-            }
-          }
-          if (cookieKeys) {
-            const pageUrl =
-              (details.webContentsId !== undefined ? this.pageUrls.get(details.webContentsId) : '') ||
-              details.referrer ||
-              ''
-            if (isThirdPartyRequest(details.url, pageUrl)) {
-              if (page) page.cookies++
-              for (const k of cookieKeys) delete headers[k]
-              modified = true
-            }
-          }
-          if (refererKey !== null) {
-            const trimmed = trimCrossSiteReferer(headers[refererKey], details.url)
-            if (trimmed !== null) {
-              if (page) page.referrers++
-              headers[refererKey] = trimmed
-              modified = true
-            }
+      const page = this.pageCompatibility(details.webContentsId)
+      const checkCookies = !page?.exceptions.has('cookies') && s.blockThirdPartyCookies && details.resourceType !== 'mainFrame'
+      const checkReferer = s.trimReferrer && !page?.exceptions.has('referrer')
+      if (checkCookies || checkReferer) {
+        let cookieKeys: string[] | null = null
+        let refererKey: string | null = null
+        for (const key in headers) {
+          const lower = key.toLowerCase()
+          if (checkCookies && lower === 'cookie') {
+            ;(cookieKeys ??= []).push(key)
+          } else if (checkReferer && lower === 'referer') {
+            refererKey = key
           }
         }
+        if (cookieKeys) {
+          const pageUrl =
+            (details.webContentsId !== undefined ? this.pageUrls.get(details.webContentsId) : '') ||
+            details.referrer ||
+            ''
+          if (isThirdPartyRequest(details.url, pageUrl)) {
+            if (page) page.cookies++
+            for (const k of cookieKeys) delete headers[k]
+            modified = true
+          }
+        }
+        if (refererKey !== null) {
+          const trimmed = trimCrossSiteReferer(headers[refererKey], details.url)
+          if (trimmed !== null) {
+            if (page) page.referrers++
+            headers[refererKey] = trimmed
+            modified = true
+          }
+        }
+      }
 
-        callback(modified ? { requestHeaders: headers } : {})
-      })
-    }
+      callback(modified ? { requestHeaders: headers } : {})
+    })
 
     // 3. onHeadersReceived: 3P Set-Cookie blocking + AdBlock CSP injection
     if (!s0.blockThirdPartyCookies && !s0.adBlock) {

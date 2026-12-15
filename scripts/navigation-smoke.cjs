@@ -186,6 +186,7 @@ if (!process.versions.electron) {
       }, label)
     }
     const compatibility = api('nodeMenu', home, { open: false })
+    await press('path-menu', 'Site Settings')
     await press('path-menu', 'Site compatibility')
     await press('path-menu', 'Use standard referrer policy')
     await compatibility
@@ -193,7 +194,7 @@ if (!process.versions.electron) {
     assert.equal((await api('getSettings')).trimReferrer, true)
     console.log('Passed temporary site control without changing global settings')
     const picked = api('nodeMenu', home, { open: false })
-    await press('path-menu', 'Links within this website')
+    await press('path-menu', 'Site Settings')
     await press('path-menu', 'Stay on same page')
     await picked
     assert.equal((await api('getSettings')).linkExceptions['127.0.0.1'], 'replace')
