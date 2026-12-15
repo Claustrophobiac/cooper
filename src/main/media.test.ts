@@ -266,3 +266,41 @@ describe('MediaTracker', () => {
     }
   })
 })
+
+describe('YouTube preview detection', () => {
+  const video = (container: string, muted = true) => ({
+    tagName: 'VIDEO', paused: false, ended: false, readyState: 4,
+    volume: 1, muted, duration: 120, currentTime: 5, videoWidth: 640, videoHeight: 360,
+    closest: (selectors: string) => selectors.split(', ').includes(container)
+  })
+
+  async function probe(pathname: string, videos: ReturnType<typeof video>[]) {
+    const wc = mockWebContents(null)
+    const tracker = new MediaTracker(() => {})
+    vi.mocked(wc.mainFrame.executeJavaScript).mockImplementation(async (script) =>
+      new Function('document', 'navigator', 'location', 'window', 'return ' + script)(
+        { querySelectorAll: () => videos, querySelector: () => null },
+        { mediaSession: { playbackState: 'playing', metadata: { title: 'Video' } } },
+        { hostname: 'www.youtube.com', pathname },
+        {}
+      )
+    )
+    await tracker.probe('node', 'yt', wc, 'playing')
+    const session = tracker.getSession('node', 'yt')
+    tracker.remove('node', 'yt')
+    return session
+  }
+
+  it('ignores preview metadata on Home, including after the thumbnail disappears', async () => {
+    expect(await probe('/', [video('ytd-video-preview')])).toBeFalsy()
+    expect(await probe('/', [video('unknown')])).toBeFalsy()
+    expect(await probe('/', [])).toBeFalsy()
+  })
+
+  it('keeps real players and ignores inline previews alongside them', async () => {
+    expect(await probe('/watch', [video('#movie_player')])).toMatchObject({ playing: true })
+    expect(await probe('/', [video('#inline-preview-player', false), video('ytd-miniplayer')]))
+      .toMatchObject({ playing: true, unmutedVideoPlaying: false })
+    expect(await probe('/results', [video('#inline-preview-player')])).toBeFalsy()
+  })
+})

@@ -146,6 +146,18 @@ export function pickBestArtwork(
   return best
 }
 
+// Use the same candidates for detection and controls so a hover preview
+// cannot take over playback commands from the YouTube miniplayer.
+const FILTER_PREVIEWS_JS = `
+  const youtube = ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(location.hostname);
+  const youtubeHome = youtube && location.pathname === '/';
+  const mediaEls = youtube ? candidates.filter((el) => {
+    if (el.tagName !== 'VIDEO') return true;
+    if (el.closest('ytd-video-preview, ytd-moving-thumbnail-renderer, #inline-preview-player, #video-preview')) return false;
+    return !youtubeHome || !!el.closest('#movie_player, ytd-miniplayer, .ytp-player-minimized');
+  }) : candidates;
+`
+
 /**
  * Main-world probe: inspects MediaSession metadata, captured action handlers,
  * HTML <video>/<audio> elements (including open Shadow DOMs), and fallback
@@ -193,8 +205,9 @@ const PROBE_MEDIA_JS = `(() => {
     } catch {}
   };
 
-  const mediaEls = [];
-  collectMedia(document, 0, mediaEls);
+  const candidates = [];
+  collectMedia(document, 0, candidates);
+  ${FILTER_PREVIEWS_JS}
 
   const scoreEl = (el) => {
     const playing = !el.paused && !el.ended && el.readyState >= 2;
@@ -230,7 +243,10 @@ const PROBE_MEDIA_JS = `(() => {
     }
   }
 
-  const ms = navigator.mediaSession;
+  // A preview can publish playing metadata even while muted. YouTube
+  // also keeps the previous video's session around after returning home.
+  const previewOnly = !mediaEls.length && (youtubeHome || candidates.length > 0);
+  const ms = previewOnly ? null : navigator.mediaSession;
   const md = ms && ms.metadata ? ms.metadata : null;
   const handlers = window.__cooperMediaHandlers || Object.create(null);
 
@@ -389,8 +405,9 @@ function buildControlJs(action: 'toggle' | 'pause' | 'prev' | 'next' | 'seek', v
         }
       } catch {}
     };
-    const mediaEls = [];
-    collectMedia(document, 0, mediaEls);
+    const candidates = [];
+    collectMedia(document, 0, candidates);
+    ${FILTER_PREVIEWS_JS}
     const playingEls = mediaEls.filter((el) => !el.paused && !el.ended && el.readyState >= 2);
     const primary = playingEls[0] || mediaEls.find((el) => el.readyState >= 1 && (el.currentTime > 0 || el.duration > 0)) || mediaEls[0] || null;
     const handlers = window.__cooperMediaHandlers || Object.create(null);
