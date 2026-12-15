@@ -627,6 +627,10 @@ export interface CooperApi {
   /** Folders */
   createFolder(pathId?: string, sectionId?: string | null): Promise<void>
   newPathInFolder(folderId: string): Promise<void>
+  /** A new, empty path in the slot right after this one, in the same folder or Space. */
+  newPathAfter(pathId: string): Promise<void>
+  /** A new, empty path at the very top of the profile, outside any folder or Space. */
+  newTopPath(): Promise<void>
   renameFolder(folderId: string, name: string): Promise<void>
   toggleFolder(folderId: string): Promise<void>
   movePathToFolder(

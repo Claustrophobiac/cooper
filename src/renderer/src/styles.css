@@ -420,9 +420,6 @@ button {
 .path-wrap {
   overflow: hidden;
 }
-.path-wrap + .path-wrap {
-  margin-top: 2px;
-}
 /* Sidebar Spaces (sections): matching breathing room above and below each
    section (adjacent sections share a single gap instead of doubling). */
 .path-wrap + .section-wrap,
@@ -455,6 +452,16 @@ button {
 .new-path-band {
   position: relative;
   padding: 0 4px;
+}
+/* While an address row has focus, New Path steps back with the paths below
+   it; an empty path left unfocused keeps it. */
+.new-path-dock {
+  transition: opacity 150ms ease-out;
+}
+.paths:has(.new-path:focus-within) .new-path-dock {
+  opacity: 0;
+  pointer-events: none;
+  transition-delay: 150ms;
 }
 @container scroll-state(stuck: bottom) {
   /* The sidebar's own background, pinned to the window so it lines up with
@@ -3664,7 +3671,7 @@ h2.settings-group-title {
 }
 
 /* ── new path: suggestions under the address row ── */
-/* While the address row has focus, the other paths step back so the list
+/* While the address row has focus, the paths below it step back so the list
    reads as the address bar's dropdown. */
 /* (On the inner path: Motion keeps an inline opacity on the wrapper.) */
 .paths > .path-wrap > .path,
@@ -3674,12 +3681,14 @@ h2.settings-group-title {
 .folder-path-wrap > .folder {
   transition: opacity 150ms ease-out;
 }
-.paths:has(.new-path:focus-within) > .path-wrap:not(:has(.new-path:focus-within)) > .path,
-.paths:has(.new-path:focus-within) > .path-wrap:not(:has(.new-path:focus-within)) > .folder,
-.paths:has(.new-path:focus-within) > .path-wrap:not(:has(.new-path:focus-within)) > .section,
-.folder:has(.new-path:focus-within) .folder-path-wrap:not(:has(.new-path:focus-within)) > .path,
-.section:has(.new-path:focus-within) .folder-path-wrap:not(:has(.new-path:focus-within)) > .path,
-.section:has(.new-path:focus-within) .folder-path-wrap:not(:has(.new-path:focus-within)) > .folder {
+/* Only what's below the address row steps back (where the list drops down);
+   everything above stays put. At each level, the wrapper holding the address
+   row hides its later siblings. */
+.paths > .path-wrap:has(.new-path:focus-within) ~ .path-wrap > .path,
+.paths > .path-wrap:has(.new-path:focus-within) ~ .path-wrap > .folder,
+.paths > .path-wrap:has(.new-path:focus-within) ~ .path-wrap > .section,
+.folder-path-wrap:has(.new-path:focus-within) ~ .folder-path-wrap > .path,
+.folder-path-wrap:has(.new-path:focus-within) ~ .folder-path-wrap > .folder {
   opacity: 0;
   pointer-events: none;
   /* Going away waits a beat; coming back doesn't. */
@@ -3701,6 +3710,49 @@ h2.settings-group-title {
 }
 .new-path {
   position: relative;
+}
+/* The empty address row's two states. Focused: search glyph and prompt.
+   Left empty: a blank favicon square and nothing else. They crossfade. */
+.new-path .favicon-glyph {
+  display: grid;
+  overflow: visible;
+}
+.new-path .favicon-glyph > *,
+.new-path .favicon-glyph::before {
+  grid-area: 1 / 1;
+  transition: opacity 150ms ease-out, scale 150ms ease-out;
+}
+.new-path .favicon-glyph::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--text);
+  opacity: 0;
+  scale: 0.8;
+}
+.new-path .row[data-idle] .favicon-glyph::before {
+  opacity: 0.12;
+  scale: 1;
+}
+.new-path .row[data-idle] .favicon-glyph > * {
+  opacity: 0;
+  scale: 0.8;
+}
+.new-path .inline-input::placeholder {
+  transition: color 150ms ease-out;
+}
+.new-path .row[data-idle] .inline-input::placeholder {
+  color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Crossfade only, no scaling. */
+  .new-path .favicon-glyph > *,
+  .new-path .favicon-glyph::before,
+  .new-path .row[data-idle] .favicon-glyph > *,
+  .new-path .row[data-idle] .favicon-glyph::before {
+    scale: 1;
+  }
 }
 .suggest-list {
   position: absolute;
@@ -3846,6 +3898,23 @@ h2.settings-group-title {
 .paths .row[data-sound]:focus-within,
 .paths .row[data-sound]:has(> .branch-hint) {
   --clear: 46px;
+}
+/* A path's top row also offers "New Path below", just left of close. Sound and
+   the title's fade step aside for both buttons. */
+.paths .row > .path-add-btn {
+  right: 26px;
+}
+.paths .row:has(> .path-add-btn):hover,
+.paths .row:has(> .path-add-btn):focus-within {
+  --clear: 46px;
+}
+.paths .row[data-sound]:has(> .path-add-btn):hover,
+.paths .row[data-sound]:has(> .path-add-btn):focus-within {
+  --clear: 66px;
+}
+.paths .row:has(> .path-add-btn):hover > .row-sound,
+.paths .row:has(> .path-add-btn):focus-within > .row-sound {
+  translate: -40px -50%;
 }
 @media (hover: hover) and (pointer: fine) {
   .paths .row > .row-sound:hover {

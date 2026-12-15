@@ -2581,7 +2581,7 @@ function showTab(tab: TabRef): void {
   if (nodeId) showNode(nodeId)
 }
 
-function newPath(folderId?: string | null, sectionId?: string | null): void {
+function newPath(folderId?: string | null, sectionId?: string | null): ReturnType<PathEngine['createPath']> {
   const cur = engine.currentPath
   const space = engine.activeSpace
   const targetFolder =
@@ -2619,6 +2619,7 @@ function newPath(folderId?: string | null, sectionId?: string | null): void {
   changed()
   command({ type: 'edit-path', pathId: path.id })
   maybeAutoFloatTarget(leaving, 'tab-switch')
+  return path
 }
 
 function openInNewPath(input: string, engineId?: SearchEngineId): void {
@@ -3515,7 +3516,7 @@ function compatibilityMenu(url: string, wc: WebContents): ContextCommand[] {
   }]
 }
 
-function websiteMenu(url: string, wc?: WebContents): ContextCommand[] {
+function websiteMenu(url: string, wc?: WebContents, opts?: { inlineLinks?: boolean }): ContextCommand[] {
   const host = linkHost(url)
   if (!host) return []
   const selected = settings.linkExceptions[host]
@@ -3546,14 +3547,21 @@ function websiteMenu(url: string, wc?: WebContents): ContextCommand[] {
     })
   }
   if (wc && !wc.isDestroyed()) items.push(...compatibilityMenu(url, wc))
-  return [...items, {
-    icon: 'branch', label: 'Links within this website',
-    submenu: [
-      choice(`Use default · ${settings.sameSiteLinks === 'branch' ? 'Add to path' : 'Stay on same page'}`),
-      choice('Add to path', 'branch'),
-      choice('Stay on same page', 'replace')
+  const links = [
+    choice(`Use default · ${settings.sameSiteLinks === 'branch' ? 'Add to path' : 'Stay on same page'}`),
+    choice('Add to path', 'branch'),
+    choice('Stay on same page', 'replace')
+  ]
+  // Inside the path menu's Site Settings submenu the choices sit under a label instead of nesting another level.
+  if (opts?.inlineLinks) {
+    return [
+      ...items,
+      { type: 'separator' },
+      { icon: 'branch', label: 'Links within this website', enabled: false, click: () => {} },
+      ...links
     ]
-  }]
+  }
+  return [...items, { icon: 'branch', label: 'Links within this website', submenu: links }]
 }
 
 async function savePageAs(wc: WebContents): Promise<void> {
@@ -4801,6 +4809,32 @@ const actions = {
     if (!folder) return
     newPath(folder.id, null)
   },
+  newTopPath() {
+    // An empty path left behind is reused rather than adding another blank one:
+    // bring it to the top level and make it current so newPath picks it up.
+    const empty = engine.pathsInSpace(engine.activeSpace.id).find((t) => engine.pathNodes(t.id).length === 0)
+    if (empty) {
+      if (empty.folderId || empty.sectionId) engine.placePath(empty.id, { folderId: null, sectionId: null })
+      engine.selectPath(empty.id)
+    }
+    const path = newPath(null, null)
+    const first = engine.topItems(path.spaceId).find((x) => !(x.kind === 'path' && x.item.id === path.id))
+    engine.placePath(path.id, {
+      folderId: null,
+      sectionId: null,
+      ref: first ? { kind: first.kind, id: first.item.id } : null,
+      pos: 'before'
+    })
+    changed()
+  },
+  newPathAfter(pathId: string) {
+    if (!engine.paths.has(pathId)) return
+    const slot = engine.afterPathTarget(pathId)
+    const path = newPath(slot.folderId, slot.sectionId)
+    // newPath adds at the container's start or end; move it to sit right below the source path.
+    engine.placePath(path.id, { folderId: slot.folderId, sectionId: slot.sectionId, ref: slot.before, pos: 'before' })
+    changed()
+  },
   renameFolder(folderId: string, name: string) {
     engine.renameFolder(folderId, name)
     changed()
@@ -5335,17 +5369,33 @@ const actions = {
     const items: ContextCommand[] = []
     const sep = () => items.length && items.at(-1)?.type !== 'separator' && items.push({ type: 'separator' })
 
+    // Page actions
     items.push(
-      { icon: 'pin', label: 'Pin to Top', click: () => actions.pinNode(nodeId) },
       { icon: 'reload', label: 'Reload', click: () => actions.reloadNode(nodeId) },
+      {
+        icon: 'copy',
+        label: 'Copy Link',
+        click: () => {
+          clipboard.writeText(privacy.cleanLinkForCopy(node.url))
+          command({ type: 'toast', label: 'Copied link' }, false)
+        }
+      },
       {
         icon: 'duplicate',
         label: 'Duplicate',
         click: () => {
           void runPaletteTask({ type: 'duplicate', id: nodeId })
         }
+      },
+      {
+        icon: 'edit',
+        label: 'Edit Address…',
+        click: () => command({ type: 'edit-node', nodeId })
       }
     )
+
+    // Page state, and the site's settings
+    sep()
     if (live) {
       items.push({
         icon: isMuted ? 'unmute' : 'mute',
@@ -5353,18 +5403,6 @@ const actions = {
         click: () => actions.toggleMute(nodeId)
       })
     }
-    if (engine.inDetour(nodeId)) {
-      items.push({
-        icon: 'back', label: 'Cancel and Return',
-        click: () => {
-          if (!engine.revertDetour(nodeId)) return
-          const visible = attached === nodeId
-          destroyView(nodeId)
-          if (visible) showNode(nodeId)
-          else changed()
-        }
-      })
-    } else items.push(...websiteMenu(node.url, pages.get(node.id)?.webContents))
     items.push({
       type: 'checkbox',
       icon: 'hourglass',
@@ -5387,25 +5425,32 @@ const actions = {
         click: () => pathLiveIds.forEach((id) => actions.unloadNode(id))
       })
     }
-
-    sep()
-    items.push(
-      {
-        icon: 'copy',
-        label: 'Copy Link',
+    if (engine.inDetour(nodeId)) {
+      items.push({
+        icon: 'back', label: 'Cancel and Return',
         click: () => {
-          clipboard.writeText(privacy.cleanLinkForCopy(node.url))
-          command({ type: 'toast', label: 'Copied link' }, false)
+          if (!engine.revertDetour(nodeId)) return
+          const visible = attached === nodeId
+          destroyView(nodeId)
+          if (visible) showNode(nodeId)
+          else changed()
         }
-      },
-      {
-        icon: 'edit',
-        label: 'Edit Address…',
-        click: () => command({ type: 'edit-node', nodeId })
+      })
+    } else {
+      const site = websiteMenu(node.url, pages.get(node.id)?.webContents, { inlineLinks: true })
+      const host = linkHost(node.url)
+      if (site.length && host) {
+        items.push({
+          icon: 'world',
+          label: 'Site Settings',
+          submenu: [{ icon: 'world', label: host, enabled: false, click: () => {} }, ...site]
+        })
       }
-    )
+    }
 
+    // Organizing the path
     sep()
+    items.push({ icon: 'pin', label: 'Pin to Top', click: () => actions.pinNode(nodeId) })
     if (hasChildren) {
       items.push({
         icon: opts.open ? 'collapse' : 'expand',

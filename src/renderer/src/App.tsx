@@ -957,30 +957,29 @@ export function App() {
                   )}
                 </AnimatePresence>
                 {/* Last in the list, like a path; pinned above the footer once the list runs past it. */}
-                {!s.paths.some((t) => t.nodes.length === 0) && (
-                  <div className="new-path-dock">
-                    <div className="new-path-band">
-                      <button
-                        className="row new-path-btn"
-                        title={(() => {
-                          const k = shortcutHint('newPath', s.prefs.shortcuts)
-                          return k ? `New Path (${k})` : 'New Path'
-                        })()}
-                        onClick={() => api.newPath()}
-                      >
-                        <span className="chevron" aria-hidden>
-                          <span className="dot" />
-                        </span>
-                        <span className="favicon-btn" aria-hidden>
-                          <IconPlus size={14} stroke={2.25} />
-                        </span>
-                        <span className="node-text">
-                          <span className="node-title">New Path</span>
-                        </span>
-                      </button>
-                    </div>
+                {/* Hidden only while an address row has focus (see .new-path-dock in styles.css). */}
+                <div className="new-path-dock">
+                  <div className="new-path-band">
+                    <button
+                      className="row new-path-btn"
+                      title={(() => {
+                        const k = shortcutHint('newPath', s.prefs.shortcuts)
+                        return k ? `New Path (${k})` : 'New Path'
+                      })()}
+                      onClick={() => api.newTopPath()}
+                    >
+                      <span className="chevron" aria-hidden>
+                        <span className="dot" />
+                      </span>
+                      <span className="favicon-btn" aria-hidden>
+                        <IconPlus size={14} stroke={2.25} />
+                      </span>
+                      <span className="node-text">
+                        <span className="node-title">New Path</span>
+                      </span>
+                    </button>
                   </div>
-                )}
+                </div>
               </nav>
             </SpaceSlide>
           </AnimatePresence>
@@ -1597,7 +1596,7 @@ function FolderRow({
         aria-current={activeTab ? 'true' : undefined}
         title={activeTab && (activeTab.title || activeTab.url)}
         data-folder-id={folder.id} tabIndex={-1}
-        style={{ paddingLeft: 4 + depth * 16, '--indent': `${4 + depth * 16}px` } as React.CSSProperties}
+        style={{ marginLeft: depth * 16, paddingLeft: 4, '--indent': '4px' } as React.CSSProperties}
         draggable={!renaming}
         data-menu-open={ctx.menuFolderId === folder.id || ctx.iconPickerFolderId === folder.id || undefined}
         data-drop={dropHere ?? undefined}
@@ -1768,7 +1767,7 @@ function FolderRow({
               ) : (
                 <div
                   className="folder-empty"
-                  style={{ paddingLeft: 44 + depth * 16 }}
+                  style={{ marginLeft: depth * 16, paddingLeft: 44 }}
                   data-drop={dropEmpty ? 'into' : undefined}
                   onDragOver={(e) => {
                     if (!draggingNode) return
@@ -1937,8 +1936,10 @@ function NewPathRow({
     <div className="path new-path">
       <div
         className="row path-row"
-        style={{ paddingLeft: 4 + depth * 16 }}
+        style={{ marginLeft: depth * 16, paddingLeft: 4 }}
         data-active={isCurrent || undefined}
+        // Left empty and unfocused: just a blank favicon square, no prompt.
+        data-idle={(!focused && !query) || undefined}
         onContextMenu={(e) => {
           if ((e.target as HTMLElement).closest('input')) return
           e.preventDefault()
@@ -2482,7 +2483,7 @@ function NodeRow({
           draggingNode = null
         }}
         className="row node-row" data-reveal-id={node.id} tabIndex={-1}
-        style={{ paddingLeft: 4 + depth * 16, '--indent': `${4 + depth * 16}px` } as React.CSSProperties}
+        style={{ marginLeft: depth * 16, paddingLeft: 4, '--indent': '4px' } as React.CSSProperties}
         data-active={active || undefined}
         data-selected={ctx.selectedRows.has(node.id) || undefined}
         data-menu-open={ctx.menuNodeId === node.id || undefined}
@@ -2601,26 +2602,41 @@ function NodeRow({
             </span>
           )
         ) : (
-          <CloseButton
-            label={
-              ctx.selectedRows.has(node.id)
-                ? ctx.selectedRows.size === 1 ? 'Close selected tab' : `Close ${ctx.selectedRows.size} selected items`
-                : s.prefs.defaultCloseMode === 'branch'
-                  ? `Close branch (${altClickLabel()} closes only this page)`
-                  : `Close page (${altClickLabel()} closes its whole branch)`
-            }
-            onClose={(alt) => {
-              if (ctx.selectedRows.has(node.id)) {
-                return ctx.closeSelection()
+          <>
+            {isTop && !editingThis && !renaming && (
+              <button
+                className="close-btn path-add-btn"
+                aria-label="New Path below"
+                title="New Path below"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void api.newPathAfter(path.id)
+                }}
+              >
+                <IconPlus size={12} stroke={2.625} aria-hidden />
+              </button>
+            )}
+            <CloseButton
+              label={
+                ctx.selectedRows.has(node.id)
+                  ? ctx.selectedRows.size === 1 ? 'Close selected tab' : `Close ${ctx.selectedRows.size} selected items`
+                  : s.prefs.defaultCloseMode === 'branch'
+                    ? `Close branch (${altClickLabel()} closes only this page)`
+                    : `Close page (${altClickLabel()} closes its whole branch)`
               }
-              const mode = alt
-                ? s.prefs.defaultCloseMode === 'branch'
-                  ? 'page'
-                  : 'branch'
-                : s.prefs.defaultCloseMode
-              return api.closeNode(node.id, mode)
-            }}
-          />
+              onClose={(alt) => {
+                if (ctx.selectedRows.has(node.id)) {
+                  return ctx.closeSelection()
+                }
+                const mode = alt
+                  ? s.prefs.defaultCloseMode === 'branch'
+                    ? 'page'
+                    : 'branch'
+                  : s.prefs.defaultCloseMode
+                return api.closeNode(node.id, mode)
+              }}
+            />
+          </>
         )}
       </div>
       {kids.length > 0 && (

@@ -32,6 +32,8 @@ const api: CooperApi = {
   placePath: call('placePath'),
   createFolder: call('createFolder'),
   newPathInFolder: call('newPathInFolder'),
+  newPathAfter: call('newPathAfter'),
+  newTopPath: call('newTopPath'),
   renameFolder: call('renameFolder'),
   setFolderIcon: call('setFolderIcon'),
   toggleFolder: call('toggleFolder'),
