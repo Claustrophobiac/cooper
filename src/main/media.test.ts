@@ -213,7 +213,10 @@ describe('MediaTracker', () => {
     expect(list[0].targetId).toBe('n2')
 
     // Dismiss hides the playing session for the same track.
+    const control = vi.spyOn(tracker, 'control')
     tracker.dismiss('node', 'n2')
+    expect(control).not.toHaveBeenCalled()
+    expect(tracker.isPlaying('node', 'n2')).toBe(true)
     expect(tracker.list(resolve)).toHaveLength(0)
 
     // Still hidden if probed on the same track.

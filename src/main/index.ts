@@ -1238,7 +1238,7 @@ function ensurePipWindow(): BaseWindow {
     if (i.type !== 'keyDown') return
     if (i.key === 'Escape') {
       e.preventDefault()
-      closeFloatingVideo({ pause: true, dismiss: true })
+      closeFloatingVideo({ dismiss: true })
     } else if (i.key === ' ' && !i.meta && !i.control && !i.alt) {
       e.preventDefault()
       void actions.pipAction('toggle')
@@ -1260,7 +1260,7 @@ function ensurePipWindow(): BaseWindow {
   pipWin.on('close', (e) => {
     if (appQuitting) return
     e.preventDefault()
-    closeFloatingVideo({ pause: true, dismiss: true })
+    closeFloatingVideo({ dismiss: true })
   })
   pipWin.on('closed', () => {
     cancelPipAnim()
@@ -1380,7 +1380,7 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
   }
 
   if (pipTarget) {
-    closeFloatingVideo({ pause: false, dismiss: false, keepWindow: true })
+    closeFloatingVideo({ keepWindow: true })
   }
 
   pipRevealSeq++
@@ -1464,7 +1464,6 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
 
 function closeFloatingVideo(
   opts: {
-    pause?: boolean
     dismiss?: boolean
     returnToTab?: boolean
     keepWindow?: boolean
@@ -1494,10 +1493,6 @@ function closeFloatingVideo(
   pipTarget = null
   pipTrigger = null
   pipFrameId = null
-
-  if (opts.pause && view && !view.webContents.isDestroyed()) {
-    void media.control(target.kind, target.targetId, view.webContents, 'pause')
-  }
 
   const reattachViewToActiveTab = (): void => {
     if (!view || view.webContents.isDestroyed() || !win || win.isDestroyed()) return
@@ -1692,7 +1687,7 @@ function handleTabTransitionBeforeAttach(nextActive: PipTarget | null): void {
   }
   const decision = decideOnTabChange({ currentTarget: pipTarget, currentTrigger: pipTrigger, nextActive })
   if (decision === 'return-inline') {
-    closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true })
+    closeFloatingVideo({ skipReattach: true })
   } else if (decision === 'upgrade-to-tab-switch') {
     pipTrigger = 'tab-switch'
   }
@@ -1703,7 +1698,7 @@ async function toggleFloatingVideo(): Promise<void> {
   const active = activeTabTarget()
   if (pipTarget) {
     if (samePipTarget(pipTarget, active)) {
-      closeFloatingVideo({ pause: false, dismiss: false })
+      closeFloatingVideo()
       return
     }
     // On another tab while something is floating: if the active tab itself has a video, float it instead.
@@ -1711,7 +1706,7 @@ async function toggleFloatingVideo(): Promise<void> {
       const ok = await openFloatingVideo(active, 'manual')
       if (ok) return
     }
-    closeFloatingVideo({ pause: false, dismiss: true })
+    closeFloatingVideo({ dismiss: true })
     return
   }
   if (active) {
@@ -1796,7 +1791,7 @@ function createPage(nodeId: string): WebContentsView {
   wc.on('did-navigate', (_e, url) => {
     editing.delete(wc)
     captureRequested.delete(wc)
-    if (isFloatingTarget('node', meta.nodeId)) closeFloatingVideo({ pause: false, dismiss: false })
+    if (isFloatingTarget('node', meta.nodeId)) closeFloatingVideo()
     pipDismissals.clear({ kind: 'node', targetId: meta.nodeId })
     media.onNavigated('node', meta.nodeId)
     applyZoom(wc, url)
@@ -2031,7 +2026,7 @@ function destroyView(nodeId: string): void {
   if (!view) return
   if (pipClosing && samePipTarget(pipClosing.target, { kind: 'node', targetId: nodeId })) finishPendingPipClose()
   if (pipRestorePending && samePipTarget(pipRestorePending.target, { kind: 'node', targetId: nodeId })) pipRestorePending = null
-  if (isFloatingTarget('node', nodeId)) closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true, destroying: true })
+  if (isFloatingTarget('node', nodeId)) closeFloatingVideo({ skipReattach: true, destroying: true })
   pipDismissals.clear({ kind: 'node', targetId: nodeId })
   // After an automatic close Electron has already cleared view.webContents.
   const wc = view.webContents
@@ -2067,7 +2062,7 @@ function destroyPinView(pinId: string): void {
   if (!view) return
   if (pipClosing && samePipTarget(pipClosing.target, { kind: 'pin', targetId: pinId })) finishPendingPipClose()
   if (pipRestorePending && samePipTarget(pipRestorePending.target, { kind: 'pin', targetId: pinId })) pipRestorePending = null
-  if (isFloatingTarget('pin', pinId)) closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true, destroying: true })
+  if (isFloatingTarget('pin', pinId)) closeFloatingVideo({ skipReattach: true, destroying: true })
   pipDismissals.clear({ kind: 'pin', targetId: pinId })
   closing.add(view.webContents)
   pinViews.delete(pinId)
@@ -2158,7 +2153,7 @@ function ensurePinView(pinId: string): WebContentsView | null {
     changed()
   })
   wc.on('did-navigate', (_e, url) => {
-    if (isFloatingTarget('pin', pinId)) closeFloatingVideo({ pause: false, dismiss: false })
+    if (isFloatingTarget('pin', pinId)) closeFloatingVideo()
     pipDismissals.clear({ kind: 'pin', targetId: pinId })
     media.onNavigated('pin', pinId)
     applyZoom(wc, url)
@@ -2765,7 +2760,7 @@ function saveSettings(patch: Partial<Settings>, animatePageFrame = false): Setti
   store.saveSettings(settings)
   if (settings.memoryMode === 'saver') cancelPrefetch()
   if (pipTarget && (!settings.pictureInPicture || (!settings.floatingVideo && pipTrigger !== 'manual'))) {
-    closeFloatingVideo({ pause: false })
+    closeFloatingVideo()
   }
   if (settings.pageCard !== prevPageCard) {
     pageFrame.change(settings.pageCard, animatePageFrame && !reducedMotion(), paintPageFrame)
@@ -3105,7 +3100,7 @@ function closeDownloads(refocus = true): void {
   downloadsOpen = false
   if (downloadsView) win.contentView.removeChildView(downloadsView)
   if (pipTarget && pipTrigger === 'tab-switch' && samePipTarget(pipTarget, activeTabTarget())) {
-    closeFloatingVideo({ pause: false, dismiss: false })
+    closeFloatingVideo()
   }
   changed()
   if (refocus) focusPage()
@@ -4822,7 +4817,7 @@ const actions = {
     }
     if (action === 'float') {
       if (isFloatingTarget(target.kind, target.targetId)) {
-        closeFloatingVideo({ pause: false, dismiss: true })
+        closeFloatingVideo({ dismiss: true })
       } else {
         await openFloatingVideo(target, 'manual')
       }
@@ -4844,11 +4839,11 @@ const actions = {
   ) {
     if (!pipTarget) return
     if (action === 'return') {
-      closeFloatingVideo({ pause: false, dismiss: false, returnToTab: true })
+      closeFloatingVideo({ returnToTab: true })
       return
     }
     if (action === 'close') {
-      closeFloatingVideo({ pause: true, dismiss: true })
+      closeFloatingVideo({ dismiss: true })
       return
     }
     const target = pipTarget
@@ -7473,7 +7468,7 @@ app.whenReady().then(() => {
         activeTarget: activeTabTarget()
       })
     ) {
-      closeFloatingVideo({ pause: false, dismiss: false })
+      closeFloatingVideo()
     }
     if (settingsOpen || welcomeOpen || defaultBrowserWatchTimer) {
       void syncDefaultBrowserStatus()
@@ -7627,7 +7622,7 @@ app.on('before-quit', (e) => {
   updater.dispose()
   if (pipBlurTimer) clearTimeout(pipBlurTimer)
   if (pipWin && !pipWin.isDestroyed()) {
-    closeFloatingVideo({ pause: false, dismiss: false, skipReattach: true, destroying: true })
+    closeFloatingVideo({ skipReattach: true, destroying: true })
     pipWin.destroy()
     pipWin = null
   }
