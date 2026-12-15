@@ -1369,25 +1369,15 @@ export function SettingsView() {
                     hint="Room above and below each space in the sidebar."
                     info="Vertical breathing room above and below each space in the sidebar."
                   >
-                    <div className="settings-segmented" role="radiogroup" aria-label="Space separation">
-                      {(
-                        [
-                          { id: 'compact', label: 'Compact' },
-                          { id: 'comfortable', label: 'Comfortable' },
-                          { id: 'spacious', label: 'Spacious' }
-                        ] as { id: SpaceSpacingMode; label: string }[]
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          role="radio"
-                          aria-checked={s.spaceSpacing === opt.id}
-                          className="settings-seg-btn"
-                          onClick={() => update({ spaceSpacing: opt.id })}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
+                    <select
+                      aria-label="Space separation"
+                      value={s.spaceSpacing}
+                      onChange={(e) => update({ spaceSpacing: e.target.value as SpaceSpacingMode })}
+                    >
+                      <option value="compact">Compact</option>
+                      <option value="comfortable">Comfortable</option>
+                      <option value="spacious">Spacious</option>
+                    </select>
                   </Row>
                   <Row
                     label="Show path count when collapsed"
