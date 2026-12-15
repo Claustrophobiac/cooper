@@ -484,7 +484,7 @@ button {
    caps in a soft tint, so the rows under it lead. */
 .section-row .section-title {
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
@@ -496,7 +496,7 @@ button {
 /* Renaming keeps the heading's look, so the name doesn't jump in size. */
 .section-row .inline-input {
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
