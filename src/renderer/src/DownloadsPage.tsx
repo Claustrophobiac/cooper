@@ -1,4 +1,4 @@
-import { IconFileCheckFilled, IconFileDownloadFilled, IconFileXFilled, IconFolderFilled, IconSearch, IconX } from '@tabler/icons-react'
+import { IconFileCheck, IconFileDownload, IconFileX, IconFolderSolid, IconSearch, IconX } from './icons'
 import { useEffect, useRef, useState } from 'react'
 import { dateBucket } from '../../shared/dates'
 import { altClickLabel, fileManagerName } from '../../shared/platform'
@@ -95,13 +95,13 @@ export function DownloadsPage() {
             Clear all
           </button>
           <button className="icon-btn" aria-label="Close downloads" title="Close  esc" onClick={() => api.closeDownloads()}>
-            <IconX size={14} stroke={1.75} aria-hidden />
+            <IconX size={14} aria-hidden />
           </button>
         </header>
 
         {all.length > 0 && (
           <label className="settings-search dlpage-search">
-            <IconSearch size={14} stroke={2} aria-hidden />
+            <IconSearch size={14} aria-hidden />
             <input
               value={q}
               placeholder="Search downloads"
@@ -131,7 +131,7 @@ export function DownloadsPage() {
 }
 
 function DownloadRow({ d }: { d: DownloadInfo }) {
-  const Glyph = d.state === 'completed' && !d.missing ? IconFileCheckFilled : d.state === 'progressing' ? IconFileDownloadFilled : IconFileXFilled
+  const Glyph = d.state === 'completed' && !d.missing ? IconFileCheck : d.state === 'progressing' ? IconFileDownload : IconFileX
   const openable = d.state === 'completed' && !d.missing
   const site = host(d.url)
   return (
@@ -167,7 +167,7 @@ function DownloadRow({ d }: { d: DownloadInfo }) {
               void api.revealDownload(d.id)
             }}
           >
-            <IconFolderFilled size={15} aria-hidden />
+            <IconFolderSolid size={15} aria-hidden />
           </button>
         )}
         <button
@@ -179,7 +179,7 @@ function DownloadRow({ d }: { d: DownloadInfo }) {
             void api.clearDownload(d.id)
           }}
         >
-          <IconX size={14} stroke={1.75} aria-hidden />
+          <IconX size={14} aria-hidden />
         </button>
       </span>
     </div>

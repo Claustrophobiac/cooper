@@ -2,9 +2,9 @@ import {
   IconPlus,
   IconPuzzle,
   IconStack2,
-  IconFolder,
+  IconFolderSolid,
   IconGitBranch,
-  IconLayoutSidebar,
+  IconLayoutSidebarSolid,
   IconWorld,
   IconSearch,
   IconArrowBackUp,
@@ -12,7 +12,7 @@ import {
   IconPinnedOff,
   IconCopy,
   IconClipboard,
-  IconDownload,
+  IconCircleArrowDown,
   IconSettings,
   IconPencil,
   IconArrowRight,
@@ -31,11 +31,15 @@ import {
   IconChevronRight,
   IconHistory,
   IconUser,
-  IconRoute,
+  IconPath,
   IconZoomIn,
   IconZoomOut,
-  type Icon
-} from '@tabler/icons-react'
+  type Icon,
+  IconAddToFolderSolid,
+  IconRemoveFromFolderSolid,
+  IconAddToSpace,
+  IconRemoveFromSpace
+} from './icons'
 import { duplicates, matchScore, parseQuery, type PaletteTask } from '../../shared/palette'
 import { SETTINGS_LINKS } from '../../shared/settings-links'
 import {
@@ -215,7 +219,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
   const createItem = (kind: 'section' | 'folder', initial = '', pathId?: string, sectionId?: string): Row => {
     const space = kind === 'section'
     const noun = space ? 'Space' : 'Folder'
-    const icon = space ? IconStack2 : IconFolder
+    const icon = space ? IconStack2 : IconFolderSolid
     const make = async (name: string) => {
       const id = await task({ type: 'create', kind, name, pathId, sectionId, icon: space ? c.color() : undefined })
       if (!id) return
@@ -240,7 +244,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
               ...(space ? [createItem('folder', '', undefined, id)] : []),
               ...(s.currentPathId && !s.activePinId
                 ? [
-                    action('moveHere', 'Move Current Path Here', IconArrowRight, async () => {
+                    action('moveHere', 'Move Current Path Here', space ? IconAddToSpace : IconAddToFolderSolid, async () => {
                       await api.placePath(
                         s.currentPathId!,
                         space ? { folderId: null, sectionId: id } : { folderId: id }
@@ -292,7 +296,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
     const space = kind === 'section'
     const items = space ? s.sections : s.folders
     const noun = space ? 'Space' : 'Folder'
-    const icon = space ? IconStack2 : IconFolder
+    const icon = space ? IconStack2 : IconFolderSolid
     const rows = items
       .filter((item) => !path || (space ? path.sectionId : path.folderId) !== item.id)
       .map((item) => {
@@ -346,7 +350,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
             action('collapse', (item.collapsed ? 'Expand ' : 'Collapse ') + noun, IconStack2, () =>
               space ? api.toggleSection(id) : api.toggleFolder(id)
             ),
-            action('reveal', 'Reveal in Sidebar', IconLayoutSidebar, () => reveal(id)),
+            action('reveal', 'Reveal in Sidebar', IconLayoutSidebarSolid, () => reveal(id)),
             ...(profiles.length
               ? [
                   menu('moveProfile', 'Move ' + noun + ' to Profile…', IconUser, (x) =>
@@ -376,7 +380,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
     action('markdown', 'Copy as Markdown', IconCopy, () =>
       task({ type: 'copy', links: [url], markdown: name || url })
     ),
-    action('openNew', 'Open in New Path', IconRoute, () => api.openInput(url)),
+    action('openNew', 'Open in New Path', IconPath, () => api.openInput(url)),
     ...(nodeId
       ? [
           action('duplicate', 'Duplicate Page', IconCopy, () => task({ type: 'duplicate', id: nodeId }), {
@@ -424,7 +428,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
         detail,
         aliases: 'move to space'
       }),
-      menu('moveFolder', 'Move Entire Path to Folder…', IconFolder, (v) => destinations('folder', v, p), {
+      menu('moveFolder', 'Move Entire Path to Folder…', IconFolderSolid, (v) => destinations('folder', v, p), {
         detail,
         aliases: 'move to folder'
       }),
@@ -445,7 +449,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
         : []),
       ...(p.folderId || p.sectionId
         ? [
-            action('remove', 'Remove Path from ' + (p.folderId ? 'Folder' : 'Space'), IconArrowRight, () =>
+            action('remove', 'Remove Path from ' + (p.folderId ? 'Folder' : 'Space'), p.folderId ? IconRemoveFromFolderSolid : IconRemoveFromSpace, () =>
               api.placePath(p.id, { folderId: null, sectionId: null })
             )
           ]
@@ -516,7 +520,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
         : action('pin', 'Pin Page', IconPin, () => api.pinUrl(n.url, { title: name, favicon: n.favicon })),
       form('openLocation', 'Edit Address', IconLink, 'Address or search', (v) => api.navigateNode(n.id, v), n.url),
       action('reload', 'Reload Page', IconRefresh, () => api.reloadNode(n.id), { aliases: 'refresh' }),
-      action('reveal', 'Reveal in Sidebar', IconLayoutSidebar, () => reveal(n.id)),
+      action('reveal', 'Reveal in Sidebar', IconLayoutSidebarSolid, () => reveal(n.id)),
       ...(live && siteLabel(n.url) ? [mute(n.url, s.mutedNodeIds.includes(n.id))] : []),
       action('keep', n.keepLoaded ? 'Stop Keeping Page Loaded' : 'Keep Loaded', IconCheck, () =>
         task({ type: 'keep', id: n.id })
@@ -566,7 +570,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
       action(
         'path:' + p.id,
         p.title || p.nodes[0]?.title || 'Untitled Path',
-        IconRoute,
+        IconPath,
         () => task({ type: 'path', id: p.id }),
         {
           detail: count(p.nodes.length),
@@ -821,8 +825,8 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
     menu('switchSpace', 'Switch Space…', IconStack2, (v) => destinations('section', v), {
       aliases: 'go to space|spaces'
     }),
-    menu('folder', 'Jump to Folder…', IconFolder, (v) => destinations('folder', v)),
-    menu('paths', 'Jump to Path…', IconRoute, (v) => [
+    menu('folder', 'Jump to Folder…', IconFolderSolid, (v) => destinations('folder', v)),
+    menu('paths', 'Jump to Path…', IconPath, (v) => [
       ...pick(pathRows(), v),
       action('newPath', 'New Path', IconPlus, () => api.newPath())
     ]),
@@ -844,11 +848,11 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
           })
         ]
       : []),
-    action('downloads', 'Downloads', IconDownload, () => api.openDownloads(), { aliases: 'open downloads' }),
+    action('downloads', 'Downloads', IconCircleArrowDown, () => api.openDownloads(), { aliases: 'open downloads' }),
     action(
       'toggleSidebar',
       (s.sidebarVisible ? 'Hide' : 'Show') + ' Sidebar',
-      IconLayoutSidebar,
+      IconLayoutSidebarSolid,
       () => api.toggleSidebar(),
       { aliases: 'toggle sidebar' }
     ),

@@ -1,4 +1,4 @@
-import { IconCheck, IconCornerDownLeft, IconSearch } from '@tabler/icons-react'
+import { IconCheck, IconCornerDownLeft, IconSearch } from './icons'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { existingMatches, ruleError, siteDomain } from '../../shared/auto-file'
 import type { Folder, Snapshot } from '../../shared/types'
@@ -179,7 +179,7 @@ export function AutoFileSites({ folder, snapshot, width, onClose }: {
                     <span className="auto-file-meta">
                       {elsewhere ? 'In ' + elsewhere.name : count ? plural(count, 'Path') : ''}
                     </span>
-                    {!elsewhere && <span className="auto-file-box"><IconCheck size={12} stroke={2.5} /></span>}
+                    {!elsewhere && <span className="auto-file-box"><IconCheck size={12} /></span>}
                   </>}
             </button>
           )

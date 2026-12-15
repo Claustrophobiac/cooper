@@ -7,7 +7,7 @@ import {
   IconLink,
   IconReload,
   IconX
-} from '@tabler/icons-react'
+} from './icons'
 import { LazyMotion, domAnimation, m } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { modCombo } from '../../shared/platform'
@@ -108,7 +108,7 @@ export function LinkPeek() {
             disabled={!st.canGoBack}
             onClick={() => void api.linkPeekBack()}
           >
-            <IconChevronLeft size={15} stroke={1.9} aria-hidden />
+            <IconChevronLeft size={15} aria-hidden />
           </button>
           <button
             className="link-peek-btn"
@@ -117,7 +117,7 @@ export function LinkPeek() {
             disabled={!st.canGoForward}
             onClick={() => void api.linkPeekForward()}
           >
-            <IconChevronRight size={15} stroke={1.9} aria-hidden />
+            <IconChevronRight size={15} aria-hidden />
           </button>
           <button
             className="link-peek-btn"
@@ -125,7 +125,7 @@ export function LinkPeek() {
             title="Reload"
             onClick={() => void api.linkPeekReload()}
           >
-            <IconReload size={13} stroke={1.9} className={st.loading ? 'link-peek-spin' : undefined} aria-hidden />
+            <IconReload size={13} className={st.loading ? 'link-peek-spin' : undefined} aria-hidden />
           </button>
           <span className="link-peek-sep" aria-hidden />
           <span className="link-peek-fav" aria-hidden>
@@ -151,7 +151,7 @@ export function LinkPeek() {
               void api.linkPeekCopy()
             }}
           >
-            {copied ? <IconCheck size={14} stroke={2} aria-hidden /> : <IconLink size={14} stroke={1.85} aria-hidden />}
+            {copied ? <IconCheck size={14} aria-hidden /> : <IconLink size={14} aria-hidden />}
           </button>
           <button
             className="link-peek-pill link-peek-action"
@@ -159,14 +159,14 @@ export function LinkPeek() {
             title="Open in New Path"
             onClick={() => void api.expandLinkPeek(true)}
           >
-            <IconExternalLink size={14} stroke={1.85} aria-hidden />
+            <IconExternalLink size={14} aria-hidden />
           </button>
           <button
             className="link-peek-pill link-peek-expand"
             title={`Expand into current path (${modCombo('O')})`}
             onClick={(e) => void api.expandLinkPeek(e.altKey)}
           >
-            <IconArrowsMaximize size={13} stroke={2} aria-hidden />
+            <IconArrowsMaximize size={13} aria-hidden />
             <span>Expand</span>
           </button>
           <button
@@ -175,7 +175,7 @@ export function LinkPeek() {
             title="Close (Esc)"
             onClick={() => void api.closeLinkPeek()}
           >
-            <IconX size={14} stroke={2} aria-hidden />
+            <IconX size={14} aria-hidden />
           </button>
         </div>
         </m.div>

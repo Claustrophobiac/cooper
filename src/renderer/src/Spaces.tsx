@@ -1,4 +1,4 @@
-import { IconCheck, IconChevronDown, IconLockFilled, IconPlus, IconSettingsFilled } from '@tabler/icons-react'
+import { IconCheck, IconChevronDown, IconLock, IconPlus, IconSettings } from './icons'
 import { AnimatePresence, m } from 'motion/react'
 import { memo, useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react'
 import { isMac } from '../../shared/platform'
@@ -137,7 +137,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
             <SpaceOrb hue={active.hue} />
             <span className="space-switch-name">{active.name}</span>
             {active.isolated && <LockIcon />}
-            <IconChevronDown className="space-switch-chev" size={12} stroke={2} aria-hidden />
+            <IconChevronDown className="space-switch-chev" size={12} aria-hidden />
           </button>
         )}
 
@@ -208,7 +208,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
                     {sp.isolated && <LockIcon />}
                     <span className="space-option-path">
                       {sp.id === activeId ? (
-                        <IconCheck size={14} stroke={2} aria-hidden />
+                        <IconCheck size={14} aria-hidden />
                       ) : (
                         i < 9 && <kbd>{isMac() ? `⌃${i + 1}` : `Ctrl+${i + 1}`}</kbd>
                       )}
@@ -224,7 +224,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
                 onClick={createProfile}
               >
                 <span className="space-new-icon" aria-hidden>
-                  <IconPlus size={12} stroke={2} />
+                  <IconPlus size={12} />
                 </span>
                 <span className="space-option-name">New profile</span>
                 <span className="space-option-path">
@@ -238,7 +238,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
                 onClick={openProfileSettings}
               >
                 <span className="space-new-icon" aria-hidden>
-                  <IconSettingsFilled size={13} />
+                  <IconSettings size={13} />
                 </span>
                 <span className="space-option-name">Profile settings</span>
                 <span className="space-option-path" />
@@ -251,7 +251,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
 })
 
 function LockIcon() {
-  return <IconLockFilled className="space-lock-icon" size={12} aria-label="Separate logins" />
+  return <IconLock className="space-lock-icon" size={12} aria-label="Separate logins" />
 }
 
 /** Inline rename for a space's name, in the switcher or its list row. */

@@ -2,16 +2,16 @@ import {
   IconMusic,
   IconPictureInPicture,
   IconPictureInPictureOff,
-  IconPlayerPauseFilled,
-  IconPlayerPlayFilled,
-  IconPlayerTrackNextFilled,
-  IconPlayerTrackPrevFilled,
+  IconPlayerPause,
+  IconPlayerPlay,
+  IconPlayerTrackNext,
+  IconPlayerTrackPrev,
   IconRewindBackward10,
   IconRewindForward10,
   IconVolume,
   IconVolumeOff,
   IconX
-} from '@tabler/icons-react'
+} from './icons'
 import { useEffect, useRef, useState } from 'react'
 import type { FloatingVideoState } from '../../shared/types'
 import { paintRoot } from './tint'
@@ -283,10 +283,10 @@ export function FloatingVideoOverlay() {
     >
       <div className="pip-dock-corner" data-hold>
         <button type="button" className="pip-btn" title="Back to tab" aria-label="Back to tab" onClick={control('return')}>
-          <IconPictureInPictureOff size={14} stroke={1.85} aria-hidden />
+          <IconPictureInPictureOff size={14} aria-hidden />
         </button>
         <button type="button" className="pip-btn" title="Close" aria-label="Close floating video" onClick={control('close')}>
-          <IconX size={14} stroke={2} aria-hidden />
+          <IconX size={14} aria-hidden />
         </button>
       </div>
 
@@ -313,7 +313,7 @@ export function FloatingVideoOverlay() {
           {st?.favicon && !artBroken ? (
             <img src={st.favicon} alt="" onError={() => setArtBroken(true)} />
           ) : (
-            <IconMusic size={12} stroke={1.75} />
+            <IconMusic size={12} />
           )}
           {playing && !st?.muted && (
             <span className="pip-eq">
@@ -338,9 +338,9 @@ export function FloatingVideoOverlay() {
               onClick={control('prev')}
             >
               {st?.canPrevious ? (
-                <IconPlayerTrackPrevFilled size={12} aria-hidden />
+                <IconPlayerTrackPrev size={12} aria-hidden />
               ) : (
-                <IconRewindBackward10 size={14} stroke={1.8} aria-hidden />
+                <IconRewindBackward10 size={14} aria-hidden />
               )}
             </button>
           )}
@@ -351,7 +351,7 @@ export function FloatingVideoOverlay() {
             aria-label={playing ? 'Pause' : 'Play'}
             onClick={control('toggle')}
           >
-            {playing ? <IconPlayerPauseFilled size={13} aria-hidden /> : <IconPlayerPlayFilled size={13} aria-hidden />}
+            {playing ? <IconPlayerPause size={13} aria-hidden /> : <IconPlayerPlay size={13} aria-hidden />}
           </button>
           {showNext && (
             <button
@@ -362,9 +362,9 @@ export function FloatingVideoOverlay() {
               onClick={control('next')}
             >
               {st?.canNext ? (
-                <IconPlayerTrackNextFilled size={12} aria-hidden />
+                <IconPlayerTrackNext size={12} aria-hidden />
               ) : (
-                <IconRewindForward10 size={14} stroke={1.8} aria-hidden />
+                <IconRewindForward10 size={14} aria-hidden />
               )}
             </button>
           )}
@@ -375,7 +375,7 @@ export function FloatingVideoOverlay() {
             aria-label={st?.muted ? 'Unmute' : 'Mute'}
             onClick={control('mute')}
           >
-            {st?.muted ? <IconVolumeOff size={14} stroke={1.85} aria-hidden /> : <IconVolume size={14} stroke={1.85} aria-hidden />}
+            {st?.muted ? <IconVolumeOff size={14} aria-hidden /> : <IconVolume size={14} aria-hidden />}
           </button>
         </span>
       </div>
@@ -402,7 +402,7 @@ export function FloatingVideoPlaceholder() {
     <div className="pip-placeholder">
       <div className="pip-placeholder-card">
         <div className="pip-placeholder-icon" aria-hidden>
-          <IconPictureInPicture size={24} stroke={1.65} />
+          <IconPictureInPicture size={24} />
         </div>
         <div className="pip-placeholder-heading">Playing in floating window</div>
         {st?.title && <div className="pip-placeholder-title">{st.title}</div>}
@@ -412,7 +412,7 @@ export function FloatingVideoPlaceholder() {
             className="pip-placeholder-btn pip-placeholder-primary"
             onClick={() => void api.pipAction('return')}
           >
-            <IconPictureInPictureOff size={15} stroke={1.9} aria-hidden />
+            <IconPictureInPictureOff size={15} aria-hidden />
             <span>Back to tab</span>
           </button>
           <button
@@ -422,12 +422,12 @@ export function FloatingVideoPlaceholder() {
           >
             {st?.playing ? (
               <>
-                <IconPlayerPauseFilled size={14} aria-hidden />
+                <IconPlayerPause size={14} aria-hidden />
                 <span>Pause</span>
               </>
             ) : (
               <>
-                <IconPlayerPlayFilled size={14} aria-hidden />
+                <IconPlayerPlay size={14} aria-hidden />
                 <span>Play</span>
               </>
             )}

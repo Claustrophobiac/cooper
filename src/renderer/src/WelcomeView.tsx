@@ -1,4 +1,11 @@
-import { IconCheck, IconChevronRight, IconFileText, IconExternalLink, IconRotateClockwise, IconX } from '@tabler/icons-react'
+import {
+  IconCheck,
+  IconChevronRight,
+  IconFileText,
+  IconExternalLink,
+  IconRotateClockwise,
+  IconX
+} from './icons'
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
 import { isMac, isWin } from '../../shared/platform'
@@ -322,7 +329,7 @@ export function WelcomeView() {
                 disabled={importing}
                 onClick={finish}
               >
-                <IconX size={15} stroke={1.75} aria-hidden />
+                <IconX size={15} aria-hidden />
               </button>
             )}
           </header>
@@ -413,7 +420,7 @@ export function WelcomeView() {
                                 onClick={() => selectBrowser(browserId)}
                               >
                                 <span className="welcome-row-title">{browserName}</span>
-                                <IconChevronRight size={16} stroke={2} aria-hidden />
+                                <IconChevronRight size={16} aria-hidden />
                               </button>
                             ))}
                           </div>
@@ -424,7 +431,7 @@ export function WelcomeView() {
                           disabled={importing}
                           onClick={() => void runImport()}
                         >
-                          Import from a file <IconChevronRight size={16} stroke={2} aria-hidden />
+                          Import from a file <IconChevronRight size={16} aria-hidden />
                         </button>
                       </>
                     ) : (
@@ -438,7 +445,7 @@ export function WelcomeView() {
                         {safari && (
                           <div className="welcome-card">
                             <div className="welcome-card-row welcome-safari">
-                              <IconFileText size={24} stroke={1.6} aria-hidden />
+                              <IconFileText size={24} aria-hidden />
                               <div className="welcome-row-copy">
                                 <span className="welcome-row-title">Safari bookmarks</span>
                                 <span className="welcome-row-sub">Bookmarks.html or Bookmarks.plist</span>
@@ -541,7 +548,7 @@ export function WelcomeView() {
                                 className="settings-btn settings-btn-icon"
                                 onClick={() => void handleUndo()}
                               >
-                                <IconRotateClockwise size={13} stroke={1.9} aria-hidden />
+                                <IconRotateClockwise size={13} aria-hidden />
                                 Undo
                               </button>
                             )}
@@ -583,7 +590,7 @@ export function WelcomeView() {
                                       void api.openExtensionStoreUrls(installableExtensions.map((e) => e.storeUrl))
                                     }
                                   >
-                                    <IconExternalLink size={12} stroke={1.9} aria-hidden />
+                                    <IconExternalLink size={12} aria-hidden />
                                     Open in Web Store
                                   </button>
                                 )}
@@ -641,7 +648,7 @@ export function WelcomeView() {
                       >
                         {info?.isDefaultBrowser ? (
                           <>
-                            <IconCheck size={14} stroke={2.4} aria-hidden />
+                            <IconCheck size={14} aria-hidden />
                             {info.channel === 'beta' ? 'Cooper Beta is the default' : 'Cooper is the default'}
                           </>
                         ) : info?.channel === 'beta' ? (

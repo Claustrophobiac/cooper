@@ -6,8 +6,9 @@ import {
   IconPinned,
   IconStack2,
   IconX,
-  IconZoomIn
-} from '@tabler/icons-react'
+  IconZoomIn,
+  IconToastTimer
+} from './icons'
 import { useEffect, useRef, useState } from 'react'
 
 export interface ToastMessage {
@@ -24,7 +25,7 @@ const lifeFor = (t: ToastMessage) => (t.undo ? 5000 : t.label.startsWith('Press'
 const groupOf = (t: ToastMessage) => (t.undo && !t.filingId ? 'closed' : t.label.split(' ')[0])
 
 function ToastIcon({ t }: { t: ToastMessage }) {
-  const p = { size: 15, stroke: 1.8, 'aria-hidden': true } as const
+  const p = { size: 15, 'aria-hidden': true } as const
   if (t.undo && !t.filingId) return <IconArrowBackUp {...p} />
   const g = groupOf(t)
   if (g === 'Zoom') return <IconZoomIn {...p} />
@@ -114,16 +115,13 @@ export function SpacebarToast({
             tabIndex={toast ? 0 : -1}
             onClick={onDone}
           >
-            <svg className="spacebar-toast-ring" viewBox="0 0 22 22" aria-hidden>
-              <circle
-                key={shown.key}
-                cx="11"
-                cy="11"
-                r="10"
-                style={{ animationDuration: `${lifeFor(shown)}ms` }}
-              />
-            </svg>
-            <IconX size={12} stroke={2} aria-hidden />
+            <IconToastTimer
+              key={shown.key}
+              className="spacebar-toast-ring"
+              size={22}
+              style={{ animationDuration: `${lifeFor(shown)}ms` }}
+            />
+            <IconX size={12} aria-hidden />
           </button>
         </>
       )}

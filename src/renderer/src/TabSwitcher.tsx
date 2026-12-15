@@ -1,4 +1,4 @@
-import { IconGlobe, IconPin } from '@tabler/icons-react'
+import { IconGlobe, IconPin } from './icons'
 import { useEffect, useRef, useState } from 'react'
 import type { UiCommand } from '../../shared/types'
 import { ShortcutHint } from './ShortcutHint'

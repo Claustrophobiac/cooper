@@ -1,3 +1,4 @@
+import { IconMinimize, IconRestoreWindow, IconMaximizeWindow, IconCloseWindow } from './icons'
 import { useEffect, useRef, useState } from 'react'
 import { paintRoot } from './tint'
 
@@ -45,9 +46,7 @@ export function WinControls() {
         onMouseDown={keepFocus}
         onClick={() => void api.windowControl('minimize')}
       >
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-          <path d="M1 5.5h8" stroke="currentColor" strokeWidth="1" strokeLinecap="round" fill="none" />
-        </svg>
+        <IconMinimize size={12} />
       </button>
       <button
         type="button"
@@ -58,20 +57,9 @@ export function WinControls() {
         onClick={() => void api.windowControl('maximize')}
       >
         {maximized ? (
-          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-            <path
-              d="M3.2 1.5h4.3a1 1 0 0 1 1 1v4.3"
-              stroke="currentColor"
-              strokeWidth="1"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <rect x="1.5" y="3.2" width="5.3" height="5.3" rx="0.9" stroke="currentColor" strokeWidth="1" fill="none" />
-          </svg>
+          <IconRestoreWindow size={12} />
         ) : (
-          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-            <rect x="1.5" y="1.5" width="7" height="7" rx="1" stroke="currentColor" strokeWidth="1" fill="none" />
-          </svg>
+          <IconMaximizeWindow size={12} />
         )}
       </button>
       <button
@@ -82,9 +70,7 @@ export function WinControls() {
         onMouseDown={keepFocus}
         onClick={() => void api.windowControl('close')}
       >
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-          <path d="M1.8 1.8l6.4 6.4M8.2 1.8l-6.4 6.4" stroke="currentColor" strokeWidth="1.05" strokeLinecap="round" fill="none" />
-        </svg>
+        <IconCloseWindow size={12} />
       </button>
     </div>
   )

@@ -1,12 +1,4 @@
-import {
-  IconArrowBigDown,
-  IconArrowBigDownFilled,
-  IconChevronRight,
-  IconFileCheckFilled,
-  IconFileDownloadFilled,
-  IconFileXFilled,
-  IconX
-} from '@tabler/icons-react'
+import { IconCircleArrowDown, IconChevronRight, IconFileCheck, IconFileDownload, IconFileX, IconX } from './icons'
 import { AnimatePresence, m } from 'motion/react'
 import { memo, useEffect, useRef, useState } from 'react'
 import { altClickLabel, fileManagerName } from '../../shared/platform'
@@ -168,7 +160,7 @@ export const DownloadsButton = memo(function DownloadsButton({
         }}
       >
         <Fill p={pct} state={active.length ? 'progressing' : 'idle'} />
-        <IconArrowBigDownFilled size={16} aria-hidden />
+        <IconCircleArrowDown size={16} aria-hidden />
         {label && (
           <>
             <span className="downloads-pill-label">{label}</span>
@@ -193,14 +185,14 @@ export const DownloadsButton = memo(function DownloadsButton({
             {items.length === 0 && (
               <p className="downloads-empty">
                 <span className="download-glyph" aria-hidden>
-                  <IconArrowBigDown size={16} stroke={1.75} />
+                  <IconCircleArrowDown size={16} />
                 </span>
                 No downloads yet
               </p>
             )}
             <div className="downloads-list">
               {items.slice(0, RECENT).map((d) => {
-                const Glyph = d.state === 'completed' ? IconFileCheckFilled : d.state === 'progressing' ? IconFileDownloadFilled : IconFileXFilled
+                const Glyph = d.state === 'completed' ? IconFileCheck : d.state === 'progressing' ? IconFileDownload : IconFileX
                 const hint =
                   d.state === 'completed'
                     ? `Click to open · ${altClickLabel()} to show in ${fileManagerName()}`
@@ -232,7 +224,7 @@ export const DownloadsButton = memo(function DownloadsButton({
                           void api.clearDownload(d.id)
                         }}
                       >
-                        <IconX size={12} stroke={2} aria-hidden />
+                        <IconX size={12} aria-hidden />
                       </button>
                     </span>
                   </div>
@@ -247,7 +239,7 @@ export const DownloadsButton = memo(function DownloadsButton({
               }}
             >
               <span>See all downloads</span>
-              <IconChevronRight size={14} stroke={2} aria-hidden />
+              <IconChevronRight size={14} aria-hidden />
             </button>
           </m.section>
         )}

@@ -1,4 +1,4 @@
-import { IconArrowLeft, IconChevronRight, IconDots, IconSearch } from '@tabler/icons-react'
+import { IconArrowLeft, IconChevronRight, IconDots, IconSearch } from './icons'
 import { LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SearchHit, Snapshot } from '../../shared/types'
@@ -463,7 +463,7 @@ function PaletteSession({ session }: { session: Session }) {
                           ) : r.favicon ? (
                             <Favicon key={r.favicon} row={r} />
                           ) : (
-                            <Glyph stroke={1.7} size={16} aria-hidden />
+                            <Glyph size={16} aria-hidden />
                           ))}
                       </span>
                       <span className="palette-title">
@@ -543,7 +543,7 @@ function Favicon({ row }: { row: Row }) {
   const [broken, setBroken] = useState(false)
   const Glyph = row.icon
   return broken ? (
-    <Glyph size={16} stroke={1.7} aria-hidden />
+    <Glyph size={16} aria-hidden />
   ) : (
     <img src={row.favicon!} alt="" onError={() => setBroken(true)} />
   )

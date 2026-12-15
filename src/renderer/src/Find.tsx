@@ -1,4 +1,4 @@
-import { IconChevronDown, IconChevronUp, IconX } from '@tabler/icons-react'
+import { IconChevronDown, IconChevronUp, IconX } from './icons'
 import { useEffect, useRef, useState } from 'react'
 import { hasPrimaryMod, isMac } from '../../shared/platform'
 import type { FindResult } from '../../shared/types'
@@ -76,12 +76,12 @@ export function FindBar() {
         <Chevron />
       </button>
       <button className="icon-btn" aria-label="Close (esc)" title="Close  esc" onClick={() => api.closeFind()}>
-        <IconX size={14} stroke={1.75} aria-hidden />
+        <IconX size={14} aria-hidden />
       </button>
     </div>
   )
 }
 
 function Chevron({ up }: { up?: boolean }) {
-  return up ? <IconChevronUp size={14} stroke={1.75} aria-hidden /> : <IconChevronDown size={14} stroke={1.75} aria-hidden />
+  return up ? <IconChevronUp size={14} aria-hidden /> : <IconChevronDown size={14} aria-hidden />
 }

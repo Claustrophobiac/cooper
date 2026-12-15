@@ -1,49 +1,45 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  IconAdjustmentsFilled, IconAppWindowFilled, IconArrowBackUp, IconArrowForwardUp, IconBookFilled,
-  IconBoxMultipleFilled, IconCheck, IconCheckFilled, IconCircleArrowLeftFilled, IconCircleArrowRightFilled,
-  IconClipboardFilled, IconClockFilled, IconCode, IconCookieFilled, IconDeviceFloppyFilled, IconDownloadFilled,
-  IconEyeFilled, IconFileArrowRightFilled, IconHelpCircleFilled, IconHighlight, IconHourglassFilled,
-  IconInfoCircleFilled, IconKeyboardFilled, IconLayoutGridFilled, IconLayoutSidebarFilled, IconMailFilled,
-  IconMoodSmileFilled, IconPhotoFilled, IconPictureInPictureFilled, IconPlayerPauseFilled, IconPlayerPlayFilled,
-  IconPrinter, IconPuzzleFilled, IconRepeat, IconSelectFilled, IconSettingsFilled, IconShieldFilled,
-  IconSparklesFilled, IconTrashFilled, IconVideoFilled, IconVolume, IconWorldFilled,
-  IconZoomCodeFilled, IconZoomInFilled, IconZoomOutFilled, IconZoomScanFilled,
-  IconChevronDownFilled, IconChevronRightFilled, IconCopyFilled, IconEditFilled,
-  IconFolderFilled, IconGiftFilled, IconLinkFilled, IconMoonFilled, IconPencilFilled, IconPinFilled,
-  IconPlusFilled, IconSearch, IconStackFilled, IconXFilled
-} from '@tabler/icons-react'
+  IconAdjustments, IconAppWindow, IconArrowBackUp, IconArrowForwardUp, IconBook, IconBoxMultiple,
+  IconCheck, IconCircleArrowLeft, IconCircleArrowRight, IconClipboard, IconClock, IconCode,
+  IconCookie, IconDeviceFloppy, IconCircleArrowDown, IconEye, IconFileArrowRight, IconHelpCircle,
+  IconHighlight, IconHourglass, IconInfoCircle, IconKeyboard, IconLayoutGrid, IconLayoutSidebarSolid,
+  IconMail, IconMoodSmile, IconPhoto, IconPictureInPicture, IconPlayerPause, IconPlayerPlay,
+  IconPrinter, IconPuzzle, IconRepeat, IconSelect, IconSettings, IconShield, IconSparkles,
+  IconTrash, IconVideo, IconVolume, IconWorld, IconZoomCode, IconZoomIn, IconZoomOut,
+  IconZoomScan, IconChevronDown, IconChevronRight, IconCopy, IconEdit, IconFolderSolid, IconGift,
+  IconLink, IconMoon, IconPencil, IconPin, IconPlus, IconSearch, IconStack, IconX, IconCut,
+  IconReload, IconReset, IconBranch, IconMute, IconUnmute, IconAddToFolderSolid, IconRemoveFromFolderSolid,
+  IconAddToSpace, IconRemoveFromSpace
+} from './icons'
 import type { PathMenuIcon, PathMenuItem, UiCommand } from '../../shared/types'
 import { SpaceOrb } from './SpaceOrb'
 import { paintRoot } from './tint'
 
-// Solid paths for commands without a matching filled Tabler glyph.
 const icons = {
-  pin: IconPinFilled, duplicate: IconCopyFilled, unload: IconMoonFilled, hourglass: IconHourglassFilled,
-  copy: IconLinkFilled, edit: IconEditFilled, rename: IconPencilFilled,
-  collapse: IconChevronDownFilled, expand: IconChevronRightFilled,
-  folder: IconFolderFilled, space: IconStackFilled, close: IconXFilled,
-  add: IconPlusFilled, search: IconSearch,
-  cookies: IconCookieFilled, settings: IconSettingsFilled, icons: IconLayoutGridFilled,
-  ungroup: IconBoxMultipleFilled, peek: IconEyeFilled, image: IconPhotoFilled,
-  download: IconDownloadFilled, save: IconDeviceFloppyFilled, paste: IconClipboardFilled,
-  select: IconSelectFilled, back: IconCircleArrowLeftFilled, forward: IconCircleArrowRightFilled,
-  inspect: IconZoomCodeFilled, extension: IconPuzzleFilled,
-  history: IconClockFilled, privacy: IconShieldFilled, zoomIn: IconZoomInFilled,
-  zoomOut: IconZoomOutFilled, zoomReset: IconZoomScanFilled, pip: IconPictureInPictureFilled,
-  sidebar: IconLayoutSidebarFilled, world: IconWorldFilled, import: IconFileArrowRightFilled,
-  help: IconHelpCircleFilled, shortcuts: IconKeyboardFilled, welcome: IconSparklesFilled,
-  info: IconInfoCircleFilled, view: IconAppWindowFilled, whatsnew: IconGiftFilled,
-  print: IconPrinter, code: IconCode, play: IconPlayerPlayFilled, pause: IconPlayerPauseFilled,
-  loop: IconRepeat, controls: IconAdjustmentsFilled, undo: IconArrowBackUp, redo: IconArrowForwardUp,
-  delete: IconTrashFilled, mail: IconMailFilled, emoji: IconMoodSmileFilled, lookup: IconBookFilled,
-  highlight: IconHighlight, video: IconVideoFilled, audio: IconVolume, spellcheck: IconCheck,
-  cut: 'M8.6 8.6a4 4 0 1 0-1.5 1.5L10 13l-2.9 2.1a4 4 0 1 0 1.5 1.5L12 14l8 6h3l-9.3-7.3L23 4h-3l-8 7.2Z M4 7a2 2 0 1 1 4 0 2 2 0 1 1-4 0 M4 18a2 2 0 1 1 4 0 2 2 0 1 1-4 0',
-  reload: 'M20 3v8h-8l3.7-3.7A6 6 0 1 0 18 13h3a9 9 0 1 1-3.2-7.8Z',
-  reset: 'M10 3 1 11l9 8v-5h3c4 0 7 1.5 9 6 0-8-3-11-12-11Z',
-  branch: 'M5 8a3 3 0 1 1 2 0v5q1-2 5-2t5-3a3 3 0 1 1 2 0q-1 5-7 5-4 0-5 3a3 3 0 1 1-2 0Z',
-  mute: 'M2 8h4l6-5v18l-6-5H2Z M14 9l1.5-1.5 3 3 3-3L23 9l-3 3 3 3-1.5 1.5-3-3-3 3L14 15l3-3Z',
-  unmute: 'M2 8h4l6-5v18l-6-5H2Z M14 8q4 4 0 8l1.5 1.5q5.5-5.5 0-11Z M17 5q7 7 0 14l1.5 1.5q8.5-8.5 0-17Z'
+  pin: IconPin, duplicate: IconCopy, unload: IconMoon, hourglass: IconHourglass,
+  copy: IconLink, edit: IconEdit, rename: IconPencil,
+  collapse: IconChevronDown, expand: IconChevronRight,
+  folder: IconFolderSolid, space: IconStack, close: IconX,
+  add: IconPlus, search: IconSearch,
+  cookies: IconCookie, settings: IconSettings, icons: IconLayoutGrid,
+  ungroup: IconBoxMultiple, peek: IconEye, image: IconPhoto,
+  download: IconCircleArrowDown, save: IconDeviceFloppy, paste: IconClipboard,
+  select: IconSelect, back: IconCircleArrowLeft, forward: IconCircleArrowRight,
+  inspect: IconZoomCode, extension: IconPuzzle,
+  history: IconClock, privacy: IconShield, zoomIn: IconZoomIn,
+  zoomOut: IconZoomOut, zoomReset: IconZoomScan, pip: IconPictureInPicture,
+  sidebar: IconLayoutSidebarSolid, world: IconWorld, import: IconFileArrowRight,
+  help: IconHelpCircle, shortcuts: IconKeyboard, welcome: IconSparkles,
+  info: IconInfoCircle, view: IconAppWindow, whatsnew: IconGift,
+  print: IconPrinter, code: IconCode, play: IconPlayerPlay, pause: IconPlayerPause,
+  loop: IconRepeat, controls: IconAdjustments, undo: IconArrowBackUp, redo: IconArrowForwardUp,
+  delete: IconTrash, mail: IconMail, emoji: IconMoodSmile, lookup: IconBook,
+  highlight: IconHighlight, video: IconVideo, audio: IconVolume, spellcheck: IconCheck,
+  cut: IconCut, reload: IconReload, reset: IconReset, branch: IconBranch,
+  mute: IconMute, unmute: IconUnmute,
+  folderPlus: IconAddToFolderSolid, folderMinus: IconRemoveFromFolderSolid,
+  spacePlus: IconAddToSpace, spaceMinus: IconRemoveFromSpace
 }
 
 type Request = Extract<UiCommand, { type: 'path-menu' }>
@@ -218,8 +214,8 @@ function Menu({ request }: { request: Request }) {
               <span>{item.label}</span>
               {item.dot && <span className="path-menu-dot" aria-label="New" />}
               {item.shortcut && <kbd className="path-menu-kbd">{item.shortcut}</kbd>}
-              {item.check && item.checked && <IconCheckFilled size={15} />}
-              {item.submenu && <IconChevronRightFilled size={14} />}
+              {item.check && item.checked && <IconCheck size={15} />}
+              {item.submenu && <IconChevronRight size={14} />}
             </button>
           )
         })}
@@ -248,27 +244,6 @@ function Menu({ request }: { request: Request }) {
 }
 
 function CommandIcon({ icon }: { icon: Exclude<PathMenuIcon, 'profile'> }) {
-  if (icon === 'folderPlus' || icon === 'spacePlus' || icon === 'folderMinus' || icon === 'spaceMinus') {
-    return <DestinationIcon folder={icon.startsWith('folder')} add={icon.endsWith('Plus')} />
-  }
   const Icon = icons[icon]
-  return typeof Icon === 'string'
-    ? <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={Icon} fillRule="evenodd" /></svg>
-    : <Icon size={17} />
-}
-
-function DestinationIcon({ folder, add }: { folder: boolean; add: boolean }) {
-  const id = useId()
-  const Base = folder ? IconFolderFilled : IconStackFilled
-  return (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <mask id={id}>
-        <rect width="24" height="24" fill="white" />
-        <circle cx="18" cy="17" r="7" fill="black" />
-      </mask>
-      <g mask={`url(#${id})`}><Base size={24} /></g>
-      <path d="M13 16h10v2H13z" />
-      {add && <path d="M17 12h2v10h-2z" />}
-    </svg>
-  )
+  return <Icon size={17} />
 }

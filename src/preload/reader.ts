@@ -2,6 +2,7 @@ import { ipcRenderer } from 'electron'
 import { isProbablyReaderable, Readability } from '@mozilla/readability'
 import DOMPurify from 'dompurify'
 import { readerStyle, type ReaderOptions, type ReaderStyle } from '../shared/reader'
+import { minusPath, plusPath } from '../shared/iconPaths'
 import css from './reader.css?raw'
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text = '') {
@@ -56,7 +57,6 @@ function installFonts(files: Uint8Array<ArrayBuffer>[]) {
 }
 
 const SVG = 'http://www.w3.org/2000/svg'
-// Tabler minus / plus, matching Settings' zoom stepper.
 function glyph(d: string) {
   const svg = document.createElementNS(SVG, 'svg')
   for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: '12', height: '12', fill: 'none', stroke: 'currentColor',
@@ -110,8 +110,8 @@ function appearance(panel: HTMLElement, options: ReaderOptions, apply: () => voi
     value.title = 'Click to reset to ' + defaults[key].toFixed(digits) + unit
     less.setAttribute('aria-label', 'Decrease ' + name.toLowerCase())
     more.setAttribute('aria-label', 'Increase ' + name.toLowerCase())
-    less.append(glyph('M5 12l14 0'))
-    more.append(glyph('M12 5l0 14M5 12l14 0'))
+    less.append(glyph(minusPath))
+    more.append(glyph(plusPath))
     const sync = () => {
       value.textContent = style[key].toFixed(digits) + unit
       less.disabled = style[key] <= min

@@ -1,4 +1,4 @@
-import { IconChevronRight, IconPuzzle, IconPuzzleFilled } from '@tabler/icons-react'
+import { IconChevronRight, IconPuzzle } from './icons'
 import { AnimatePresence, m } from 'motion/react'
 import { memo, useEffect, useRef, useState } from 'react'
 import type { ExtensionInfo } from '../../shared/types'
@@ -116,7 +116,7 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
         data-open={open || undefined}
         onClick={() => setOpen((o) => !o)}
       >
-        <IconPuzzleFilled size={16} aria-hidden />
+        <IconPuzzle size={16} aria-hidden />
       </button>
       <AnimatePresence>
         {open && (
@@ -135,7 +135,7 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
             {exts.length === 0 && (
               <p className="downloads-empty">
                 <span className="download-glyph" aria-hidden>
-                  <IconPuzzle size={16} stroke={1.75} />
+                  <IconPuzzle size={16} />
                 </span>
                 No extensions yet
               </p>
@@ -167,7 +167,7 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
               }}
             >
               <span>Manage extensions</span>
-              <IconChevronRight size={14} stroke={2} aria-hidden />
+              <IconChevronRight size={14} aria-hidden />
             </button>
           </m.section>
         )}
@@ -193,7 +193,7 @@ function ExtIcon({ src, name }: { src: string; name: string }) {
       ) : letter ? (
         letter
       ) : (
-        <IconPuzzle size={14} stroke={1.75} />
+        <IconPuzzle size={14} />
       )}
     </span>
   )

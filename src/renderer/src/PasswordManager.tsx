@@ -16,10 +16,9 @@ import {
   IconSearch,
   IconShieldCheck,
   IconStar,
-  IconStarFilled,
   IconWand,
   IconX
-} from '@tabler/icons-react'
+} from './icons'
 import type {
   PasswordVaultStatus,
   SavedPasswordSummary,
@@ -617,7 +616,7 @@ function Vault({
             aria-pressed={!!current.favorite}
             onClick={() => change('favorite')}
           >
-            {current.favorite ? <IconStarFilled size={16} /> : <IconStar size={16} />}
+            <IconStar size={16} fill={current.favorite ? 'currentColor' : 'none'} />
           </button>
         </div>
         <section className="pm-group">
@@ -808,7 +807,7 @@ function Vault({
             </button>
           </div>
           <label className="settings-search pm-search">
-            <IconSearch size={14} stroke={2} aria-hidden />
+            <IconSearch size={14} aria-hidden />
             <input
               ref={search}
               placeholder="Search"
@@ -867,7 +866,7 @@ function Vault({
                 {(e.weak || e.reused) && !e.deletedAt && (
                   <span className="pm-flag" title={e.weak ? 'Weak password' : 'Reused password'} />
                 )}
-                {e.favorite && <IconStarFilled size={12} className="pm-fav" />}
+                {e.favorite && <IconStar size={12} className="pm-fav" />}
               </button>
             ))}
             {!visible.length && <p className="pm-empty">{query ? 'No matching accounts' : 'No accounts here'}</p>}

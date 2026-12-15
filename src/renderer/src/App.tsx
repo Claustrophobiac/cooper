@@ -1,20 +1,20 @@
 import {
-  IconArrowBigDownFilled,
+  IconCircleArrowDown,
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
-  IconEyeFilled,
+  IconEye,
   IconGitBranch,
-  IconLayoutSidebarFilled,
-  IconMenu2Filled,
+  IconLayoutSidebarSolid,
+  IconMenu2,
   IconPlus,
   IconReload,
   IconSearch,
   IconVolume,
   IconVolumeOff,
-  IconWorldFilled,
+  IconWorld,
   IconX
-} from '@tabler/icons-react'
+} from './icons'
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type {
@@ -791,7 +791,7 @@ export function App() {
               title="Cooper menu"
               onClick={(e) => openAppMenu(e.currentTarget)}
             >
-              <IconMenu2Filled size={16} aria-hidden />
+              <IconMenu2 size={16} aria-hidden />
               {s.whatsNewUnseen && <span className="new-dot" aria-label="What’s New available" />}
             </button>
           )}
@@ -804,7 +804,7 @@ export function App() {
             disabled={!s.canGoBack || s.downloadsOpen}
             onClick={() => api.back()}
           >
-            <IconChevronLeft size={16} stroke={1.9} aria-hidden />
+            <IconChevronLeft size={16} aria-hidden />
           </IconButton>
           <IconButton
             label={(() => {
@@ -814,7 +814,7 @@ export function App() {
             disabled={!s.canGoForward || s.downloadsOpen}
             onClick={() => api.forward()}
           >
-            <IconChevronRight size={16} stroke={1.9} aria-hidden />
+            <IconChevronRight size={16} aria-hidden />
           </IconButton>
           <IconButton
             label={(() => {
@@ -914,7 +914,7 @@ export function App() {
                             <span className="dot" />
                           </span>
                           <span className="favicon-btn downloads-path-icon" aria-hidden>
-                            <IconArrowBigDownFilled size={15} />
+                            <IconCircleArrowDown size={15} />
                           </span>
                           <span className="node-text">
                             <span className="node-title">Downloads</span>
@@ -972,7 +972,7 @@ export function App() {
                         <span className="dot" />
                       </span>
                       <span className="favicon-btn" aria-hidden>
-                        <IconPlus size={14} stroke={2.25} />
+                        <IconPlus size={14} />
                       </span>
                       <span className="node-text">
                         <span className="node-title">New Path</span>
@@ -1009,7 +1009,7 @@ export function App() {
                   title="Close selected tabs and folders, including their contents (Backspace)"
                   onClick={closeSelection}
                 >
-                  <IconX size={12} stroke={2.2} aria-hidden />
+                  <IconX size={12} aria-hidden />
                   Close
                 </button>
                 <button
@@ -1480,7 +1480,7 @@ function SectionRow({
               void api.newPathInSection(section.id)
             }}
           >
-            <IconPlus size={12} stroke={2.625} aria-hidden />
+            <IconPlus size={12} aria-hidden />
           </button>
         )}
       </div>
@@ -1745,7 +1745,7 @@ function FolderRow({
               void api.newPathInFolder(folder.id)
             }}
           >
-            <IconPlus size={12} stroke={2.625} aria-hidden />
+            <IconPlus size={12} aria-hidden />
           </button>
         )}
       </div>
@@ -2016,7 +2016,7 @@ function NewPathRow({
                 <Favicon src={it.hit.favicon} url={it.hit.url} loading={false} />
               ) : (
                 <span className="favicon favicon-glyph" aria-hidden>
-                  {it.kind === 'go' && it.isUrl ? <IconWorldFilled size={14} /> : <SearchIcon />}
+                  {it.kind === 'go' && it.isUrl ? <IconWorld size={14} /> : <SearchIcon />}
                 </span>
               )}
               <span className="suggest-label">
@@ -2545,7 +2545,7 @@ function NodeRow({
             loading={detour}
             lettersOnly={s.prefs.pathIcons === 'letters'}
           />
-          <IconReload className="favicon-reload" size={14} stroke={2} aria-hidden />
+          <IconReload className="favicon-reload" size={14} aria-hidden />
         </button>
         {renaming ? (
           <InlineInput
@@ -2586,19 +2586,19 @@ function NodeRow({
               void api.toggleMute(node.id)
             }}
           >
-            {sound === 'muted' ? <IconVolumeOff size={14} stroke={1.75} aria-hidden /> : <IconVolume size={14} stroke={1.75} aria-hidden />}
+            {sound === 'muted' ? <IconVolumeOff size={14} aria-hidden /> : <IconVolume size={14} aria-hidden />}
           </button>
         )}
         {active && (ctx.cmdHeld || ctx.shiftHeld) && !editingThis && !renaming ? (
           ctx.cmdHeld ? (
             // ⌘/Ctrl held: a link clicked now opens under this page.
             <span className="close-btn branch-hint" title={`${modClickLabel()}ed links open under this page`}>
-              <IconGitBranch size={12} stroke={2} aria-hidden />
+              <IconGitBranch size={12} aria-hidden />
             </span>
           ) : (
             // ⇧ held: a link clicked now opens in Peek.
             <span className="close-btn branch-hint" title="Shift-clicked links open in Peek">
-              <IconEyeFilled size={12} aria-hidden />
+              <IconEye size={12} aria-hidden />
             </span>
           )
         ) : (
@@ -2613,7 +2613,7 @@ function NodeRow({
                   void api.newPathAfter(path.id)
                 }}
               >
-                <IconPlus size={12} stroke={2.625} aria-hidden />
+                <IconPlus size={12} aria-hidden />
               </button>
             )}
             <CloseButton
@@ -2787,21 +2787,21 @@ function CloseButton({ label, onClose }: { label: string; onClose: (alt: boolean
         onClose(e.altKey)
       }}
     >
-      <IconX size={12} stroke={2.625} aria-hidden />
+      <IconX size={12} aria-hidden />
     </button>
   )
 }
 
 function ChevronIcon({ open }: { open: boolean }) {
-  return <IconChevronDown className="chev" data-open={open || undefined} size={14} stroke={2.25} aria-hidden />
+  return <IconChevronDown className="chev" data-open={open || undefined} size={14} aria-hidden />
 }
 
 function SearchIcon() {
-  return <IconSearch size={14} stroke={2} aria-hidden />
+  return <IconSearch size={14} aria-hidden />
 }
 
 function SidebarIcon() {
-  return <IconLayoutSidebarFilled size={16} aria-hidden />
+  return <IconLayoutSidebarSolid size={16} aria-hidden />
 }
 
 /**

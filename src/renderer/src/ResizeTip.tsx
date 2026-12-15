@@ -1,4 +1,4 @@
-import { IconEyeFilled, IconGitBranch } from '@tabler/icons-react'
+import { IconEye, IconGitBranch } from './icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { paintRoot } from './tint'
 
@@ -66,12 +66,12 @@ export function LinkHint() {
     <Tip origin="left top" className="link-hint-view">
       {kind === 'peek' ? (
         <>
-          <IconEyeFilled size={12} aria-hidden />
+          <IconEye size={12} aria-hidden />
           Peek this link
         </>
       ) : (
         <>
-          <IconGitBranch size={12} stroke={2} aria-hidden />
+          <IconGitBranch size={12} aria-hidden />
           Opens under this page
         </>
       )}

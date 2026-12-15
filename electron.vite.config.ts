@@ -21,7 +21,7 @@ export default defineConfig({
   renderer: {
     plugins: [react()],
     optimizeDeps: {
-      include: ['react', 'react-dom/client', 'motion/react', '@tabler/icons-react']
+      include: ['react', 'react-dom/client', 'motion/react']
     },
     build: {
       minify: true

@@ -845,6 +845,10 @@ button {
   top: 50%;
   translate: 0 -50%;
 }
+/* Keep the + and × strokes at 2px when the 24px artwork renders at 12px. */
+.paths .row > button.close-btn > svg > path {
+  vector-effect: non-scaling-stroke;
+}
 /* The chevron sits 1px further in (8px from the highlight's edge) by
    borrowing from the gap before the favicon, which stays put. */
 .paths .row > .chevron {
@@ -1211,17 +1215,17 @@ button:focus-visible {
 .spacebar-toast-ring circle {
   fill: none;
   stroke: var(--faint);
-  stroke-width: 1.5;
-  stroke-dasharray: 62.83;
+  stroke-dasharray: 1;
   stroke-dashoffset: 0;
   animation: spacebar-toast-ring linear forwards;
+  animation-duration: inherit;
 }
 .spacebar-toast[data-paused] .spacebar-toast-ring circle {
   animation-play-state: paused;
 }
 @keyframes spacebar-toast-ring {
   to {
-    stroke-dashoffset: 62.83;
+    stroke-dashoffset: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2529,16 +2533,13 @@ h2.settings-group-title {
 }
 .settings select {
   max-width: 50%;
-  /* Our own chevron (Tabler's chevron-down). The glyph is drawn edge to edge in
-     its box, so the inset from the right matches the text's inset on the left,
-     and the gap before it is the same breathing room. */
   appearance: none;
   padding-left: 10px;
   padding-right: 26px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none' stroke='%23999' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4l4 -4'/%3E%3C/svg%3E");
+  background-image: url('./select-arrow.svg');
   background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 9px 5.4px;
+  background-position: right 7px center;
+  background-size: 16px 16px;
   text-overflow: ellipsis;
 }
 /* Render the picker in Cooper's theme on both platforms. Keep the select's
@@ -5407,10 +5408,10 @@ h2.settings-group-title {
   padding: 5px 26px 5px 10px;
   outline: none;
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none' stroke='%23999' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4l4 -4'/%3E%3C/svg%3E");
+  background-image: url('./select-arrow.svg');
   background-repeat: no-repeat;
-  background-position: right 9px center;
-  background-size: 9px 5.4px;
+  background-position: right 6px center;
+  background-size: 16px 16px;
 }
 .welcome-select:hover,
 .welcome-select:focus-visible {

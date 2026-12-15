@@ -2,43 +2,40 @@ import { PasswordManager } from './PasswordManager'
 import {
   IconAlertCircle,
   IconArrowRight,
-  IconBinaryTreeFilled,
+  IconPath,
   IconChevronDown,
   IconChevronRight,
-  IconBoltFilled,
-  IconClickFilled,
+  IconBolt,
+  IconClick,
   IconCommand,
   IconDots,
   IconExternalLink,
   IconCircleArrowDown,
   IconCircleCheck,
-  IconFolder,
-  IconFolderFilled,
-  IconGiftFilled,
+  IconFolderSolid,
+  IconGift,
   IconInfoCircle,
-  IconInfoCircleFilled,
-  IconKeyFilled,
-  IconKeyboardFilled,
-  IconLockFilled,
-  IconAppWindowFilled,
-  IconPictureInPictureFilled,
-  IconSparklesFilled,
+  IconKey,
+  IconKeyboard,
+  IconLock,
+  IconAppWindow,
+  IconPictureInPicture,
+  IconSparkles,
   IconLoader2,
   IconMinus,
-  IconPaletteFilled,
+  IconPalette,
   IconPlus,
-  IconPuzzleFilled,
+  IconPuzzle,
   IconRefresh,
   IconRotateClockwise,
   IconSearch,
-  IconSettingsFilled,
-  IconShieldFilled,
+  IconSettings,
+  IconShield,
   IconTrash,
-  IconTrashFilled,
-  IconUserFilled,
-  IconWorldFilled,
+  IconUser,
+  IconWorld,
   IconX
-} from '@tabler/icons-react'
+} from './icons'
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -131,23 +128,23 @@ type Page = SettingsSection
 interface NavItem {
   id: Page
   label: string
-  icon: typeof IconSettingsFilled
+  icon: typeof IconSettings
   /** Draws a subtle divider above this section in the sidebar. */
   divide?: boolean
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'general', label: 'General', icon: IconSettingsFilled },
-  { id: 'appearance', label: 'Appearance', icon: IconPaletteFilled },
-  { id: 'paths', label: 'Paths', icon: IconBinaryTreeFilled },
-  { id: 'browsing', label: 'Browsing', icon: IconWorldFilled },
-  { id: 'profiles', label: 'Profiles & Spaces', icon: IconUserFilled },
-  { id: 'privacy', label: 'Privacy', icon: IconShieldFilled, divide: true },
-  { id: 'passwords', label: 'Passwords', icon: IconKeyFilled },
-  { id: 'extensions', label: 'Extensions', icon: IconPuzzleFilled },
-  { id: 'shortcuts', label: 'Keyboard & Mouse', icon: IconKeyboardFilled },
-  { id: 'whatsnew', label: 'What’s New', icon: IconGiftFilled, divide: true },
-  { id: 'about', label: 'About', icon: IconInfoCircleFilled }
+  { id: 'general', label: 'General', icon: IconSettings },
+  { id: 'appearance', label: 'Appearance', icon: IconPalette },
+  { id: 'paths', label: 'Paths', icon: IconPath },
+  { id: 'browsing', label: 'Browsing', icon: IconWorld },
+  { id: 'profiles', label: 'Profiles & Spaces', icon: IconUser },
+  { id: 'privacy', label: 'Privacy', icon: IconShield, divide: true },
+  { id: 'passwords', label: 'Passwords', icon: IconKey },
+  { id: 'extensions', label: 'Extensions', icon: IconPuzzle },
+  { id: 'shortcuts', label: 'Keyboard & Mouse', icon: IconKeyboard },
+  { id: 'whatsnew', label: 'What’s New', icon: IconGift, divide: true },
+  { id: 'about', label: 'About', icon: IconInfoCircle }
 ]
 
 /**
@@ -575,7 +572,7 @@ export function SettingsView() {
         >
         <nav className="settings-nav" aria-label="Settings">
           <label className="settings-search">
-            <IconSearch size={14} stroke={2} aria-hidden />
+            <IconSearch size={14} aria-hidden />
             <input
               value={q}
               placeholder="Search"
@@ -615,7 +612,7 @@ export function SettingsView() {
           <header className="settings-head">
             <h1 id="settings-title">{title}</h1>
             <button className="icon-btn" aria-label="Close settings" onClick={close}>
-              <IconX size={14} stroke={1.75} aria-hidden />
+              <IconX size={14} aria-hidden />
             </button>
           </header>
 
@@ -1494,7 +1491,7 @@ export function SettingsView() {
                                     }
                                   }}
                                 >
-                                  <IconRefresh size={15} stroke={1.75} aria-hidden />
+                                  <IconRefresh size={15} aria-hidden />
                                   Reload
                                 </button>
                                 <button
@@ -1505,7 +1502,7 @@ export function SettingsView() {
                                     void api.revealExtension(x.id)
                                   }}
                                 >
-                                  <IconFolder size={15} stroke={1.75} aria-hidden />
+                                  <IconFolderSolid size={15} aria-hidden />
                                   {isMac() ? 'Show in Finder' : 'Show in folder'}
                                 </button>
                                 <div className="settings-menu-sep" role="separator" />
@@ -1521,7 +1518,7 @@ export function SettingsView() {
                                 setExts(await api.removeExtension(x.id))
                               }}
                             >
-                              <IconTrash size={15} stroke={1.75} aria-hidden />
+                              <IconTrash size={15} aria-hidden />
                               Remove
                             </button>
                           </>
@@ -1531,12 +1528,12 @@ export function SettingsView() {
                   ))}
                   <AddRow
                     label="Get extensions from the Chrome Web Store"
-                    icon={<IconExternalLink size={14} stroke={1.75} aria-hidden />}
+                    icon={<IconExternalLink size={14} aria-hidden />}
                     onClick={() => api.openWebStore()}
                   />
                   <AddRow
                     label={loadingUnpacked ? 'Loading…' : 'Load unpacked…'}
-                    icon={<IconFolder size={14} stroke={1.75} aria-hidden />}
+                    icon={<IconFolderSolid size={14} aria-hidden />}
                     hint={extError ?? undefined}
                     hintError={!!extError}
                     disabled={loadingUnpacked}
@@ -1608,7 +1605,7 @@ export function SettingsView() {
                                   title={`Reset to default (${formatAccelerator(defaultAcceleratorFor(def.id))})`}
                                   onClick={() => resetShortcut(def.id)}
                                 >
-                                  <IconRotateClockwise size={13} stroke={1.75} aria-hidden />
+                                  <IconRotateClockwise size={13} aria-hidden />
                                 </button>
                               )}
                               <button
@@ -1757,7 +1754,7 @@ function Profile({
             disabled={!canDelete}
             onClick={() => api.deleteSpace(space.id)}
           >
-            <IconTrashFilled size={14} aria-hidden />
+            <IconTrash size={14} aria-hidden />
           </button>
         </div>
         <SpaceColor space={space} label="Color" colorway={colorway} />
@@ -1871,7 +1868,7 @@ function ProfileSpaceItem({
         title={hasItems ? 'Delete space and its paths' : 'Delete empty space'}
         onClick={() => void api.deleteSection(section.id)}
       >
-        <IconTrashFilled size={13} aria-hidden />
+        <IconTrash size={13} aria-hidden />
       </button>
     </div>
   )
@@ -1906,11 +1903,11 @@ function Crumb({ page, group }: { page: NavItem; group?: string }) {
         <span>{page.label}</span>
         {group && (
           <>
-            <IconChevronRight className="settings-crumb-sep" size={11} stroke={2.5} aria-hidden />
+            <IconChevronRight className="settings-crumb-sep" size={11} aria-hidden />
             <span>{group}</span>
           </>
         )}
-        <IconArrowRight className="settings-crumb-go" size={12} stroke={2} aria-hidden />
+        <IconArrowRight className="settings-crumb-go" size={12} aria-hidden />
       </button>
     </h2>
   )
@@ -1953,7 +1950,7 @@ function Group({
             aria-expanded={open}
             onClick={() => setExpanded((o) => !o)}
           >
-            <IconChevronDown className="chev" data-open={open || undefined} size={13} stroke={2} aria-hidden />
+            <IconChevronDown className="chev" data-open={open || undefined} size={13} aria-hidden />
             <span className="settings-group-title">{title}</span>
             {count !== undefined && <span className="settings-group-count">{count}</span>}
           </button>
@@ -1972,16 +1969,16 @@ function Group({
   )
 }
 
-const CHANGELOG_ICONS: Record<ChangelogIcon, typeof IconSettingsFilled> = {
-  sparkles: IconSparklesFilled,
-  folder: IconFolderFilled,
-  lock: IconLockFilled,
-  shield: IconShieldFilled,
-  bolt: IconBoltFilled,
-  pip: IconPictureInPictureFilled,
-  click: IconClickFilled,
-  window: IconAppWindowFilled,
-  profile: IconUserFilled,
+const CHANGELOG_ICONS: Record<ChangelogIcon, typeof IconSettings> = {
+  sparkles: IconSparkles,
+  folder: IconFolderSolid,
+  lock: IconLock,
+  shield: IconShield,
+  bolt: IconBolt,
+  pip: IconPictureInPicture,
+  click: IconClick,
+  window: IconAppWindow,
+  profile: IconUser,
   command: IconCommand
 }
 
@@ -2058,7 +2055,7 @@ function Fixes({ fixes }: { fixes: string[] }) {
   return (
     <div className="settings-row-block release-fixes">
       <button className="release-fixes-toggle" aria-expanded={open} onClick={() => setExpanded((o) => !o)}>
-        <IconChevronDown className="chev" data-open={open || undefined} size={13} stroke={2} aria-hidden />
+        <IconChevronDown className="chev" data-open={open || undefined} size={13} aria-hidden />
         <span>Fixes & tweaks</span>
         <span className="settings-group-count">{fixes.length}</span>
       </button>
@@ -2084,7 +2081,7 @@ function NewProfile() {
   return (
     <div>
       <button className="settings-btn settings-btn-icon" onClick={() => api.createSpace(true)}>
-        <IconPlus size={13} stroke={2} aria-hidden />
+        <IconPlus size={13} aria-hidden />
         New profile
       </button>
     </div>
@@ -2435,7 +2432,7 @@ function ZoomStepper({ value, onChange }: { value: number; onChange: (pct: numbe
         disabled={prev === undefined}
         onClick={() => prev !== undefined && onChange(prev)}
       >
-        <IconMinus size={12} stroke={2} aria-hidden />
+        <IconMinus size={12} aria-hidden />
       </button>
       <button
         className="settings-step-val"
@@ -2450,7 +2447,7 @@ function ZoomStepper({ value, onChange }: { value: number; onChange: (pct: numbe
         disabled={next === undefined}
         onClick={() => next !== undefined && onChange(next)}
       >
-        <IconPlus size={12} stroke={2} aria-hidden />
+        <IconPlus size={12} aria-hidden />
       </button>
     </div>
   )
@@ -2545,7 +2542,7 @@ function SiteShortcutsEditor({
                 aria-label={`Remove ${sc.name} shortcut`}
                 onClick={() => onChange(shortcuts.filter((x) => x.keyword !== sc.keyword))}
               >
-                <IconX size={12} stroke={2} aria-hidden />
+                <IconX size={12} aria-hidden />
               </button>
             </div>
           ))}
@@ -2681,7 +2678,7 @@ function PrivacySection({
                         void onUpdateFilters()
                       }}
                     >
-                      <IconRefresh size={15} stroke={1.75} aria-hidden />
+                      <IconRefresh size={15} aria-hidden />
                       Update filter lists
                     </button>
                   </>
@@ -2859,7 +2856,7 @@ function PrivacySection({
                   aria-label="Cancel export"
                   onClick={() => setExportOpen(false)}
                 >
-                  <IconX size={13} stroke={2} aria-hidden />
+                  <IconX size={13} aria-hidden />
                 </button>
               </>
             ) : (
@@ -2970,14 +2967,14 @@ function AllowedSitesGroup({
             aria-label={`Remove ${host}`}
             onClick={() => onChange(sites.filter((x) => x !== host))}
           >
-            <IconX size={13} stroke={2} aria-hidden />
+            <IconX size={13} aria-hidden />
           </button>
         </ListRow>
       ))}
       {adding ? (
         <ListRow label="Add a site" search="add site">
           <span className="settings-list-letter" aria-hidden>
-            <IconPlus size={10} stroke={2.25} />
+            <IconPlus size={10} />
           </span>
           <input
             className="settings-list-input"
@@ -3003,7 +3000,7 @@ function AllowedSitesGroup({
           />
         </ListRow>
       ) : (
-        <AddRow label="Add a site" icon={<IconPlus size={14} stroke={2} aria-hidden />} onClick={() => setAdding(true)} />
+        <AddRow label="Add a site" icon={<IconPlus size={14} aria-hidden />} onClick={() => setAdding(true)} />
       )}
     </Group>
   )
@@ -3192,9 +3189,9 @@ function RowMenu({
         onClick={toggle}
       >
         {busy ? (
-          <IconLoader2 size={15} stroke={1.75} className="settings-spin" aria-hidden />
+          <IconLoader2 size={15} className="settings-spin" aria-hidden />
         ) : (
-          <IconDots size={16} stroke={1.75} aria-hidden />
+          <IconDots size={16} aria-hidden />
         )}
       </button>
       {pos &&
@@ -3283,7 +3280,7 @@ function SitePermissionsRow({
                   aria-label={`Forget permissions for ${displayOrigin(origin)}`}
                   onClick={() => void onForgetSite(origin)}
                 >
-                  <IconX size={12} stroke={2} aria-hidden />
+                  <IconX size={12} aria-hidden />
                 </button>
               </div>
             )
@@ -3617,7 +3614,7 @@ function PasswordsSection({
           ))}
           <AddRow
             label="Browse the Chrome Web Store"
-            icon={<IconExternalLink size={14} stroke={1.75} aria-hidden />}
+            icon={<IconExternalLink size={14} aria-hidden />}
             onClick={() => void api.openWebStore()}
           />
         </Group>
@@ -3742,7 +3739,7 @@ function NeverAskedRow({
                 aria-label={`Allow saving passwords on ${host} again`}
                 onClick={() => onChange(sites.filter((x) => x !== host))}
               >
-                <IconX size={11} stroke={2} aria-hidden />
+                <IconX size={11} aria-hidden />
               </button>
             </span>
           ))}
@@ -3881,7 +3878,7 @@ function InfoTip({ text, label }: { text: string; label: string }) {
       onFocus={show}
       onBlur={hide}
     >
-      <IconInfoCircle size={13} stroke={1.75} aria-hidden />
+      <IconInfoCircle size={13} aria-hidden />
       {pos &&
         createPortal(
           <span
@@ -4011,7 +4008,7 @@ function AboutMasthead({ info, updateState }: { info: AppInfo | null; updateStat
         {/* A settings-row, so a search for "version" keeps this card on screen. */}
         <div className="settings-row about-status">
           <span className="about-status-icon" data-tone={status.tone}>
-            <StatusIcon key={`${status.title}`} size={24} stroke={1.6} className={status.spin ? 'about-spin' : undefined} aria-hidden />
+            <StatusIcon key={`${status.title}`} size={24} className={status.spin ? 'about-spin' : undefined} aria-hidden />
           </span>
           <div className="settings-row-text">
             <span className="about-status-title">{status.title}</span>

@@ -1,4 +1,4 @@
-import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
+import { IconChevronLeft, IconChevronRight } from './icons'
 import { useEffect, useRef, useState } from 'react'
 import { paintRoot } from './tint'
 
@@ -84,7 +84,7 @@ export function SwipeBubble() {
   return (
     <div className="swipe-bubble-view" data-side={dir}>
       <div ref={el} className="swipe-bubble" data-side={dir} data-leaving="1" data-armed={armed || undefined} style={{ opacity: 0 }}>
-        <Icon size={18} stroke={2.25} />
+        <Icon size={18} />
       </div>
     </div>
   )

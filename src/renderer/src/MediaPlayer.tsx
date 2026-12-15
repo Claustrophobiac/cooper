@@ -2,14 +2,14 @@ import {
   IconMusic,
   IconPictureInPicture,
   IconPictureInPictureOff,
-  IconPlayerPauseFilled,
-  IconPlayerPlayFilled,
-  IconPlayerTrackNextFilled,
-  IconPlayerTrackPrevFilled,
+  IconPlayerPause,
+  IconPlayerPlay,
+  IconPlayerTrackNext,
+  IconPlayerTrackPrev,
   IconRewindBackward10,
   IconRewindForward10,
   IconX
-} from '@tabler/icons-react'
+} from './icons'
 import { AnimatePresence, m } from 'motion/react'
 import { memo, useEffect, useState } from 'react'
 import { shortcutHint } from '../../shared/shortcuts'
@@ -152,7 +152,7 @@ const MediaRow = memo(function MediaRow({ session, hidden, showFloat }: {
         ) : session.favicon && !favBroken ? (
           <img src={session.favicon} alt="" onError={() => setFavBroken(true)} />
         ) : (
-          <IconMusic size={14} stroke={1.75} className="media-art-glyph" />
+          <IconMusic size={14} className="media-art-glyph" />
         )}
         {session.playing && !session.muted && (
           <span className="media-eq">
@@ -183,9 +183,9 @@ const MediaRow = memo(function MediaRow({ session, hidden, showFloat }: {
             onClick={control('prev')}
           >
             {session.canPrevious ? (
-              <IconPlayerTrackPrevFilled size={12} aria-hidden />
+              <IconPlayerTrackPrev size={12} aria-hidden />
             ) : (
-              <IconRewindBackward10 size={14} stroke={1.8} aria-hidden />
+              <IconRewindBackward10 size={14} aria-hidden />
             )}
           </button>
         )}
@@ -196,9 +196,9 @@ const MediaRow = memo(function MediaRow({ session, hidden, showFloat }: {
           onClick={control('toggle')}
         >
           {session.playing ? (
-            <IconPlayerPauseFilled size={13} aria-hidden />
+            <IconPlayerPause size={13} aria-hidden />
           ) : (
-            <IconPlayerPlayFilled size={13} aria-hidden />
+            <IconPlayerPlay size={13} aria-hidden />
           )}
         </button>
         {showNext && (
@@ -209,9 +209,9 @@ const MediaRow = memo(function MediaRow({ session, hidden, showFloat }: {
             onClick={control('next')}
           >
             {session.canNext ? (
-              <IconPlayerTrackNextFilled size={12} aria-hidden />
+              <IconPlayerTrackNext size={12} aria-hidden />
             ) : (
-              <IconRewindForward10 size={14} stroke={1.8} aria-hidden />
+              <IconRewindForward10 size={14} aria-hidden />
             )}
           </button>
         )}
@@ -226,14 +226,14 @@ const MediaRow = memo(function MediaRow({ session, hidden, showFloat }: {
             onClick={control('float')}
           >
             {session.floating ? (
-              <IconPictureInPictureOff size={13} stroke={1.85} aria-hidden />
+              <IconPictureInPictureOff size={13} aria-hidden />
             ) : (
-              <IconPictureInPicture size={13} stroke={1.85} aria-hidden />
+              <IconPictureInPicture size={13} aria-hidden />
             )}
           </button>
         )}
         <button className="media-btn" aria-label="Hide from Playing" title="Hide" onClick={control('dismiss')}>
-          <IconX size={12} stroke={2} aria-hidden />
+          <IconX size={12} aria-hidden />
         </button>
       </span>
 

@@ -1,5 +1,6 @@
 import './reader'
 import { ipcRenderer, webFrame } from 'electron'
+import { keyPath } from '../shared/iconPaths'
 
 // Apply page-level privacy flags (GPC + Passkeys toggle) and MediaSession hook in a single main-world script.
 {
@@ -562,11 +563,12 @@ function showAutofillMenu(target: HTMLInputElement, items: MenuItem[], login: bo
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
     svg.setAttribute('viewBox', '0 0 24 24')
     const path = document.createElementNS(svg.namespaceURI, 'path')
-    path.setAttribute('d', 'M10 14a6 6 0 1 1 2 2l-5 5H3v-4l7-7M16 8h.1')
+    path.setAttribute('d', keyPath)
     path.setAttribute('fill', 'none')
     path.setAttribute('stroke', 'currentColor')
     path.setAttribute('stroke-width', '2')
     path.setAttribute('stroke-linecap', 'round')
+    path.setAttribute('stroke-linejoin', 'round')
     svg.appendChild(path)
     key.appendChild(svg)
     key.addEventListener('mousedown', e => {

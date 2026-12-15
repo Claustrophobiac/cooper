@@ -2,7 +2,7 @@ import type { SettingsSection } from './types'
 
 /**
  * Icons a highlight can show. These are names, not components, so this file stays free of React
- * and the release script can read it. SettingsView maps each one to a Tabler icon.
+ * and the release script can read it. SettingsView maps each one to a Cooper icon.
  */
 export type ChangelogIcon =
   | 'sparkles'

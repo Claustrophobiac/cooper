@@ -1,18 +1,18 @@
 import {
-  IconBoltFilled,
-  IconBookFilled,
-  IconBookmarkFilled,
-  IconBriefcaseFilled,
-  IconCompassFilled,
-  IconFlameFilled,
-  IconFolderFilled,
-  IconFolderOpenFilled,
-  IconHomeFilled,
-  IconPaletteFilled,
-  IconSparklesFilled,
-  IconStarFilled,
-  IconTerminal2Filled
-} from '@tabler/icons-react'
+  IconBoltSolid,
+  IconBookSolid,
+  IconBookmarkSolid,
+  IconBriefcaseSolid,
+  IconCompassSolid,
+  IconFlameSolid,
+  IconFolderSolid,
+  IconFolderOpenSolid,
+  IconHomeSolid,
+  IconPaletteSolid,
+  IconSparklesSolid,
+  IconStarSolid,
+  IconTerminal2Solid
+} from './icons'
 import { AnimatePresence, m } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -20,18 +20,18 @@ import { createPortal } from 'react-dom'
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
 const ICONS = [
-  { id: '', label: 'Folder', Icon: IconFolderFilled },
-  { id: 'icon:home', label: 'Home', Icon: IconHomeFilled },
-  { id: 'icon:briefcase', label: 'Work', Icon: IconBriefcaseFilled },
-  { id: 'icon:code', label: 'Code', Icon: IconTerminal2Filled },
-  { id: 'icon:book', label: 'Reading', Icon: IconBookFilled },
-  { id: 'icon:palette', label: 'Design', Icon: IconPaletteFilled },
-  { id: 'icon:sparkles', label: 'Ideas', Icon: IconSparklesFilled },
-  { id: 'icon:compass', label: 'Explore', Icon: IconCompassFilled },
-  { id: 'icon:star', label: 'Favorites', Icon: IconStarFilled },
-  { id: 'icon:bolt', label: 'Focus', Icon: IconBoltFilled },
-  { id: 'icon:bookmark', label: 'Saved', Icon: IconBookmarkFilled },
-  { id: 'icon:flame', label: 'Active', Icon: IconFlameFilled }
+  { id: '', label: 'Folder', Icon: IconFolderSolid },
+  { id: 'icon:home', label: 'Home', Icon: IconHomeSolid },
+  { id: 'icon:briefcase', label: 'Work', Icon: IconBriefcaseSolid },
+  { id: 'icon:code', label: 'Code', Icon: IconTerminal2Solid },
+  { id: 'icon:book', label: 'Reading', Icon: IconBookSolid },
+  { id: 'icon:palette', label: 'Design', Icon: IconPaletteSolid },
+  { id: 'icon:sparkles', label: 'Ideas', Icon: IconSparklesSolid },
+  { id: 'icon:compass', label: 'Explore', Icon: IconCompassSolid },
+  { id: 'icon:star', label: 'Favorites', Icon: IconStarSolid },
+  { id: 'icon:bolt', label: 'Focus', Icon: IconBoltSolid },
+  { id: 'icon:bookmark', label: 'Saved', Icon: IconBookmarkSolid },
+  { id: 'icon:flame', label: 'Active', Icon: IconFlameSolid }
 ] as const
 
 const EMOJIS = [
@@ -55,7 +55,7 @@ export function FolderGlyph({ icon, open = false }: { icon: string; open?: boole
       </span>
     )
   }
-  return open ? <IconFolderOpenFilled size={15} aria-hidden /> : <IconFolderFilled size={15} aria-hidden />
+  return open ? <IconFolderOpenSolid size={15} aria-hidden /> : <IconFolderSolid size={15} aria-hidden />
 }
 
 const ICON_PICKER_WIDTH = 224
