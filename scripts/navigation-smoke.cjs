@@ -123,6 +123,37 @@ if (!process.versions.electron) {
     await api('updateSettings', { globalPrivacyControl: false })
     assert.deepEqual(await signals(), [null, null])
     console.log('Passed browser identity and privacy header preferences')
+    // Check what a real extension sees when a page opens a native login window.
+    const { BrowserWindow } = require('electron')
+    const { mkdirSync, writeFileSync } = require('node:fs')
+    const dir = join(app.getPath('userData'), 'tabs-probe')
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
+      name: 'Tabs probe', version: '1', manifest_version: 3, permissions: ['tabs']
+    }))
+    writeFileSync(join(dir, 'probe.html'), '<html></html>')
+    const opener = view('/home')
+    const { session } = opener
+    const extension = await session.extensions.loadExtension(dir)
+    const probe = new BrowserWindow({ show: false, webPreferences: { session } })
+    await probe.loadURL('chrome-extension://' + extension.id + '/probe.html')
+    const tabs = () => probe.webContents.executeJavaScript('new Promise(resolve => chrome.tabs.query({}, resolve))')
+    await opener.executeJavaScript("void window.open('/login', 'login', 'width=600,height=500')", true)
+    await until(() => view('/login') && !view('/login').isLoading(), 'login popup')
+    const popup = view('/login')
+    const popupId = popup.id
+    const visible = await tabs()
+    const loginTab = visible.find(tab => tab.id === popupId)
+    assert.equal(loginTab?.url, origin + '/login')
+    assert.equal(loginTab.active, true)
+    assert.notEqual(loginTab.windowId, visible.find(tab => tab.id === opener.id).windowId)
+    assert.equal(await popup.executeJavaScript('!!window.opener'), true)
+    BrowserWindow.fromWebContents(popup).close()
+    await until(async () => !(await tabs()).some(tab => tab.id === popupId), 'popup tab removal')
+    probe.destroy()
+    session.extensions.removeExtension(extension.id)
+    console.log('Passed native login popup extension visibility and cleanup')
+
     const home = await current()
     await click('/home', '#a')
     const a = await current()

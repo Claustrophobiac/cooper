@@ -427,8 +427,13 @@ export class Extensions {
     return { action: response === 0 ? 'allow' : 'deny' }
   }
 
-  addTab(wc: WebContents): void {
-    this.bySession.get(wc.session)?.addTab(wc, this.host.window())
+  addTab(wc: WebContents, owner: BaseWindow = this.host.window()): void {
+    const ext = this.bySession.get(wc.session)
+    if (!ext) return
+    ext.addTab(wc, owner)
+    // Native sign-in windows keep their opener and have their own active tab.
+    // The extension library removes each tab when its WebContents is destroyed.
+    wc.on('did-create-window', popup => this.addTab(popup.webContents, popup))
   }
 
   selectTab(wc: WebContents): void {
