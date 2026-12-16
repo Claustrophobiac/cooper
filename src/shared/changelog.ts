@@ -40,6 +40,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.25',
+    date: '2026-12-16',
+    highlights: [
+      {
+        title: 'A quieter sidebar on YouTube Home',
+        body: 'Hovering over thumbnails no longer opens the sidebar player. You can still control videos playing in the YouTube miniplayer.',
+        icon: 'pip'
+      }
+    ]
+  },
+  {
     version: '0.1.24',
     date: '2026-12-16',
     highlights: [
