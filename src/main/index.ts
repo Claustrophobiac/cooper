@@ -7408,7 +7408,13 @@ app.whenReady().then(() => {
   win.on('close', saveWindowState)
   if (!IS_MAC) win.setMenuBarVisibility(false)
   sidebar = new WebContentsView({
-    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      contextIsolation: true,
+      // macOS's own elastic overscroll on the sidebar's lists (Electron leaves it off by default).
+      scrollBounce: IS_MAC
+    }
   })
   sidebar.setBackgroundColor('#00000000')
   sidebar.webContents.on('before-input-event', (e, i) => {

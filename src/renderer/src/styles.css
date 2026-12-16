@@ -250,6 +250,8 @@ button {
 .paths {
   flex: 1;
   overflow-y: auto;
+  /* Native rubber-band at the ends (scrollBounce), kept to the list itself. */
+  overscroll-behavior-y: contain;
   /* 4px here + 4px inside each row = content 8px in, highlight 4px in. */
   padding: 2px 4px 64px;
   scrollbar-width: none;
