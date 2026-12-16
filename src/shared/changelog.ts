@@ -40,6 +40,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.26',
+    date: '2026-12-16',
+    highlights: [
+      {
+        title: 'A sidebar that bounces at the ends',
+        body: 'On a Mac, scrolling past the top or bottom of your paths with a trackpad now gives the native rubber-band bounce.',
+        icon: 'sparkles'
+      }
+    ]
+  },
+  {
     version: '0.1.25',
     date: '2026-12-16',
     highlights: [
