@@ -32,7 +32,7 @@ function baseProbe(overrides: Partial<RawProbeResult> = {}): RawProbeResult {
   }
 }
 
-function mockWebContents(probeResult: RawProbeResult | null, audible = false): WebContents {
+function mockWebContents(probeResult: RawProbeResult | null, audible = false, url = 'https://example.com/'): WebContents {
   const mainFrame = {
     frameTreeNodeId: 1,
     isDestroyed: () => false,
@@ -42,6 +42,7 @@ function mockWebContents(probeResult: RawProbeResult | null, audible = false): W
   mainFrame.framesInSubtree = [mainFrame]
   return {
     isDestroyed: () => false,
+    getURL: () => url,
     isCurrentlyAudible: () => audible,
     mainFrame
   } as unknown as WebContents
@@ -277,17 +278,22 @@ describe('YouTube preview detection', () => {
     closest: (selectors: string) => selectors.split(', ').includes(container)
   })
 
-  async function probe(pathname: string, videos: ReturnType<typeof video>[]) {
-    const wc = mockWebContents(null)
-    const tracker = new MediaTracker(() => {})
+  function youtubePage(pathname: string, videos: ReturnType<typeof video>[], audible = false) {
+    const wc = mockWebContents(null, audible, 'https://www.youtube.com' + pathname)
     vi.mocked(wc.mainFrame.executeJavaScript).mockImplementation(async (script) =>
       new Function('document', 'navigator', 'location', 'window', 'return ' + script)(
         { querySelectorAll: () => videos, querySelector: () => null },
         { mediaSession: { playbackState: 'playing', metadata: { title: 'Video' } } },
-        { hostname: 'www.youtube.com', pathname },
+        { hostname: 'www.youtube.com', href: wc.getURL() },
         {}
       )
     )
+    return wc
+  }
+
+  async function probe(pathname: string, videos: ReturnType<typeof video>[], audible = false) {
+    const wc = youtubePage(pathname, videos, audible)
+    const tracker = new MediaTracker(() => {})
     await tracker.probe('node', 'yt', wc, 'playing')
     const session = tracker.getSession('node', 'yt')
     tracker.remove('node', 'yt')
@@ -298,6 +304,42 @@ describe('YouTube preview detection', () => {
     expect(await probe('/', [video('ytd-video-preview')])).toBeFalsy()
     expect(await probe('/', [video('unknown')])).toBeFalsy()
     expect(await probe('/', [])).toBeFalsy()
+  })
+
+  it('ignores a generic player left on Home', async () => {
+    expect(await probe('/', [video('#movie_player')])).toBeFalsy()
+  })
+
+  it('ignores Home previews even when Chromium reports audio', async () => {
+    expect(await probe('/', [video('ytd-video-preview', false)], true)).toBeFalsy()
+  })
+
+  it('waits for a confirmed miniplayer before showing an audio event on Home', () => {
+    const tracker = new MediaTracker(() => {})
+    const wc = mockWebContents(baseProbe(), true, 'https://www.youtube.com/?app=desktop')
+    try {
+      tracker.onAudioState('node', 'yt', wc, true)
+      expect(tracker.getSession('node', 'yt')).toBeFalsy()
+    } finally {
+      tracker.dispose()
+    }
+  })
+
+  it('clears the watch session on return to Home despite lingering audio and iframe playback', async () => {
+    const tracker = new MediaTracker(() => {})
+    const wc = youtubePage('/watch?v=12345678901', [video('#movie_player')], true)
+    const iframe = mockWebContents(baseProbe({ hasMedia: true, playing: true })).mainFrame
+    try {
+      await tracker.probe('node', 'yt', wc)
+      expect(tracker.getSession('node', 'yt')).toBeTruthy()
+      vi.spyOn(wc, 'getURL').mockReturnValue('https://www.youtube.com/')
+      wc.mainFrame.framesInSubtree.push(iframe)
+      await tracker.probe('node', 'yt', wc)
+      expect(tracker.getSession('node', 'yt')).toBeFalsy()
+      expect(iframe.executeJavaScript).not.toHaveBeenCalled()
+    } finally {
+      tracker.dispose()
+    }
   })
 
   it('keeps real players and ignores inline previews alongside them', async () => {

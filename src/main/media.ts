@@ -146,15 +146,17 @@ export function pickBestArtwork(
   return best
 }
 
+const YOUTUBE_HOME = /^https?:\/\/(?:(?:www|m)\.)?youtube\.com\/(?:[?#]|$)/i
+
 // Use the same candidates for detection and controls so a hover preview
 // cannot take over playback commands from the YouTube miniplayer.
 const FILTER_PREVIEWS_JS = `
   const youtube = ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(location.hostname);
-  const youtubeHome = youtube && location.pathname === '/';
+  const youtubeHome = ${YOUTUBE_HOME}.test(location.href);
   const mediaEls = youtube ? candidates.filter((el) => {
-    if (el.tagName !== 'VIDEO') return true;
+    if (el.tagName !== 'VIDEO') return !youtubeHome;
     if (el.closest('ytd-video-preview, ytd-moving-thumbnail-renderer, #inline-preview-player, #video-preview')) return false;
-    return !youtubeHome || !!el.closest('#movie_player, ytd-miniplayer, .ytp-player-minimized');
+    return !youtubeHome || !!el.closest('ytd-miniplayer, .ytp-player-minimized');
   }) : candidates;
 `
 
@@ -580,6 +582,10 @@ export class MediaTracker {
     const key = mediaKey(kind, targetId)
     const existing = this.sessions.get(key)
     if (audible) {
+      if (YOUTUBE_HOME.test(wc.getURL())) {
+        this.onMediaStarted(kind, targetId, wc)
+        return
+      }
       // Create an immediate lightweight entry so UI reacts before JS probe finishes.
       if (!existing) {
         const now = Date.now()
@@ -892,8 +898,11 @@ export class MediaTracker {
     this.probing.add(key)
     try {
       const existing = this.sessions.get(key)
-      const audible = wc.isCurrentlyAudible()
-      let chosenFrameId: number | null = existing?.frameTreeNodeId ?? null
+      // Home previews can emit audio events and play inside child frames.
+      // Only the main document can confirm a real YouTube miniplayer.
+      const youtubeHome = YOUTUBE_HOME.test(wc.getURL())
+      const audible = !youtubeHome && wc.isCurrentlyAudible()
+      let chosenFrameId: number | null = youtubeHome ? null : existing?.frameTreeNodeId ?? null
       let result: RawProbeResult | null = null
 
       // If we previously found media in a subframe, check it first.
@@ -915,7 +924,7 @@ export class MediaTracker {
       }
 
       // If main frame has no playing media, check subframes when audio/playback is active.
-      if ((!result || (!result.hasMedia && !result.playing)) && (audible || hint === 'playing' || existing)) {
+      if (!youtubeHome && (!result || (!result.hasMedia && !result.playing)) && (audible || hint === 'playing' || existing)) {
         for (const sub of this.subframes(wc)) {
           const subRes = await this.probeFrame(sub)
           if (subRes && (subRes.playing || subRes.hasMedia)) {
