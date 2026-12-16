@@ -40,6 +40,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.27',
+    date: '2026-12-16',
+    highlights: [
+      {
+        icon: 'lock',
+        title: 'Password managers in sign-in windows',
+        body: 'Extensions like Proton Pass can now detect separate sign-in windows and suggest saved accounts there.'
+      }
+    ]
+  },
+  {
     version: '0.1.26',
     date: '2026-12-16',
     highlights: [
