@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState, type ReactNode, type WheelEvent } fr
 import { isMac } from '../../shared/platform'
 import { shortcutHint } from '../../shared/shortcuts'
 import type { Space } from '../../shared/types'
+import { createSpaceSwipe } from './space-swipe'
 import { SpaceOrb } from './SpaceOrb'
 
 const api = window.cooper
@@ -283,27 +284,13 @@ function SpaceNameInput({ space, className, onDone }: { space: Space; className:
   )
 }
 
-/**
- * Horizontal two-finger swipe on the sidebar switches spaces.
- * One switch per gesture: it re-arms after the wheel goes quiet.
- */
 export function useSpaceSwipe(onSwipe: (dir: 1 | -1) => void) {
-  const acc = useRef(0)
-  const locked = useRef(false)
-  const quiet = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [swipe] = useState(createSpaceSwipe)
   return (e: WheelEvent) => {
-    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
-    if (quiet.current) clearTimeout(quiet.current)
-    quiet.current = setTimeout(() => {
-      acc.current = 0
-      locked.current = false
-    }, 220)
-    if (locked.current) return
-    acc.current += e.deltaX
-    if (Math.abs(acc.current) > 70) {
-      locked.current = true
-      onSwipe(acc.current > 0 ? 1 : -1)
-    }
+    if (e.ctrlKey || e.shiftKey || !e.currentTarget.contains(e.target as Node)) return
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? e.currentTarget.clientWidth : 1
+    const direction = swipe(e.deltaX * unit, e.deltaY * unit, e.timeStamp)
+    if (direction) onSwipe(direction)
   }
 }
 

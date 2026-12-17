@@ -49,6 +49,27 @@ if (!process.versions.electron) {
     const newPath = Menu.getApplicationMenu().items.flatMap(item => item.submenu?.items ?? [])
       .find(item => item.label === 'New Path')
     assert.ok(newPath)
+
+    await api('createSpace', true)
+    await api('createSpace', true)
+    const { spaces } = await api('ready')
+    const active = async () => (await api('ready')).activeSpaceId
+    const wheel = (selector, dx, dy = 0) => js(`
+      document.querySelector('${selector}').dispatchEvent(new WheelEvent('wheel', {
+        bubbles: true, deltaX: ${dx}, deltaY: ${dy}
+      }))
+    `)
+    await wheel('.space-switch', 90)
+    await until(async () => await active() === spaces[1].id, 'profile swipe over footer')
+    await wheel('.paths', 80)
+    await delay(60)
+    assert.equal(await active(), spaces[1].id, 'momentum skips no profiles')
+    await wheel('.paths', -60)
+    await until(async () => await active() === spaces[0].id, 'quick reverse swipe')
+    await wheel('.paths', 80, 150)
+    await delay(60)
+    assert.equal(await active(), spaces[0].id, 'vertical scroll keeps profile')
+
     await api('toggleSidebar')
     await delay(500)
     for (let i = 0; i < 2; i++) {

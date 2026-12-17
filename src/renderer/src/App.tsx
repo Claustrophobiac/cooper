@@ -408,7 +408,7 @@ export function App() {
   }, [s?.prefs.roomierPaths, s?.prefs.highContrastText, s?.prefs.reduceMotion, s?.prefs.spaceSpacing])
 
   const onWheel = useSpaceSwipe((d) => {
-    if (!s || !s.prefs.swipeSpaces) return
+    if (!s) return
     const next = s.spaces[spaceIndex + d]
     if (next) void api.switchSpace(next.id)
   })
@@ -816,6 +816,7 @@ export function App() {
         <div
           ref={sidebarRef}
           className="sidebar"
+          onWheel={s.prefs.swipeSpaces ? onWheel : undefined}
           style={{ width: sidebarW, '--sidebar-w': `${sidebarW}px` } as React.CSSProperties}
           data-collapsing={edgeCollapsing || undefined}
           data-hidden={!s.sidebarVisible || undefined}
@@ -884,7 +885,7 @@ export function App() {
           </IconButton>
         </header>
 
-        <div className="space-viewport" onWheel={onWheel}>
+        <div className="space-viewport">
           <AnimatePresence initial={false} mode="popLayout" custom={dir}>
             <SpaceSlide key={activeSpace.id} spaceKey={activeSpace.id} dir={dir} snappy={s.prefs.snappySpaces}>
               <PinnedBar
