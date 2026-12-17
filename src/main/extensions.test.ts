@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
   BrowserWindow: class {},
+  screen: {
+    getDisplayNearestPoint: () => ({ workArea: { x: -1440, y: 24, width: 1440, height: 876 } })
+  },
   dialog: {
     showOpenDialog: mocks.showOpenDialog,
     showMessageBox: mocks.showMessageBox
@@ -133,18 +136,57 @@ afterEach(() => {
 })
 
 describe('Extension popup sizing', () => {
-  it('keeps the last complete popup size through temporary layout measurements', async () => {
+  async function setup(extensionId = 'compact') {
     const session = new FakeSession() as unknown as Electron.Session
     await new Extensions(dummyHost, '/fake/store', session).init()
     const created = mocks.on.mock.calls.find(([event]) => event === 'browser-action-popup-created')![1]
     let bounds = { width: 800, height: 600 }
     const resize = vi.fn((size: typeof bounds) => { bounds = size })
-    const popup = {
-      usingPreferredSize: true,
-      browserWindow: { isDestroyed: () => false, getContentBounds: () => bounds },
+    const parent = { x: -1200, y: 50, width: 960, height: 800 }
+    const popup = Object.assign(new EventEmitter(), {
+      extensionId,
+      parent: { isDestroyed: () => false, getContentBounds: () => parent },
+      anchorRect: { x: 100, y: 750, width: 30, height: 30 },
+      alignment: 'top right',
+      browserWindow: { isDestroyed: () => false, getBounds: () => bounds },
       setSize: resize
-    }
+    })
     created(popup)
+    function position() {
+      const point = { x: 0, y: 0 }
+      popup.emit('will-move', point)
+      return point
+    }
+    return { popup, resize, size: () => bounds, position, parent }
+  }
+
+  it('starts Pass at its declared size and rejects narrow viewport echoes', async () => {
+    const { popup, size, position } = await setup('ghmbeldphafepmbegfdlkpapadhbakde')
+    expect(size()).toEqual({ width: 600, height: 430 })
+    for (const width of [0, 356, 600, 357]) {
+      popup.setSize({ width, height: 430 })
+      expect(size()).toEqual({ width: 600, height: 430 })
+      expect(position()).toEqual({ x: -1100, y: 362 })
+    }
+  })
+
+  it('flips below, clamps at the right edge and fits beside the button in short windows', async () => {
+    const { popup, position, parent } = await setup()
+    popup.setSize({ width: 300, height: 400 })
+    popup.anchorRect = { x: 900, y: 20, width: 30, height: 30 }
+    expect(position()).toEqual({ x: -548, y: 108 })
+    parent.height = 480
+    popup.anchorRect = { x: 20, y: 240, width: 30, height: 30 }
+    expect(position()).toEqual({ x: -1142, y: 58 })
+    parent.width = 200
+    parent.height = 200
+    parent.x = -200
+    popup.anchorRect.y = 140
+    expect(position()).toEqual({ x: -308, y: 228 })
+  })
+
+  it('keeps complete sizes for other extensions and allows them to shrink', async () => {
+    const { popup, resize, size } = await setup()
     popup.setSize({ width: 25, height: 25 })
     popup.setSize({ width: 600, height: 430 })
     popup.setSize({ width: 0, height: 430 })
@@ -152,9 +194,9 @@ describe('Extension popup sizing', () => {
     popup.setSize({ width: 356, height: 0 })
     popup.setSize({ width: 0, height: 500 })
     expect(resize).toHaveBeenCalledTimes(1)
-    expect(bounds).toEqual({ width: 600, height: 430 })
+    expect(size()).toEqual({ width: 600, height: 430 })
     popup.setSize({ width: 356, height: 430 })
-    expect(bounds).toEqual({ width: 356, height: 430 })
+    expect(size()).toEqual({ width: 356, height: 430 })
   })
 })
 

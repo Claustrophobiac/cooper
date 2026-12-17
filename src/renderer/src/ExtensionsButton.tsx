@@ -37,7 +37,7 @@ const DEFAULT_PARTITION = '_self'
 
 /**
  * The puzzle button in the footer: lists the installed extensions above it.
- * Clicking one runs it (opens its popup by that row); closes on Esc or a click
+ * Clicking one runs it (opens its popup by the footer button); closes on Esc or a click
  * anywhere else.
  */
 export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { partition?: string }) {
@@ -74,13 +74,16 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
 
   const actions = new Map(state.actions.map((a) => [a.id, a]))
 
-  const run = (id: string, row: HTMLElement, current: ActionState) => {
+  const run = (id: string, current: ActionState) => {
     setOpen(false)
     if (!browserAction || !current.actions.some((action) => action.id === id)) {
       void api.openSettings('extensions')
       return
     }
-    const r = row.getBoundingClientRect()
+    // The clicked tile disappears with the menu. Keep the same anchor for
+    // every extension, including actions launched from the palette.
+    const r = ref.current?.querySelector('button')?.getBoundingClientRect()
+    if (!r) return
     void browserAction.activate(part, {
       eventType: 'click',
       extensionId: id,
@@ -95,7 +98,7 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
     return api?.onCommand(async (cmd) => {
       if (cmd.type !== 'activate-extension') return
       const current = await browserAction?.getState(part).catch(() => undefined)
-      if (ref.current) run(cmd.id, ref.current, current ?? { actions: [] })
+      if (ref.current) run(cmd.id, current ?? { actions: [] })
     })
   }, [part])
 
@@ -147,7 +150,7 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
                   className="row ext-tile"
                   aria-label={label(ext)}
                   title={actions.has(ext.id) ? `${label(ext)} ${ext.version}` : `${label(ext)} — no button to show`}
-                  onClick={(e) => run(ext.id, e.currentTarget, state)}
+                  onClick={() => run(ext.id, state)}
                   onContextMenu={(e) => {
                     e.preventDefault()
                     e.stopPropagation()

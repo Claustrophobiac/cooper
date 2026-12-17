@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog } from 'electron'
+import { BrowserWindow, dialog, screen } from 'electron'
 import type { BaseWindow, ContextMenuParams, MenuItem, Session, WebContents } from 'electron'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { extname, join } from 'node:path'
@@ -660,37 +660,74 @@ export class Extensions {
 /** What we use of electron-chrome-extensions' PopupView (it isn't exported). */
 interface ActionPopup {
   browserWindow?: Electron.BrowserWindow
+  parent: Electron.BaseWindow
+  extensionId: string
+  anchorRect: Electron.Rectangle
+  alignment?: string
+  on(event: 'will-move', listener: (position: Electron.Point) => void): void
   setSize(rect: Partial<Electron.Rectangle>): void
 }
 
-/**
- * Keeps extension popups at the size their page asks for. Some popups (Proton
- * Pass) size themselves to whatever the window is, so they copy any size the
- * window passes through: the library's 25×25 shrink after load, or the
- * window's 800×600 default before the first size report lands. Chrome never
- * shows them either, so: skip the shrink, and when a page copies the window's
- * old size, put the window back and have the page measure again.
- */
+const PROTON_PASS_ID = 'ghmbeldphafepmbegfdlkpapadhbakde'
+const POPUP_GAP = 8
+
 function fitPopup(popup: ActionPopup): void {
+  const win = popup.browserWindow
+  if (!win) return
+  const proton = popup.extensionId === PROTON_PASS_ID
   const setSize = popup.setSize.bind(popup)
-  let wanted: Partial<Electron.Rectangle> | null = null
-  let stale: Electron.Rectangle | null = null
-  popup.setSize = (rect) => {
-    const win = popup.browserWindow
-    const reported = (popup as unknown as { usingPreferredSize?: boolean }).usingPreferredSize
-    if (!win || win.isDestroyed() || !reported) return setSize(rect)
-    // During layout Proton Pass reports 600×430 → 0×430. The library clamps
-    // either missing dimension to 25px, which responsive popups can then copy.
-    if ((rect.width ?? 0) <= 25 || (rect.height ?? 0) <= 25) return
-    if (wanted && stale && rect.width === stale.width && rect.height === stale.height) {
-      setSize(wanted)
-      setTimeout(() => {
-        if (!win.isDestroyed()) void win.webContents.executeJavaScript("dispatchEvent(new Event('resize'))").catch(() => {})
-      }, 50)
-      return
-    }
-    stale = win.getContentBounds()
-    wanted = rect
-    setSize(rect)
+
+  function geometry() {
+    const parent = popup.parent.getContentBounds()
+    const a = popup.anchorRect
+    const x = Math.round(parent.x + a.x)
+    const y = Math.round(parent.y + a.y)
+    const work = screen.getDisplayNearestPoint({
+      x: Math.round(x + a.width / 2), y: Math.round(y + a.height / 2)
+    }).workArea
+    return { parent, work, x, y, right: Math.round(x + a.width), bottom: Math.round(y + a.height) }
   }
+
+  popup.setSize = ({ width = 0, height = 0 }) => {
+    // Ignore the library's post-load 25×25 reset and partial layout reports.
+    if (win.isDestroyed() || popup.parent.isDestroyed() || width <= 25 || height <= 25) return
+    const { work } = geometry()
+    setSize({
+      width: Math.min(work.width - 2 * POPUP_GAP, proton ? Math.max(600, width) : width),
+      height: Math.min(work.height - 2 * POPUP_GAP, proton ? Math.max(430, height) : height)
+    })
+  }
+
+  // PopupView emits this mutable position before applying each preferred size.
+  popup.on('will-move', position => {
+    if (win.isDestroyed() || popup.parent.isDestroyed()) return
+    const { parent, work, x, y, right, bottom } = geometry()
+    const { width, height } = win.getBounds()
+    // Prefer the browser's visible content, then use the display for small windows.
+    function limits(start: number, length: number, edge: number, span: number, size: number) {
+      const min = Math.max(start, edge) + POPUP_GAP
+      const max = Math.min(start + length, edge + span) - size - POPUP_GAP
+      return min <= max ? [min, max] : [edge + POPUP_GAP, edge + span - size - POPUP_GAP]
+    }
+    const [left, lastX] = limits(parent.x, parent.width, work.x, work.width, width)
+    const [top, lastY] = limits(parent.y, parent.height, work.y, work.height, height)
+    const above = y - height - POPUP_GAP
+    const below = bottom + POPUP_GAP
+    const preferAbove = popup.alignment?.includes('top')
+    let py = preferAbove ? above : below
+    if (py < top || py > lastY) py = preferAbove ? below : above
+    let px = popup.alignment?.includes('right') ? x : right - width
+    if (py < top || py > lastY) {
+      // Neither vertical side fits. Keep the trigger reachable beside the popup.
+      if (right + POPUP_GAP <= lastX) px = right + POPUP_GAP
+      else if (x - width - POPUP_GAP >= left) px = x - width - POPUP_GAP
+      py = preferAbove ? above : below
+    }
+    position.x = Math.max(left, Math.min(lastX, px))
+    position.y = Math.max(top, Math.min(lastY, py))
+  })
+
+  // Pass copies its viewport into CSS on startup. Seed its declared dimensions
+  // before its first layout so a transient narrow view cannot become permanent.
+  if (proton) popup.setSize({ width: 600, height: 430 })
 }
