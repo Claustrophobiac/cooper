@@ -1093,8 +1093,8 @@ export function SettingsView() {
                 <Group title="Folding" keywords="collapse fold today inactive accordion history">
                   <Row
                     label="Auto-collapse paths"
-                    hint="Fold paths down to their top page."
-                    info="Folds paths down to their top page automatically to keep the sidebar calm."
+                    hint="By default, Cooper folds paths you haven’t used today."
+                    info="“Not used today” folds paths you last used before midnight, leaving their top page visible. “Inactive paths” folds every path except the current one."
                   >
                     <select
                       aria-label="Auto-collapse paths"

@@ -68,6 +68,13 @@ describe('normalizeSettings', () => {
     expect(s.defaultZoom).toBe(50)
   })
 
+  it('defaults to folding paths not used today and respects saved choices', () => {
+    expect(normalizeSettings({}).autoFoldMode).toBe('older')
+    expect(normalizeSettings({ autoFoldMode: 'unknown' }).autoFoldMode).toBe('older')
+    expect(normalizeSettings({ autoFoldMode: 'never' }).autoFoldMode).toBe('never')
+    expect(normalizeSettings({ autoFoldMode: 'inactive' }).autoFoldMode).toBe('inactive')
+  })
+
   it('migrates legacy autoFoldPaths=false to autoFoldMode=never', () => {
     expect(normalizeSettings({ autoFoldPaths: false }).autoFoldMode).toBe('never')
     expect(normalizeSettings({ autoFoldPaths: false, autoFoldMode: 'inactive' }).autoFoldMode).toBe('inactive')
