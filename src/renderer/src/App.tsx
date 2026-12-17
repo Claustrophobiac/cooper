@@ -32,7 +32,7 @@ import type {
 } from '../../shared/types'
 import { applySidebarUpdate } from '../../shared/sidebar-state'
 import { SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_TOGGLE_MS, type SearchEngineId } from '../../shared/settings'
-import { COLORWAY_TINT, oklchToHex, paintRoot } from './tint'
+import { colorwayTint, oklchToHex, paintRoot } from './tint'
 import { altClickLabel, isMac, modClickLabel } from '../../shared/platform'
 import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
@@ -365,14 +365,14 @@ export function App() {
   // sidebar's color, for this space and the current light/dark theme.
   useEffect(() => {
     if (!activeSpace) return
-    const colorway = s?.prefs.colorway ?? 'vivid'
-    const tint = COLORWAY_TINT[colorway] * activeSpace.vivid
+    const colorway = s?.prefs.colorway ?? 'soft'
+    const { hue, tint } = colorwayTint(activeSpace.hue, colorway, activeSpace.vivid)
     const dark = matchMedia('(prefers-color-scheme: dark)')
     // Matches `color-mix(in oklab, var(--bg), var(--bg-deep))` in styles.css without DOM/canvas probes.
     const sync = () => {
       const hex = dark.matches
-        ? oklchToHex(0.24, 0.017 * tint, activeSpace.hue)
-        : oklchToHex(0.9, 0.0575 * tint, activeSpace.hue)
+        ? oklchToHex(0.24, 0.017 * tint, hue)
+        : oklchToHex(0.9, 0.0575 * tint, hue)
       api.setWindowColor(hex)
     }
     sync()

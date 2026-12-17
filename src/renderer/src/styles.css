@@ -5441,6 +5441,25 @@ h2.settings-group-title {
   color: var(--muted);
   opacity: 0.85;
 }
+.welcome-colorways {
+  margin: 28px 0 14px;
+  justify-content: center;
+  gap: 18px;
+}
+.welcome-colorways .visual-choice {
+  gap: 8px;
+}
+.welcome-colorways .visual-thumb {
+  width: 120px;
+  height: 76px;
+  border-radius: 10px;
+}
+.welcome-colorways .thumb-side {
+  width: 32px;
+}
+.welcome-colorways .visual-label {
+  font-size: 13px;
+}
 
 /* Step 2: Browser picker & options */
 .welcome-import .welcome-card {

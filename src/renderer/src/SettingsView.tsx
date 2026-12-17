@@ -120,7 +120,8 @@ import protonPassIcon from './assets/ext-proton-pass.png'
 import bitwardenIcon from './assets/ext-bitwarden.png'
 import dashlaneIcon from './assets/ext-dashlane.png'
 import { SpaceOrb } from './SpaceOrb'
-import { COLORWAY_TINT, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
+import { COLORWAY_CHOICES, colorwayTint, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
+import { ThumbDrawing } from './ThumbDrawing'
 
 const api = window.cooper
 
@@ -840,15 +841,10 @@ export function SettingsView() {
                   </VisualRow>
                   <VisualRow
                     label="Colorway"
-                    hint="How strongly each profile's color tints Cooper."
+                    hint="How strongly each profile's color tints Cooper, or one cool gray for all."
                   >
                     <div className="visual-choices" role="radiogroup" aria-label="Colorway">
-                      {(
-                        [
-                          { id: 'vivid', label: 'Vivid', tint: 1 },
-                          { id: 'soft', label: 'Soft', tint: 0.3 }
-                        ] as { id: Colorway; label: string; tint: number }[]
-                      ).map((opt) => (
+                      {COLORWAY_CHOICES.map((opt) => (
                         <button
                           key={opt.id}
                           role="radio"
@@ -857,7 +853,7 @@ export function SettingsView() {
                           onClick={() => update({ colorway: opt.id })}
                         >
                           <span className="visual-thumb" aria-hidden>
-                            <ThumbDrawing scheme="current" tint={opt.tint} />
+                            <ThumbDrawing scheme="current" tint={opt.tint} hue={opt.hue} />
                           </span>
                           <span className="visual-label">{opt.label}</span>
                         </button>
@@ -2100,43 +2096,6 @@ function NewProfile() {
   )
 }
 
-/**
- * A tiny drawing of the browser: the sidebar in the space's tint, the page
- * beside it. `scheme` picks light or dark colors, or "current" to follow the
- * app's own. `half` cuts it on a slant, so Auto can lay dark over light.
- */
-function ThumbDrawing({
-  scheme,
-  half,
-  flush,
-  tint
-}: {
-  scheme: 'light' | 'dark' | 'current'
-  half?: boolean
-  flush?: boolean
-  /** Draw it in this colorway instead of the current one. */
-  tint?: number
-}) {
-  return (
-    <span
-      className={`thumb-drawing thumb-scheme-${scheme}`}
-      style={tint === undefined ? undefined : ({ '--tint': tint } as React.CSSProperties)}
-      data-half={half || undefined}
-      data-flush={flush || undefined}
-    >
-      <span className="thumb-side">
-        <span />
-        <span />
-        <span />
-      </span>
-      <span className="thumb-page">
-        <span />
-        <span />
-      </span>
-    </span>
-  )
-}
-
 const isPresetColor = (space: Space) =>
   space.vivid === 1 && (SPACE_HUES as readonly number[]).includes(Math.round(space.hue))
 
@@ -2245,7 +2204,8 @@ function ColorField({
   const canvas = useRef<HTMLCanvasElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const dark = matchMedia('(prefers-color-scheme: dark)').matches
-  const contrast = sidebarTextContrast(hue, COLORWAY_TINT[colorway] * vivid, dark)
+  const painted = colorwayTint(hue, colorway, vivid)
+  const contrast = sidebarTextContrast(painted.hue, painted.tint, dark)
 
   // Re-tinting every window on each pixel of drag is wasteful; settle first.
   const commit = (h: number, v: number) => {

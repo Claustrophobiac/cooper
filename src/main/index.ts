@@ -4173,7 +4173,7 @@ function syncWinControls(animate: boolean): void {
     maximized: win.isMaximized(),
     hue: sp?.hue ?? 110,
     vivid: sp?.vivid ?? 1,
-    colorway: settings?.colorway ?? 'vivid',
+    colorway: settings?.colorway ?? 'soft',
     highContrast: !!settings?.highContrastText,
     reduceMotion: !!settings?.reduceMotion,
     animate

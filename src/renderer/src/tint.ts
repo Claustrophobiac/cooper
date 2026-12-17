@@ -1,16 +1,34 @@
 import type { Colorway } from '../../shared/settings'
 
 /** How much each colorway scales the tint's chroma. */
-export const COLORWAY_TINT: Record<Colorway, number> = { vivid: 1, soft: 0.3 }
+export const COLORWAY_TINT: Record<Colorway, number> = { soft: 0.3, vivid: 1, graphite: 0.08 }
+
+/** Graphite ignores each space's hue: the beta icon's cool gray, leaning faintly blue-violet. */
+export const GRAPHITE_HUE = 285
+
+/** The colorways in the order they're offered, with how each one's preview is drawn. */
+export const COLORWAY_CHOICES: readonly { id: Colorway; label: string; tint: number; hue?: number }[] = [
+  { id: 'soft', label: 'Soft', tint: COLORWAY_TINT.soft },
+  { id: 'vivid', label: 'Vivid', tint: COLORWAY_TINT.vivid },
+  { id: 'graphite', label: 'Graphite', tint: COLORWAY_TINT.graphite, hue: GRAPHITE_HUE }
+]
+
+/** The hue and tint a colorway actually paints for a space. */
+export function colorwayTint(hue: number, colorway: Colorway = 'soft', vivid = 1): { hue: number; tint: number } {
+  return colorway === 'graphite'
+    ? { hue: GRAPHITE_HUE, tint: COLORWAY_TINT.graphite }
+    : { hue, tint: COLORWAY_TINT[colorway] * vivid }
+}
 
 /**
  * Tints this window: the profile's hue, at its own vividness times the
  * colorway's. Only chroma scales, so text contrast holds in every case.
  */
-export function paintRoot(hue: number, colorway: Colorway = 'vivid', vivid = 1): void {
+export function paintRoot(hue: number, colorway: Colorway = 'soft', vivid = 1): void {
   const root = document.documentElement
-  root.style.setProperty('--h', String(hue))
-  root.style.setProperty('--tint', String(COLORWAY_TINT[colorway] * vivid))
+  const t = colorwayTint(hue, colorway, vivid)
+  root.style.setProperty('--h', String(t.hue))
+  root.style.setProperty('--tint', String(t.tint))
 }
 
 export function oklchToLinearRgb(L: number, C: number, H: number): [number, number, number] {

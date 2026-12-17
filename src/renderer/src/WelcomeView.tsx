@@ -19,12 +19,15 @@ import type {
   WelcomeMode
 } from '../../shared/types'
 import { CooperLogotype, CooperMarkBadge } from './CooperLogo'
-import { paintRoot } from './tint'
+import { COLORWAY_CHOICES, paintRoot } from './tint'
+import { ThumbDrawing } from './ThumbDrawing'
 
 const api = window.cooper
 const ease = [0.23, 1, 0.32, 1] as const
 
-type Step = 0 | 1 | 2
+type Step = 0 | 1 | 2 | 3
+/** Welcome's steps: intro & privacy, look, import, default browser. */
+const LAST_STEP = 3
 type ImportField = 'openTabs' | 'bookmarks' | 'pins' | 'history' | 'searchShortcuts' | 'passwords'
 
 function summarizeImport(res: ImportResult): string {
@@ -83,7 +86,7 @@ function WelcomeToggle({
 }
 
 /**
- * Calm, Cooper-styled fresh-install Welcome flow (3 steps) and standalone
+ * Calm, Cooper-styled fresh-install Welcome flow (4 steps) and standalone
  * "Bring things over" browser importer when opened from Settings or File menu.
  */
 export function WelcomeView() {
@@ -147,7 +150,7 @@ export function WelcomeView() {
       setImportFailed(false)
       setTargetSpace('active')
       setMode(c.mode)
-      setStep(c.mode === 'import' ? 1 : 0)
+      setStep(c.mode === 'import' ? 2 : 0)
       setResult(null)
       setUndone(false)
       setDefaultStatus(null)
@@ -297,23 +300,23 @@ export function WelcomeView() {
     [result]
   )
 
-  const currentStep: Step = mode === 'import' ? 1 : step
-  const inBrowser = currentStep === 1 && !!activeGroup
+  const currentStep: Step = mode === 'import' ? 2 : step
+  const inBrowser = currentStep === 2 && !!activeGroup
   const showImport = inBrowser && (!result || !!result.error || undone)
   const goBack = () => {
     if (inBrowser) selectBrowser('')
-    else setStep(step === 2 ? 1 : 0)
+    else setStep(Math.max(0, step - 1) as Step)
   }
   const primaryAction = () => {
     if (showImport) return void runImport()
-    if (mode === 'import' || step === 2) finish()
-    else setStep(step === 0 ? 1 : 2)
+    if (mode === 'import' || step === LAST_STEP) finish()
+    else setStep((step + 1) as Step)
   }
   const primaryLabel = () => {
     if (importing) return 'Importing…'
     if (showImport) return safari ? 'Choose file…' : 'Import selected'
     if (mode === 'import') return 'Done'
-    return step === 2 ? 'Start browsing' : 'Continue'
+    return step === LAST_STEP ? 'Start browsing' : 'Continue'
   }
 
   return (
@@ -392,9 +395,47 @@ export function WelcomeView() {
                   </m.section>
                 )}
 
-                {currentStep === 1 && (
+                {currentStep === 1 && settings && (
                   <m.section
-                    key={selectedBrowserId || 'step-1'}
+                    key="step-1"
+                    className="welcome-step welcome-step-center"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.2, ease }}
+                  >
+                    <h1 className="welcome-title">Choose a look.</h1>
+                    <p className="welcome-lead welcome-lead-center">
+                      Each profile has its own color. Choose how strongly it tints Cooper.
+                    </p>
+                    <div className="visual-choices welcome-colorways" role="radiogroup" aria-label="Colorway">
+                      {COLORWAY_CHOICES.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={settings.colorway === opt.id}
+                          className="visual-choice"
+                          onClick={() => {
+                            const sp = spaces.find((x) => x.id === activeSpaceId) ?? spaces[0]
+                            if (sp) paintRoot(sp.hue, opt.id, sp.vivid)
+                            updateSetting({ colorway: opt.id })
+                          }}
+                        >
+                          <span className="visual-thumb" aria-hidden>
+                            <ThumbDrawing scheme="current" tint={opt.tint} hue={opt.hue} />
+                          </span>
+                          <span className="visual-label">{opt.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="welcome-footnote">You can change this anytime in Settings › Appearance.</p>
+                  </m.section>
+                )}
+
+                {currentStep === 2 && (
+                  <m.section
+                    key={selectedBrowserId || 'step-2'}
                     className="welcome-step welcome-import"
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -620,9 +661,9 @@ export function WelcomeView() {
                   </m.section>
                 )}
 
-                {currentStep === 2 && (
+                {currentStep === 3 && (
                   <m.section
-                    key="step-2"
+                    key="step-3"
                     className="welcome-step welcome-step-center"
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -701,13 +742,13 @@ export function WelcomeView() {
             <div className="welcome-footer-inner">
               {mode === 'welcome' ? (
                 <div className="welcome-dots" role="tablist" aria-label="Welcome steps">
-                  {([0, 1, 2] as Step[]).map((idx) => (
+                  {([0, 1, 2, 3] as Step[]).map((idx) => (
                     <button
                       key={idx}
                       type="button"
                       role="tab"
                       aria-selected={step === idx}
-                      aria-label={`Step ${idx + 1} of 3`}
+                      aria-label={`Step ${idx + 1} of ${LAST_STEP + 1}`}
                       className="welcome-dot"
                       data-active={step === idx || undefined}
                       disabled={importing}
@@ -724,7 +765,7 @@ export function WelcomeView() {
                     Back
                   </button>
                 )}
-                {mode === 'welcome' && step < 2 && (
+                {mode === 'welcome' && step < LAST_STEP && (
                   <button type="button" className="welcome-link-btn" disabled={importing} onClick={finish}>
                     Skip
                   </button>

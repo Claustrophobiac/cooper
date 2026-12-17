@@ -649,7 +649,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
       ['system', 'light', 'dark'],
       'theme|dark mode|night mode|light mode|system theme'
     ),
-    choice('colorway', 'Change Colorway', ['vivid', 'soft'], 'tint|vivid|soft'),
+    choice('colorway', 'Change Colorway', ['soft', 'vivid', 'graphite'], 'tint|soft|vivid|graphite|gray|grey'),
     choice(
       'searchEngine',
       'Change Search Engine',
