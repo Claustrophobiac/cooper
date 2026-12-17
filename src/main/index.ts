@@ -738,7 +738,105 @@ function pageRect(bounds?: { width: number; height: number }) {
   return { x, y: inset, width: Math.max(0, width - x - inset), height: Math.max(0, height - inset * 2) }
 }
 
+// HTML fullscreen belongs to a page, independently of the window's native
+// fullscreen state (the window may already be fullscreen when playback starts).
+let fullscreenPage: WebContentsView | null = null
+
+let videoWindow: (Electron.Rectangle & { maximized: boolean }) | null = null
+let resizingVideo = false
+const usedSimpleFullscreen = new WeakSet<WebContentsView>()
+
+// After simple fullscreen, Chromium can retain stale fullscreen state when
+// macOS moves the same page into a native Space. Refresh its visibility in
+// one main-process turn so the next requestFullscreen() can complete.
+function refreshFullscreenView(): void {
+  if (!IS_MAC || fullscreenPage) return
+  const view = linkPeekPage ?? (activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined)
+  if (!view || !usedSimpleFullscreen.delete(view) || !win.contentView.children.includes(view) || !view.getVisible()) return
+  const focused = view.webContents.isFocused()
+  view.setVisible(false)
+  view.setVisible(true)
+  if (focused) view.webContents.focus()
+}
+
+// AppKit animates simple fullscreen even when the page requests an instant
+// change. Size the window first so there is no distance left to animate.
+// Suppress synchronous resize callbacks until both operations have finished.
+function resizeVideoWindow(enter: boolean): void {
+  resizingVideo = true
+  try {
+    if (enter) {
+      videoWindow = { ...win.getNormalBounds(), maximized: win.isMaximized() }
+      win.setBounds(screen.getDisplayMatching(win.getBounds()).bounds, false)
+      win.setSimpleFullScreen(true)
+    } else if (videoWindow) {
+      win.setSimpleFullScreen(false)
+      const { maximized, ...normal } = videoWindow
+      if (maximized) {
+        // setBounds(workArea) loses AppKit's zoom restore frame. Rebuild it
+        // while hidden so maximize doesn't animate from the normal size.
+        const focused = win.isFocused()
+        const visible = win.isVisible()
+        if (visible) win.hide()
+        try {
+          win.setBounds(normal, false)
+          win.maximize()
+        } finally {
+          if (focused) win.show()
+          else if (visible) win.showInactive()
+          else win.hide()
+        }
+      } else {
+        win.setBounds(normal, false)
+      }
+    }
+  } finally {
+    resizingVideo = false
+  }
+}
+
+function clearFullscreenPage(): void {
+  const view = fullscreenPage
+  if (videoWindow && !win.isDestroyed()) resizeVideoWindow(false)
+  videoWindow = null
+  fullscreenPage = null
+  if (view?.webContents && !view.webContents.isDestroyed()) {
+    view.setBorderRadius(view === linkPeekPage ? 14 : pageRadius())
+  }
+}
+
+function watchPageFullscreen(view: WebContentsView): void {
+  const wc = view.webContents
+  wc.on('enter-html-full-screen', () => {
+    if (win.isDestroyed() || !win.contentView.children.includes(view)) return
+    clearFullscreenPage()
+    fullscreenPage = view
+    lastFullscreenEsc = 0
+    setPeek(false)
+    if (IS_MAC && !win.isFullScreen() && !win.isSimpleFullScreen()) {
+      syncWindowButtons()
+      setImmediate(() => {
+        if (fullscreenPage !== view || win.isDestroyed()) return
+        usedSimpleFullscreen.add(view)
+        resizeVideoWindow(true)
+        layout()
+      })
+      return
+    }
+    layout()
+  })
+  const leave = () => {
+    if (fullscreenPage !== view) return
+    clearFullscreenPage()
+    if (!win.isDestroyed()) layout()
+  }
+  wc.on('leave-html-full-screen', () => setImmediate(leave))
+  wc.once('destroyed', leave)
+}
+
 function layout(): void {
+  if (resizingVideo) return
+  if (fullscreenPage && !win.contentView.children.includes(fullscreenPage)) clearFullscreenPage()
   const bounds = win.getContentBounds()
   const { width, height } = bounds
   // While peeking, the sidebar floats above the page but must not cover it.
@@ -753,7 +851,7 @@ function layout(): void {
   layoutSignIns(downloadsOpen ? undefined : linkPeekPage?.webContents ?? activeWebContents(), r)
   if (linkPeekShellAttached) {
     linkPeekShell?.setBounds(r)
-    if (linkPeekPage && linkPeekPhase === 'open') linkPeekPage.setBounds(linkPeekPageBounds())
+    if (linkPeekPage && linkPeekPhase === 'open' && linkPeekPage !== fullscreenPage) linkPeekPage.setBounds(linkPeekPageBounds())
     syncLinkPeek()
   }
   if (findOpen) findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
@@ -763,7 +861,11 @@ function layout(): void {
   }
   const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
   if (view && win.contentView.children.includes(view)) {
-    view.setBounds(r)
+    if (view !== fullscreenPage) view.setBounds(r)
+  }
+  if (fullscreenPage) {
+    fullscreenPage.setBorderRadius(0)
+    fullscreenPage.setBounds({ x: 0, y: 0, width, height })
   }
   if (pipPlaceholderAttached && pipPlaceholderView) {
     pipPlaceholderView.setBounds(r)
@@ -1905,12 +2007,14 @@ function createPage(nodeId: string): WebContentsView {
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
+      disableHtmlFullscreenWindowResize: IS_MAC,
       preload: join(__dirname, '../preload/page.js'),
       partition: partitionFor(nodeId)
     }
   })
   view.setBorderRadius(pageRadius())
   view.setBackgroundColor('#ffffff')
+  watchPageFullscreen(view)
   const wc = view.webContents
   privacy.attachWebContents(wc)
   wc.on('before-input-event', (e, i) => {
@@ -2359,12 +2463,14 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
+      disableHtmlFullscreenWindowResize: IS_MAC,
       preload: join(__dirname, '../preload/page.js'),
       partition: partitionForSpace(pin.spaceId)
     }
   })
   view.setBorderRadius(pageRadius())
   view.setBackgroundColor('#ffffff')
+  watchPageFullscreen(view)
   const wc = view.webContents
   privacy.attachWebContents(wc)
   extensions.addTab(wc)
@@ -3616,6 +3722,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
 
   const view = new WebContentsView({
     webPreferences: {
+      disableHtmlFullscreenWindowResize: IS_MAC,
       preload: join(__dirname, '../preload/page.js'),
       sandbox: true,
       contextIsolation: true,
@@ -3624,6 +3731,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   })
   view.setBorderRadius(14)
   view.setBackgroundColor('#ffffff')
+  watchPageFullscreen(view)
   const wc = view.webContents
   privacy.attachWebContents(wc)
   extensions.addTab(wc)
@@ -3631,7 +3739,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
 
   wc.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return
-    if (i.key === 'Escape' && !i.meta && !i.control && !i.alt && !i.shift) {
+    if (fullscreenPage !== view && i.key === 'Escape' && !i.meta && !i.control && !i.alt && !i.shift) {
       e.preventDefault()
       closeLinkPeek()
       return
@@ -4272,7 +4380,7 @@ function syncWindowButtons(): void {
   // Docked: wait for the sliding page edge to uncover them.
   const docked = sidebarVisible && (edgeX === null || edgeX >= TRAFFIC_LIGHTS_CLEAR)
   const floating = !sidebarVisible && peekRaised && peekButtons
-  const show = docked || floating
+  const show = !fullscreenPage && (docked || floating)
   const key = !show ? 'hidden' : floating ? 'peek' : 'docked'
   if (key === windowButtonsState) return
   windowButtonsState = key
@@ -4286,7 +4394,7 @@ function syncWindowButtons(): void {
 }
 
 function setPeek(on: boolean): void {
-  if (sidebarVisible || peeking === on) return
+  if ((on && fullscreenPage) || sidebarVisible || peeking === on) return
   peeking = on
   // Showing waits for raisePeek(): the renderer lifts the card once it has
   // painted it, so the page never sees a frame of the docked layout on top.
@@ -7674,7 +7782,7 @@ app.on('second-instance', (_e, argv) => {
 
 let lastFullscreenEsc = 0
 function handleFullscreenEsc(i: Electron.Input): boolean {
-  if (!settings?.doubleEscFullscreen || !win?.isFullScreen()) return false
+  if (fullscreenPage || !settings?.doubleEscFullscreen || !win?.isFullScreen()) return false
   if (i.type !== 'keyDown' || i.key !== 'Escape' || i.isAutoRepeat) return false
   const now = Date.now()
   if (now - lastFullscreenEsc < 1200) {
@@ -7832,7 +7940,8 @@ app.whenReady().then(() => {
     ...minimumSize,
     show: !maximized,
     ...(IS_MAC
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHTS }
+      // Allow the instant fullscreen bounds to extend under the menu bar.
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHTS, enableLargerThanScreen: true }
       : IS_WIN
         ? { titleBarStyle: 'hidden' as const, autoHideMenuBar: true }
         : { frame: false, autoHideMenuBar: true }),
@@ -7855,6 +7964,7 @@ app.whenReady().then(() => {
     if (handleFullscreenEsc(i)) e.preventDefault()
   })
   win.on('enter-full-screen', () => {
+    refreshFullscreenView()
     hideWinControlsNow()
     layout()
   })
@@ -7873,6 +7983,7 @@ app.whenReady().then(() => {
   }
   // A ⌘/⇧ let go of elsewhere never comes back up here.
   win.on('blur', () => {
+    if (resizingVideo) return
     if (IS_LINUX) hideWinControlsNow()
     finishCycle(false)
     dismissPathMenu()
@@ -7897,6 +8008,7 @@ app.whenReady().then(() => {
     maybeAutoFloatTarget(active, 'blur')
   })
   const onWinReturnFocus = () => {
+    if (resizingVideo) return
     if (pipBlurTimer) {
       clearTimeout(pipBlurTimer)
       pipBlurTimer = null
@@ -7998,7 +8110,7 @@ app.whenReady().then(() => {
 // Window close and app quit can happen in either order. Save while both window and store are available.
 function saveWindowState(): void {
   if (storeClosed || !win || win.isDestroyed()) return
-  const state = { ...win.getNormalBounds(), maximized: !win.isFullScreen() && win.isMaximized() }
+  const state = videoWindow ?? { ...win.getNormalBounds(), maximized: !win.isFullScreen() && win.isMaximized() }
   store.setMeta('mainWindow', JSON.stringify(state))
 }
 
