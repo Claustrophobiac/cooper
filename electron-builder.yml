@@ -39,6 +39,16 @@ mac:
         LSHandlerRank: Alternate
         LSItemContentTypes:
           - public.xhtml
+dmg:
+  background: build/dmg-background.png
+  iconSize: 112
+  contents:
+    - x: 165
+      y: 176
+    - x: 495
+      y: 176
+      type: link
+      path: /Applications
 win:
   target: nsis
   icon: build/icon.ico
