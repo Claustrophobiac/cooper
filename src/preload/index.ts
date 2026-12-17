@@ -60,6 +60,7 @@ const api: CooperApi = {
   selectPin: call('selectPin'),
   resetPin: call('resetPin'),
   setPinUrl: call('setPinUrl'),
+  navigatePin: call('navigatePin'),
   renamePin: call('renamePin'),
   reloadPin: call('reloadPin'),
   hoverPin: call('hoverPin'),

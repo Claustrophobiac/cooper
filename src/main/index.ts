@@ -5444,6 +5444,17 @@ const actions = {
     }
     changed()
   },
+  navigatePin(pinId: string, input: string) {
+    const url = resolveInput(input)
+    if (!url || !engine.pins.has(pinId)) return
+    if (warming.has(pinId)) destroyPinView(pinId)
+    deferredPins.delete(pinId)
+    engine.updatePin(pinId, { url })
+    const view = pinViews.get(pinId)
+    if (view && !view.webContents.isDestroyed()) void view.webContents.loadURL(url)
+    showPin(pinId)
+    changed()
+  },
   renamePin(pinId: string, title: string) {
     engine.renamePin(pinId, title)
     changed()
@@ -6424,7 +6435,7 @@ const actions = {
     const hint = (id: ShortcutId): string | undefined => shortcutHint(id, settings.shortcuts) || undefined
     const openLocation = () => {
       if (activePinId) {
-        command({ type: 'edit-pin-url', pinId: activePinId })
+        command({ type: 'edit-pin-address', pinId: activePinId })
         return
       }
       const n = engine.currentNode
@@ -7399,7 +7410,7 @@ function buildMenu(): void {
             accelerator: acc('openLocation'),
             click: () => {
               if (activePinId) {
-                command({ type: 'edit-pin-url', pinId: activePinId })
+                command({ type: 'edit-pin-address', pinId: activePinId })
                 return
               }
               const n = engine.currentNode

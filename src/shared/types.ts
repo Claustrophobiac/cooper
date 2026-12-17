@@ -573,6 +573,7 @@ export type UiCommand =
   | { type: 'pick-folder-icon'; folderId: string }
   | { type: 'rename-pin'; pinId: string }
   | { type: 'edit-pin-url'; pinId: string }
+  | { type: 'edit-pin-address'; pinId: string }
   | { type: 'edit-node'; nodeId: string }
   | { type: 'toggle-fold'; nodeId: string }
   | { type: 'closed'; label: string }
@@ -675,6 +676,8 @@ export interface CooperApi {
   selectPin(pinId: string): Promise<void>
   resetPin(pinId: string): Promise<void>
   setPinUrl(pinId: string, input: string): Promise<void>
+  /** Loads an address in the pin without changing the home it resets to. */
+  navigatePin(pinId: string, input: string): Promise<void>
   renamePin(pinId: string, title: string): Promise<void>
   reloadPin(pinId: string): Promise<void>
   hoverPin(pinId: string | null): Promise<void>
