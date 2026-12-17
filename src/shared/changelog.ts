@@ -40,6 +40,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.28',
+    date: '2026-12-17',
+    highlights: [
+      {
+        icon: 'folder',
+        title: 'When paths collapse',
+        body: 'Settings now explains the default, “Not used today”, and how it differs from “Inactive paths”. Your saved choice stays the same.'
+      }
+    ]
+  },
+  {
     version: '0.1.27',
     date: '2026-12-16',
     highlights: [
