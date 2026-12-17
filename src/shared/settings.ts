@@ -138,6 +138,7 @@ export interface Settings {
   startupMode: StartupMode
   /** Extra hosts treated as sign-in pages (detours), e.g. "sso.acme.com". */
   signInHosts: string[]
+  nativeSignIn: boolean
   /** Empty = the system Downloads folder. */
   downloadsDir: string
   askWhereToSave: boolean
@@ -274,6 +275,7 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmQuit: false,
   startupMode: 'restore',
   signInHosts: [],
+  nativeSignIn: false,
   downloadsDir: '',
   askWhereToSave: false,
   autoOpenDownloads: true,

@@ -1,4 +1,5 @@
 import {
+  IconKey,
   IconCircleArrowDown,
   IconChevronDown,
   IconChevronLeft,
@@ -2317,7 +2318,7 @@ function PinnedBar({
                 }}
               >
                 <PinGlyph pin={pin} lettersOnly={s.prefs.pathIcons === 'letters'} />
-                {away && <span className="pin-away-dot" aria-hidden />}
+                {s.signInIds?.includes(pin.id) ? <SignInKey /> : away && <span className="pin-away-dot" aria-hidden />}
               </div>
             )
           })}
@@ -2360,6 +2361,10 @@ function PinnedBar({
       )}
     </div>
   )
+}
+
+function SignInKey() {
+  return <span className="sign-in-key" title="Sign-in in progress" role="img" aria-label="Sign-in in progress"><IconKey size={13} /></span>
 }
 
 const PinGlyph = memo(function PinGlyph({ pin, lettersOnly }: { pin: Pin; lettersOnly: boolean }) {
@@ -2616,7 +2621,6 @@ function NodeRow({
             onDoubleClick={isTop ? () => setEditing({ kind: 'rename', pathId: path.id }) : undefined}
           >
             <span className="node-title">{main}</span>
-            {detour && <span className="detour-badge">signing in…</span>}
           </span>
         )}
         {sound && (
@@ -2647,6 +2651,7 @@ function NodeRow({
           )
         ) : (
           <>
+            {!editingThis && !renaming && (detour || s.signInIds?.includes(node.id)) && <SignInKey />}
             {isTop && !editingThis && !renaming && (
               <button
                 className="close-btn path-add-btn"

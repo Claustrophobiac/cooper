@@ -848,7 +848,7 @@ button {
 .paths .row:hover,
 .paths .row:focus-within,
 .paths .row:has(> .hidden-tab-icon),
-.paths .row:has(> .branch-hint) {
+.paths .row:has(> :is(.branch-hint, .sign-in-key)) {
   --clear: 26px;
 }
 .paths .node-text {
@@ -861,6 +861,7 @@ button {
 .paths .node-title {
   text-overflow: clip;
 }
+.paths .row > .sign-in-key,
 .paths .row > .close-btn {
   position: absolute;
   right: 6px;
@@ -3913,7 +3914,7 @@ h2.settings-group-title {
 }
 .paths .row:hover > .row-sound,
 .paths .row:focus-within > .row-sound,
-.paths .row:has(> .branch-hint) > .row-sound {
+.paths .row:has(> :is(.branch-hint, .sign-in-key)) > .row-sound {
   translate: -20px -50%;
 }
 .paths .row[data-sound] {
@@ -3921,7 +3922,7 @@ h2.settings-group-title {
 }
 .paths .row[data-sound]:hover,
 .paths .row[data-sound]:focus-within,
-.paths .row[data-sound]:has(> .branch-hint) {
+.paths .row[data-sound]:has(> :is(.branch-hint, .sign-in-key)) {
   --clear: 46px;
 }
 /* A path's top row also offers "New Path below", just left of close. Sound and
@@ -4101,6 +4102,19 @@ h2.settings-group-title {
   max-width: calc(100% - 210px);
   padding: 0 10px 0 4px;
   gap: 2px;
+}
+.link-peek-bar[data-sign-in] .link-peek-info {
+  max-width: calc(100% - 74px);
+}
+.link-peek-bar[data-sign-in] .link-peek-title {
+  /* Keep the end of long hostnames visible. */
+  direction: rtl;
+  unicode-bidi: isolate;
+}
+@media (max-width: 460px) {
+  .link-peek-bar[data-sign-in] :is(.link-peek-fav, .link-peek-btn[aria-label="Forward"]) {
+    display: none;
+  }
 }
 .link-peek-btn {
   width: 24px;
@@ -5972,4 +5986,25 @@ h2.settings-group-title {
   line-height: 1.45;
   color: var(--muted);
   text-wrap: pretty;
+}
+
+.sign-in-key {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--focus);
+}
+.paths .row > .sign-in-key {
+  width: 18px;
+  height: 18px;
+  justify-content: center;
+  pointer-events: none;
+}
+.paths .row:is(:hover, :focus-within) > .sign-in-key {
+  visibility: hidden;
+}
+.pin-tile .sign-in-key {
+  position: absolute;
+  top: 3px;
+  right: 4px;
 }

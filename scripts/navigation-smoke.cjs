@@ -138,6 +138,7 @@ if (!process.versions.electron) {
     const probe = new BrowserWindow({ show: false, webPreferences: { session } })
     await probe.loadURL('chrome-extension://' + extension.id + '/probe.html')
     const tabs = () => probe.webContents.executeJavaScript('new Promise(resolve => chrome.tabs.query({}, resolve))')
+    await api('updateSettings', { nativeSignIn: true })
     await opener.executeJavaScript("void window.open('/login', 'login', 'width=600,height=500')", true)
     await until(() => view('/login') && !view('/login').isLoading(), 'login popup')
     const popup = view('/login')
@@ -150,6 +151,7 @@ if (!process.versions.electron) {
     assert.equal(await popup.executeJavaScript('!!window.opener'), true)
     BrowserWindow.fromWebContents(popup).close()
     await until(async () => !(await tabs()).some(tab => tab.id === popupId), 'popup tab removal')
+    await api('updateSettings', { nativeSignIn: false })
     probe.destroy()
     session.extensions.removeExtension(extension.id)
     console.log('Passed native login popup extension visibility and cleanup')
@@ -158,6 +160,46 @@ if (!process.versions.electron) {
     await click('/home', '#a')
     const a = await current()
     assert.notEqual(a, home)
+    const owner = view('/watch?v=a')
+    await owner.executeJavaScript("void window.open('/login','sheet','popup')", true)
+    await until(() => view('/login') && !view('/login').isLoading(), 'sign-in sheet')
+    const sheet = view('/login')
+    const attached = () => require('electron').BaseWindow.getAllWindows().some(win =>
+      win.contentView.children.some(child => child.webContents === sheet))
+    await until(attached, 'Peek opening handoff')
+    const signInShell = () => webContents.getAllWebContents().find(w => w.getURL().endsWith('#peek'))
+    await until(() => signInShell()?.executeJavaScript(`
+      document.querySelector('.link-peek-bar[data-sign-in] .link-peek-title')?.textContent === ${JSON.stringify(origin)}
+    `), 'sign-in origin in Peek toolbar')
+    assert.equal(BrowserWindow.fromWebContents(sheet), BrowserWindow.fromWebContents(owner))
+    assert.equal(await sheet.executeJavaScript('!!window.opener'), true)
+    assert.equal(attached(), true)
+    assert.deepEqual((await api('ready')).signInIds, [a])
+    await sheet.executeJavaScript("window.step = 'verification'")
+    await api('selectNode', home)
+    assert.equal(attached(), false)
+    await api('selectNode', a)
+    assert.equal(attached(), true)
+    assert.equal(await sheet.executeJavaScript('window.step'), 'verification')
+    await api('selectNode', home)
+    await sheet.executeJavaScript('window.close()').catch(() => {})
+    await until(() => sheet.isDestroyed(), 'provider close')
+    assert.deepEqual((await api('ready')).signInIds, [])
+    assert.equal(await current(), home)
+    await api('selectNode', a)
+    await owner.executeJavaScript("void window.open('/login','retry','popup')", true)
+    await until(() => signInShell()?.executeJavaScript(`
+      document.querySelector('.link-peek-frame')?.dataset.phase === 'open'
+    `), 'settled sign-in frame')
+    const shell = signInShell()
+    const retry = view('/login')
+    assert.equal(await shell.executeJavaScript(`!!document.querySelector('[aria-label="Copy link"]')`), false)
+    await shell.executeJavaScript(`document.querySelector('.link-peek-backdrop').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
+    assert.deepEqual((await api('ready')).signInIds, [a])
+    await shell.executeJavaScript(`document.querySelector('[aria-label="Close sign-in"]').click()`)
+    await until(() => shell.isDestroyed() && retry.isDestroyed(), 'Peek close and provider cleanup')
+    assert.deepEqual((await api('ready')).signInIds, [])
+    console.log('Passed tab-scoped sign-in, Peek controls, verification state and background completion')
     await click('/watch?v=a', '#b')
     const b = await current()
     assert.notEqual(a, b)
@@ -331,6 +373,49 @@ if (!process.versions.electron) {
     await api('toggleFolder', folderId)
     await expectActiveRow('node')
     console.log('Passed active tab indicator in collapsed folders and Spaces')
+    // Only synthetic HTML in this temporary profile. No real provider requests.
+    {
+      session.protocol.handle('https', request => {
+        const url = new URL(request.url)
+        if (!['mail.google.com','accounts.google.com'].includes(url.hostname)) return new Response('',{status:404})
+        return new Response('<!doctype html><title>Test inbox</title><input id="draft">',{headers:{'Content-Type':'text/html'}})
+      })
+      const base = 'https://mail.google.com/mail/u/'
+      const first = base + '0/#inbox/message'
+      const second = base + '1/#inbox'
+      const get = url => webContents.getAllWebContents().find(w => w.getURL() === url)
+      for (const pin of [true,false]) {
+        await api(pin ? 'pinUrl' : 'openInput', first)
+        await until(()=>get(first) && !get(first).isLoading(),'first mail')
+        const init = await api('ready')
+        const id = pin ? init.activePinId : init.currentNodeId
+        const selected = async () => {
+          const snap=await api('ready')
+          return (pin ? snap.pins : snap.paths.flatMap(p=>p.nodes)).find(n=>n.id===id)?.url
+        }
+        const start = get(first)
+        await start.executeJavaScript("document.querySelector('input').value='unsaved'")
+        const login='https://accounts.google.com/AddSession'
+        await start.executeJavaScript('void window.open('+JSON.stringify(login)+')',true)
+        await until(() => get(login) && !get(login).isLoading(), 'account picker')
+        await until(() => signInShell()?.executeJavaScript(`
+          document.querySelector('.link-peek-frame')?.dataset.phase === 'open'
+        `), 'mailbox Peek opening')
+        await get(login).executeJavaScript('location.href='+JSON.stringify(second)).catch(()=>{})
+        await until(async()=>await selected()===second && !(await api('ready')).signInIds.length,'handoff')
+        await until(()=>get(second) && !get(second).isLoading(),'second inbox')
+        await get(second).executeJavaScript('void window.open('+JSON.stringify(base+'0/')+')',true)
+        await until(async()=>await selected()===first,'restore account')
+        assert.equal(await start.executeJavaScript("document.querySelector('input').value"),'unsaved')
+        await start.executeJavaScript('void window.open('+JSON.stringify(login)+')',true)
+        await until(()=>get(login) && !get(login).isLoading(),'second sign-in')
+        const flow=get(login)
+        if(pin) await api('unpin',id,false)
+        else await api('closeNode',id,'page')
+        await until(()=>flow.isDestroyed() && start.isDestroyed() && !get(second),'owner cleanup')
+        console.log('Passed mailbox handoff, draft preservation, and cleanup for '+(pin?'pin':'tab'))
+      }
+    }
   }
   run().then(() => app.exit(0)).catch(fail)
 }

@@ -92,6 +92,9 @@ import type {
 } from '../shared/types'
 import { searchSuggestions } from './suggest'
 import { extractExternalUrls, resolveInput as resolveRaw, resolveMailto, siteLabel } from '../shared/url'
+import { MailAccounts, mailbox } from './mail-accounts'
+import { LINK_PEEK_FALLBACK_MS, peekRect } from './peek-frame'
+import { signInControl, hasSignIn, layoutSignIns, popupPolicy, signInLayer, signInPage, inboxTarget } from './sign-in-popup'
 import { decideNavigation, isAuthUrl, siteOf } from './detour'
 import { branchLink, linkMode, relatedPage, safeHistory, videoTransition } from './navigation'
 import { AdBlock } from './adblock'
@@ -343,6 +346,7 @@ let appQuitting = false
 const pipDismissals = new PipDismissalTracker()
 let engine: PathEngine
 let store: Store
+let accounts: MailAccounts
 let settings: Settings
 /** Newest What's New version the user has opened; '' = never. */
 let lastSeenChangelog = ''
@@ -574,6 +578,9 @@ function changed(): void {
 function flush(): void {
   saveTimer = null
   const c = engine.drainChanges()
+  if (accounts.hasEntries()) {
+    for (const id of [...c.deletedNodeIds, ...c.deletedPinIds]) accounts.release(id, true)
+  }
   store.save(c, engine.currentPathId, engine.activeSpaceId)
   lastSavedPathId = engine.currentPathId
   lastSavedSpaceId = engine.activeSpaceId
@@ -584,9 +591,12 @@ function command(c: UiCommand, focus = true): void {
   sidebar.webContents.send('command', c)
 }
 
-/** Navigation history of the page on screen, if it's live. */
+function visibleSignIn() {
+  return signInPage(linkPeekPage?.webContents ?? activeWebContents())
+}
+
 function traverseHistory(offset: -1 | 1): void {
-  const wc = activeWebContents()
+  const wc = visibleSignIn() ?? activeWebContents()
   if (!wc?.navigationHistory.canGoToOffset(offset)) return
   const meta = metaOf.get(wc)
   if (meta) meta.traversing = true
@@ -594,7 +604,7 @@ function traverseHistory(offset: -1 | 1): void {
 }
 
 function attachedHistory(): Electron.NavigationHistory | null {
-  const wc = activeWebContents()
+  const wc = visibleSignIn() ?? activeWebContents()
   return wc ? wc.navigationHistory : null
 }
 
@@ -609,6 +619,7 @@ function snapshot(): Snapshot {
     pins: engine.pinsInSpace(space.id),
     activePinId,
     livePinIds: [...pinViews.keys()],
+    signInIds: [...pages, ...pinViews].filter(([, view]) => hasSignIn(view.webContents)).map(([id]) => id),
     loadingPinIds: [...pinLoading],
     audiblePinIds: [...pinAudible],
     mutedPinIds: [...pinMuted],
@@ -719,6 +730,7 @@ function layout(): void {
   if (settingsOpen) settingsView?.setBounds({ x: 0, y: 0, width, height })
   if (welcomeOpen) welcomeView?.setBounds({ x: 0, y: 0, width, height })
   const r = pageRect(bounds)
+  layoutSignIns(downloadsOpen ? undefined : linkPeekPage?.webContents ?? activeWebContents(), r)
   if (linkPeekShellAttached) {
     linkPeekShell?.setBounds(r)
     if (linkPeekPage && linkPeekPhase === 'open') linkPeekPage.setBounds(linkPeekPageBounds())
@@ -749,6 +761,8 @@ function layout(): void {
 }
 
 function viewLayer(view: WebContentsView): number {
+  const authLayer = signInLayer(view)
+  if (authLayer) return authLayer
   if (view === sidebar) return peekRaised ? VIEW_LAYER.sidebarPeek : VIEW_LAYER.sidebarDocked
   if (view === loadBarView) return VIEW_LAYER.loadBar
   if (view === downloadsView) return VIEW_LAYER.downloads
@@ -1758,6 +1772,85 @@ function handleMailto(url: string): boolean {
   return true
 }
 
+function protectAccount(wc: WebContents) {
+  return closing.has(wc) || editing.has(wc) || captureRequested.has(wc) || uploading(wc) ||
+    wc.isBeingCaptured() || wc.isCurrentlyAudible() || hasSignIn(wc)
+}
+
+function hasProtectedAccount(id: string) {
+  for (const [key, entry] of accounts.parked) {
+    if (key.startsWith(id + '|') && protectAccount(entry.view.webContents)) return true
+  }
+  return false
+}
+
+function switchMailboxLink(wc: WebContents, url: string) {
+  const target = inboxTarget(wc.getURL(), url)
+  if (!target || !mailbox(wc.getURL()) || mailbox(target) === mailbox(wc.getURL())) return false
+  setImmediate(() => { if (!wc.isDestroyed()) activateMailbox(wc, target) })
+  return true
+}
+
+function activateMailbox(wc: WebContents, target: string) {
+  const pin = pinMeta.get(wc)?.pinId
+  const id = pin ?? metaOf.get(wc)?.nodeId
+  if (!id) { void wc.loadURL(target).catch(() => {}); return }
+  const views = pin ? pinViews : pages
+  const current = views.get(id)
+  if (current?.webContents !== wc) return
+  const root = mailbox(wc.getURL())
+  if (root && root === mailbox(target)) return
+  if (!root || !mailbox(target) || !accounts.park(id, current)) {
+    void wc.loadURL(target).catch(() => {})
+    return
+  }
+  const visible = activeWebContents() === wc
+  if (win.contentView.children.includes(current)) win.contentView.removeChildView(current)
+  views.delete(id)
+  const next = accounts.take(id, target)
+  if (next.view) views.set(id, next.view)
+  const patch = { url: next.url, title: next.view?.webContents.getTitle() || new URL(target).hostname }
+  if (pin) {
+    pinLoading.delete(id)
+    engine.updatePin(id, patch)
+  } else {
+    loading.delete(id)
+    progress.delete(id)
+    engine.updateNode(id, { ...patch, scrollY: 0 })
+  }
+  const view = pin ? ensurePinView(id) : ensureView(id)
+  if (view && visible) {
+    stackView(view)
+    extensions.selectTab(view.webContents)
+    layout()
+    syncLoadBar()
+    if (!downloadsOpen && !linkPeekOpen && !settingsOpen && !paletteOpen) view.webContents.focus()
+  }
+  changed()
+}
+
+function pagePopups(wc: WebContents) {
+  return popupPolicy(wc, {
+    shell: reload => overlayView('peek', reload),
+    paint: (view, state) => sendOverlay(view, { type: 'link-peek', state }),
+    theme: () => ({ ...activeTint(), reduceMotion: reducedMotion(), pageRadius: pageRadius() }),
+    snapshot: capturePeekSnapshot, backdrop: capturePeekBackdrop,
+    parent: win, attach: stackView, hosts: () => settings.signInHosts, native: () => settings.nativeSignIn,
+    changed() { if (!appQuitting && !win.isDestroyed()) { layout(); changed() } },
+    account: url => activateMailbox(wc, url),
+    path(url) {
+      const node = engine.node(metaOf.get(wc)?.nodeId ?? '')
+      const spaceId = engine.pins.get(pinMeta.get(wc)?.pinId ?? '')?.spaceId ??
+        engine.paths.get(node?.pathId ?? '')?.spaceId ?? engine.activeSpace.id
+      const focus = !downloadsOpen && !settingsOpen && !paletteOpen && wc === (linkPeekPage?.webContents ?? activeWebContents())
+      const path = engine.createPath(spaceId, null, { position: settings.newPathPosition, background: !focus })
+      const target = engine.addNode(path.id, null, url, { focus })
+      if (focus) showNode(target.id, true)
+      else changed()
+    }
+  })
+}
+
 function createPage(nodeId: string): WebContentsView {
   const view = new WebContentsView({
     webPreferences: {
@@ -1775,6 +1868,7 @@ function createPage(nodeId: string): WebContentsView {
     if (readerStates.get(wc) !== 'open' && handleFullscreenEsc(i)) e.preventDefault()
   })
   wc.on('update-target-url', (_e, url) => {
+    if (pages.get(meta.nodeId) !== view) return
     if (meta.nodeId !== attached) return
     hoveredLink = url
     syncLinkHint()
@@ -1786,9 +1880,11 @@ function createPage(nodeId: string): WebContentsView {
   watchReader(wc)
 
   wc.on('will-navigate', (e, url) => {
+    if (switchMailboxLink(wc, url)) { e.preventDefault(); return }
     if (handleMailto(url)) e.preventDefault()
   })
   wc.on('did-navigate', (_e, url) => {
+    if (pages.get(meta.nodeId) !== view) return
     editing.delete(wc)
     captureRequested.delete(wc)
     if (isFloatingTarget('node', meta.nodeId)) closeFloatingVideo()
@@ -1799,12 +1895,14 @@ function createPage(nodeId: string): WebContentsView {
     bumpProgress(meta.nodeId, 0.45)
   })
   wc.on('dom-ready', () => {
+    if (pages.get(meta.nodeId) !== view) return
     bumpProgress(meta.nodeId, 0.75)
     syncPageDark(wc)
   })
   wc.on('did-finish-load', () => syncPageDark(wc))
   wc.on('did-frame-finish-load', (_e, isMainFrame) => isMainFrame && bumpProgress(meta.nodeId, 0.9))
   wc.on('found-in-page', (_e, r) => {
+    if (pages.get(meta.nodeId) !== view) return
     if (findOpen && attached === meta.nodeId)
       sendOverlay(findBar, {
         type: 'find-result',
@@ -1812,6 +1910,7 @@ function createPage(nodeId: string): WebContentsView {
       })
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+    if (pages.get(meta.nodeId) !== view) return
     if (!isMainFrame) return
     onNavigate(meta, url, true)
     if (media.isActive('node', meta.nodeId)) {
@@ -1827,27 +1926,33 @@ function createPage(nodeId: string): WebContentsView {
     changed()
   })
   wc.on('page-title-updated', (_e, title) => {
+    if (pages.get(meta.nodeId) !== view) return
     engine.updateNode(meta.nodeId, { title })
     changed()
   })
   wc.on('page-favicon-updated', (_e, icons) => {
+    if (pages.get(meta.nodeId) !== view) return
     engine.updateNode(meta.nodeId, { favicon: icons[0] ?? null })
     changed()
   })
   wc.on('audio-state-changed', (e) => {
+    if (pages.get(meta.nodeId) !== view) return
     if (e.audible) audible.add(meta.nodeId)
     else audible.delete(meta.nodeId)
     media.onAudioState('node', meta.nodeId, wc, e.audible)
     changed()
   })
   wc.on('media-started-playing', () => {
+    if (pages.get(meta.nodeId) !== view) return
     pipDismissals.clear({ kind: 'node', targetId: meta.nodeId })
     media.onMediaStarted('node', meta.nodeId, wc)
   })
   wc.on('media-paused', () => {
+    if (pages.get(meta.nodeId) !== view) return
     media.onMediaPaused('node', meta.nodeId, wc)
   })
   wc.on('did-start-loading', () => {
+    if (pages.get(meta.nodeId) !== view) return
     loading.add(meta.nodeId)
     progress.set(meta.nodeId, 0.12)
     darkCssKey.delete(wc)
@@ -1855,14 +1960,17 @@ function createPage(nodeId: string): WebContentsView {
     changed()
   })
   wc.on('did-stop-loading', () => {
+    if (pages.get(meta.nodeId) !== view) return
     loading.delete(meta.nodeId)
     progress.delete(meta.nodeId)
     if (meta.nodeId === attached) syncLoadBar()
     changed()
   })
-  wc.setWindowOpenHandler(({ url, disposition, postBody }) => {
-    // Native popups need their opener and POST body. Never replace them with a GET.
-    if (postBody || (disposition !== 'background-tab' && isAuthUrl(url, settings.signInHosts))) return { action: 'allow' }
+  const handlePopup = pagePopups(wc)
+  wc.setWindowOpenHandler(details => {
+    const decision = handlePopup(details)
+    if (decision) return decision
+    const { url, disposition } = details
     if (handleMailto(url)) return { action: 'deny' }
     if (disposition === 'new-window') {
       if (settings.shiftClickPeek && shiftHeld) {
@@ -2022,6 +2130,7 @@ function rekey(from: string, to: string): void {
 const closing = new WeakSet<WebContents>()
 
 function destroyView(nodeId: string): void {
+  accounts.release(nodeId)
   const view = pages.get(nodeId)
   if (!view) return
   if (pipClosing && samePipTarget(pipClosing.target, { kind: 'node', targetId: nodeId })) finishPendingPipClose()
@@ -2055,9 +2164,11 @@ function detach(): void {
   const pview = activePinId ? pinViews.get(activePinId) : undefined
   if (pview && win.contentView.children.includes(pview)) win.contentView.removeChildView(pview)
   activePinId = null
+  layoutSignIns(undefined, pageRect())
 }
 
 function destroyPinView(pinId: string): void {
+  accounts.release(pinId)
   const view = pinViews.get(pinId)
   if (!view) return
   if (pipClosing && samePipTarget(pipClosing.target, { kind: 'pin', targetId: pinId })) finishPendingPipClose()
@@ -2118,12 +2229,14 @@ function ensurePinView(pinId: string): WebContentsView | null {
     if (readerStates.get(wc) !== 'open' && handleFullscreenEsc(i)) e.preventDefault()
   })
   wc.on('update-target-url', (_e, url) => {
+    if (pinViews.get(pinId) !== view) return
     if (activePinId !== pinId) return
     hoveredLink = url
     syncLinkHint()
   })
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
   wc.on('will-navigate', (e, url) => {
+    if (switchMailboxLink(wc, url)) { e.preventDefault(); return }
     if (handleMailto(url)) {
       e.preventDefault()
       return
@@ -2142,17 +2255,20 @@ function ensurePinView(pinId: string): WebContentsView | null {
     }
   })
   wc.on('did-start-loading', () => {
+    if (pinViews.get(pinId) !== view) return
     pinLoading.add(pinId)
     darkCssKey.delete(wc)
     if (activePinId === pinId) syncLoadBar()
     changed()
   })
   wc.on('did-stop-loading', () => {
+    if (pinViews.get(pinId) !== view) return
     pinLoading.delete(pinId)
     if (activePinId === pinId) syncLoadBar()
     changed()
   })
   wc.on('did-navigate', (_e, url) => {
+    if (pinViews.get(pinId) !== view) return
     if (isFloatingTarget('pin', pinId)) closeFloatingVideo()
     pipDismissals.clear({ kind: 'pin', targetId: pinId })
     media.onNavigated('pin', pinId)
@@ -2161,6 +2277,7 @@ function ensurePinView(pinId: string): WebContentsView | null {
     changed()
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+    if (pinViews.get(pinId) !== view) return
     if (!isMainFrame) return
     engine.updatePin(pinId, { url })
     if (media.isActive('pin', pinId)) {
@@ -2176,28 +2293,33 @@ function ensurePinView(pinId: string): WebContentsView | null {
     changed()
   })
   wc.on('page-title-updated', (_e, title) => {
+    if (pinViews.get(pinId) !== view) return
     engine.updatePin(pinId, { title })
     changed()
   })
   wc.on('page-favicon-updated', (_e, icons) => {
+    if (pinViews.get(pinId) !== view) return
     if (icons[0]) {
       engine.updatePin(pinId, { favicon: icons[0] })
       changed()
     }
   })
   wc.on('audio-state-changed', (e) => {
+    if (pinViews.get(pinId) !== view) return
     if (e.audible) pinAudible.add(pinId)
     else pinAudible.delete(pinId)
     media.onAudioState('pin', pinId, wc, e.audible)
     changed()
   })
   wc.on('media-started-playing', () => {
+    if (pinViews.get(pinId) !== view) return
     pinAudible.add(pinId)
     pipDismissals.clear({ kind: 'pin', targetId: pinId })
     media.onMediaStarted('pin', pinId, wc)
     changed()
   })
   wc.on('media-paused', () => {
+    if (pinViews.get(pinId) !== view) return
     pinAudible.delete(pinId)
     media.onMediaPaused('pin', pinId, wc)
     changed()
@@ -2205,6 +2327,7 @@ function ensurePinView(pinId: string): WebContentsView | null {
   wc.on('dom-ready', () => syncPageDark(wc))
   wc.on('did-finish-load', () => syncPageDark(wc))
   wc.on('found-in-page', (_e, r) => {
+    if (pinViews.get(pinId) !== view) return
     if (findOpen && activePinId === pinId) {
       sendOverlay(findBar, {
         type: 'find-result',
@@ -2212,9 +2335,11 @@ function ensurePinView(pinId: string): WebContentsView | null {
       })
     }
   })
-  wc.setWindowOpenHandler(({ url, disposition, postBody }) => {
-    // Native popups need their opener and POST body. Never replace them with a GET.
-    if (postBody || (disposition !== 'background-tab' && isAuthUrl(url, settings.signInHosts))) return { action: 'allow' }
+  const handlePopup = pagePopups(wc)
+  wc.setWindowOpenHandler(details => {
+    const decision = handlePopup(details)
+    if (decision) return decision
+    const { url, disposition } = details
     if (handleMailto(url)) return { action: 'deny' }
     if (disposition === 'new-window') {
       if (settings.shiftClickPeek && shiftHeld) {
@@ -2259,7 +2384,7 @@ function showPin(pinId: string): void {
   applyPendingPipRestore(nextTarget)
   syncLoadBar()
   changed()
-  view.webContents.focus()
+  focusPage()
   maybeAutoFloatTarget(leaving, 'tab-switch')
 }
 
@@ -2330,7 +2455,7 @@ function hoverPage(id: string | null): void {
 }
 
 function manageMemory(): void {
-  if (appQuitting || win.isDestroyed() || !pages.size) return
+  if (appQuitting || win.isDestroyed() || (!pages.size && !accounts.parked.size)) return
   const info = process.getSystemMemoryInfo()
   const available = info.available || info.free + (info.fileBacked || 0)
   const sizes = new Map(app.getAppMetrics().map((p) => [p.pid, p.memory.workingSetSize]))
@@ -2354,12 +2479,25 @@ function manageMemory(): void {
       visits: history?.visits ?? 0,
       idleMs: now - (history?.since ?? node.lastVisitedAt),
       size: sizes.get(wc.getOSProcessId()) ?? 0,
-      protected: id === attached || engine.inDetour(id) || !!node.keepLoaded || closing.has(wc) || isFloatingTarget('node', id) ||
+      protected: hasSignIn(wc) || hasProtectedAccount(id) || id === attached || engine.inDetour(id) || !!node.keepLoaded || closing.has(wc) || isFloatingTarget('node', id) ||
         editing.has(wc) || captureRequested.has(wc) || uploading(wc) || wc.isBeingCaptured() ||
         audible.has(id) || wc.isCurrentlyAudible() || media.isPlaying('node', id)
     })
   }
+  for (const [id, entry] of accounts.parked) {
+    const wc = entry.view.webContents
+    if (wc.isDestroyed()) continue
+    candidates.push({ id, idleMs: now - entry.since, visits: 1, samePath: false, neighbor: false,
+      collapsed: true, size: sizes.get(wc.getOSProcessId()) ?? 0, protected: protectAccount(wc) })
+  }
   for (const id of evictionBatch(settings.memoryMode, pressure, candidates)) {
+    const parked = accounts.parked.get(id)
+    if (parked) {
+      const wc = parked.view.webContents
+      wc.once('will-prevent-unload', () => editing.add(wc))
+      wc.close({ waitForBeforeUnload: true })
+      continue
+    }
     const view = pages.get(id)!
     const wc = view.webContents
     const node = engine.node(id)!
@@ -2665,7 +2803,7 @@ function openPalette(commandId?: string): void {
 }
 
 function focusPage(): void {
-  const wc = activeWebContents()
+  const wc = visibleSignIn() ?? activeWebContents()
   if (wc) wc.focus()
   else sidebar.webContents.focus()
 }
@@ -3099,6 +3237,7 @@ function closeDownloads(refocus = true): void {
   if (!downloadsOpen) return
   downloadsOpen = false
   if (downloadsView) win.contentView.removeChildView(downloadsView)
+  if (refocus) layout()
   if (pipTarget && pipTrigger === 'tab-switch' && samePipTarget(pipTarget, activeTabTarget())) {
     closeFloatingVideo()
   }
@@ -3110,29 +3249,9 @@ function closeDownloads(refocus = true): void {
 // Lives strictly inside `pageRect()` (never covers the sidebar) with generous
 // breathing room around the card and Arc-style open, close & expand transitions.
 
-// The shell (LinkPeek.tsx) acks each animation step via linkPeekSettled. These are
-// only fallbacks for a shell that never answers; normally the ack arrives first.
-const LINK_PEEK_FALLBACK_MS: Record<LinkPeekStep, number> = {
-  opened: 500,
-  snapshot: 250,
-  closed: 400,
-  expanded: 500
-}
-
-function linkPeekLocalRect(): { x: number; y: number; width: number; height: number } {
-  const r = pageRect()
-  const marginX = Math.max(28, Math.min(56, Math.round(r.width * 0.055)))
-  const marginTop = 52
-  const marginBottom = Math.max(24, Math.min(44, Math.round(r.height * 0.045)))
-  const width = Math.max(320, r.width - marginX * 2)
-  const height = Math.max(240, r.height - marginTop - marginBottom)
-  const x = Math.round((r.width - width) / 2)
-  return { x, y: marginTop, width, height }
-}
-
 function linkPeekPageBounds(): { x: number; y: number; width: number; height: number } {
   const r = pageRect()
-  const local = linkPeekLocalRect()
+  const local = peekRect(r)
   return { x: r.x + local.x, y: r.y + local.y, width: local.width, height: local.height }
 }
 
@@ -3190,7 +3309,7 @@ function linkPeekState(): LinkPeekState {
     vivid: engine.activeSpace.vivid,
     colorway: settings.colorway,
     pageRadius: pageRadius(),
-    rect: linkPeekLocalRect()
+    rect: peekRect(pageRect())
   }
 }
 
@@ -3336,9 +3455,11 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   })
   wc.on('dom-ready', () => syncPageDark(wc))
   wc.on('did-finish-load', () => syncPageDark(wc))
-  wc.setWindowOpenHandler(({ url: nextUrl, disposition, postBody }) => {
-    // Native popups need their opener and POST body. Never replace them with a GET.
-    if (postBody || (disposition !== 'background-tab' && isAuthUrl(nextUrl, settings.signInHosts))) return { action: 'allow' }
+  const handlePopup = pagePopups(wc)
+  wc.setWindowOpenHandler(details => {
+    const decision = handlePopup(details)
+    if (decision) return decision
+    const { url: nextUrl, disposition } = details
     if (handleMailto(nextUrl)) return { action: 'deny' }
     if (disposition === 'new-window') return { action: 'allow' }
     void wc.loadURL(nextUrl)
@@ -3372,17 +3493,23 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
 
 // The shell cannot sample another WebContentsView with backdrop-filter.
 // Capture before covering the page and let Peek open without waiting on a frame.
-async function captureLinkPeekBackdrop(source: WebContents, seq: number): Promise<void> {
+async function capturePeekBackdrop(source: WebContents): Promise<string | null> {
   try {
     const frame = await source.capturePage()
-    if (seq !== linkPeekSeq || source !== activeWebContents() || frame.isEmpty()) return
+    if (frame.isEmpty()) return null
     const width = Math.max(1, Math.round(pageRect().width / 4))
     const small = frame.resize({ width, quality: 'good' })
-    linkPeekBackdrop = 'data:image/jpeg;base64,' + small.toJPEG(75).toString('base64')
-    syncLinkPeek()
+    return 'data:image/jpeg;base64,' + small.toJPEG(75).toString('base64')
   } catch {
-    // An unavailable frame leaves the normal dim layer in place.
+    return null
   }
+}
+
+async function captureLinkPeekBackdrop(source: WebContents, seq: number): Promise<void> {
+  const image = await capturePeekBackdrop(source)
+  if (!image || seq !== linkPeekSeq || source !== activeWebContents()) return
+  linkPeekBackdrop = image
+  syncLinkPeek()
 }
 
 async function capturePeekSnapshot(view: WebContentsView | null, maxWidth?: number): Promise<string | null> {
@@ -4560,6 +4687,7 @@ const actions = {
     store.clearReadingProgress(progressScope)
     for (const [id, view] of pinViews) {
       if (!progressScope || engine.pins.get(id)?.spaceId === progressScope) {
+        accounts.release(id, true)
         readerEntries.delete(view.webContents)
         if (!view.webContents.isDestroyed()) view.webContents.send('reader:clear')
       }
@@ -5173,6 +5301,7 @@ const actions = {
     const wasActive = activePinId === pinId
     const fromIsolated = engine.spaces.get(pin.spaceId)?.isolated
     const toIsolated = engine.spaces.get(spaceId)?.isolated
+    accounts.release(pinId, true)
     if (fromIsolated || toIsolated) destroyPinView(pinId)
     else if (wasActive) detach()
     engine.movePin(pinId, spaceId)
@@ -5333,12 +5462,16 @@ const actions = {
     traverseHistory(1)
   },
   reload() {
+    const sheet = visibleSignIn()
+    if (sheet) return sheet.reload()
     if (activePinId) actions.reloadPin(activePinId)
     else if (parked) showNode(parked)
     else if (attached) pages.get(attached)?.webContents.reload()
   },
   /** Reload that bypasses the HTTP cache (Cmd/Ctrl+Shift+R). */
   hardReload() {
+    const sheet = visibleSignIn()
+    if (sheet) return sheet.reloadIgnoringCache()
     if (activePinId) {
       const wc = pinViews.get(activePinId)?.webContents
       if (wc && !wc.isDestroyed()) wc.reloadIgnoringCache()
@@ -5411,6 +5544,9 @@ const actions = {
   },
   movePath(pathId: string, spaceId: string) {
     const wasCurrent = engine.currentPathId === pathId
+    if (engine.paths.get(pathId)?.spaceId !== spaceId) {
+      for (const node of engine.pathNodes(pathId)) accounts.release(node.id, true)
+    }
     engine.movePath(pathId, spaceId)
     if (wasCurrent) {
       detach()
@@ -6278,8 +6414,8 @@ function spaceNodeIds(spaceId: string): string[] {
 /** Switching cookie jars means every live page of the space must reload. */
 function setIsolated(spaceId: string, isolated: boolean): void {
   engine.updateSpace(spaceId, { isolated })
-  spaceNodeIds(spaceId).forEach(destroyView)
-  engine.pinsInSpace(spaceId).forEach((p) => destroyPinView(p.id))
+  spaceNodeIds(spaceId).forEach(id => { accounts.release(id, true); destroyView(id) })
+  engine.pinsInSpace(spaceId).forEach(p => { accounts.release(p.id, true); destroyPinView(p.id) })
   if (spaceId === engine.activeSpaceId) showCurrent()
   else changed()
 }
@@ -6300,8 +6436,8 @@ async function deleteSpace(spaceId: string): Promise<void> {
     cancelId: 1
   })
   if (response !== 0) return
-  spaceNodeIds(spaceId).forEach(destroyView)
-  engine.pinsInSpace(spaceId).forEach((p) => destroyPinView(p.id))
+  spaceNodeIds(spaceId).forEach(id => { accounts.release(id, true); destroyView(id) })
+  engine.pinsInSpace(spaceId).forEach(p => { accounts.release(p.id, true); destroyPinView(p.id) })
   const wasActive = engine.activeSpaceId === spaceId
   store.clearReadingProgress(spaceId)
   engine.deleteSpace(spaceId)
@@ -6694,6 +6830,10 @@ ipcMain.on('cooper:destination', (event, url: unknown) => {
   const wc = event.sender
   const meta = metaOf.get(wc)
   const source = meta && engine.node(meta.nodeId)
+  if (typeof url === 'string' && event.senderFrame === wc.mainFrame && switchMailboxLink(wc, url)) {
+    event.returnValue = 'open'
+    return
+  }
   if (!source || source.id !== attached || event.senderFrame !== wc.mainFrame ||
       typeof url !== 'string' || engine.inDetour(source.id) || !branchLink(wc.getURL(), url, settings)) {
     event.returnValue = false
@@ -6753,6 +6893,7 @@ ipcMain.on('cooper:peek-link', (e, url: unknown) => {
 
 ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
   if (typeof name !== 'string' || !Object.hasOwn(actions, name)) throw new Error('Unknown action')
+  if (signInControl(_e.sender, name, args)) return
   if (name === 'paletteTask' && (_e.sender !== palette?.webContents || _e.senderFrame !== _e.sender.mainFrame)) throw new Error('Access denied')
   if (/password/i.test(name)) {
     const prompt = name === 'passwordPrompt' || name === 'answerPasswordPrompt'
@@ -7311,6 +7452,7 @@ app.whenReady().then(() => {
   }
   nativeTheme.themeSource = settings.theme
   engine = new PathEngine(store.load())
+  accounts = new MailAccounts(data => store.setMeta('mailAccounts', data), store.getMeta('mailAccounts'))
   engine.ensureSpace()
   recentTabs = new RecentTabs(engine)
   // Spaces are called profiles now: carry over the old default names.

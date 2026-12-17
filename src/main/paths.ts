@@ -1285,7 +1285,7 @@ export class PathEngine {
   createPath(
     spaceId: string,
     folderId: string | null = null,
-    opts?: { position?: 'top' | 'bottom'; sectionId?: string | null }
+    opts?: { position?: 'top' | 'bottom'; sectionId?: string | null; background?: boolean }
   ): Path {
     const folder = folderId ? this.folders.get(folderId) : undefined
     const validFolder = folder && folder.spaceId === spaceId ? folder.id : null
@@ -1298,7 +1298,7 @@ export class PathEngine {
       this.setSectionCollapsed(validSec, false)
     }
     const path = this.makePath(spaceId, validFolder, opts?.position ?? 'top', validSec)
-    this.setCurrentPath(path.id)
+    if (!opts?.background) this.setCurrentPath(path.id)
     return path
   }
 

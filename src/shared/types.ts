@@ -418,6 +418,7 @@ export interface Snapshot {
   /** Currently active pinned tab, or null when viewing a path page. */
   activePinId: string | null
   livePinIds: string[]
+  signInIds?: string[]
   loadingPinIds: string[]
   audiblePinIds: string[]
   mutedPinIds: string[]
@@ -485,6 +486,7 @@ export interface Snapshot {
 export type LinkPeekStep = 'opened' | 'snapshot' | 'closed' | 'expanded'
 
 export interface LinkPeekState {
+  signIn?: boolean
   open: boolean
   phase: 'opening' | 'open' | 'closing' | 'expanding'
   /** Identifies one open/close/expand run, so a late renderer ack can't act on a newer one. */

@@ -115,7 +115,7 @@ export function LinkPeek() {
           animate={{ opacity: exiting ? 0 : 1 }}
           transition={{ duration: exiting ? POP_OUT_MS : 0.15, ease: EASE_OUT }}
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !leaving) void api.closeLinkPeek()
+            if (!st.signIn && e.target === e.currentTarget && !leaving) void api.closeLinkPeek()
           }}
         >
           {st.backdrop && <img src={st.backdrop} alt="" draggable={false} />}
@@ -123,6 +123,7 @@ export function LinkPeek() {
 
         <m.div
           className="link-peek-bar"
+          data-sign-in={st.signIn || undefined}
           style={{ left: rect.x, top: barTop, width: rect.width, transformOrigin: barOrigin }}
           initial={{ opacity: 0, scale: REST_SCALE }}
           animate={
@@ -178,48 +179,61 @@ export function LinkPeek() {
           <span className="link-peek-title" title={st.url}>
             {heading}
           </span>
-          {host && st.title && st.title !== host && <span className="link-peek-host">{host}</span>}
+          {!st.signIn && host && st.title && st.title !== host && <span className="link-peek-host">{host}</span>}
         </div>
 
         <div className="link-peek-actions">
-          <button
-            className="link-peek-pill link-peek-action"
-            aria-label="Copy link"
-            title="Copy link"
-            onClick={() => {
-              setCopied(true)
-              void api.linkPeekCopy()
-            }}
-          >
-            <m.span
-              key={copied ? 'copied' : 'link'}
-              className="link-peek-copy-icon"
-              initial={{ opacity: 0, scale: 0.6 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.15, ease: EASE_OUT }}
+          {st.signIn ? (
+            <button
+              className="link-peek-pill link-peek-action"
+              aria-label="Open in a separate window"
+              title="Open in a separate window"
+              onClick={() => void api.expandLinkPeek(false)}
             >
-              {copied ? <IconCheck size={14} aria-hidden /> : <IconLink size={14} aria-hidden />}
-            </m.span>
-          </button>
+              <IconExternalLink size={14} aria-hidden />
+            </button>
+          ) : (
+            <>
+              <button
+                className="link-peek-pill link-peek-action"
+                aria-label="Copy link"
+                title="Copy link"
+                onClick={() => {
+                  setCopied(true)
+                  void api.linkPeekCopy()
+                }}
+              >
+                <m.span
+                  key={copied ? 'copied' : 'link'}
+                  className="link-peek-copy-icon"
+                  initial={{ opacity: 0, scale: 0.6 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.15, ease: EASE_OUT }}
+                >
+                  {copied ? <IconCheck size={14} aria-hidden /> : <IconLink size={14} aria-hidden />}
+                </m.span>
+              </button>
+              <button
+                className="link-peek-pill link-peek-action"
+                aria-label="Open in New Path"
+                title="Open in New Path"
+                onClick={() => void api.expandLinkPeek(true)}
+              >
+                <IconExternalLink size={14} aria-hidden />
+              </button>
+              <button
+                className="link-peek-pill link-peek-expand"
+                title={`Expand into current path (${modCombo('O')})`}
+                onClick={(e) => void api.expandLinkPeek(e.altKey)}
+              >
+                <IconArrowsMaximize size={13} aria-hidden />
+                <span>Expand</span>
+              </button>
+            </>
+          )}
           <button
             className="link-peek-pill link-peek-action"
-            aria-label="Open in New Path"
-            title="Open in New Path"
-            onClick={() => void api.expandLinkPeek(true)}
-          >
-            <IconExternalLink size={14} aria-hidden />
-          </button>
-          <button
-            className="link-peek-pill link-peek-expand"
-            title={`Expand into current path (${modCombo('O')})`}
-            onClick={(e) => void api.expandLinkPeek(e.altKey)}
-          >
-            <IconArrowsMaximize size={13} aria-hidden />
-            <span>Expand</span>
-          </button>
-          <button
-            className="link-peek-pill link-peek-action"
-            aria-label="Close Peek"
+            aria-label={st.signIn ? 'Close sign-in' : 'Close Peek'}
             title="Close (Esc)"
             onClick={() => void api.closeLinkPeek()}
           >

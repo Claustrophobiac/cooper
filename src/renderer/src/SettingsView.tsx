@@ -1245,6 +1245,9 @@ export function SettingsView() {
                   keywords="sso login auth hosts detour oauth"
                   hint="One per line, e.g. sso.yourcompany.com. Steps on these sites won't add pages to your path."
                 >
+                  <Row label="Use separate sign-in windows" hint="For sites that have trouble signing in inside a tab.">
+                    <Toggle checked={s.nativeSignIn} onChange={(v) => update({ nativeSignIn: v })} />
+                  </Row>
                   <Block label="Treat these sites as sign-in">
                     <textarea
                       value={hosts}

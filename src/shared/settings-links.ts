@@ -39,6 +39,7 @@ export const SETTINGS_LINKS = {
   ),
   linkExceptions: link('paths', 'Website exceptions', 'Website Exceptions', 'link exceptions|same site exceptions'),
   siteShortcuts: link('browsing', 'Searching', 'Site Shortcuts', 'keyword search|bangs|search shortcuts'),
+  nativeSignIn: link('browsing', 'Sign-in sites', 'Use separate sign-in windows', 'login|oauth|popup|compatibility'),
   signInHosts: link('browsing', 'Sign-in sites', 'Sign-in Sites', 'sso|oauth|sign in sites|login hosts|detours'),
   zoom: link(
     'browsing',
