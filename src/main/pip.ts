@@ -401,6 +401,8 @@ html[data-cooper-pip="1"] body > :not([data-cooper-pip-video="1"]):not([data-coo
   padding: 0 !important;
   border: 0 !important;
   border-radius: 0 !important;
+  /* Host player sizing rules must not trail the native viewport during live resize. */
+  transition: none !important;
   object-fit: contain !important;
   background: #000 !important;
   filter: none !important;

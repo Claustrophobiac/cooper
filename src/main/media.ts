@@ -160,6 +160,11 @@ const FILTER_PREVIEWS_JS = `
   }) : candidates;
 `
 
+// The first marked node is the isolated video, even inside an open shadow root.
+const PIP_VIDEO_JS = `const video = window.__cooperPipState?.marked?.[0];
+  const isolated = video && video instanceof HTMLVideoElement && video.isConnected &&
+    video.hasAttribute('data-cooper-pip-video') ? video : null;`
+
 /**
  * Main-world probe: inspects MediaSession metadata, captured action handlers,
  * HTML <video>/<audio> elements (including open Shadow DOMs), and fallback
@@ -207,8 +212,9 @@ const PROBE_MEDIA_JS = `(() => {
     } catch {}
   };
 
-  const candidates = [];
-  collectMedia(document, 0, candidates);
+  ${PIP_VIDEO_JS}
+  const candidates = isolated ? [isolated] : [];
+  if (!isolated) collectMedia(document, 0, candidates);
   ${FILTER_PREVIEWS_JS}
 
   const scoreEl = (el) => {
@@ -331,7 +337,7 @@ const PROBE_MEDIA_JS = `(() => {
     }
   }
 
-  const msPlaying = ms && ms.playbackState === 'playing';
+  const msPlaying = !isolated && ms && ms.playbackState === 'playing';
   const playing = anyPlaying || msPlaying;
   const unmutedPlaying = anyUnmutedPlaying || (msPlaying && !anyPlaying);
   const rawDur = primary ? primary.duration : 0;
@@ -364,9 +370,22 @@ const PROBE_MEDIA_JS = `(() => {
   };
 })()`
 
-function buildControlJs(action: 'toggle' | 'pause' | 'prev' | 'next' | 'seek', value?: number): string {
+function buildControlJs(action: 'toggle' | 'pause' | 'prev' | 'next' | 'seek', value?: number, pip = false): string {
   const arg = JSON.stringify({ action, value: typeof value === 'number' && Number.isFinite(value) ? value : null })
+  const direct = pip && (action === 'toggle' || action === 'seek') ? `
+    ${PIP_VIDEO_JS}
+    if (isolated) {
+      if (cmd.action === 'toggle') {
+        if (isolated.paused || isolated.ended) isolated.play().catch(() => {});
+        else isolated.pause();
+      } else if (cmd.value !== null && Number.isFinite(isolated.duration)) {
+        isolated.currentTime = Math.max(0, Math.min(isolated.duration, cmd.value));
+      }
+      return { playing: !isolated.paused && !isolated.ended, currentTime: isolated.currentTime };
+    }
+  ` : ''
   return `((cmd) => {
+    ${direct}
     const PREV_SELS = [
       '.ytp-prev-button',
       'ytmusic-player-bar .previous-button',
@@ -532,6 +551,7 @@ export function sortMediaSessions(sessions: MediaSessionInfo[]): MediaSessionInf
 
 export class MediaTracker {
   private sessions = new Map<string, TrackedMedia>()
+  private pipCommands = new WeakMap<WebContents, number>()
   private probing = new Set<string>()
   private lastProbe = new Map<string, { at: number; hint?: 'playing' | 'paused' }>()
   private followupTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -744,15 +764,35 @@ export class MediaTracker {
     targetId: string,
     wc: WebContents,
     action: Exclude<MediaControlAction, 'mute' | 'focus' | 'dismiss' | 'float'> | 'pause',
-    value?: number
+    value?: number,
+    // undefined uses ordinary media routing, null selects the main PiP frame.
+    pipFrameId?: number | null
   ): Promise<void> {
     if (wc.isDestroyed()) return
     const key = mediaKey(kind, targetId)
     const entry = this.sessions.get(key)
-    const frame = this.resolveTargetFrame(wc, entry?.frameTreeNodeId ?? null)
-    const js = buildControlJs(action, value)
+    const direct = pipFrameId !== undefined && (action === 'toggle' || action === 'seek')
+    const frame = this.resolveTargetFrame(wc, direct ? pipFrameId : entry?.frameTreeNodeId ?? null)
+    const js = buildControlJs(action, value, direct)
+    const command = (this.pipCommands.get(wc) ?? 0) + 1
+    if (direct) this.pipCommands.set(wc, command)
     try {
-      const ok = await frame.executeJavaScript(js, true)
+      const ok = (await frame.executeJavaScript(js, true)) as boolean | { playing: boolean; currentTime: number }
+      if (direct && (this.pipCommands.get(wc) !== command || wc.isDestroyed())) return
+      if (direct && ok && typeof ok === 'object' && typeof ok.playing === 'boolean' && Number.isFinite(ok.currentTime)) {
+        const current = this.sessions.get(key)
+        if (current) {
+          current.playing = ok.playing
+          current.currentTime = ok.currentTime
+          current.updatedAt = Date.now()
+          if (current.playing) current.lastPlayedAt = current.updatedAt
+          this.syncPollTimer()
+          this.onChanged()
+        }
+        // Reconcile rejected playback and site corrections once per burst.
+        this.scheduleFollowup(kind, targetId, wc, 120)
+        return
+      }
       if (!ok && frame === wc.mainFrame) {
         // Fallback: try subframes (e.g. embedded YouTube/Vimeo player).
         for (const sub of this.subframes(wc)) {
@@ -769,6 +809,7 @@ export class MediaTracker {
     } catch {
       /* page navigating or destroyed */
     }
+    if (direct && (this.pipCommands.get(wc) !== command || wc.isDestroyed())) return
     // Optimistically update seek / toggle / pause so controls feel instantaneous, then re-probe.
     if (entry) {
       if (action === 'pause') {
@@ -896,6 +937,7 @@ export class MediaTracker {
     const key = mediaKey(kind, targetId)
     if (this.probing.has(key)) return
     this.probing.add(key)
+    const command = this.pipCommands.get(wc)
     try {
       const existing = this.sessions.get(key)
       // Home previews can emit audio events and play inside child frames.
@@ -935,7 +977,7 @@ export class MediaTracker {
         }
       }
 
-      if (wc.isDestroyed()) return
+      if (wc.isDestroyed() || command !== this.pipCommands.get(wc)) return
       if (!result) {
         if (existing && !audible) {
           this.sessions.delete(key)

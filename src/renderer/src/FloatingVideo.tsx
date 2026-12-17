@@ -7,7 +7,7 @@ import {
   IconVolumeOff,
   IconX
 } from './icons'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FloatingVideoState, PipSnapshot } from '../../shared/types'
 import { paintRoot } from './tint'
 
@@ -18,6 +18,13 @@ function estimatePosition(st: FloatingVideoState, now: number): number {
   if (!st.playing) return Math.min(st.duration, Math.max(0, st.currentTime))
   const elapsed = Math.max(0, (now - st.updatedAt) / 1000) * (st.playbackRate || 1)
   return Math.min(st.duration, Math.max(0, st.currentTime + elapsed))
+}
+
+function usePipTint(st: FloatingVideoState | null) {
+  const { hue, colorway, vivid } = st ?? {}
+  useLayoutEffect(() => {
+    if (hue !== undefined) paintRoot(hue, colorway, vivid)
+  }, [hue, colorway, vivid])
 }
 
 const IDLE_MS = 2000 // still pointer → controls (and the pointer) fade
@@ -39,23 +46,22 @@ export function FloatingVideoOverlay() {
   const [st, setSt] = useState<FloatingVideoState | null>(null)
   const [ui, setUi] = useState(false)
   const [cursorHidden, setCursorHidden] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
   const [scrubbing, setScrubbing] = useState<number | null>(null)
-  // Where a click on the bar would land, previewed as a faint fill.
-  const [hoverAt, setHoverAt] = useState<number | null>(null)
+  const fillRef = useRef<HTMLSpanElement>(null)
+  const previewRef = useRef<HTMLSpanElement>(null)
+  const hoverAt = useRef<number | null>(null)
   const barRef = useRef<HTMLDivElement | null>(null)
 
   // Mutable hover bookkeeping, read by timers.
   const h = useRef({
     hideT: 0 as ReturnType<typeof setTimeout> | 0,
     leaveT: 0 as ReturnType<typeof setTimeout> | 0,
-    dragRaf: 0,
     inside: false,
     overHold: false,
     holding: false,
     playing: false,
     lastXY: '',
-    lastClick: { t: 0, x: 0, y: 0 },
+    lastClick: { t: -Infinity, x: 0, y: 0 },
     drag: null as null | {
       id: number
       sx: number
@@ -65,12 +71,24 @@ export function FloatingVideoOverlay() {
     }
   })
 
+  usePipTint(st)
   useEffect(() => {
     return api.onCommand((c) => {
       if (c.type !== 'pip-state') return
-      paintRoot(c.state.hue, c.state.colorway, c.state.vivid)
       setSt(c.state)
-      setNow(Date.now())
+      if (!c.state.open) {
+        if (h.current.hideT) clearTimeout(h.current.hideT)
+        if (h.current.leaveT) clearTimeout(h.current.leaveT)
+        h.current.inside = false
+        h.current.overHold = false
+        setCursorHidden(false)
+        setUi(false)
+        setScrubbing(null)
+        hoverAt.current = null
+        h.current.drag = null
+        h.current.holding = false
+        h.current.lastClick.t = -Infinity
+      }
     })
   }, [])
 
@@ -79,21 +97,55 @@ export function FloatingVideoOverlay() {
   const visible = ui || scrubbing !== null
   h.current.playing = playing
 
-  // Only tick progress while the controls are actually visible; refresh immediately on hover.
-  useEffect(() => {
-    if (!visible) return
-    setNow(Date.now())
-    if (!playing || !hasDuration) return
-    const t = setInterval(() => setNow(Date.now()), 500)
-    return () => clearInterval(t)
-  }, [visible, playing, hasDuration, st?.updatedAt])
+  // Let the compositor advance the fill from the media clock. A seek or
+  // pause replaces the timeline immediately, without a React render loop.
+  const position = scrubbing ?? (st ? estimatePosition(st, Date.now()) : 0)
+  useLayoutEffect(() => {
+    const fill = fillRef.current
+    if (!visible || !fill || !st || !hasDuration) return
+    const at = scrubbing ?? estimatePosition(st, Date.now())
+    if (hoverAt.current !== null) preview(hoverAt.current)
+    fill.style.transform = `scaleX(${at / st.duration})`
+    if (!st.playing || scrubbing !== null || at >= st.duration) return
+    const animation = fill.animate(
+      [{ transform: fill.style.transform }, { transform: 'scaleX(1)' }],
+      { duration: ((st.duration - at) * 1000) / (st.playbackRate || 1), fill: 'forwards' }
+    )
+    const timer = setInterval(() => {
+      if (hoverAt.current !== null) preview(hoverAt.current)
+      barRef.current?.setAttribute('aria-valuenow', String(Math.round(estimatePosition(st, Date.now()))))
+    }, 1000)
+    return () => {
+      clearInterval(timer)
+      animation.cancel()
+    }
+  }, [visible, st, hasDuration, scrubbing])
+
+  function preview(at: number | null) {
+    hoverAt.current = at
+    const el = previewRef.current
+    if (!el || !st || !hasDuration) return
+    const from = estimatePosition(st, Date.now()) / st.duration
+    const to = at === null ? from : at / st.duration
+    el.style.transform = `translateX(${Math.min(from, to) * 100}%) scaleX(${Math.abs(to - from)})`
+  }
+
+  const playback = (action: 'toggle' | 'seek', value?: number) => {
+    const now = Date.now()
+    setSt((current) => current && ({
+      ...current,
+      playing: action === 'toggle' ? !current.playing : current.playing,
+      currentTime: value ?? estimatePosition(current, now),
+      updatedAt: now
+    }))
+    void api.pipAction(action, value)
+  }
 
   useEffect(() => {
     const r = h.current
     return () => {
       if (r.hideT) clearTimeout(r.hideT)
       if (r.leaveT) clearTimeout(r.leaveT)
-      if (r.dragRaf) cancelAnimationFrame(r.dragRaf)
     }
   }, [])
 
@@ -130,9 +182,6 @@ export function FloatingVideoOverlay() {
     }, LEAVE_MS)
   }
 
-  const position = scrubbing !== null ? scrubbing : st ? estimatePosition(st, now) : 0
-  const progress = hasDuration && st ? Math.min(1, Math.max(0, position / st.duration)) : 0
-
   const scrubAt = (clientX: number): number | null => {
     if (!st || !hasDuration || !barRef.current) return null
     const r = barRef.current.getBoundingClientRect()
@@ -142,12 +191,14 @@ export function FloatingVideoOverlay() {
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
     const t = e.target as HTMLElement
+    if (t.closest('[data-hold]')) h.current.lastClick.t = -Infinity
     if (t.closest('button')) return
     if (t.closest('.pip-dock-bar')) {
       const at = scrubAt(e.clientX)
       if (at === null) return
       e.currentTarget.setPointerCapture(e.pointerId)
       h.current.holding = true
+      preview(null)
       setScrubbing(at)
       return
     }
@@ -159,6 +210,7 @@ export function FloatingVideoOverlay() {
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = h.current
     const xy = `${e.screenX},${e.screenY}`
+    if (r.drag?.moved && xy === r.lastXY) return
     if (xy !== r.lastXY) {
       // macOS re-sends the same point when nothing moved; only real movement wakes the controls.
       r.lastXY = xy
@@ -171,20 +223,17 @@ export function FloatingVideoOverlay() {
     }
     const t = e.target as HTMLElement
     const overBar = !r.drag?.moved && !!t.closest('.pip-dock-bar') && !t.closest('button')
-    setHoverAt(overBar ? scrubAt(e.clientX) : null)
+    if (overBar || hoverAt.current !== null) preview(overBar ? scrubAt(e.clientX) : null)
     const d = r.drag
     if (!d || e.pointerId !== d.id) return
     if (!d.moved) {
       if (Math.hypot(e.screenX - d.sx, e.screenY - d.sy) < DRAG_SLOP) return
+      r.lastClick.t = -Infinity
       d.moved = true
       r.holding = true
-      api.pipDrag('start')
-    }
-    if (!r.dragRaf) {
-      r.dragRaf = requestAnimationFrame(() => {
-        r.dragRaf = 0
-        if (h.current.drag?.moved) api.pipDrag('move')
-      })
+      api.pipDrag('start', d.sx, d.sy)
+    } else {
+      api.pipDrag('move')
     }
     d.samples.push([e.screenX, e.screenY, e.timeStamp])
     while (d.samples.length > 8 || (d.samples.length > 2 && e.timeStamp - d.samples[0][2] > 120)) {
@@ -194,16 +243,12 @@ export function FloatingVideoOverlay() {
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = h.current
-    if (r.dragRaf) {
-      cancelAnimationFrame(r.dragRaf)
-      r.dragRaf = 0
-    }
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     if (scrubbing !== null) {
       r.holding = false
       const at = scrubAt(e.clientX)
       setScrubbing(null)
-      if (at !== null) void api.pipAction('seek', at)
+      if (at !== null) playback('seek', at)
       show()
       return
     }
@@ -232,19 +277,16 @@ export function FloatingVideoOverlay() {
     // pointerup carries no click count, so pair clicks by time and distance.
     const lc = r.lastClick
     const dbl = e.timeStamp - lc.t < DOUBLE_MS && Math.hypot(e.screenX - lc.x, e.screenY - lc.y) < 6
-    r.lastClick = dbl ? { t: 0, x: 0, y: 0 } : { t: e.timeStamp, x: e.screenX, y: e.screenY }
+    r.lastClick = dbl ? { t: -Infinity, x: 0, y: 0 } : { t: e.timeStamp, x: e.screenX, y: e.screenY }
     // A click plays/pauses right away, so it never feels late. The second click of a
     // double-click undoes that toggle before sending the video back to its tab.
-    void api.pipAction('toggle')
+    playback('toggle')
     if (dbl) void api.pipAction('return')
   }
 
   const onPointerCancel = () => {
     const r = h.current
-    if (r.dragRaf) {
-      cancelAnimationFrame(r.dragRaf)
-      r.dragRaf = 0
-    }
+    r.lastClick.t = -Infinity
     if (r.drag?.moved) api.pipDrag('cancel')
     r.drag = null
     r.holding = false
@@ -253,7 +295,8 @@ export function FloatingVideoOverlay() {
 
   const control = (action: 'toggle' | 'mute' | 'return' | 'close') => (e: React.MouseEvent) => {
     e.stopPropagation()
-    void api.pipAction(action)
+    if (action === 'toggle') playback(action)
+    else void api.pipAction(action)
   }
 
   return (
@@ -268,7 +311,7 @@ export function FloatingVideoOverlay() {
       onPointerLeave={() => {
         h.current.inside = false
         h.current.overHold = false
-        setHoverAt(null)
+        preview(null)
         hideSoon()
       }}
       onPointerOver={(e) => {
@@ -302,22 +345,10 @@ export function FloatingVideoOverlay() {
         aria-valuenow={hasDuration ? Math.round(position) : undefined}
       >
         {hasDuration && (
-          <span
-            className="pip-dock-fill"
-            aria-hidden
-            data-scrubbing={scrubbing !== null || undefined}
-            style={{ transform: `scaleX(${progress.toFixed(4)})` }}
-          />
-        )}
-        {hasDuration && st && hoverAt !== null && scrubbing === null && (
-          <span
-            className="pip-dock-preview"
-            aria-hidden
-            style={{
-              left: `${(Math.min(progress, hoverAt / st.duration) * 100).toFixed(3)}%`,
-              width: `${(Math.abs(hoverAt / st.duration - progress) * 100).toFixed(3)}%`
-            }}
-          />
+          <>
+            <span ref={fillRef} className="pip-dock-fill" aria-hidden />
+            <span ref={previewRef} className="pip-dock-preview" aria-hidden />
+          </>
         )}
         <button
           type="button"
@@ -363,11 +394,11 @@ export function FloatingVideoPlaceholder() {
   const [snap, setSnap] = useState<PipSnapshot | null>(null)
   const hintRef = useRef<HTMLDivElement>(null)
 
+  usePipTint(st)
   useEffect(() => {
     return api.onCommand((c) => {
       if (c.type === 'pip-snapshot') setSnap(c.snapshot)
       if (c.type !== 'pip-state') return
-      paintRoot(c.state.hue, c.state.colorway, c.state.vivid)
       setSt(c.state)
     })
   }, [])

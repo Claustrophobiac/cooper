@@ -5088,20 +5088,17 @@ h2.settings-group-title {
   z-index: -1;
   background: oklch(from var(--pip-accent) l c h / 0.12);
   transform-origin: left center;
-  transition: transform 500ms linear;
   pointer-events: none;
 }
 .pip-dock-bar[data-playing] .pip-dock-fill {
   background: oklch(from var(--pip-accent) l c h / 0.2);
 }
-.pip-dock-fill[data-scrubbing] {
-  transition: none;
-}
 /* Hovering the row previews where a click would jump: the span between now and there. */
 .pip-dock-preview {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
   z-index: -1;
   background: oklch(from var(--pip-accent) l c h / 0.1);
   pointer-events: none;

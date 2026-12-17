@@ -16,6 +16,7 @@ import {
   WebContentsView,
   type WebContents
 } from 'electron'
+import { isDeepStrictEqual } from 'node:util'
 import { budget, eligible, rankedPins, speculative, weight, type PinUsage } from './pin-preload'
 import { evictionBatch, pressureLevel, type Pressure, type Candidate } from './memory'
 import { insertionIndex, VIEW_LAYER } from './view-stack'
@@ -352,6 +353,7 @@ let pipAspect = 16 / 9
 let pipRemembered: RememberedPipRect | null = null
 let pipSeq = 0
 let pipBlurTimer: ReturnType<typeof setTimeout> | null = null
+let pipResizing = false
 let pipWarmed = false
 let pipAnimTween: Tween | null = null
 let pipClosing: { target: PipTarget; view: WebContentsView; frameId: number | null; finalize: () => void } | null = null
@@ -1136,7 +1138,7 @@ function ensureWinControlsView(): WebContentsView {
 function ensurePipPlaceholder(): WebContentsView {
   if (!pipPlaceholderView || pipPlaceholderView.webContents.isDestroyed()) {
     pipPlaceholderView = overlayView('pip-placeholder', () => {
-      if (pipPlaceholderAttached) syncPipUi()
+      if (pipPlaceholderAttached) syncPipUi(true)
     })
     pipPlaceholderView.setBorderRadius(pageRadius())
   }
@@ -1317,20 +1319,6 @@ function applyPendingPipRestore(target: PipTarget): void {
   coverTabWhileRestoring(view, frameId)
 }
 
-function layoutPip(): void {
-  if (!pipWin || pipWin.isDestroyed()) return
-  const { width, height } = pipWin.getContentBounds()
-  if (pipTarget) {
-    const view = viewOfTarget(pipTarget)
-    if (view && !view.webContents.isDestroyed()) {
-      view.setBounds({ x: 0, y: 0, width, height })
-    }
-  }
-  if (pipOverlay && !pipOverlay.webContents.isDestroyed()) {
-    pipOverlay.setBounds({ x: 0, y: 0, width, height })
-  }
-}
-
 function rememberPipPosition(): void {
   if (!pipWin || pipWin.isDestroyed() || !pipWin.isVisible() || pipAnimTween || pipClosing || pipDrag) return
   const b = pipWin.getBounds()
@@ -1368,7 +1356,7 @@ function ensurePipWindow(): BaseWindow {
   if (IS_MAC) {
     pipWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   }
-  pipOverlay = overlayView('pip', () => syncPipUi())
+  pipOverlay = overlayView('pip', () => syncPipUi(true))
   pipOverlay.setBorderRadius(12)
   pipOverlay.webContents.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return
@@ -1390,9 +1378,28 @@ function ensurePipWindow(): BaseWindow {
     }
   })
   pipWin.contentView.addChildView(pipOverlay)
-  pipWin.on('resize', layoutPip)
+  // Lay out both surfaces in the same native layout pass, including during
+  // live resize and when swapping tabs without changing the window size.
+  const root = pipWin.contentView
+  root.setLayout({
+    calculateProposedLayout: (size) => ({
+      size,
+      layouts: root.children.map((view) => ({ view, bounds: { x: 0, y: 0, ...size }, visible: true }))
+    })
+  })
+  pipWin.on('will-resize', () => {
+    if (!pipTarget || pipResizing) return
+    pipResizing = true
+    cancelPipAnim()
+    pipWin?.setOpacity(1)
+  })
   pipWin.on('moved', rememberPipPosition)
-  pipWin.on('resized', rememberPipPosition)
+  pipWin.on('resized', () => {
+    const manual = pipResizing
+    pipResizing = false
+    rememberPipPosition()
+    if (manual) syncPipUi()
+  })
   pipWin.on('close', (e) => {
     if (appQuitting) return
     e.preventDefault()
@@ -1451,8 +1458,11 @@ function buildFloatingVideoState(): FloatingVideoState {
   }
 }
 
-function syncPipUi(): void {
-  if (pipTarget) {
+const lastPipState = new WeakMap<WebContentsView, FloatingVideoState>()
+
+function syncPipUi(force = false): void {
+  if (!pipOverlay && !pipPlaceholderAttached) return
+  if (pipTarget && !pipResizing && !pipDrag) {
     const s = media.getSession(pipTarget.kind, pipTarget.targetId)
     if (s && s.videoWidth >= 80 && s.videoHeight >= 60 && pipWin && !pipWin.isDestroyed()) {
       const nextAspect = clampAspectRatio(s.videoWidth, s.videoHeight)
@@ -1462,22 +1472,22 @@ function syncPipUi(): void {
         const cur = pipWin.getBounds()
         const wa = screen.getDisplayMatching(cur).workArea
         const next = computeAspectAdjustedBounds({ current: cur, aspectRatio: pipAspect, workArea: wa })
-        if (pipWin.isVisible() && !pipDrag) {
+        if (pipWin.isVisible()) {
           animatePipWindow({ fromBounds: cur, toBounds: next, ms: 160 })
         } else {
           pipWin.setBounds(next, false)
-          layoutPip()
         }
         pipRemembered = { x: next.x, y: next.y, width: next.width }
       }
     }
   }
   const state = buildFloatingVideoState()
-  if (pipOverlay && !pipOverlay.webContents.isDestroyed()) {
-    sendOverlay(pipOverlay, { type: 'pip-state', state })
-  }
-  if (pipPlaceholderAttached && pipPlaceholderView && !pipPlaceholderView.webContents.isDestroyed()) {
-    sendOverlay(pipPlaceholderView, { type: 'pip-state', state })
+  for (const view of [pipOverlay, pipPlaceholderAttached ? pipPlaceholderView : null]) {
+    if (!view || view.webContents.isDestroyed()) continue
+    const previous = lastPipState.get(view)
+    if (!force && previous && ((!state.open && !previous.open) || isDeepStrictEqual(previous, state))) continue
+    lastPipState.set(view, state)
+    sendOverlay(view, { type: 'pip-state', state })
   }
 }
 
@@ -1588,9 +1598,8 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
       ? { ...bounds, y: Math.min(maxStartY, bounds.y + 12) }
       : bounds
     cancelPipAnim()
-    w.setOpacity(animateIn ? 0 : 1)
+    w.setOpacity(0)
     w.setBounds(startBounds, false)
-    layoutPip()
     syncPipUi()
     w.showInactive()
     changed()
@@ -1599,6 +1608,10 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
     await waitForPipFrame(view.webContents, pipFrameId, 55)
     if (seq !== pipSeq || !pipWin || pipWin.isDestroyed() || !samePipTarget(pipTarget, target)) {
       return false
+    }
+    if (pipResizing || pipDrag) {
+      w.setOpacity(1)
+      return true
     }
     if (animateIn) {
       animatePipWindow({
@@ -1613,7 +1626,6 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
     }
   } else {
     const cur = w.getBounds()
-    layoutPip()
     syncPipUi()
     changed()
     animatePipWindow({
@@ -1655,6 +1667,8 @@ function closeFloatingVideo(
     pipDismissals.mark(target, pipTrackSignature(target))
   }
 
+  pipDrag = null
+  pipResizing = false
   pipTarget = null
   pipTrigger = null
   pipFrameId = null
@@ -5316,7 +5330,7 @@ const actions = {
     }
     const wc = viewOfTarget(target)?.webContents
     if (!wc || wc.isDestroyed()) return
-    await media.control(target.kind, target.targetId, wc, action, value)
+    await media.control(target.kind, target.targetId, wc, action, value, pipFrameId)
     if (action === 'prev' || action === 'next') {
       setTimeout(() => {
         if (!wc.isDestroyed() && isFloatingTarget(target.kind, target.targetId)) {
@@ -6827,18 +6841,28 @@ let pipDrag: { cx: number; cy: number; x: number; y: number; lastX: number; last
 ipcMain.on('cooper:pip-drag', (e, phase: unknown, vx: unknown, vy: unknown) => {
   if (!pipWin || pipWin.isDestroyed() || !pipOverlay || e.sender !== pipOverlay.webContents) return
   const c = screen.getCursorScreenPoint()
+  if (!pipTarget) return
   if (phase === 'start') {
     cancelPipAnim()
+    pipWin.setOpacity(1)
     const b = pipWin.getBounds()
-    pipDrag = { cx: c.x, cy: c.y, x: b.x, y: b.y, lastX: b.x, lastY: b.y }
-  } else if (phase === 'move' && pipDrag) {
+    // Start at the press, preserving movement across the drag threshold.
+    pipDrag = {
+      cx: typeof vx === 'number' && Number.isFinite(vx) ? vx : c.x,
+      cy: typeof vy === 'number' && Number.isFinite(vy) ? vy : c.y,
+      x: b.x, y: b.y, lastX: b.x, lastY: b.y
+    }
+  }
+  if ((phase === 'start' || phase === 'move' || phase === 'end') && pipDrag) {
     const nx = Math.round(pipDrag.x + c.x - pipDrag.cx)
     const ny = Math.round(pipDrag.y + c.y - pipDrag.cy)
-    if (nx === pipDrag.lastX && ny === pipDrag.lastY) return
-    pipDrag.lastX = nx
-    pipDrag.lastY = ny
-    pipWin.setPosition(nx, ny, false)
-  } else if (phase === 'end' && pipDrag) {
+    if (nx !== pipDrag.lastX || ny !== pipDrag.lastY) {
+      pipDrag.lastX = nx
+      pipDrag.lastY = ny
+      pipWin.setPosition(nx, ny, false)
+    }
+    // The final pointer sample may arrive before the next move event.
+    if (phase !== 'end') return
     pipDrag = null
     const b = pipWin.getBounds()
     const wa = screen.getDisplayNearestPoint(c).workArea
@@ -6852,10 +6876,13 @@ ipcMain.on('cooper:pip-drag', (e, phase: unknown, vx: unknown, vy: unknown) => {
     const dist = Math.hypot(next.x - b.x, next.y - b.y)
     if (dist >= 1) {
       const ms = Math.min(260, Math.max(140, Math.round(130 + dist * 0.22)))
-      animatePipWindow({ fromBounds: b, toBounds: next, ms })
+      animatePipWindow({ fromBounds: b, toBounds: next, ms, onDone: () => syncPipUi() })
+    } else {
+      syncPipUi()
     }
   } else if (phase === 'cancel') {
     pipDrag = null
+    syncPipUi()
   }
 })
 

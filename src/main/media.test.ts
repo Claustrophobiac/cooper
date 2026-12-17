@@ -349,3 +349,67 @@ describe('YouTube preview detection', () => {
     expect(await probe('/results', [video('#inline-preview-player')])).toBeFalsy()
   })
 })
+
+describe('floating video controls', () => {
+  const playing = baseProbe({ hasMedia: true, playing: true, unmutedPlaying: true, hasVideo: true, duration: 90 })
+
+  it('controls the marked video without scanning the page, and uses its exact pause time', async () => {
+    const wc = mockWebContents(playing)
+    const tracker = new MediaTracker(() => {})
+    class Video {
+      isConnected = true
+      paused = false
+      currentTime = 14.25
+      duration = 90
+      hasAttribute(name: string) { return name === 'data-cooper-pip-video' }
+      pause() { this.paused = true }
+      async play() { this.paused = false }
+    }
+    const video = new Video()
+    try {
+      await tracker.probe('node', 'pip', wc)
+      vi.mocked(wc.mainFrame.executeJavaScript).mockImplementation(async (script) =>
+        new Function('window', 'HTMLVideoElement', 'return ' + script)(
+          { __cooperPipState: { marked: [video] } }, Video
+        )
+      )
+      await tracker.control('node', 'pip', wc, 'toggle', undefined, null)
+      expect(video.paused).toBe(true)
+      expect(tracker.getSession('node', 'pip')).toMatchObject({ playing: false, currentTime: 14.25 })
+      await tracker.control('node', 'pip', wc, 'seek', 120, null)
+      expect(video.currentTime).toBe(90)
+      await tracker.control('node', 'pip', wc, 'toggle', undefined, null)
+      expect(video.paused).toBe(false)
+      expect(tracker.getSession('node', 'pip')).toMatchObject({ playing: true, currentTime: 90 })
+    } finally {
+      tracker.dispose()
+    }
+  })
+
+  it('ignores older control and probe replies after a more recent seek in an iframe', async () => {
+    const wc = mockWebContents(playing)
+    const tracker = new MediaTracker(() => {})
+    let finishPause!: (result: unknown) => void
+    let finishProbe!: (result: unknown) => void
+    const old = new Promise<unknown>((resolve) => { finishPause = resolve })
+    const probe = new Promise<unknown>((resolve) => { finishProbe = resolve })
+    const frame = mockWebContents(null).mainFrame
+    Object.defineProperty(frame, 'frameTreeNodeId', { value: 9 })
+    vi.mocked(frame.executeJavaScript).mockReturnValueOnce(old).mockResolvedValue({ playing: false, currentTime: 42 })
+    wc.mainFrame.framesInSubtree.push(frame)
+    try {
+      await tracker.probe('node', 'pip', wc)
+      vi.mocked(wc.mainFrame.executeJavaScript).mockReturnValueOnce(probe)
+      const pending = tracker.probe('node', 'pip', wc)
+      const pause = tracker.control('node', 'pip', wc, 'toggle', undefined, 9)
+      await tracker.control('node', 'pip', wc, 'seek', 42, 9)
+      finishPause({ playing: false, currentTime: 5 })
+      finishProbe(playing)
+      await Promise.all([pause, pending])
+      expect(frame.executeJavaScript).toHaveBeenCalledTimes(2)
+      expect(tracker.getSession('node', 'pip')).toMatchObject({ playing: false, currentTime: 42 })
+    } finally {
+      tracker.dispose()
+    }
+  })
+})

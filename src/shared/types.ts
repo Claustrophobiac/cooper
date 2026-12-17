@@ -875,8 +875,8 @@ export interface CooperApi {
     action: 'toggle' | 'prev' | 'next' | 'mute' | 'seek' | 'return' | 'close',
     value?: number
   ): Promise<void>
-  /** Floating window drag, reported by its overlay; release velocity in px/ms. */
-  pipDrag(phase: 'start' | 'move' | 'end' | 'cancel', vx?: number, vy?: number): void
+  /** Start carries the press in screen coordinates, end carries velocity in px/ms. */
+  pipDrag(phase: 'start' | 'move' | 'end' | 'cancel', x?: number, y?: number): void
   ready(): Promise<Snapshot>
   onSidebarState(cb: (update: import('./sidebar-state').SidebarUpdate) => void): () => void
   onState(cb: (s: Snapshot) => void): () => void
