@@ -4,6 +4,7 @@ import {
   IconInfoCircle,
   IconLink,
   IconPinned,
+  IconSparkles,
   IconStack2,
   IconX,
   IconZoomIn,
@@ -16,16 +17,20 @@ export interface ToastMessage {
   key: number
   undo: boolean
   filingId?: string
+  /** Cooper just updated: offers What's New instead of Undo. */
+  whatsNew?: boolean
 }
 
 /** Closes stay up long enough to reach Undo; confirmations get out of the way. */
-const lifeFor = (t: ToastMessage) => (t.undo ? 5000 : t.label.startsWith('Press') ? 3000 : 2500)
+const lifeFor = (t: ToastMessage) =>
+  t.whatsNew ? 8000 : t.undo ? 5000 : t.label.startsWith('Press') ? 3000 : 2500
 
 /** The kind of message, read from its first word: picks the icon. */
 const groupOf = (t: ToastMessage) => (t.undo && !t.filingId ? 'closed' : t.label.split(' ')[0])
 
 function ToastIcon({ t }: { t: ToastMessage }) {
   const p = { size: 15, 'aria-hidden': true } as const
+  if (t.whatsNew) return <IconSparkles {...p} />
   if (t.undo && !t.filingId) return <IconArrowBackUp {...p} />
   const g = groupOf(t)
   if (g === 'Zoom') return <IconZoomIn {...p} />
@@ -45,12 +50,16 @@ function ToastIcon({ t }: { t: ToastMessage }) {
 export function SpacebarToast({
   toast,
   undoHint,
-  onUndo,
+  onAction,
+  onDismiss,
   onDone
 }: {
   toast: ToastMessage | null
   undoHint: string
-  onUndo: () => void
+  /** Undo, or open What's New for an update toast. */
+  onAction: () => void
+  /** The × button; defaults to onDone, which also runs when time runs out. */
+  onDismiss?: () => void
   onDone: () => void
 }) {
   // Keep the last message rendered while it slides out.
@@ -102,18 +111,24 @@ export function SpacebarToast({
           <span key={shown.key} className="spacebar-toast-label" data-swap={swapped || undefined}>
             {shown.label}
           </span>
-          {shown.undo && (
-            <button className="spacebar-toast-undo" tabIndex={toast ? 0 : -1} onClick={onUndo}>
-              Undo
-              {undoHint && <kbd>{undoHint}</kbd>}
+          {shown.whatsNew ? (
+            <button className="spacebar-toast-undo" tabIndex={toast ? 0 : -1} onClick={onAction}>
+              What’s new
             </button>
+          ) : (
+            shown.undo && (
+              <button className="spacebar-toast-undo" tabIndex={toast ? 0 : -1} onClick={onAction}>
+                Undo
+                {undoHint && <kbd>{undoHint}</kbd>}
+              </button>
+            )
           )}
           <button
             className="spacebar-toast-dismiss"
             aria-label="Dismiss"
             title="Dismiss"
             tabIndex={toast ? 0 : -1}
-            onClick={onDone}
+            onClick={onDismiss ?? onDone}
           >
             <IconToastTimer
               key={shown.key}

@@ -44,6 +44,7 @@ import { Favicon } from './Favicon'
 import { FolderIconButton } from './IconPicker'
 import { MediaPlayer } from './MediaPlayer'
 import { SpacebarToast, type ToastMessage } from './SpacebarToast'
+import { LATEST_CHANGELOG_VERSION } from '../../shared/changelog'
 import { FOLDER_DRAG_TYPE, PIN_DRAG_TYPE, SECTION_DRAG_TYPE, SpaceSlide, SpaceSwitcher, PATH_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 /** Must match main's PEEK_W / PEEK_MARGIN. */
@@ -175,6 +176,18 @@ export function App() {
   }, [])
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const clearToast = useCallback(() => setToast(null), [])
+  // After an update, the footer says so once per launch, until What's New is opened.
+  const announcedUpdate = useRef(false)
+  const unseenNotes = !!s?.whatsNewUnseen && !!s?.sidebarVisible
+  useEffect(() => {
+    // Waits for any message already up, so it never cuts one short.
+    if (!unseenNotes || announcedUpdate.current || toast) return
+    const t = setTimeout(() => {
+      announcedUpdate.current = true
+      setToast({ label: `Updated to ${LATEST_CHANGELOG_VERSION}`, key: Date.now(), undo: false, whatsNew: true })
+    }, 1200)
+    return () => clearTimeout(t)
+  }, [unseenNotes, toast])
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** Explicit open/collapsed overrides per node (true = expanded, false = collapsed). */
   const [openOverrides, setOpenOverrides] = useState<Map<string, boolean>>(new Map())
@@ -1121,10 +1134,16 @@ export function SidebarFooter({
       <SpacebarToast
         toast={toast}
         undoHint={toast?.filingId ? '' : shortcutHint('reopenClosed', s.prefs.shortcuts)}
-        onUndo={() => {
+        onAction={() => {
           clearToast()
-          if (toast?.filingId) void api.undoFiling(toast.filingId)
+          if (toast?.whatsNew) void api.openSettings('whatsnew')
+          else if (toast?.filingId) void api.undoFiling(toast.filingId)
           else if (toast?.undo) void api.undoClose()
+        }}
+        onDismiss={() => {
+          // Waving off the update toast counts as having seen the notes.
+          if (toast?.whatsNew) void api.markWhatsNewSeen()
+          clearToast()
         }}
         onDone={clearToast}
       />
