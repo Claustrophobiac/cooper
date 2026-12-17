@@ -6648,6 +6648,17 @@ function syncLinkHint(): void {
 // (or once the momentum dies), and momentum is smooth where fingers aren't,
 // so the first few frames of it are a lift too. Past the threshold, or
 // thrown hard enough to get there, it goes; short of it, nothing happens.
+// Load once outside the wheel handler so the first threshold crossing stays responsive.
+function loadSwipeHaptic(): (() => void) | undefined {
+  if (process.platform !== 'darwin') return
+  try {
+    return require('macos-haptics').performAlignment
+  } catch {
+    // The optional native module may be absent. Navigation still works.
+    return
+  }
+}
+const swipeHaptic = loadSwipeHaptic()
 const SWIPE_GO = 160 // travel (px of wheel delta) that commits
 const SWIPE_VIEW = { width: 72, height: 72 }
 let swipe: {
@@ -6655,6 +6666,7 @@ let swipe: {
   wc: WebContents
   onInput: (_e: Electron.Event, ev: Electron.InputEvent) => void
   dx: number
+  haptic: (() => void) | undefined
   side: 'back' | 'forward' | null
   recent: number[]
   fallback: ReturnType<typeof setTimeout> | null
@@ -6704,7 +6716,7 @@ function swipeMoved(d: number): void {
       if (ev.type === 'gestureScrollEnd') finishSwipe()
     }
     wc.on('input-event', onInput)
-    swipe = { nodeId: attached, wc, onInput, dx: 0, side: null, recent: [], fallback: null }
+    swipe = { nodeId: attached, wc, onInput, dx: 0, haptic: swipeHaptic, side: null, recent: [], fallback: null }
   }
   swipe.dx += d
   const dir = swipe.dx < 0 ? 'back' : 'forward'
@@ -6713,7 +6725,13 @@ function swipeMoved(d: number): void {
     swipe.side = dir
     placeSwipeView(dir)
   }
-  swipeSend({ type: 'swipe', phase: 'move', dir, progress: able ? Math.abs(swipe.dx) / SWIPE_GO : 0, ...activeTint() })
+  const progress = able ? Math.abs(swipe.dx) / SWIPE_GO : 0
+  swipeSend({ type: 'swipe', phase: 'move', dir, progress, ...activeTint() })
+  // Tick once as the arrow fills, even if the fingers cross the threshold again.
+  if (progress >= 1 && swipe.haptic) {
+    swipe.haptic()
+    swipe.haptic = undefined
+  }
   // Nothing more for a while (fingers resting, or an end that never came): settle it.
   if (swipe.fallback) clearTimeout(swipe.fallback)
   swipe.fallback = setTimeout(finishSwipe, 600)

@@ -1,5 +1,5 @@
-import { IconChevronLeft, IconChevronRight } from './icons'
-import { useEffect, useRef, useState } from 'react'
+import { IconChevronLeft } from './icons'
+import { useEffect, useRef } from 'react'
 import { paintRoot } from './tint'
 
 const api = window.cooper
@@ -14,77 +14,65 @@ function reach(p: number): number {
 
 /** The back/forward bubble a two-finger swipe pulls in from the side. */
 export function SwipeBubble() {
-  const [dir, setDir] = useState<'back' | 'forward'>('back')
-  const [armed, setArmed] = useState(false)
+  const view = useRef<HTMLDivElement>(null)
   const el = useRef<HTMLDivElement>(null)
-  // The bubble chases where the fingers put it, a frame at a time, so uneven
-  // wheel events still come out as smooth motion.
-  const m = useRef({ x: HIDDEN, target: HIDDEN, raf: 0, last: 0 })
 
   useEffect(() => {
-    const s = m.current
-    const paint = () => {
-      const b = el.current
-      if (!b) return
-      const side = b.dataset.side === 'forward' ? -1 : 1
-      b.style.transform = `translateX(${side * s.x}px)`
-      b.style.opacity = String(Math.min(1, 1 - s.x / HIDDEN))
-    }
-    const frame = (now: number) => {
-      const dt = Math.min(48, now - (s.last || now - 16))
-      s.last = now
-      s.x += (s.target - s.x) * (1 - Math.exp(-dt / 30))
-      if (Math.abs(s.target - s.x) < 0.1) s.x = s.target
-      paint()
-      s.raf = s.x === s.target ? 0 : requestAnimationFrame(frame)
-    }
-    const off = api.onCommand((c) => {
+    const b = el.current!
+    const root = view.current!
+    let startX = HIDDEN
+    let startOpacity = 0
+
+    return api.onCommand((c) => {
       if (c.type !== 'swipe') return
-      const b = el.current
-      if (c.phase === 'move') {
-        if (b?.dataset.leaving) {
-          // A new swipe while the last one's bubble is still going.
-          delete b.dataset.leaving
-          b.style.transition = ''
-          Object.assign(s, { x: HIDDEN, last: 0 })
-          if (c.hue !== undefined) {
-            paintRoot(c.hue, c.colorway, c.vivid)
-          } else {
-            void api.ready().then((st) => {
-              const sp = st.spaces.find((x) => x.id === st.activeSpaceId)
-              if (sp) paintRoot(sp.hue, st.prefs.colorway, sp.vivid)
-            })
+      if (c.phase === 'end') {
+        b.dataset.exit = c.go ? 'commit' : 'cancel'
+        b.style.opacity = '0'
+        if (!c.go) b.style.transform = `translateX(${root.dataset.side === 'forward' ? -HIDDEN : HIDDEN}px)`
+        return
+      }
+
+      const side = c.dir === 'forward' ? -1 : 1
+      const sameSide = root.dataset.side === c.dir
+      if (b.dataset.exit || !sameSide) {
+        startX = HIDDEN
+        startOpacity = 0
+        // Only sample the compositor when taking over an unfinished exit.
+        if (sameSide && b.dataset.exit) {
+          const current = getComputedStyle(b)
+          startOpacity = Number(current.opacity)
+          if (startOpacity && current.transform !== 'none') {
+            startX = side * new DOMMatrixReadOnly(current.transform).m41
           }
         }
-        if (b) b.dataset.side = c.dir
-        setDir(c.dir)
-        setArmed(c.progress >= 1)
-        s.target = reach(c.progress)
-        if (!s.raf) {
-          s.last = 0
-          s.raf = requestAnimationFrame(frame)
+        delete b.dataset.exit
+        root.dataset.side = c.dir
+        if (c.hue !== undefined) {
+          paintRoot(c.hue, c.colorway, c.vivid)
+        } else {
+          void api.ready().then((st) => {
+            const sp = st.spaces.find((x) => x.id === st.activeSpaceId)
+            if (sp) paintRoot(sp.hue, st.prefs.colorway, sp.vivid)
+          })
         }
-      } else {
-        cancelAnimationFrame(s.raf)
-        s.raf = 0
-        if (!b) return
-        b.dataset.leaving = '1'
-        b.style.transition = 'opacity 200ms cubic-bezier(0.23, 1, 0.32, 1)'
-        b.style.opacity = '0'
-        s.target = HIDDEN
       }
+      // Follow input directly. Any interrupted exit blends out by the threshold.
+      const p = c.progress
+      if (p === 0 || p >= 1) {
+        startX = HIDDEN
+        startOpacity = 0
+      }
+      const x = reach(p) + (startX - HIDDEN) * Math.max(0, 1 - p)
+      b.style.transform = `translateX(${side * x}px)`
+      b.style.opacity = String(Math.min(1, startOpacity + (1 - startOpacity) * p))
+      b.toggleAttribute('data-armed', p >= 1)
     })
-    return () => {
-      off()
-      cancelAnimationFrame(s.raf)
-    }
   }, [])
 
-  const Icon = dir === 'forward' ? IconChevronRight : IconChevronLeft
   return (
-    <div className="swipe-bubble-view" data-side={dir}>
-      <div ref={el} className="swipe-bubble" data-side={dir} data-leaving="1" data-armed={armed || undefined} style={{ opacity: 0 }}>
-        <Icon size={18} />
+    <div ref={view} className="swipe-bubble-view">
+      <div ref={el} className="swipe-bubble">
+        <IconChevronLeft size={18} />
       </div>
     </div>
   )

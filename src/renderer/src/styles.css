@@ -3981,12 +3981,23 @@ h2.settings-group-title {
   box-shadow:
     0 0 0 1px var(--active),
     0 6px 16px -6px rgb(0 0 0 / 0.45);
-  transition:
-    background-color 140ms ease,
-    color 140ms ease;
+  opacity: 0;
 }
-.swipe-bubble:not([data-leaving]) {
-  will-change: transform, opacity;
+.swipe-bubble-view[data-side='forward'] svg {
+  transform: scaleX(-1);
+}
+.swipe-bubble[data-exit='commit'] {
+  transition: opacity 100ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.swipe-bubble[data-exit='cancel'] {
+  transition:
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .swipe-bubble {
+    transform: none !important;
+  }
 }
 .swipe-bubble[data-armed] {
   color: var(--bg);

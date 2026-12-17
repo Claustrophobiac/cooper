@@ -48,5 +48,8 @@
     "motion": "^15.0.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
+  },
+  "optionalDependencies": {
+    "macos-haptics": "1.0.4"
   }
 }
