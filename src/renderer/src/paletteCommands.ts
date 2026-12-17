@@ -665,6 +665,13 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
       (v) => (v === 'restore' ? 'Restore last path' : 'Start a new path')
     ),
     choice(
+      'pinPreload',
+      'Preload Pinned Tabs',
+      ['off', 'smart', 'always'],
+      'pin preload|pinned tabs|background loading',
+      (v) => ({ off: 'Off', smart: 'Smart', always: 'Always' })[v]
+    ),
+    choice(
       'memoryMode',
       'Memory Usage',
       ['saver', 'balanced', 'performance'],

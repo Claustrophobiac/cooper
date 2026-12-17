@@ -62,6 +62,7 @@ const api: CooperApi = {
   setPinUrl: call('setPinUrl'),
   renamePin: call('renamePin'),
   reloadPin: call('reloadPin'),
+  hoverPin: call('hoverPin'),
   unloadPin: call('unloadPin'),
   toggleMutePin: call('toggleMutePin'),
   unpin: call('unpin'),

@@ -2268,6 +2268,7 @@ function PinnedBar({
                 aria-label={label}
                 onMouseEnter={(e) => {
                   if (draggingPin || draggingNode || menuPinId) return
+                  if (!live) void api.hoverPin(pin.id)
                   tip.enter(e.currentTarget, {
                     id: pin.id,
                     name: label,
@@ -2275,7 +2276,7 @@ function PinnedBar({
                     hint: away ? 'Double-click to go back' : null
                   })
                 }}
-                onMouseLeave={() => tip.leave()}
+                onMouseLeave={() => { tip.leave(); void api.hoverPin(null) }}
                 onMouseDownCapture={() => tip.dismiss()}
                 onClick={() => void api.selectPin(pin.id)}
                 onDoubleClick={() => {

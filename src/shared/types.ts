@@ -677,6 +677,7 @@ export interface CooperApi {
   setPinUrl(pinId: string, input: string): Promise<void>
   renamePin(pinId: string, title: string): Promise<void>
   reloadPin(pinId: string): Promise<void>
+  hoverPin(pinId: string | null): Promise<void>
   unloadPin(pinId: string): Promise<void>
   toggleMutePin(pinId: string): Promise<void>
   unpin(pinId: string, asPath?: boolean): Promise<void>

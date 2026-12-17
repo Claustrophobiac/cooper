@@ -16,6 +16,7 @@ import {
   WebContentsView,
   type WebContents
 } from 'electron'
+import { budget, eligible, rankedPins, speculative, weight, type PinUsage } from './pin-preload'
 import { evictionBatch, pressureLevel, type Pressure, type Candidate } from './memory'
 import { insertionIndex, VIEW_LAYER } from './view-stack'
 import {
@@ -420,7 +421,7 @@ interface PageMeta {
 }
 const metaOf = new WeakMap<WebContents, PageMeta>()
 
-/** Pinned favorite tabs (top of sidebar): own persistent views, never auto-evicted, external links → Peek. */
+/** Pinned favorite tabs (top of sidebar): persistent views, reclaimable under critical pressure, external links → Peek. */
 const pinViews = new Map<string, WebContentsView>()
 const pinMeta = new WeakMap<WebContents, { pinId: string; lastGesture: number }>()
 let activePinId: string | null = null
@@ -575,6 +576,7 @@ function changed(): void {
     pendingSend = true
     setImmediate(() => {
       pendingSend = false
+      schedulePins()
       const snap = snapshot()
       if (IS_MAC && !appQuitting && menuKey(snap) !== lastMenuKey) buildMenu()
       if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send('sidebar-state', sidebarStream.next(snap))
@@ -592,6 +594,10 @@ function flush(): void {
   const c = engine.drainChanges()
   if (accounts.hasEntries()) {
     for (const id of [...c.deletedNodeIds, ...c.deletedPinIds]) accounts.release(id, true)
+  }
+  if (c.deletedPinIds.length) {
+    for (const id of c.deletedPinIds) deferredPins.delete(id)
+    savePinUsage()
   }
   store.save(c, engine.currentPathId, engine.activeSpaceId)
   lastSavedPathId = engine.currentPathId
@@ -630,9 +636,9 @@ function snapshot(): Snapshot {
     activeSpaceId: space.id,
     pins: engine.pinsInSpace(space.id),
     activePinId,
-    livePinIds: [...pinViews.keys()],
+    livePinIds: [...pinViews.keys()].filter(id => !warming.has(id)),
     signInIds: [...pages, ...pinViews].filter(([, view]) => hasSignIn(view.webContents)).map(([id]) => id),
-    loadingPinIds: [...pinLoading],
+    loadingPinIds: [...pinLoading].filter(id => !warming.has(id)),
     audiblePinIds: [...pinAudible],
     mutedPinIds: [...pinMuted],
     sections: engine.sectionsInSpace(space.id),
@@ -1974,6 +1980,7 @@ function createPage(nodeId: string): WebContentsView {
   wc.on('did-stop-loading', () => {
     if (pages.get(meta.nodeId) !== view) return
     loading.delete(meta.nodeId)
+    if (attached === meta.nodeId && pinReadyAt !== Infinity) pinReadyAt = Date.now() + 3000
     progress.delete(meta.nodeId)
     if (meta.nodeId === attached) syncLoadBar()
     changed()
@@ -2179,7 +2186,105 @@ function detach(): void {
   layoutSignIns(undefined, pageRect())
 }
 
+const pinUsage = new Map<string, PinUsage>()
+const warming = new Map<string, { started: number; left?: number }>()
+const deferredPins = new Set<string>()
+let hoverPinId: string | null = null
+let pinHoverTimer: ReturnType<typeof setTimeout> | undefined
+let pinTimer: ReturnType<typeof setTimeout> | undefined
+let systemGiB = 0
+let pinReadyAt = Infinity
+let nextPinAt = 0
+let lastForeground: number | undefined
+let lastProfile: string | null = null
+
+function savePinUsage() {
+  for (const id of pinUsage.keys()) if (!engine.pins.has(id)) pinUsage.delete(id)
+  store.setMeta('pinUsage', JSON.stringify([...pinUsage]))
+}
+
+function schedulePins(delay = 0) {
+  if (appQuitting || pinReadyAt === Infinity || (!engine.pins.size && !warming.size)) return
+  clearTimeout(pinTimer)
+  pinTimer = setTimeout(preparePins, delay)
+  pinTimer.unref()
+}
+
+function preparePins() {
+  if (appQuitting || win.isDestroyed()) return
+  const now = Date.now()
+  const foreground = activeWebContents()
+  const profile = engine.activeSpace.id
+  if (foreground?.id !== lastForeground || lastProfile !== profile || foreground?.isLoadingMainFrame()) {
+    lastForeground = foreground?.id
+    lastProfile = profile
+    pinReadyAt = now + 3000
+  }
+  const limit = budget(settings, systemGiB, powerMonitor.isOnBatteryPower())
+  let count = 0
+  let loading = false
+  let leaving = false
+  for (const [id, state] of warming) {
+    const pin = engine.pins.get(id)
+    const keep = pinUsage.get(id)?.keep
+    const busy = pinLoading.has(id) || pinViews.get(id)?.webContents.isLoadingMainFrame()
+    if (busy && now - state.started > 30000) deferredPins.add(id)
+    if (pin?.spaceId !== profile) state.left ??= now
+    else state.left = undefined
+    if (!pin || deferredPins.has(id) || (state.left && (busy || now - state.left >= 5000)) ||
+        (!keep && (pressure !== 'normal' || count >= limit))) {
+      destroyPinView(id)
+      continue
+    }
+    if (state.left) leaving = true
+    if (!keep) count++
+    if (busy) loading = true
+  }
+  if (loading || leaving) return schedulePins(1000)
+  if (pressure !== 'normal' || win.isMinimized() || !win.isVisible()) return
+  if (foreground?.isLoadingMainFrame()) return schedulePins(500)
+  const wait = Math.max(pinReadyAt, nextPinAt) - now
+  if (wait > 0) return schedulePins(wait)
+  const pins = rankedPins(engine.pinsInSpace(profile), pinUsage, hoverPinId, now)
+  const candidate = pins.find(p => (pinUsage.get(p.id)?.keep || count < limit) &&
+    !pinViews.has(p.id) && !deferredPins.has(p.id) && eligible(p.pinnedUrl, settings.signInHosts))
+  if (!candidate) return
+  samplePressure()
+  if (pressure !== 'normal') return schedulePins()
+  warming.set(candidate.id, { started: now })
+  ensurePinView(candidate.id, true)
+  schedulePins(1000)
+}
+
+function reclaimPins() {
+  if (pressure !== 'critical') return
+  for (const [id, view] of pinViews) {
+    const wc = view.webContents
+    if (warming.has(id) || id === activePinId || pinUsage.get(id)?.keep || wc.isDestroyed() ||
+        closing.has(wc) || hasSignIn(wc) || hasProtectedAccount(id) || isFloatingTarget('pin', id) ||
+        editing.has(wc) || uploading(wc) || captureRequested.has(wc) || wc.isBeingCaptured() ||
+        pinAudible.has(id) || wc.isCurrentlyAudible() || media.isPlaying('pin', id)) continue
+    closing.add(wc)
+    const complete = () => {
+      if (appQuitting || pinViews.get(id) !== view) return
+      const selected = activePinId === id
+      destroyPinView(id)
+      if (selected) showPin(id)
+      else changed()
+    }
+    wc.once('will-prevent-unload', () => {
+      closing.delete(wc)
+      editing.add(wc)
+      wc.off('destroyed', complete)
+    })
+    wc.once('destroyed', complete)
+    wc.close({ waitForBeforeUnload: true })
+    break
+  }
+}
+
 function destroyPinView(pinId: string): void {
+  warming.delete(pinId)
   accounts.release(pinId)
   const view = pinViews.get(pinId)
   if (!view) return
@@ -2213,7 +2318,7 @@ function partitionForSpace(spaceId: string): string | undefined {
 }
 
 /** Creates and loads a Pinned Tab's live view. External/new-tab links open in Peek instead of spawning paths. */
-function ensurePinView(pinId: string): WebContentsView | null {
+function ensurePinView(pinId: string, background = false): WebContentsView | null {
   const existing = pinViews.get(pinId)
   if (existing && !existing.webContents.isDestroyed()) return existing
   const pin = engine.pins.get(pinId)
@@ -2236,18 +2341,41 @@ function ensurePinView(pinId: string): WebContentsView | null {
   pinMeta.set(wc, pmeta)
   watchReader(wc)
   pinViews.set(pinId, view)
+  if (background) {
+    wc.setAudioMuted(true)
+    const defer = () => {
+      if (!speculative.has(wc) || pinViews.get(pinId) !== view) return
+      deferredPins.add(pinId)
+      schedulePins()
+    }
+    speculative.set(wc, defer)
+    wc.on('will-redirect', (event, url) => {
+      if (speculative.has(wc) && !eligible(url, settings.signInHosts)) {
+        event.preventDefault()
+        defer()
+      }
+    })
+    wc.on('render-process-gone', defer)
+    wc.on('did-fail-load', (_e, code, _reason, _url, main) => {
+      if (main && code !== -3) defer()
+    })
+  }
 
   wc.on('before-input-event', (e, i) => {
     if (readerStates.get(wc) !== 'open' && handleFullscreenEsc(i)) e.preventDefault()
   })
   wc.on('update-target-url', (_e, url) => {
-    if (pinViews.get(pinId) !== view) return
+    if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (activePinId !== pinId) return
     hoveredLink = url
     syncLinkHint()
   })
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
   wc.on('will-navigate', (e, url) => {
+    if (speculative.has(wc)) {
+      if (!eligible(url, settings.signInHosts)) { e.preventDefault(); speculative.get(wc)?.() }
+      return
+    }
     if (switchMailboxLink(wc, url)) { e.preventDefault(); return }
     if (handleMailto(url)) {
       e.preventDefault()
@@ -2269,6 +2397,7 @@ function ensurePinView(pinId: string): WebContentsView | null {
   wc.on('did-start-loading', () => {
     if (pinViews.get(pinId) !== view) return
     pinLoading.add(pinId)
+    if (speculative.has(wc)) return
     darkCssKey.delete(wc)
     if (activePinId === pinId) syncLoadBar()
     changed()
@@ -2276,11 +2405,19 @@ function ensurePinView(pinId: string): WebContentsView | null {
   wc.on('did-stop-loading', () => {
     if (pinViews.get(pinId) !== view) return
     pinLoading.delete(pinId)
-    if (activePinId === pinId) syncLoadBar()
+    if (speculative.has(wc)) {
+      nextPinAt = Date.now() + 2000
+      schedulePins()
+      return
+    }
+    if (activePinId === pinId) {
+      if (pinReadyAt !== Infinity) pinReadyAt = Date.now() + 3000
+      syncLoadBar()
+    }
     changed()
   })
   wc.on('did-navigate', (_e, url) => {
-    if (pinViews.get(pinId) !== view) return
+    if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (isFloatingTarget('pin', pinId)) closeFloatingVideo()
     pipDismissals.clear({ kind: 'pin', targetId: pinId })
     media.onNavigated('pin', pinId)
@@ -2289,7 +2426,7 @@ function ensurePinView(pinId: string): WebContentsView | null {
     changed()
   })
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
-    if (pinViews.get(pinId) !== view) return
+    if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (!isMainFrame) return
     engine.updatePin(pinId, { url })
     if (media.isActive('pin', pinId)) {
@@ -2305,33 +2442,34 @@ function ensurePinView(pinId: string): WebContentsView | null {
     changed()
   })
   wc.on('page-title-updated', (_e, title) => {
-    if (pinViews.get(pinId) !== view) return
+    if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     engine.updatePin(pinId, { title })
     changed()
   })
   wc.on('page-favicon-updated', (_e, icons) => {
-    if (pinViews.get(pinId) !== view) return
+    if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (icons[0]) {
       engine.updatePin(pinId, { favicon: icons[0] })
       changed()
     }
   })
   wc.on('audio-state-changed', (e) => {
-    if (pinViews.get(pinId) !== view) return
+    if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (e.audible) pinAudible.add(pinId)
     else pinAudible.delete(pinId)
     media.onAudioState('pin', pinId, wc, e.audible)
     changed()
   })
   wc.on('media-started-playing', () => {
-    if (pinViews.get(pinId) !== view) return
+    speculative.get(wc)?.()
+    if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     pinAudible.add(pinId)
     pipDismissals.clear({ kind: 'pin', targetId: pinId })
     media.onMediaStarted('pin', pinId, wc)
     changed()
   })
   wc.on('media-paused', () => {
-    if (pinViews.get(pinId) !== view) return
+    if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     pinAudible.delete(pinId)
     media.onMediaPaused('pin', pinId, wc)
     changed()
@@ -2339,7 +2477,7 @@ function ensurePinView(pinId: string): WebContentsView | null {
   wc.on('dom-ready', () => syncPageDark(wc))
   wc.on('did-finish-load', () => syncPageDark(wc))
   wc.on('found-in-page', (_e, r) => {
-    if (pinViews.get(pinId) !== view) return
+    if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (findOpen && activePinId === pinId) {
       sendOverlay(findBar, {
         type: 'find-result',
@@ -2349,6 +2487,7 @@ function ensurePinView(pinId: string): WebContentsView | null {
   })
   const handlePopup = pagePopups(wc)
   wc.setWindowOpenHandler(details => {
+    if (speculative.has(wc)) { speculative.get(wc)?.(); return { action: 'deny' } }
     const decision = handlePopup(details)
     if (decision) return decision
     const { url, disposition } = details
@@ -2369,7 +2508,15 @@ function ensurePinView(pinId: string): WebContentsView | null {
     return { action: 'deny' }
   })
 
-  void wc.loadURL(pin.url || pin.pinnedUrl)
+  if (background) {
+    void wc.loadURL(pin.pinnedUrl).catch(() => {
+      // Chromium aborts navigation before will-download. Keep the initiator alive
+      // through that event so the session can identify and cancel the transfer.
+      setTimeout(() => {
+        if (!wc.isDestroyed() && !wc.isLoading() && !wc.getURL()) speculative.get(wc)?.()
+      }, 1500)
+    })
+  } else void wc.loadURL(pin.url || pin.pinnedUrl)
   return view
 }
 
@@ -2382,6 +2529,26 @@ function showPin(pinId: string): void {
   closeLinkPeek(false, true)
   closeDownloads(false)
   if (engine.activeSpaceId !== pin.spaceId) engine.switchSpace(pin.spaceId)
+  const usage = pinUsage.get(pinId) ?? {}
+  if (activePinId !== pinId) {
+    const now = Date.now()
+    pinUsage.set(pinId, { keep: usage.keep, score: weight(usage, now) + 1, last: now })
+    savePinUsage()
+  }
+  clearTimeout(pinHoverTimer)
+  hoverPinId = null
+  if (deferredPins.delete(pinId) && warming.has(pinId)) {
+    destroyPinView(pinId)
+    engine.resetPin(pinId)
+  }
+  if (warming.delete(pinId)) {
+    const wc = pinViews.get(pinId)!.webContents
+    speculative.delete(wc)
+    wc.setAudioMuted(false)
+    const url = wc.getURL() || pin.pinnedUrl
+    engine.updatePin(pinId, { url, title: wc.getTitle() || pin.title })
+    applyZoom(wc, url)
+  }
   const view = ensurePinView(pinId)
   if (!view) return
   recentTabs.visit('pin', pinId)
@@ -2466,13 +2633,20 @@ function hoverPage(id: string | null): void {
   }, 300)
 }
 
-function manageMemory(): void {
-  if (appQuitting || win.isDestroyed() || (!pages.size && !accounts.parked.size)) return
+function samplePressure() {
   const info = process.getSystemMemoryInfo()
   const available = info.available || info.free + (info.fileBacked || 0)
   const sizes = new Map(app.getAppMetrics().map((p) => [p.pid, p.memory.workingSetSize]))
   const footprint = [...sizes.values()].reduce((a, b) => a + b, 0)
   pressure = pressureLevel(info.total, available, footprint, pressure)
+  return sizes
+}
+
+function manageMemory(): void {
+  if (appQuitting || win.isDestroyed() || (!pages.size && !accounts.parked.size && !engine.pins.size)) return
+  const sizes = samplePressure()
+  schedulePins()
+  reclaimPins()
   if (pressure !== 'normal' || settings.memoryMode === 'saver') cancelPrefetch()
   const current = attached ? engine.node(attached) : null
   const now = Date.now()
@@ -4683,7 +4857,9 @@ const actions = {
     const pageCount = targetPaths.reduce((sum, t) => sum + engine.pathNodes(t.id).length, 0)
     const importedCount = scope === 'all' ? importedHistoryCache.length : 0
     const progressScope = scope === 'all' ? undefined : space.id
-    if (pageCount === 0 && importedCount === 0 && !store.hasReadingProgress(progressScope)) {
+    const visitedPins = [...pinUsage].filter(([id, usage]) =>
+      usage.last && (!progressScope || engine.pins.get(id)?.spaceId === progressScope))
+    if (!visitedPins.length && pageCount === 0 && importedCount === 0 && !store.hasReadingProgress(progressScope)) {
       command({ type: 'toast', label: 'No saved pages to clear' }, false)
       return
     }
@@ -4700,6 +4876,8 @@ const actions = {
       cancelId: 1
     })
     if (response !== 0) return
+    for (const [id, { keep, unloaded }] of visitedPins) pinUsage.set(id, { keep, unloaded })
+    if (visitedPins.length) savePinUsage()
     store.clearReadingProgress(progressScope)
     for (const [id, view] of pinViews) {
       if (!progressScope || engine.pins.get(id)?.spaceId === progressScope) {
@@ -5257,6 +5435,8 @@ const actions = {
   setPinUrl(pinId: string, input: string) {
     const url = resolveInput(input)
     if (!url || !engine.pins.has(pinId)) return
+    if (warming.has(pinId)) destroyPinView(pinId)
+    deferredPins.delete(pinId)
     engine.setPinUrl(pinId, url)
     const view = pinViews.get(pinId)
     if (view && !view.webContents.isDestroyed()) {
@@ -5269,11 +5449,23 @@ const actions = {
     changed()
   },
   reloadPin(pinId: string) {
+    if (warming.has(pinId)) return showPin(pinId)
     const view = pinViews.get(pinId)
     if (view && !view.webContents.isDestroyed()) view.webContents.reload()
     else showPin(pinId)
   },
+  hoverPin(pinId: string | null) {
+    clearTimeout(pinHoverTimer)
+    hoverPinId = null
+    if (pinId) pinHoverTimer = setTimeout(() => {
+      hoverPinId = pinId
+      schedulePins()
+    }, 300)
+  },
   unloadPin(pinId: string) {
+    if (!engine.pins.has(pinId)) return
+    pinUsage.set(pinId, { ...pinUsage.get(pinId), unloaded: true })
+    savePinUsage()
     const wasActive = activePinId === pinId
     destroyPinView(pinId)
     if (wasActive) showCurrent()
@@ -5327,7 +5519,7 @@ const actions = {
   pinMenu(pinId: string) {
     const pin = engine.pins.get(pinId)
     if (!pin) return Promise.resolve()
-    const live = pinViews.has(pinId)
+    const live = pinViews.has(pinId) && !warming.has(pinId)
     const isMuted = pinMuted.has(pinId)
     const awayFromHome = pin.url !== pin.pinnedUrl
     const otherSpaces = engine.orderedSpaces().filter((sp) => sp.id !== pin.spaceId)
@@ -5340,6 +5532,16 @@ const actions = {
         click: () => actions.resetPin(pinId)
       },
       { icon: 'reload', label: 'Reload', click: () => actions.reloadPin(pinId) },
+      {
+        type: 'checkbox', icon: 'hourglass', label: 'Keep Loaded',
+        checked: !!pinUsage.get(pinId)?.keep,
+        click: () => {
+          const usage = pinUsage.get(pinId) ?? {}
+          pinUsage.set(pinId, { ...usage, keep: !usage.keep })
+          savePinUsage()
+          schedulePins()
+        }
+      },
       { icon: 'branch', label: 'Open in New Path', click: () => openInNewPath(pin.url || pin.pinnedUrl) }
     ]
     if (live) {
@@ -6893,6 +7095,7 @@ ipcMain.on('cooper:gesture', (e) => {
 })
 
 ipcMain.on('cooper:media-event', (e, eventType: unknown) => {
+  if (speculative.has(e.sender)) return
   const ev = typeof eventType === 'string' ? eventType : undefined
   const meta = metaOf.get(e.sender)
   if (meta) {
@@ -7487,6 +7690,18 @@ app.whenReady().then(() => {
   }
   nativeTheme.themeSource = settings.theme
   engine = new PathEngine(store.load())
+  try {
+    for (const [id, usage] of JSON.parse(store.getMeta('pinUsage') ?? '[]')) {
+      if (engine.pins.has(id) && usage) pinUsage.set(id, usage)
+    }
+  } catch { pinUsage.clear() }
+  app.on('login', (event, wc, _details, _auth, callback) => {
+    if (wc && speculative.has(wc)) {
+      event.preventDefault()
+      callback()
+      speculative.get(wc)?.()
+    }
+  })
   accounts = new MailAccounts(data => store.setMeta('mailAccounts', data), store.getMeta('mailAccounts'))
   engine.ensureSpace()
   recentTabs = new RecentTabs(engine)
@@ -7697,6 +7912,12 @@ app.whenReady().then(() => {
 
   sidebar.webContents.once('did-finish-load', async () => {
     await extensionsReady
+    systemGiB = process.getSystemMemoryInfo().total / 1048576
+    pinReadyAt = Date.now() + 3000
+    win.on('restore', () => schedulePins())
+    powerMonitor.on('on-battery', () => schedulePins())
+    powerMonitor.on('on-ac', () => schedulePins())
+    schedulePins()
     setInterval(manageMemory, 15_000).unref()
     const previousVersion = store.getMeta('lastAppVersion')
     const upgraded = app.isPackaged && previousVersion && compareSemver(app.getVersion(), previousVersion) > 0

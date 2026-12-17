@@ -1130,7 +1130,7 @@ export function SettingsView() {
                   ))}
                 </Group>
 
-                <Group title="Memory" keywords="unload ram warm background sleep audio music sound">
+                <Group title="Memory" keywords="unload ram warm background sleep audio music sound preload pinned tabs">
                   <Row
                     label="Memory usage"
                     hint={MEMORY_MODES[s.memoryMode].hint}
@@ -1144,6 +1144,16 @@ export function SettingsView() {
                       {Object.entries(MEMORY_MODES).map(([value, mode]) => (
                         <option key={value} value={value}>{mode.label}</option>
                       ))}
+                    </select>
+                  </Row>
+                  <Row label="Preload pinned tabs"
+                    hint="Smart prepares frequently used pins. Always prepares all eligible pins in this profile."
+                    info="Sites may be contacted using your signed-in session before you open them. Memory Saver pauses automatic loading. Keep Loaded overrides Off and Memory Saver.">
+                    <select aria-label="Preload pinned tabs" value={s.pinPreload}
+                      onChange={e => update({ pinPreload: e.target.value as typeof s.pinPreload })}>
+                      <option value="off">Off</option>
+                      <option value="smart">Smart</option>
+                      <option value="always">Always</option>
                     </select>
                   </Row>
                 </Group>

@@ -5,6 +5,7 @@ import { currentPlatform, isMac } from './platform'
 // these same IDs, including when the visible label depends on the active page.
 export const PALETTE_COMMANDS = {
   ...SETTINGS_LINK_LABELS,
+  pinPreload: 'Preload Pinned Tabs',
   startupMode: 'On Startup', memoryMode: 'Memory Usage', defaultZoom: 'Default Page Zoom',
   downloadsClickMode: 'Downloads Button Behavior', shiftReturnEngine: 'Shift-Return Searches With',
   mailtoHandler: 'Email Links Open In', externalLinksSpaceId: 'Open Links From Other Apps In',

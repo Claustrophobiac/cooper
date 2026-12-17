@@ -243,6 +243,7 @@ export interface Settings {
   spaceSpacing: SpaceSpacingMode
   /** Show path counts on collapsed sidebar Spaces. */
   showSpaceCounts: boolean
+  pinPreload: 'off' | 'smart' | 'always'
   memoryMode: MemoryMode
   /** Show branch hint on the current row and cursor when holding ⌘ over a link. */
   showCmdHint: boolean
@@ -332,6 +333,7 @@ export const DEFAULT_SETTINGS: Settings = {
   singleOpenSpace: false,
   spaceSpacing: 'comfortable',
   showSpaceCounts: true,
+  pinPreload: 'smart',
   memoryMode: 'balanced',
   showCmdHint: true,
   restoreScroll: true,
@@ -360,6 +362,7 @@ export function normalizeSettings(raw: unknown): Settings {
   }
   const s = { ...DEFAULT_SETTINGS, ...current }
   s.automaticUpdates = s.automaticUpdates !== false
+  if (!['off', 'smart', 'always'].includes(s.pinPreload)) s.pinPreload = DEFAULT_SETTINGS.pinPreload
   s.readerStyle = readerStyle(s.readerStyle)
   s.readerOrigins = readerOrigins(s.readerOrigins)
   if (typeof r.memoryMode !== 'string' || !Object.hasOwn(MEMORY_MODES, r.memoryMode)) {

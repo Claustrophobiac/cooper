@@ -1,3 +1,4 @@
+import { speculative } from './pin-preload'
 import { captureRequested, finishRequest, trackRequest } from './page-activity'
 import { dialog, type BaseWindow, type Session, type WebContents } from 'electron'
 import type { PermissionDecision, ProxySettings, Settings, SitePermissionKind } from '../shared/settings'
@@ -294,6 +295,7 @@ export class PrivacyManager {
 
     // 4. Permission checks (synchronous query from navigator.permissions.query, etc.)
     ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) => {
+      if (_wc && speculative.has(_wc)) return false
       const mapped = mapElectronPermission(permission, details?.mediaType ? [details.mediaType] : undefined)
       if (mapped === 'allow') return true
       if (mapped === 'deny') return false
@@ -308,6 +310,7 @@ export class PrivacyManager {
 
     // 5. Permission requests (interactive prompt + persistence)
     ses.setPermissionRequestHandler((wc, permission, respond, details) => {
+      if (speculative.has(wc)) { respond(false); speculative.get(wc)?.(); return }
       const callback = (allowed: boolean) => {
         if (allowed && permission === 'media') captureRequested.add(wc)
         respond(allowed)
@@ -445,13 +448,19 @@ export class PrivacyManager {
     })
 
     // 3. onHeadersReceived: 3P Set-Cookie blocking + AdBlock CSP injection
-    if (!s0.blockThirdPartyCookies && !s0.adBlock) {
-      ses.webRequest.onHeadersReceived(null)
-    } else {
+    // Even with content filtering off, speculative frames cannot start downloads.
+    {
       const filter = s0.blockThirdPartyCookies
         ? { urls: httpUrls }
         : { urls: httpUrls, types: ['mainFrame' as const, 'subFrame' as const] }
       ses.webRequest.onHeadersReceived(filter, (details, callback) => {
+        const defer = details.webContents && speculative.get(details.webContents)
+        if (defer && Object.entries(details.responseHeaders ?? {}).some(([name, values]) =>
+          name.toLowerCase() === 'content-disposition' && values.some(v => /^\s*attachment\b/i.test(v)))) {
+          callback({ cancel: true })
+          defer()
+          return
+        }
         if (details.webContentsId !== undefined && this.ignoredWebContents.has(details.webContentsId)) {
           callback({})
           return

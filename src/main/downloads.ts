@@ -1,3 +1,4 @@
+import { speculative } from './pin-preload'
 import { app, shell, type DownloadItem, type Session, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
 import { access } from 'node:fs/promises'
@@ -99,6 +100,7 @@ export class Downloads {
     if (this.hooked.has(session)) return
     this.hooked.add(session)
     session.on('will-download', (_e, item, wc) => {
+      if (speculative.has(wc)) { _e.preventDefault(); speculative.get(wc)?.(); return }
       const pending = this.pendingManual.get(wc)
       const manual = pending && Date.now() - pending.at < 10_000 ? pending : null
       if (pending) this.pendingManual.delete(wc)
