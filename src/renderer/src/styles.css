@@ -5000,7 +5000,7 @@ h2.settings-group-title {
   --pip-text: oklch(0.96 calc(0.02 * var(--tint)) var(--h));
   --pip-muted: oklch(0.96 calc(0.02 * var(--tint)) var(--h) / 0.68);
   --pip-hover: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.14);
-  --pip-surface: oklch(0.18 calc(0.02 * var(--tint)) var(--h) / 0.84);
+  --pip-surface: oklch(0.18 calc(0.02 * var(--tint)) var(--h) / 0.96);
   --pip-hairline: oklch(1 0 0 / 0.11);
   --pip-accent: oklch(0.82 calc(0.13 * var(--tint)) var(--h));
   position: fixed;
@@ -5010,6 +5010,25 @@ h2.settings-group-title {
   user-select: none;
   color: var(--pip-text);
   touch-action: none;
+}
+/* No real blur here: this overlay is its own view, so backdrop-filter can't see
+   the video. A soft shade along the bottom steadies the dock on bright frames. */
+.pip-overlay::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 72px;
+  border-radius: 0 0 12px 12px;
+  background: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.32));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+.pip-overlay[data-visible]::before {
+  opacity: 1;
+  transition-duration: 140ms;
 }
 /* Held still over the video: the pointer goes with the controls. */
 .pip-overlay[data-cursor-hidden] {
@@ -5036,11 +5055,17 @@ h2.settings-group-title {
 }
 .pip-dock-corner {
   top: 6px;
-  right: 6px;
   display: flex;
   padding: 2px;
   border-radius: 999px;
   transform: translateY(-4px);
+}
+/* Back to tab and Close sit apart, one in each top corner. */
+.pip-dock-corner[data-side='start'] {
+  left: 6px;
+}
+.pip-dock-corner[data-side='end'] {
+  right: 6px;
 }
 /* The sidebar's Playing row, docked: progress is the row's own fill. */
 .pip-dock-bar {
@@ -5051,7 +5076,7 @@ h2.settings-group-title {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 0 3px 0 8px;
+  padding: 0 5px;
   border-radius: 8px;
   overflow: hidden;
   isolation: isolate;
@@ -5072,46 +5097,14 @@ h2.settings-group-title {
 .pip-dock-fill[data-scrubbing] {
   transition: none;
 }
-.pip-dock-art {
-  position: relative;
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 4px;
-  overflow: hidden;
-  color: var(--pip-muted);
-}
-.pip-dock-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.pip-eq {
+/* Hovering the row previews where a click would jump: the span between now and there. */
+.pip-dock-preview {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  background: rgb(0 0 0 / 0.45);
-}
-.pip-eq span {
-  width: 1.5px;
-  height: 8px;
-  border-radius: 1px;
-  background: #fff;
-  animation: media-eq-bar 900ms ease-in-out infinite;
-}
-.pip-eq span:nth-child(2) {
-  animation-delay: -300ms;
-  animation-duration: 740ms;
-}
-.pip-eq span:nth-child(3) {
-  animation-delay: -600ms;
-  animation-duration: 820ms;
+  top: 0;
+  bottom: 0;
+  z-index: -1;
+  background: oklch(from var(--pip-accent) l c h / 0.1);
+  pointer-events: none;
 }
 .pip-dock-text {
   flex: 1;
@@ -5135,10 +5128,6 @@ h2.settings-group-title {
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   color: var(--pip-muted);
-}
-.pip-dock-ctl {
-  display: flex;
-  flex-shrink: 0;
 }
 /* Cooper's media-btn over video: bare glyph at rest, a tinted disc on hover. */
 .pip-btn {
@@ -5164,6 +5153,11 @@ h2.settings-group-title {
 .pip-btn-strong {
   color: var(--pip-text);
 }
+/* Play/Pause and Back to tab always draw their filled glyph. */
+.pip-btn[data-solid] > svg {
+  & > .icon-outline { display: none; }
+  & > .icon-solid { display: inline; }
+}
 .pip-btn:focus-visible {
   outline: 1.5px solid var(--pip-accent);
   outline-offset: -1.5px;
@@ -5181,14 +5175,6 @@ h2.settings-group-title {
     transform: none;
     transition: opacity 150ms ease;
   }
-  .pip-eq span {
-    animation: none;
-    transform: scaleY(0.7);
-  }
-}
-:root[data-reduce-motion] .pip-eq span {
-  animation: none;
-  transform: scaleY(0.7);
 }
 
 /* The tab while its video floats: a still of the page, the video's spot left
