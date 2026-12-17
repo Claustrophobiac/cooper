@@ -130,6 +130,7 @@ const api: CooperApi = {
   openExtensionStoreUrls: call('openExtensionStoreUrls'),
   setRecordingShortcut: call('setRecordingShortcut'),
   getAppInfo: call('getAppInfo') as CooperApi['getAppInfo'],
+  retryUpdatesWhenOnline: call('retryUpdatesWhenOnline') as CooperApi['retryUpdatesWhenOnline'],
   checkForUpdates: call('checkForUpdates') as CooperApi['checkForUpdates'],
   installUpdate: call('installUpdate'),
   updateFilters: call('updateFilters') as CooperApi['updateFilters'],

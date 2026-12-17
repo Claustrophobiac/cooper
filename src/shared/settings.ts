@@ -202,6 +202,7 @@ export interface Settings {
   readerStyle: ReaderStyle
   readerOrigins: string[]
   forceDarkPages: boolean
+  automaticUpdates: boolean
   /** Inset the page with rounded corners as a card, or run it edge to edge. */
   pageCard: boolean
   /** Show a thin loading progress line along the top edge of the page. */
@@ -309,6 +310,7 @@ export const DEFAULT_SETTINGS: Settings = {
   readerStyle: readerStyle(),
   readerOrigins: [],
   forceDarkPages: false,
+  automaticUpdates: true,
   pageCard: true,
   loadingLine: false,
   roomierPaths: false,
@@ -357,6 +359,7 @@ export function normalizeSettings(raw: unknown): Settings {
     showNewSpaceButton?: unknown
   }
   const s = { ...DEFAULT_SETTINGS, ...current }
+  s.automaticUpdates = s.automaticUpdates !== false
   s.readerStyle = readerStyle(s.readerStyle)
   s.readerOrigins = readerOrigins(s.readerOrigins)
   if (typeof r.memoryMode !== 'string' || !Object.hasOwn(MEMORY_MODES, r.memoryMode)) {

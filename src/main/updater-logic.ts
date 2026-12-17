@@ -9,6 +9,7 @@ export interface GitHubReleaseAsset {
 }
 
 export interface GitHubReleaseSummary {
+  name?: string
   tag_name: string
   prerelease: boolean
   draft: boolean

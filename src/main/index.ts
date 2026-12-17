@@ -264,8 +264,20 @@ const MAX_IMPORT_BATCHES = 10
 const updater = new Updater({
   channel: RELEASE_CHANNEL,
   currentVersion: app.getVersion(),
-  onChange: () => {
+  onChange: (update) => {
+    if (installingUpdate && update.status !== 'installing' && !appQuitting) {
+      installingUpdate = false
+      quitConfirmed = false
+    }
     if (engine && !appQuitting) changed()
+  },
+  criticalFirstSeen: (version) => {
+    const now = Date.now()
+    if (storeClosed) return now
+    const [pending, since] = (store.getMeta('criticalUpdate') ?? '').split(':')
+    if (pending === version && Number(since) > 0 && Number(since) <= now) return Number(since)
+    store.setMeta('criticalUpdate', version + ':' + now)
+    return now
   },
   onBeforeInstall: () => {
     quitConfirmed = true
@@ -2895,6 +2907,7 @@ function saveSettings(patch: Partial<Settings>, animatePageFrame = false): Setti
   const prevDefaultZoom = settings.defaultZoom
   const prevZoom = settings.zoom
   settings = normalizeSettings({ ...settings, ...patch })
+  updater.setAutomatic(settings.automaticUpdates)
   store.saveSettings(settings)
   if (settings.memoryMode === 'saver') cancelPrefetch()
   if (pipTarget && (!settings.pictureInPicture || (!settings.floatingVideo && pipTrigger !== 'manual'))) {
@@ -4571,6 +4584,9 @@ const actions = {
         nodes: engine.nodes.size
       }
     }
+  },
+  retryUpdatesWhenOnline() {
+    updater.retryWhenOnline()
   },
   checkForUpdates() {
     return updater.checkForUpdates({ userInitiated: true })
@@ -7461,6 +7477,7 @@ app.whenReady().then(() => {
   loadImportBatches()
   const freshInstall = !store.hasSettings()
   settings = store.loadSettings()
+  updater.setAutomatic(settings.automaticUpdates)
   // New users have nothing to catch up on; only updates should light the What's New dot.
   lastSeenChangelog = store.loadLastSeenChangelog()
   if (freshInstall) {
@@ -7681,7 +7698,9 @@ app.whenReady().then(() => {
   sidebar.webContents.once('did-finish-load', async () => {
     await extensionsReady
     setInterval(manageMemory, 15_000).unref()
-    if (settings.startupMode === 'new-path') newPath()
+    const previousVersion = store.getMeta('lastAppVersion')
+    const upgraded = app.isPackaged && previousVersion && compareSemver(app.getVersion(), previousVersion) > 0
+    if (!upgraded && settings.startupMode === 'new-path') newPath()
     else showCurrent()
     // Rows opened in the background before titles were peeked: name them now (active space first).
     const activeSid = engine.activeSpaceId
@@ -7704,19 +7723,7 @@ app.whenReady().then(() => {
     void downloads.refreshMissing()
     if (process.env.COOPER_E2E !== '1') {
       updater.start()
-      if (app.isPackaged) {
-        const currentVer = app.getVersion()
-        const prevVer = store.getMeta('lastAppVersion')
-        if (prevVer && compareSemver(currentVer, prevVer) > 0) {
-          const appName = RELEASE_CHANNEL === 'beta' ? 'Cooper Beta' : 'Cooper'
-          setTimeout(() => {
-            if (!appQuitting && win && !win.isDestroyed()) {
-              command({ type: 'toast', label: `${appName} updated to v${currentVer}` }, false)
-            }
-          }, 1200)
-        }
-        if (prevVer !== currentVer) store.setMeta('lastAppVersion', currentVer)
-      }
+      if (app.isPackaged && previousVersion !== app.getVersion()) store.setMeta('lastAppVersion', app.getVersion())
     }
     // Pre-warm only ⌘K palette after the initial tab starts so it stays instant.
     setTimeout(() => {

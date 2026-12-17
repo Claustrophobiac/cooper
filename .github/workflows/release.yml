@@ -14,6 +14,10 @@ on:
         options:
           - stable
           - beta
+      critical:
+        description: 'Mark as a critical security update'
+        type: boolean
+        default: false
       publish:
         description: 'Publish artifacts to GitHub Releases'
         type: boolean
@@ -238,12 +242,19 @@ jobs:
           ls -lh "${FILES[@]}"
 
           TITLE=$([[ "$CHANNEL" == "beta" ]] && echo "Cooper Beta v$VERSION" || echo "Cooper v$VERSION")
+          if [[ "${{ inputs.critical }}" == "true" ]]; then
+            TITLE="[Security] $TITLE"
+            find release-assets -name '*.yml' -exec sh -c 'printf "\ncooperCritical: true\n" >> "$1"' _ {} \;
+          fi
           FLAGS=(--title "$TITLE" --generate-notes)
           if [[ "$CHANNEL" == "beta" ]]; then
             FLAGS+=(--prerelease)
           fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
+            if [[ "${{ inputs.critical }}" == "true" ]]; then
+              gh release edit "$TAG" --title "$TITLE"
+            fi
             gh release upload "$TAG" "${FILES[@]}" --clobber
           else
             gh release create "$TAG" "${FILES[@]}" "${FLAGS[@]}"

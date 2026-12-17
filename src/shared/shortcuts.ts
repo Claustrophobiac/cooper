@@ -25,6 +25,7 @@ export const PALETTE_COMMANDS = {
   newPathPosition: 'New Path Position', autoFoldMode: 'Auto-Fold Paths', spaceSpacing: 'Space Spacing',
   pathIcons: 'Path Icons', roomierPaths: 'Roomier Paths', highContrastText: 'High Contrast Text',
   reduceMotion: 'Reduce Animations', askWhereToSave: 'Ask Where to Save Downloads',
+  automaticUpdates: 'Automatic Updates',
   showSpaceCounts: 'Show Space Counts', pageCard: 'Page Card', loadingLine: 'Loading Line',
   forceDarkPages: 'Darken Web Pages', autoOpenDownloads: 'Automatically Open Downloads',
   pictureInPicture: 'Picture-in-Picture', floatingVideo: 'Open Picture-in-Picture Automatically',

@@ -33,7 +33,7 @@ import type {
 import { applySidebarUpdate } from '../../shared/sidebar-state'
 import { SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_TOGGLE_MS, type SearchEngineId } from '../../shared/settings'
 import { COLORWAY_TINT, oklchToHex, paintRoot } from './tint'
-import { altClickLabel, isMac, isWin, modClickLabel } from '../../shared/platform'
+import { altClickLabel, isMac, modClickLabel } from '../../shared/platform'
 import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { groupTabs, visibleRowsInOrder } from './tab-selection'
@@ -44,7 +44,6 @@ import { Favicon } from './Favicon'
 import { FolderIconButton } from './IconPicker'
 import { MediaPlayer } from './MediaPlayer'
 import { SpacebarToast, type ToastMessage } from './SpacebarToast'
-import { LATEST_CHANGELOG_VERSION } from '../../shared/changelog'
 import { FOLDER_DRAG_TYPE, PIN_DRAG_TYPE, SECTION_DRAG_TYPE, SpaceSlide, SpaceSwitcher, PATH_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 /** Must match main's PEEK_W / PEEK_MARGIN. */
@@ -176,18 +175,11 @@ export function App() {
   }, [])
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const clearToast = useCallback(() => setToast(null), [])
-  // After an update, the footer says so once per launch, until What's New is opened.
-  const announcedUpdate = useRef(false)
-  const unseenNotes = !!s?.whatsNewUnseen && !!s?.sidebarVisible
   useEffect(() => {
-    // Waits for any message already up, so it never cuts one short.
-    if (!unseenNotes || announcedUpdate.current || toast) return
-    const t = setTimeout(() => {
-      announcedUpdate.current = true
-      setToast({ label: `Updated to ${LATEST_CHANGELOG_VERSION}`, key: Date.now(), undo: false, whatsNew: true })
-    }, 1200)
-    return () => clearTimeout(t)
-  }, [unseenNotes, toast])
+    const online = () => void api.retryUpdatesWhenOnline()
+    window.addEventListener('online', online)
+    return () => window.removeEventListener('online', online)
+  }, [])
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** Explicit open/collapsed overrides per node (true = expanded, false = collapsed). */
   const [openOverrides, setOpenOverrides] = useState<Map<string, boolean>>(new Map())
@@ -1160,8 +1152,8 @@ const UpdatePill = memo(function UpdatePill({ update }: { update: UpdateState })
     update.status === 'installing' ||
     (update.status === 'error' && Boolean(update.version))
   if (!visible) return null
-  const silent = isWin() && !update.manualDownload
-  if (silent && update.status !== 'ready' && update.status !== 'error') return null
+  if (update.backgroundDownload && update.status !== 'ready') return null
+  const restart = update.status === 'ready' && !update.manualDownload
 
   const name = update.channel === 'beta' ? 'Cooper Beta' : 'Cooper'
   const ver = update.version ? ` v${update.version}` : ''
@@ -1189,9 +1181,10 @@ const UpdatePill = memo(function UpdatePill({ update }: { update: UpdateState })
   return (
     <button
       className="update-pill"
+      data-critical={update.criticalReminder || undefined}
       data-busy={busy ? update.status : undefined}
       title={title}
-      aria-label={title}
+      aria-label={update.criticalReminder ? 'Critical security update. ' + title : title}
       aria-busy={busy || undefined}
       disabled={busy}
       onClick={() => void api.installUpdate()}
@@ -1211,7 +1204,7 @@ const UpdatePill = memo(function UpdatePill({ update }: { update: UpdateState })
         </>
       ) : (
         <span className="update-pill-label">
-          {update.status === 'error' ? 'Retry' : silent ? 'Restart' : 'Update'}
+          {update.status === 'error' ? 'Retry' : restart ? 'Restart' : 'Update'}
         </span>
       )}
     </button>

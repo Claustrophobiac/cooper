@@ -757,6 +757,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
     toggle('reduceMotion', 'reduce motion|reduced motion'),
     toggle('askWhereToSave', 'download prompts|ask where to save each file'),
     toggle('showSpaceCounts', 'show path count when collapsed'),
+    toggle('automaticUpdates', 'automatic updates|background updates|install on quit'),
     toggle('pageCard', 'the page as a card|rounded corners'),
     toggle('loadingLine', "loading line along the page's top|progress bar"),
     toggle('forceDarkPages', 'darken pages that stay light'),

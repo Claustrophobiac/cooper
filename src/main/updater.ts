@@ -6,6 +6,7 @@ import { app, net } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { ReleaseChannel, UpdateState } from '../shared/types'
 import {
+  compareSemver,
   friendlyUpdateError,
   GITHUB_OWNER,
   GITHUB_REPO,
@@ -22,7 +23,7 @@ export { detectReleaseChannel } from './updater-logic'
 
 const execFileAsync = promisify(execFile)
 
-const backgroundDownload = process.platform === 'win32'
+const CRITICAL_DELAY_MS = 48 * 60 * 60 * 1000
 const INITIAL_CHECK_DELAY_MS = 12_000
 const OFFLINE_RETRY_DELAY_MS = 60_000
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
@@ -99,6 +100,7 @@ async function fetchGitHubReleases(): Promise<GitHubReleaseSummary[]> {
       prerelease: Boolean(item.prerelease),
       draft: Boolean(item.draft),
       html_url: item.html_url,
+      name: item.name,
       assets: parseReleaseAssets((item as { assets?: unknown }).assets)
     }))
 }
@@ -123,6 +125,7 @@ export interface UpdaterOptions {
   channel: ReleaseChannel
   currentVersion: string
   onChange: (state: UpdateState) => void
+  criticalFirstSeen?: (version: string) => number
   onBeforeInstall: () => void
   openExternal: (url: string) => void
   openPath: (filePath: string) => Promise<string> | void
@@ -144,13 +147,19 @@ export class Updater {
   private userInitiatedCheck = false
   private hadSuccessfulCheck = false
   private manualDownloadReady: Promise<boolean> | null = null
-  private installAfterDownload = false
+  private nativeUnavailable = false
+  private automatic = true
+  private failures = 0
+  private readonly criticalFirstSeen?: UpdaterOptions['criticalFirstSeen']
+  private pendingCritical: { version: string; since: number } | null = null
+  private reminderTimer: ReturnType<typeof setTimeout> | null = null
   private manualAsset: { version: string; name: string; url: string } | null = null
   private downloadedDmgPath: string | null = null
   private downloadedDmgVersion: string | null = null
   private downloadAbort: AbortController | null = null
 
   constructor(opts: UpdaterOptions) {
+    this.criticalFirstSeen = opts.criticalFirstSeen
     this.onChange = opts.onChange
     this.onBeforeInstall = opts.onBeforeInstall
     this.openExternal = opts.openExternal
@@ -184,6 +193,7 @@ export class Updater {
     this.started = true
 
     this.manualDownloadReady = detectManualDownloadOnly().then((manual) => {
+      this.nativeUnavailable = manual
       if (manual !== this.state.manualDownload) {
         this.setState({ manualDownload: manual })
       }
@@ -212,32 +222,73 @@ export class Updater {
     autoUpdater.channel = isBeta ? 'beta' : 'latest'
     autoUpdater.allowPrerelease = isBeta
     autoUpdater.allowDowngrade = false
-    autoUpdater.autoDownload = backgroundDownload
-    autoUpdater.autoInstallOnAppQuit = !manualDownload
+    // Choose the download after comparing against the already staged version.
+    autoUpdater.autoDownload = false
+    autoUpdater.autoInstallOnAppQuit = this.automatic && !manualDownload
+  }
+
+  setAutomatic(enabled: boolean): void {
+    if (enabled === this.automatic) return
+    this.automatic = enabled
+    if (!this.started) return
+    this.configureAutoUpdater(this.state.manualDownload)
+    if (enabled && !this.state.manualDownload && (this.state.status === 'available' || this.state.status === 'ready')) {
+      // Re-stage from cache so the native installer registers its quit handler.
+      this.download(true)
+    }
+  }
+
+  private scheduleReminder(version?: string): void {
+    if (this.reminderTimer) clearTimeout(this.reminderTimer)
+    this.state.criticalReminder = false
+    if (!version) {
+      this.pendingCritical = null
+      return
+    }
+    if (this.pendingCritical?.version !== version) {
+      this.pendingCritical = { version, since: this.criticalFirstSeen?.(version) ?? Date.now() }
+    }
+    const delay = this.pendingCritical.since + CRITICAL_DELAY_MS - Date.now()
+    if (delay <= 0) {
+      this.state.criticalReminder = true
+      return
+    }
+    this.reminderTimer = setTimeout(() => this.setState({ criticalReminder: true }), Math.min(delay, CRITICAL_DELAY_MS))
+    this.reminderTimer.unref?.()
+  }
+
+  private succeeded(): void {
+    this.hadSuccessfulCheck = true
+    this.failures = 0
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryTimer = null
+  }
+
+  retryWhenOnline(): void {
+    if (!this.retryTimer) return
+    clearTimeout(this.retryTimer)
+    this.retryTimer = null
+    void this.checkForUpdates()
   }
 
   private scheduleOfflineRetry(): void {
-    if (this.hadSuccessfulCheck || this.retryTimer || !this.started) return
-    this.retryTimer = setTimeout(() => {
-      this.retryTimer = null
-      if (!this.hadSuccessfulCheck) void this.checkForUpdates({ userInitiated: false })
-    }, OFFLINE_RETRY_DELAY_MS)
+    if (this.retryTimer || !this.started) return
+    const delay = Math.min(CHECK_INTERVAL_MS, OFFLINE_RETRY_DELAY_MS * 2 ** this.failures++)
+    this.retryTimer = setTimeout(() => this.retryWhenOnline(), delay)
     this.retryTimer.unref?.()
   }
 
   private bindEvents(): void {
-    autoUpdater.on('checking-for-update', () => {
-      // Avoid flickering an already-visible Update pill during quiet background checks.
-      const hasPending = this.state.status === 'available' || this.state.status === 'ready'
-      if (!this.userInitiatedCheck && hasPending) return
-      this.setState({ status: 'checking', error: null, progress: null })
-    })
-
     autoUpdater.on('update-available', (info) => {
-      this.hadSuccessfulCheck = true
       const version = info.version
       const releaseUrl = releasePageUrl(version)
-      if (this.state.status === 'ready' && this.state.version === version) {
+      if (!this.started || this.state.status === 'installing') return
+      const ready = this.state.status === 'ready' && this.state.version
+      if (!ready || compareSemver(version, ready) >= 0) {
+        this.scheduleReminder((info as { cooperCritical?: boolean }).cooperCritical === true ? version : undefined)
+      }
+      if (ready && compareSemver(version, ready) <= 0) {
+        this.succeeded()
         this.setState({ checkedAt: Date.now(), error: null })
         return
       }
@@ -246,9 +297,13 @@ export class Updater {
         this.downloadedDmgPath = null
         this.downloadedDmgVersion = null
       }
+      const manualDownload = this.nativeUnavailable
+      const backgroundDownload = this.automatic && !manualDownload
+      if (!backgroundDownload) this.succeeded()
       this.setState({
         status: backgroundDownload ? 'downloading' : 'available',
-        manualDownload: backgroundDownload ? false : this.state.manualDownload,
+        backgroundDownload,
+        manualDownload,
         version,
         releaseUrl,
         progress: null,
@@ -258,7 +313,9 @@ export class Updater {
     })
 
     autoUpdater.on('update-not-available', () => {
-      this.hadSuccessfulCheck = true
+      if (!this.started || this.state.status === 'installing') return
+      this.succeeded()
+      this.scheduleReminder()
       this.manualAsset = null
       this.downloadedDmgPath = null
       this.downloadedDmgVersion = null
@@ -273,7 +330,7 @@ export class Updater {
     })
 
     autoUpdater.on('download-progress', (p) => {
-      if (backgroundDownload) return
+      if (this.state.backgroundDownload) return
       const pct = Math.max(0, Math.min(100, Math.round(p.percent)))
       if (this.state.status === 'downloading' && this.state.progress === pct) return
       this.setState({
@@ -284,9 +341,7 @@ export class Updater {
     })
 
     autoUpdater.on('update-downloaded', (info) => {
-      this.hadSuccessfulCheck = true
-      const shouldInstall = this.installAfterDownload
-      this.installAfterDownload = false
+      this.succeeded()
       this.setState({
         status: 'ready',
         version: info.version,
@@ -295,36 +350,17 @@ export class Updater {
         checkedAt: Date.now(),
         error: null
       })
-      if (shouldInstall) {
-        this.performQuitAndInstall()
-      }
     })
 
     autoUpdater.on('error', (err) => {
-      const wasDownloading = this.state.status === 'downloading'
-      this.installAfterDownload = false
-      // Background checks fail silently when offline; user-initiated checks and downloads surface a clear message.
-      if (!this.userInitiatedCheck && !wasDownloading) {
-        const hasPending = this.state.status === 'available' || this.state.status === 'ready'
-        if (!hasPending) {
-          this.setState({ status: 'idle', progress: null, error: null })
-          this.scheduleOfflineRetry()
-        }
-        return
-      }
-      this.setState({
-        status: 'error',
-        progress: null,
-        checkedAt: Date.now(),
-        error: friendlyUpdateError(err)
-      })
+      // Check failures are handled by runCheck, including metadata fallback.
+      if (!this.inFlight || this.state.status !== 'ready') this.downloadFailed(err)
     })
   }
 
   async checkForUpdates(opts: { userInitiated?: boolean } = {}): Promise<UpdateState> {
-    if (this.state.channel === 'dev') return this.getState()
+    if (!this.started || this.state.channel === 'dev') return this.getState()
     if (this.state.status === 'downloading' || this.state.status === 'installing') return this.getState()
-    if (backgroundDownload && this.state.status === 'ready') return this.getState()
     if (this.inFlight) {
       if (opts.userInitiated) this.userInitiatedCheck = true
       return this.inFlight
@@ -355,8 +391,10 @@ export class Updater {
 
   private async checkViaGitHubReleases(channel: 'stable' | 'beta'): Promise<UpdateState> {
     const releases = await fetchGitHubReleases()
-    this.hadSuccessfulCheck = true
+    this.succeeded()
     const newer = pickNewestGitHubRelease(releases, channel, this.state.currentVersion)
+    const release = releases.find((r) => r.tag_name.replace(/^v/i, '') === newer?.version)
+    this.scheduleReminder(release?.name?.startsWith('[Security]') ? newer?.version : undefined)
     if (newer) {
       if (process.platform === 'darwin') {
         const matchingRelease = releases.find((r) => r.tag_name.replace(/^v/i, '') === newer.version)
@@ -383,6 +421,7 @@ export class Updater {
       }
       return this.setState({
         status: 'available',
+        backgroundDownload: false,
         version: newer.version,
         releaseUrl: newer.releaseUrl,
         manualDownload: true,
@@ -408,7 +447,7 @@ export class Updater {
     const manual = this.manualDownloadReady ? await this.manualDownloadReady : this.state.manualDownload
     this.configureAutoUpdater(manual)
     const hadPending = this.state.status === 'available' || this.state.status === 'ready'
-    if (this.userInitiatedCheck || !hadPending) {
+    if (!hadPending) {
       this.setState({ status: 'checking', error: null, progress: null })
     }
 
@@ -419,13 +458,18 @@ export class Updater {
         return await this.checkViaGitHubReleases(this.state.channel)
       }
       const result = await autoUpdater.checkForUpdates()
-      // The download outlives the check. Its errors are also emitted by electron-updater.
-      void result?.downloadPromise?.catch((err) => this.downloadFailed(err))
+      if (this.started && this.state.status === 'downloading') {
+        void (result?.downloadPromise ?? autoUpdater.downloadUpdate()).catch((err) => this.downloadFailed(err))
+      }
       return this.getState()
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err ?? '')
       // Fall back to the GitHub Releases API when update yml metadata is missing or on manual-update builds.
       const isChannelMetadataMissing = /404|Cannot find (?:latest|beta)(?:-mac|-linux(?:-arm64)?)?\.yml/i.test(raw)
+      if (this.state.status === 'ready') {
+        this.scheduleOfflineRetry()
+        return this.getState()
+      }
       if ((isChannelMetadataMissing || manual) && (this.state.channel === 'beta' || this.state.channel === 'stable')) {
         try {
           return await this.checkViaGitHubReleases(this.state.channel)
@@ -434,13 +478,14 @@ export class Updater {
         }
       }
 
-      if (!this.userInitiatedCheck) {
+      this.scheduleOfflineRetry()
+      if (!this.userInitiatedCheck && this.failures < 3) {
         if (hadPending) return this.getState()
-        this.scheduleOfflineRetry()
         return this.setState({ status: 'idle', progress: null, error: null })
       }
       return this.setState({
         status: 'error',
+        backgroundDownload: true,
         progress: null,
         checkedAt: Date.now(),
         error: friendlyUpdateError(err)
@@ -452,7 +497,11 @@ export class Updater {
     if (this.state.status === 'installing') return
     this.setState({ status: 'installing', progress: 100, error: null })
     this.onBeforeInstall()
-    autoUpdater.quitAndInstall(backgroundDownload, true)
+    try {
+      autoUpdater.quitAndInstall(process.platform === 'win32', true)
+    } catch (err) {
+      this.downloadFailed(err)
+    }
   }
 
   private async resolveManualAsset(version: string): Promise<{ name: string; url: string } | null> {
@@ -603,16 +652,28 @@ export class Updater {
     }
 
     if (this.state.status === 'available' || (this.state.status === 'error' && this.state.version)) {
-      // Retrying an automatic download must never restart the browser.
-      this.installAfterDownload = !backgroundDownload
-      this.setState({ status: 'downloading', progress: null, error: null })
-      void autoUpdater.downloadUpdate().catch((err) => this.downloadFailed(err))
+      this.download(false)
     }
   }
 
+  private download(backgroundDownload: boolean): void {
+    this.setState({ status: 'downloading', backgroundDownload, progress: null, error: null })
+    void autoUpdater.downloadUpdate().catch((err) => this.downloadFailed(err))
+  }
+
   private downloadFailed(err: unknown): void {
-    if (this.state.status !== 'downloading') return
-    this.installAfterDownload = false
+    if (!this.started || !['downloading', 'ready', 'installing'].includes(this.state.status)) return
+    if (this.state.status === 'installing') {
+      this.setState({ status: 'error', backgroundDownload: false, progress: null, error: friendlyUpdateError(err) })
+      return
+    }
+    if (this.state.backgroundDownload && this.automatic) {
+      this.scheduleOfflineRetry()
+      if (this.failures < 3) {
+        this.setState({ status: 'idle', progress: null, error: null })
+        return
+      }
+    }
     this.setState({
       status: 'error',
       progress: null,
@@ -622,6 +683,8 @@ export class Updater {
   }
 
   dispose(): void {
+    this.started = false
+    if (this.reminderTimer) clearTimeout(this.reminderTimer)
     if (this.initialTimer) {
       clearTimeout(this.initialTimer)
       this.initialTimer = null

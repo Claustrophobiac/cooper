@@ -286,6 +286,8 @@ export interface UpdateState {
   releaseUrl: string | null
   /** True on unsigned/ad-hoc macOS builds where Squirrel.Mac cannot auto-replace the app bundle. */
   manualDownload: boolean
+  backgroundDownload?: boolean
+  criticalReminder?: boolean
   checkedAt: number | null
   error: string | null
 }
@@ -774,6 +776,7 @@ export interface CooperApi {
   /** Suspends custom app menu accelerators while recording a new keyboard shortcut. */
   setRecordingShortcut(recording: boolean): Promise<void>
   getAppInfo(): Promise<AppInfo>
+  retryUpdatesWhenOnline(): Promise<void>
   checkForUpdates(): Promise<UpdateState>
   installUpdate(): Promise<void>
   getPrivacyStats(): Promise<PrivacyStats>

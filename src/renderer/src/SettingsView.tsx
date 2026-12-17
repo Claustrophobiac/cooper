@@ -1657,6 +1657,14 @@ export function SettingsView() {
                 <AboutMasthead info={info} updateState={updateState} />
                 <div className="settings-group">
                   <div className="settings-group-rows">
+                    <Row
+                      label="Automatic updates"
+                      hint={updateState?.manualDownload
+                        ? 'This installation requires a manual update.'
+                        : 'Download updates in the background and install when you quit Cooper.'}
+                    >
+                      <Toggle checked={s.automaticUpdates} onChange={(v) => update({ automaticUpdates: v })} />
+                    </Row>
                     <Row label="Welcome guide" hint="Revisit the quick start, browser import, and shortcuts.">
                       <button className="settings-btn" onClick={() => void api.openWelcome('welcome')}>
                         Show…
