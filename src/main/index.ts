@@ -64,6 +64,7 @@ import type {
   DefaultBrowserResult,
   DetectedBrowserProfile,
   FloatingVideoState,
+  PipSnapshot,
   ImportedHistoryItem,
   ImportRecord,
   ImportRequest,
@@ -343,6 +344,7 @@ let pipWin: BaseWindow | null = null
 let pipOverlay: WebContentsView | null = null
 let pipPlaceholderView: WebContentsView | null = null
 let pipPlaceholderAttached = false
+let pipSnapshot: PipSnapshot | null = null
 let pipTarget: PipTarget | null = null
 let pipTrigger: PipTrigger | null = null
 let pipFrameId: number | null = null
@@ -1377,6 +1379,24 @@ function syncPipUi(): void {
   }
 }
 
+/** A still of the tab as it is now, taken before the video is isolated, for the Wake placeholder. */
+async function capturePipSnapshot(view: WebContentsView): Promise<PipSnapshot | null> {
+  try {
+    const img = await view.webContents.capturePage()
+    if (img.isEmpty()) return null
+    const b = view.getBounds()
+    return {
+      src: `data:image/jpeg;base64,${img.toJPEG(82).toString('base64')}`,
+      width: b.width,
+      height: b.height,
+      videoRect: null,
+      shortcut: shortcutHint('toggleFloatingVideo', settings.shortcuts)
+    }
+  } catch {
+    return null
+  }
+}
+
 async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promise<boolean> {
   if (!settings.pictureInPicture) return false
   finishPendingPipClose()
@@ -1394,6 +1414,10 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
 
   const seq = ++pipSeq
   const session = media.getSession(target.kind, target.targetId)
+  // Only a tab that's on screen gets a still; it must be taken before the video is isolated.
+  const onScreen = !!win && !win.isDestroyed() && win.contentView.children.includes(view)
+  const snapshot = onScreen ? await capturePipSnapshot(view) : null
+  if (seq !== pipSeq || view.webContents.isDestroyed()) return false
   const entered = await enterPipInWebContents(view.webContents, {
     preferredFrameId: session?.frameTreeNodeId ?? null,
     requirePlaying: trigger !== 'manual'
@@ -1422,6 +1446,13 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
   pipFrameId = entered.frameTreeNodeId
   pipAspect = entered.aspectRatio
   pipDismissals.clear(target)
+  if (snapshot && entered.videoRect) {
+    const z = view.webContents.getZoomFactor() || 1
+    const r = entered.videoRect
+    snapshot.videoRect = { x: r.x * z, y: r.y * z, width: r.width * z, height: r.height * z }
+  }
+  pipSnapshot = snapshot
+  sendOverlay(ensurePipPlaceholder(), { type: 'pip-snapshot', snapshot: pipSnapshot })
 
   const w = ensurePipWindow()
   const wasVisible = w.isVisible()

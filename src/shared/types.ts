@@ -530,6 +530,18 @@ export interface FloatingVideoState {
   colorway: Colorway
 }
 
+export interface PipSnapshot {
+  /** JPEG data URL of the tab as it looked before the video floated. */
+  src: string
+  /** The tab's size (DIP) when captured, so the still lines up 1:1. */
+  width: number
+  height: number
+  /** Where the video sat in that still (DIP), or null when it couldn't be found. */
+  videoRect: { x: number; y: number; width: number; height: number } | null
+  /** The float/return shortcut, formatted for display (empty when unbound). */
+  shortcut: string
+}
+
 export type PathMenuIcon =
   | 'pin' | 'reload' | 'duplicate' | 'mute' | 'unmute' | 'unload' | 'hourglass' | 'copy' | 'edit'
   | 'collapse' | 'expand' | 'branch' | 'rename' | 'reset' | 'folder' | 'space'
@@ -595,6 +607,8 @@ export type UiCommand =
   | { type: 'load-line'; progress: number | null; hue: number; vivid: number; colorway: Colorway }
   | { type: 'link-peek'; state: LinkPeekState }
   | { type: 'pip-state'; state: FloatingVideoState }
+  /** A still of the tab taken just before its video floated, shown in the tab meanwhile. */
+  | { type: 'pip-snapshot'; snapshot: PipSnapshot | null }
   /** ⌘ went down or up: a link clicked now branches off the current page. */
   | { type: 'cmd-held'; held: boolean }
   /** ⇧ went down or up: a link clicked now opens in Peek. */

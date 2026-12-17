@@ -13,7 +13,7 @@ import {
   IconX
 } from './icons'
 import { useEffect, useRef, useState } from 'react'
-import type { FloatingVideoState } from '../../shared/types'
+import type { FloatingVideoState, PipSnapshot } from '../../shared/types'
 import { paintRoot } from './tint'
 
 const api = window.cooper
@@ -387,53 +387,76 @@ export function FloatingVideoOverlay() {
  * Shown in place of the tab's page inside Cooper when that active tab's video
  * is popped out into the floating window (via ⇧⌘P or switching apps).
  */
+/**
+ * Stands in for a tab whose video is floating. Cooper floats a video by moving the
+ * whole tab into the floating window, so the page itself can't stay here: we show
+ * a still of it instead, with the video's spot left dark. The page is one big
+ * button — clicking anywhere brings the video home and wakes the real page.
+ */
 export function FloatingVideoPlaceholder() {
   const [st, setSt] = useState<FloatingVideoState | null>(null)
+  const [snap, setSnap] = useState<PipSnapshot | null>(null)
+  const hintRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     return api.onCommand((c) => {
+      if (c.type === 'pip-snapshot') setSnap(c.snapshot)
       if (c.type !== 'pip-state') return
       paintRoot(c.state.hue, c.state.colorway, c.state.vivid)
       setSt(c.state)
     })
   }, [])
 
+  const open = !!st?.open
+  const rect = snap?.videoRect
+  const moveHint = (e: React.PointerEvent) => {
+    hintRef.current?.style.setProperty('translate', `${e.clientX + 12}px ${e.clientY + 14}px`)
+  }
+
   return (
-    <div className="pip-placeholder">
-      <div className="pip-placeholder-card">
-        <div className="pip-placeholder-icon" aria-hidden>
-          <IconPictureInPicture size={24} />
-        </div>
-        <div className="pip-placeholder-heading">Playing in floating window</div>
-        {st?.title && <div className="pip-placeholder-title">{st.title}</div>}
-        <div className="pip-placeholder-actions">
-          <button
-            type="button"
-            className="pip-placeholder-btn pip-placeholder-primary"
-            onClick={() => void api.pipAction('return')}
-          >
-            <IconPictureInPictureOff size={15} aria-hidden />
-            <span>Back to tab</span>
-          </button>
-          <button
-            type="button"
-            className="pip-placeholder-btn"
-            onClick={() => void api.pipAction('toggle')}
-          >
-            {st?.playing ? (
-              <>
-                <IconPlayerPause size={14} aria-hidden />
-                <span>Pause</span>
-              </>
-            ) : (
-              <>
-                <IconPlayerPlay size={14} aria-hidden />
-                <span>Play</span>
-              </>
-            )}
-          </button>
-        </div>
-      </div>
+    <div className="pip-placeholder" data-open={open || undefined} data-still={snap ? '' : undefined}>
+      <button
+        type="button"
+        className="pip-placeholder-wake"
+        aria-label="Bring the video back to this tab"
+        disabled={!open}
+        onClick={() => void api.pipAction('return')}
+        onPointerMove={moveHint}
+      >
+        {snap && (
+          <img
+            className="pip-placeholder-still"
+            src={snap.src}
+            width={snap.width}
+            height={snap.height}
+            alt=""
+            draggable={false}
+          />
+        )}
+        <span
+          className="pip-placeholder-hole"
+          data-centered={rect ? undefined : ''}
+          style={rect ? { left: rect.x, top: rect.y, width: rect.width, height: rect.height } : undefined}
+          aria-hidden
+        >
+          <span className="pip-placeholder-corner" />
+        </span>
+      </button>
+      {open && (
+        <>
+          <div ref={hintRef} className="pip-placeholder-hint" aria-hidden>
+            Click to bring the video back
+          </div>
+          <div className="pip-placeholder-bar" role="status">
+            <IconPictureInPicture size={14} aria-hidden />
+            <span>Video is floating</span>
+            {snap?.shortcut && <kbd>{snap.shortcut}</kbd>}
+            <button type="button" onClick={() => void api.pipAction('toggle')}>
+              {st?.playing ? 'Pause' : 'Play'}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   )
 }
