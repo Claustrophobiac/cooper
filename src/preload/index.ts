@@ -116,6 +116,7 @@ const api: CooperApi = {
   openDownloads: call('openDownloads'),
   closeDownloads: call('closeDownloads'),
   workspaceHistory: (...args) => ipcRenderer.invoke('cooper:workspace-history', ...args),
+  agentSessions: () => ipcRenderer.invoke('cooper:agent-sessions'),
   agentAccess: action => ipcRenderer.invoke('cooper:agent-access', action),
   watchAgentTab: tabId => ipcRenderer.invoke('cooper:agent-watch', tabId),
   stopAgent: clientId => ipcRenderer.invoke('cooper:agent-stop', clientId),

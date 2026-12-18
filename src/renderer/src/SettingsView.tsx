@@ -1,3 +1,4 @@
+import { AgentManager } from './AgentManager'
 import { featuresFor } from '../../shared/features'
 import { PasswordManager } from './PasswordManager'
 import {
@@ -248,9 +249,10 @@ export function SettingsView() {
       setAgentsEnabled(await api.agentAccess(action))
       setAgentNotice(
         action === 'cli' ? 'CLI command copied'
-          : action === 'mcp' ? 'MCP configuration copied'
-          : action === 'claude' ? 'Claude Code command copied'
-          : action === 'codex' ? 'Codex command copied'
+          : action === 'mcp' ? 'Configuration copied. Merge the cooper entry into your client’s mcpServers settings.'
+          : action === 'opencode' ? 'Configuration copied. Merge the cooper entry into mcp in opencode.json.'
+          : action === 'claude' ? 'Command copied. Run it in your terminal to set up Claude Code.'
+          : action === 'codex' ? 'Command copied. Run it in your terminal to set up Codex.'
           : action === 'skill' ? 'Agent skill copied'
           : ''
       )
@@ -1588,36 +1590,8 @@ export function SettingsView() {
 
             {show('developer') && (
               <SettingsPage id="developer" q={q.trim()}>
-                <Group title="Agent Access" keywords="agent access mcp cli codex claude terminal automation browser">
-                  <Row label="Allow local agents to inspect, organize and browse"
-                    hint="Workspace requests ask every time. Isolated browser tabs stay logged out and ask once per session. Access turns off when stopped or when you quit Cooper.">
-                    <Toggle checked={agentsEnabled} onChange={v => {
-                      if (!agentBusy) void manageAgents(v ? 'enable' : 'disable')
-                    }} />
-                  </Row>
-                  {agentsEnabled && (
-                    <>
-                      <Row label="Connect an agent" hint="Copy a ready-to-run setup command or MCP JSON configuration.">
-                        <div className="settings-inline">
-                          <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('claude')}>Claude Code</button>
-                          <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('codex')}>Codex</button>
-                          <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('mcp')}>Copy MCP config</button>
-                          <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('cli')}>Copy command</button>
-                        </div>
-                      </Row>
-                      <Row label="Optional agent skill" hint="Teaches agents Cooper’s Spaces, Paths, preview plans and isolated tab rules without modifying their config automatically.">
-                        <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('skill')}>Copy agent skill</button>
-                      </Row>
-                      <Row
-                        label="Emergency stop"
-                        hint={`Press ${shortcutHint('stopAgent', s.shortcuts) || formatAccelerator(defaultAcceleratorFor('stopAgent'))} anytime to close all isolated tabs and revoke access.`}
-                      >
-                        <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('disable')}>Revoke all access</button>
-                      </Row>
-                    </>
-                  )}
-                  {agentNotice && <div role="status">{agentNotice}</div>}
-                </Group>
+                <AgentSettings enabled={agentsEnabled} busy={agentBusy} run={manageAgents} notice={agentNotice}
+                  shortcut={shortcutHint('stopAgent', s.shortcuts) || formatAccelerator(defaultAcceleratorFor('stopAgent'))} />
               </SettingsPage>
             )}
             {show('shortcuts') && (
@@ -2027,6 +2001,31 @@ function WorkspaceHistory({ profileId }: { profileId: string }) {
       ))}
       {error && <div role="alert">Could not update workspace history. If the workspace changed, restore a copy instead.</div>}
     </Group>
+  )
+}
+
+function AgentSettings({ enabled, busy, run, notice, shortcut }: {
+  enabled: boolean
+  busy: boolean
+  run: (action: Parameters<typeof api.agentAccess>[0]) => Promise<void>
+  notice: string
+  shortcut: string
+}) {
+  const { show, q } = useMatch('agent access mcp cli codex claude code opencode antigravity terminal automation browser skill emergency stop revoke manual setup')
+  const page = useContext(PageOf)
+  if (!show) return null
+  return (
+    <div className="settings-group" data-title="Agent Access">
+      <div className="settings-row agent-manager">
+        <div className="agent-line agent-title">
+          {q && page ? <Crumb page={page} group="Agent Access" /> : <h2 className="settings-group-title">Agent Access</h2>}
+          <Toggle label="Agent Access" checked={enabled} disabled={busy} onChange={v => void run(v ? 'enable' : 'disable')} />
+        </div>
+        <p>Local agents can inspect, organize and browse. Cooper asks for each workspace request and once per isolated browser session. Isolated tabs stay signed out. Access ends when Cooper quits.</p>
+        {notice && <div role="status">{notice}</div>}
+        {enabled && <AgentManager busy={busy} run={run} shortcut={shortcut} />}
+      </div>
+    </div>
   )
 }
 
@@ -4168,10 +4167,12 @@ function Row({
 }
 
 function Toggle({
+  label,
   checked,
   disabled,
   onChange
 }: {
+  label?: string
   checked: boolean
   disabled?: boolean
   onChange: (v: boolean) => void
@@ -4179,6 +4180,7 @@ function Toggle({
   return (
     <button
       role="switch"
+      aria-label={label}
       aria-checked={checked}
       disabled={disabled}
       className="settings-toggle"

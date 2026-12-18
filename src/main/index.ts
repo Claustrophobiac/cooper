@@ -4752,8 +4752,16 @@ ipcMain.handle('cooper:agent-watch', (event, tabId: unknown) => {
   watchAgentTab(tabId)
 })
 
+ipcMain.handle('cooper:agent-sessions', event => {
+  if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
+    throw new Error('Only Cooper settings can list agent sessions')
+  }
+  return agentCoordinator.listSessions().map(({ id, name, lastSeenAt }) => ({ id, name, lastSeenAt }))
+})
+
 ipcMain.handle('cooper:agent-stop', (event, clientId?: unknown) => {
-  const allowedSender = event.sender === sidebar?.webContents || event.sender === palette?.webContents
+  const allowedSender = event.sender === sidebar?.webContents || event.sender === palette?.webContents ||
+    event.sender === settingsView?.webContents
   if (!allowedSender || event.senderFrame !== event.sender.mainFrame || appQuitting) {
     throw new Error('Only Cooper UI can stop agent access')
   }
@@ -4890,12 +4898,16 @@ ipcMain.handle('cooper:agent-access', async (event, action: unknown) => {
     }
   }
   if (action === 'disable') stopAgents()
-  if (agentServer && (action === 'cli' || action === 'mcp' || action === 'claude' || action === 'codex')) {
+  if (agentServer && (action === 'cli' || action === 'mcp' || action === 'claude' || action === 'codex' || action === 'opencode')) {
     const command = process.execPath
     const args = [join(app.isPackaged ? process.resourcesPath : __dirname, 'agent.js'), agentServer.file]
     const windows = process.platform === 'win32'
     const quote = (s: string) => "'" + s.replaceAll("'", windows ? "''" : "'\\''") + "'"
-    if (action === 'mcp') {
+    if (action === 'opencode') {
+      clipboard.writeText(JSON.stringify({
+        mcp: { cooper: { type: 'local', command: [command, ...args, 'mcp'], environment: { ELECTRON_RUN_AS_NODE: '1' } } }
+      }, null, 2))
+    } else if (action === 'mcp') {
       clipboard.writeText(JSON.stringify({
         mcpServers: { cooper: { command, args: [...args, 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' } } }
       }, null, 2))

@@ -153,7 +153,7 @@ const sections: Record<SettingsSection, string> = {
   passwords: 'password preferences',
   extensions: 'extension permissions|addons|plugins',
   shortcuts: 'keyboard shortcuts|hotkeys',
-  developer: 'agent access|mcp|cli|codex|claude',
+  developer: 'agent access|mcp|cli|codex|claude|opencode|antigravity',
   whatsnew: 'whats new|what is new|release notes|changelog|latest updates|new features',
   about: 'about cooper|version|welcome guide|engine version|license|chromium|electron'
 }
