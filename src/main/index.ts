@@ -4784,7 +4784,39 @@ ipcMain.handle('cooper:agent-stop', (event, clientId?: unknown) => {
   stopAgents()
 })
 
-ipcMain.handle('cooper:agent-access', async (event, action: unknown) => {
+function agentSetupText(action: unknown, file: string): string {
+  const command = process.execPath
+  const args = [join(app.isPackaged ? process.resourcesPath : __dirname, 'agent.js'), file]
+  const windows = process.platform === 'win32'
+  const quote = (s: string) => "'" + s.replaceAll("'", windows ? "''" : "'\\''") + "'"
+  if (action === 'opencode') {
+    return JSON.stringify({
+      mcp: { cooper: { type: 'local', command: [command, ...args, 'mcp'], environment: { ELECTRON_RUN_AS_NODE: '1' } } }
+    }, null, 2)
+  } else if (action === 'mcp') {
+    return JSON.stringify({
+      mcpServers: { cooper: { command, args: [...args, 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' } } }
+    }, null, 2)
+  } else if (action === 'claude') {
+    return 'claude mcp add cooper -e ELECTRON_RUN_AS_NODE=1 -- ' + [command, ...args, 'mcp'].map(quote).join(' ')
+  } else if (action === 'codex') {
+    return 'codex mcp add cooper --env ELECTRON_RUN_AS_NODE=1 -- ' + [command, ...args, 'mcp'].map(quote).join(' ')
+  } else if (action === 'cli') {
+    const prefix = windows ? "Start-Job -ScriptBlock { $env:ELECTRON_RUN_AS_NODE='1'; & " : 'ELECTRON_RUN_AS_NODE=1 '
+    const suffix = windows ? ' } | Receive-Job -Wait -AutoRemoveJob' : ''
+    return prefix + [command, ...args].map(quote).join(' ') + ' workspace inspect --json' + suffix
+  }
+  throw new Error('Unknown agent setup action')
+}
+
+ipcMain.handle('cooper:agent-preview', (event, action: unknown) => {
+  if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting || !agentServer) {
+    throw new Error('Agent setup unavailable')
+  }
+  return agentSetupText(action, agentServer.file)
+})
+
+ipcMain.handle('cooper:agent-access', async (event, action: unknown, expected?: string) => {
   if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
     throw new Error('Only Cooper settings can manage agent access')
   }
@@ -4909,27 +4941,9 @@ ipcMain.handle('cooper:agent-access', async (event, action: unknown) => {
   }
   if (action === 'disable') stopAgents()
   if (agentServer && (action === 'cli' || action === 'mcp' || action === 'claude' || action === 'codex' || action === 'opencode')) {
-    const command = process.execPath
-    const args = [join(app.isPackaged ? process.resourcesPath : __dirname, 'agent.js'), agentServer.file]
-    const windows = process.platform === 'win32'
-    const quote = (s: string) => "'" + s.replaceAll("'", windows ? "''" : "'\\''") + "'"
-    if (action === 'opencode') {
-      clipboard.writeText(JSON.stringify({
-        mcp: { cooper: { type: 'local', command: [command, ...args, 'mcp'], environment: { ELECTRON_RUN_AS_NODE: '1' } } }
-      }, null, 2))
-    } else if (action === 'mcp') {
-      clipboard.writeText(JSON.stringify({
-        mcpServers: { cooper: { command, args: [...args, 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' } } }
-      }, null, 2))
-    } else if (action === 'claude') {
-      clipboard.writeText('claude mcp add cooper -e ELECTRON_RUN_AS_NODE=1 -- ' + [command, ...args, 'mcp'].map(quote).join(' '))
-    } else if (action === 'codex') {
-      clipboard.writeText('codex mcp add cooper --env ELECTRON_RUN_AS_NODE=1 -- ' + [command, ...args, 'mcp'].map(quote).join(' '))
-    } else {
-      const prefix = windows ? "Start-Job -ScriptBlock { $env:ELECTRON_RUN_AS_NODE='1'; & " : 'ELECTRON_RUN_AS_NODE=1 '
-      const suffix = windows ? ' } | Receive-Job -Wait -AutoRemoveJob' : ''
-      clipboard.writeText(prefix + [command, ...args].map(quote).join(' ') + ' workspace inspect --json' + suffix)
-    }
+    const text = agentSetupText(action, agentServer.file)
+    if (expected !== undefined && expected !== text) throw new Error('Agent setup changed')
+    clipboard.writeText(text)
   }
   return !!agentServer
 })

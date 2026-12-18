@@ -811,7 +811,8 @@ export interface CooperApi {
   // settings
   workspaceHistory(profileId: string, action: 'list' | 'save' | 'restore' | 'undo' | 'delete', id?: string): Promise<CheckpointSummary[]>
   agentSessions(): Promise<{ id: string; name: string; lastSeenAt: number }[]>
-  agentAccess(action: 'status' | 'enable' | 'disable' | 'cli' | 'mcp' | 'claude' | 'codex' | 'opencode' | 'skill'): Promise<boolean>
+  agentPreview(action: 'mcp' | 'claude' | 'codex' | 'opencode'): Promise<string>
+  agentAccess(action: 'status' | 'enable' | 'disable' | 'cli' | 'mcp' | 'claude' | 'codex' | 'opencode' | 'skill', expected?: string): Promise<boolean>
   watchAgentTab(tabId: string | null): Promise<void>
   stopAgent(clientId?: string): Promise<void>
   getSettings(): Promise<Settings>
