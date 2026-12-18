@@ -123,8 +123,8 @@ if (!process.versions.electron) {
       await until(() => view('') && !view('').isLoading(), 'sidebar')
       await assert.rejects(sidebar("cooper.agentAccess('enable')"))
       await sidebar("cooper.openSettings('developer')")
-      await until(() => view('#settings') && settings("document.body.innerText.includes('Allow local agents')"), 'developer settings')
-      const toggle = "document.querySelector('[role=switch]')"
+      await until(() => view('#settings') && settings("document.body.innerText.includes('Agent Access')"), 'developer settings')
+      const toggle = "document.querySelector('.agent-manager [role=switch]')"
       assert.equal(await settings(toggle + ".getAttribute('aria-checked')"), 'false')
       await settings(toggle + '.click()')
       await until(() => settings("document.body.innerText.includes('Copy MCP config')"), 'enabled')
