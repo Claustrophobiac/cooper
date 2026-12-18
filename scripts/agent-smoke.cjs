@@ -1,0 +1,398 @@
+// Run after npm run build. Use an empty disposable profile and stub the native consent dialog.
+const assert = require('node:assert/strict')
+const http = require('node:http')
+const { join } = require('node:path')
+const { mkdtempSync, rmSync, readFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { spawnSync, execFile } = require('node:child_process')
+const { promisify } = require('node:util')
+
+if (!process.versions.electron) {
+  const dir = mkdtempSync(join(tmpdir(), 'cooper-agent-test-'))
+  const env = { ...process.env, COOPER_E2E: '1' }
+  delete env.ELECTRON_RUN_AS_NODE
+  try {
+    const child = spawnSync(require('electron'), ['--user-data-dir=' + dir, __filename],
+      { env, stdio: 'inherit', timeout: 45000 })
+    process.exitCode = child.status ?? 1
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+} else {
+  const { app, webContents, dialog, clipboard, session } = require('electron')
+  const { Client } = require('@modelcontextprotocol/sdk/client/index.js')
+  const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js')
+  const view = hash => webContents.getAllWebContents().find(w => w.getURL().endsWith('/index.html' + hash))
+  const sidebar = code => view('').executeJavaScript(code)
+  const settings = code => view('#settings').executeJavaScript(code)
+  async function until(test, label) {
+    for (let n = 0; n < 120; n++) {
+      if (await test()) return
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    throw Error('Timed out waiting for ' + label)
+  }
+  async function startFixtureServer() {
+    const server = http.createServer((req, res) => {
+      if (req.url === '/set-cookie') {
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Set-Cookie': 'agent_token=alpha-only; Path=/'
+        })
+        res.end('<!doctype html><html><head><title>Cookie Set</title></head><body><h1>Cookie Set</h1></body></html>')
+        return
+      }
+      if (req.url === '/cookies') {
+        const cookie = req.headers.cookie || 'none'
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+        res.end(`<!doctype html><html><head><title>Cookies</title></head><body><h1>Cookies: ${cookie}</h1></body></html>`)
+        return
+      }
+      if (req.url === '/devtools') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+        res.end(`<!doctype html><html><head><title>DevTools Test</title>
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>@media (max-width: 500px) { #mode::after { content: 'mobile-layout'; } }</style>
+        </head><body>
+          <div id="mode"></div>
+          <script>
+            console.log('info-beacon');
+            console.warn('warn-beacon');
+            console.error('error-beacon');
+            fetch('/api/ok?page=2&token=supersecret').catch(() => {});
+            fetch('/api/fail?api_key=leakme').catch(() => {});
+          </script>
+        </body></html>`)
+        return
+      }
+      if (req.url.startsWith('/api/ok')) {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': 'api_sid=topsecret; Path=/' })
+        res.end(JSON.stringify({ ok: true }))
+        return
+      }
+      if (req.url.startsWith('/api/fail')) {
+        res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'boom' }))
+        return
+      }
+      if (req.url === '/page2') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+        res.end('<!doctype html><html><head><title>Page Two</title></head><body><h1>Second Page</h1><p>Arrived on page two.</p></body></html>')
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end(`<!doctype html><html><head><title>Fixture Home</title></head><body style="margin:0;padding:24px;background:#f7f5f0">
+        <h1>Cooper Test Page</h1>
+        <form id="demo-form" onsubmit="event.preventDefault();document.getElementById('out').textContent='Hello '+document.getElementById('name').value">
+          <label for="name">Your Name</label>
+          <input id="name" type="text" placeholder="Enter name" />
+          <label for="pw">Password</label>
+          <input id="pw" type="password" value="super-secret-pw" />
+          <input id="upload" type="file" />
+          <button id="submit-btn" type="submit">Greet</button>
+        </form>
+        <div id="out"></div>
+        <button id="delay-btn" type="button" onclick="setTimeout(()=>{const d=document.createElement('div');d.id='late';d.textContent='Loaded late';document.body.appendChild(d)},200)">Trigger Late</button>
+        <a id="next-link" href="/page2">Go to page two</a>
+        <div style="height:1800px"></div>
+      </body></html>`)
+    })
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address()
+    return { server, baseUrl: `http://127.0.0.1:${port}` }
+  }
+  async function run() {
+    let copied, prompts = 0, allow = false
+    const fixture = await startFixtureServer()
+    const otherOriginServer = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end('<!doctype html><html><head><title>Other Origin</title></head><body><h1>Other Origin</h1></body></html>')
+    })
+    await new Promise(resolve => otherOriginServer.listen(0, '127.0.0.1', resolve))
+    const otherBaseUrl = `http://127.0.0.1:${otherOriginServer.address().port}`
+    const shotFile = join(tmpdir(), `cooper-shot-${Date.now()}.png`)
+    clipboard.writeText = value => { copied = value }
+    dialog.showMessageBox = async (_, options) => {
+      if (options.message.startsWith('Undo this') || options.message.startsWith('Restore into') || options.message.startsWith('Delete this checkpoint')) return { response: 1 }
+      assert.match(options.message, /Allow a local tool/)
+      prompts++
+      return { response: allow ? 1 : 0 }
+    }
+    try {
+      require(join(__dirname, '../out/main/index.js'))
+      await until(() => view('') && !view('').isLoading(), 'sidebar')
+      await assert.rejects(sidebar("cooper.agentAccess('enable')"))
+      await sidebar("cooper.openSettings('developer')")
+      await until(() => view('#settings') && settings("document.body.innerText.includes('Allow local agents')"), 'developer settings')
+      const toggle = "document.querySelector('[role=switch]')"
+      assert.equal(await settings(toggle + ".getAttribute('aria-checked')"), 'false')
+      await settings(toggle + '.click()')
+      await until(() => settings("document.body.innerText.includes('Copy MCP config')"), 'enabled')
+      await settings("cooper.agentAccess('cli')")
+      const command = copied
+      await settings("cooper.agentAccess('claude')")
+      assert.match(copied, /^claude mcp add cooper -e ELECTRON_RUN_AS_NODE=1 -- /)
+      await settings("cooper.agentAccess('codex')")
+      assert.match(copied, /^codex mcp add cooper --env ELECTRON_RUN_AS_NODE=1 -- /)
+      await settings("cooper.agentAccess('skill')")
+      assert.match(copied, /# Cooper Agent Skill/)
+      await settings("cooper.agentAccess('mcp')")
+      const config = JSON.parse(copied).mcpServers.cooper
+      const runCli = (group, ...args) => promisify(execFile)(config.command,
+        [...config.args.slice(0, -1), group, ...args, '--json'],
+        { env: { ...process.env, ...config.env } })
+      const cli = (...args) => runCli('workspace', ...(args.length ? args : ['inspect']))
+      const browserCli = (...args) => runCli('browser', ...args)
+
+      await assert.rejects(cli(), /Access denied/)
+      allow = true
+      const read = process.platform === 'win32' ? await cli() : await promisify(execFile)('/bin/sh', ['-c', command])
+      const workspace = JSON.parse(read.stdout)
+      assert.ok(workspace.profile.id)
+
+      const client = new Client({ name: 'cooper-test', version: '1' })
+      await client.connect(new StdioClientTransport(config))
+      assert.deepEqual((await client.listTools()).tools.map(t => t.name), [
+        'workspace_inspect', 'workspace_find_duplicates', 'workspace_checkpoint', 'workspace_checkpoints', 'workspace_find_inactive', 'workspace_preview', 'workspace_apply',
+        'browser_list', 'browser_open', 'browser_navigate', 'browser_snapshot', 'browser_screenshot', 'browser_console', 'browser_network', 'browser_viewport', 'browser_click', 'browser_fill', 'browser_scroll', 'browser_wait', 'browser_back', 'browser_close'
+      ])
+      const inspect = () => client.callTool({ name: 'workspace_inspect', arguments: {} })
+      const result = await inspect()
+      assert.equal(JSON.parse(result.content[0].text).profile.id, workspace.profile.id)
+      assert.equal(prompts, 3)
+
+      const call = async (name, args = {}) => {
+        const res = await client.callTool({ name, arguments: args })
+        assert.ok(!res.isError, res.content[0].text)
+        return JSON.parse(res.content[0].text)
+      }
+      assert.equal((await call('workspace_find_inactive', { days: 30 })).days, 30)
+      assert.ok(Array.isArray((await call('workspace_find_duplicates')).groups))
+      assert.equal(JSON.parse((await cli('find-inactive', '--days', '60')).stdout).days, 60)
+      const saved = await call('workspace_checkpoint')
+      assert.deepEqual(Object.keys(saved).sort(), ['createdAt', 'id', 'tabs'])
+      assert.deepEqual(JSON.parse((await cli('checkpoints')).stdout), [saved])
+      assert.equal(prompts, 8)
+
+      const steps = [{ op: 'createSpace', alias: 'research', name: 'Smoke Research' }]
+      const plan = await call('workspace_preview', { steps })
+      assert.equal((await call('workspace_inspect')).spaces.length, workspace.spaces.length)
+      allow = false
+      await assert.rejects(cli('apply', '--plan', plan.planId), /Access denied/)
+      allow = true
+      await assert.rejects(cli('apply', '--plan', plan.planId), /Preview again/)
+      const approved = JSON.parse((await cli('preview', '--steps', JSON.stringify(steps))).stdout)
+      const applied = await call('workspace_apply', { planId: approved.planId })
+      assert.ok((await call('workspace_inspect')).spaces.some(s => s.id === applied.created.research))
+
+      // Browser automation: denied first, then session-approved once
+      allow = false
+      await assert.rejects(browserCli('open', fixture.baseUrl + '/'), /Access denied/)
+      allow = true
+      const promptsBeforeBrowser = prompts
+      const opened = await call('browser_open', { url: fixture.baseUrl + '/' })
+      assert.ok(opened.tabId.startsWith('tab_'))
+      assert.equal(opened.title, 'Fixture Home')
+      assert.equal(prompts, promptsBeforeBrowser + 1)
+
+      // Sidebar shows subtle Agent strip with the open tab
+      await until(() => sidebar("document.body.innerText.includes('Agent · 1 tab')"), 'agent sidebar strip')
+
+      // Subsequent browser commands reuse session approval without additional prompts
+      const listed = await call('browser_list')
+      assert.equal(listed.tabs.length, 1)
+      assert.equal(listed.tabs[0].tabId, opened.tabId)
+
+      const snap = await call('browser_snapshot', { tabId: opened.tabId })
+      assert.equal(snap.untrusted, true)
+      assert.ok(snap.text.includes('Cooper Test Page'))
+      const nameInput = snap.elements.find(e => e.name === 'Your Name')
+      const pwInput = snap.elements.find(e => e.type === 'password')
+      const delayBtn = snap.elements.find(e => e.name === 'Trigger Late')
+      const nextLink = snap.elements.find(e => e.name === 'Go to page two')
+      assert.ok(nameInput && pwInput && delayBtn && nextLink)
+      assert.equal(pwInput.value, '[redacted]')
+      assert.ok(!JSON.stringify(snap).includes('super-secret-pw'))
+
+      // File inputs are strictly blocked
+      const fileAttempt = await client.callTool({
+        name: 'browser_fill',
+        arguments: { tabId: opened.tabId, selector: '#upload', value: '/etc/passwd' }
+      })
+      assert.equal(fileAttempt.isError, true)
+      assert.match(fileAttempt.content[0].text, /File inputs cannot be filled/)
+
+      // Fill and submit form
+      await call('browser_fill', { tabId: opened.tabId, ref: nameInput.ref, value: 'Ada', submit: true })
+      const afterFill = await call('browser_snapshot', { tabId: opened.tabId })
+      assert.ok(afterFill.text.includes('Hello Ada'))
+
+      // Click delayed button and wait for text
+      await call('browser_click', { tabId: opened.tabId, ref: delayBtn.ref })
+      const waited = await call('browser_wait', { tabId: opened.tabId, text: 'Loaded late', timeoutMs: 3000 })
+      assert.equal(waited.matched, true)
+
+      // Scroll down
+      const scrolled = await call('browser_scroll', { tabId: opened.tabId, direction: 'down', amount: 400 })
+      assert.ok(scrolled.scrollY > 0)
+
+      // Screenshot via MCP returns native image block + metadata
+      const shotRes = await client.callTool({ name: 'browser_screenshot', arguments: { tabId: opened.tabId } })
+      assert.ok(!shotRes.isError)
+      assert.equal(shotRes.content[0].type, 'image')
+      assert.equal(shotRes.content[0].mimeType, 'image/png')
+      const pngBytes = Buffer.from(shotRes.content[0].data, 'base64')
+      assert.deepEqual([...pngBytes.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47])
+
+      // Click link -> navigate to /page2 -> browser_back -> returns to /
+      const freshSnap = await call('browser_snapshot', { tabId: opened.tabId })
+      const freshLink = freshSnap.elements.find(e => e.name === 'Go to page two')
+      const clickedNav = await call('browser_click', { tabId: opened.tabId, ref: freshLink.ref })
+      assert.equal(clickedNav.title, 'Page Two')
+      assert.equal(clickedNav.canGoBack, true)
+      const backed = await call('browser_back', { tabId: opened.tabId })
+      assert.equal(backed.navigated, true)
+      assert.equal(backed.title, 'Fixture Home')
+
+      // Open a second tab and close it explicitly
+      const second = await call('browser_open', { url: fixture.baseUrl + '/' })
+      await until(() => sidebar("document.body.innerText.includes('Agent · 2 tabs')"), 'two agent tabs')
+      const closed = await call('browser_close', { tabId: second.tabId })
+      assert.equal(closed.closed, true)
+      await until(() => sidebar("document.body.innerText.includes('Agent · 1 tab')"), 'back to one agent tab')
+
+      // Still zero extra prompts during the entire MCP client browser automation flow
+      assert.equal(prompts, promptsBeforeBrowser + 1)
+
+      // CLI has its own isolated session: gets its own approval, cannot touch MCP's tab, and can open/screenshot/navigate/close its own tab
+      const cliTab = JSON.parse((await browserCli('open', fixture.baseUrl + '/')).stdout)
+      assert.equal(prompts, promptsBeforeBrowser + 2)
+      await assert.rejects(browserCli('screenshot', opened.tabId), /Unknown agent tab/)
+      const cliShot = JSON.parse((await browserCli('screenshot', cliTab.tabId, '--out', shotFile)).stdout)
+      assert.equal(cliShot.savedTo, shotFile)
+      assert.deepEqual([...readFileSync(shotFile).subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47])
+      const navigated = JSON.parse((await browserCli('navigate', cliTab.tabId, fixture.baseUrl + '/page2')).stdout)
+      assert.equal(navigated.title, 'Page Two')
+      assert.equal(JSON.parse((await browserCli('close', cliTab.tabId)).stdout).closed, true)
+
+      // Multi-agent isolation: second MCP client gets its own approval, tabs, and cookie jar
+      await call('browser_navigate', { tabId: opened.tabId, url: fixture.baseUrl + '/set-cookie' })
+      await call('browser_navigate', { tabId: opened.tabId, url: fixture.baseUrl + '/cookies' })
+      const clientACookies = await call('browser_snapshot', { tabId: opened.tabId })
+      assert.ok(clientACookies.text.includes('agent_token=alpha-only'))
+
+      const clientB = new Client({ name: 'cooper-peer', version: '1' })
+      await clientB.connect(new StdioClientTransport(config))
+      const callB = async (name, args = {}) => {
+        const res = await clientB.callTool({ name, arguments: args })
+        assert.ok(!res.isError, res.content[0].text)
+        return JSON.parse(res.content[0].text)
+      }
+      const tabB = await callB('browser_open', { url: fixture.baseUrl + '/cookies' })
+      // Second distinct MCP agent required its own session approval prompt
+      assert.equal(prompts, promptsBeforeBrowser + 3)
+      const clientBCookies = await callB('browser_snapshot', { tabId: tabB.tabId })
+      assert.ok(clientBCookies.text.includes('Cookies: none'))
+      assert.ok(!clientBCookies.text.includes('alpha-only'))
+      // Cross-agent tab isolation: Client B cannot list, snapshot or close Client A's tab
+      assert.deepEqual((await callB('browser_list')).tabs.map(t => t.tabId), [tabB.tabId])
+      assert.equal((await clientB.callTool({ name: 'browser_snapshot', arguments: { tabId: opened.tabId } })).isError, true)
+      assert.equal((await clientB.callTool({ name: 'browser_close', arguments: { tabId: opened.tabId } })).isError, true)
+      await until(() => sidebar("document.body.innerText.includes('Agent · 2 tabs') && document.body.innerText.includes('cooper-peer')"), 'multi-agent sidebar indicator')
+
+      // Phase 10: Console inspection, filtered network inspection, responsive viewport & site-scoped authenticated tabs
+      const devTab = await call('browser_open', { url: fixture.baseUrl + '/devtools' })
+      await call('browser_wait', { tabId: devTab.tabId, timeoutMs: 300 })
+
+      const allConsole = await call('browser_console', { tabId: devTab.tabId })
+      assert.ok(allConsole.entries.some(e => e.level === 'info' && e.message.includes('info-beacon')))
+      assert.ok(allConsole.entries.some(e => e.level === 'warning' && e.message.includes('warn-beacon')))
+      assert.ok(allConsole.entries.some(e => e.level === 'error' && e.message.includes('error-beacon')))
+      const errorsOnly = await call('browser_console', { tabId: devTab.tabId, level: 'error', clear: true })
+      assert.ok(errorsOnly.entries.every(e => e.level === 'error'))
+      assert.equal((await call('browser_console', { tabId: devTab.tabId })).entries.length, 0)
+
+      const allNet = await call('browser_network', { tabId: devTab.tabId })
+      const okReq = allNet.entries.find(e => e.url.includes('/api/ok'))
+      assert.ok(okReq)
+      assert.equal(okReq.statusCode, 200)
+      assert.equal(okReq.contentType, 'application/json')
+      assert.ok(okReq.url.includes('page=2'))
+      assert.ok(okReq.url.includes('token=%5Bredacted%5D'))
+      assert.ok(!JSON.stringify(allNet).includes('supersecret'))
+      assert.ok(!JSON.stringify(allNet).includes('leakme'))
+      assert.ok(!JSON.stringify(allNet).includes('topsecret'))
+      const errNet = await call('browser_network', { tabId: devTab.tabId, status: 'error' })
+      assert.ok(errNet.entries.some(e => e.url.includes('/api/fail') && e.statusCode === 500))
+
+      const mobileRes = await call('browser_viewport', { tabId: devTab.tabId, preset: 'mobile' })
+      assert.deepEqual(mobileRes.viewport, { width: 390, height: 844, mobile: true })
+      const mobileSnap = await call('browser_snapshot', { tabId: devTab.tabId })
+      assert.equal(mobileSnap.viewport.width, 390)
+      const mobileShot = await client.callTool({ name: 'browser_screenshot', arguments: { tabId: devTab.tabId } })
+      assert.ok(!mobileShot.isError)
+      assert.equal(mobileShot.content[0].type, 'image')
+      await call('browser_close', { tabId: devTab.tabId })
+
+      // Site-scoped authenticated browsing: pre-seed a user profile cookie on fixture.baseUrl
+      await session.defaultSession.cookies.set({ url: fixture.baseUrl, name: 'user_session', value: 'real-user-cookie', path: '/' })
+      // Isolated tab does NOT see user_session
+      const isoCookieTab = await call('browser_open', { url: fixture.baseUrl + '/cookies' })
+      const isoCookieSnap = await call('browser_snapshot', { tabId: isoCookieTab.tabId })
+      assert.ok(!isoCookieSnap.text.includes('real-user-cookie'))
+      await call('browser_close', { tabId: isoCookieTab.tabId })
+
+      // Authenticated tab prompts separately for that origin, sees user_session, and is locked to that origin
+      const promptsBeforeAuth = prompts
+      const authTab = await call('browser_open', { url: fixture.baseUrl + '/cookies', authenticated: true })
+      assert.equal(prompts, promptsBeforeAuth + 1)
+      assert.equal(authTab.authenticatedOrigin, fixture.baseUrl)
+      const authSnap = await call('browser_snapshot', { tabId: authTab.tabId })
+      assert.ok(authSnap.text.includes('user_session=real-user-cookie'))
+      await until(() => sidebar("document.body.innerText.includes('Signed in')"), 'authenticated badge in sidebar')
+      // Navigating authenticated tab to a different origin is strictly blocked
+      const crossOrigin = await client.callTool({
+        name: 'browser_navigate',
+        arguments: { tabId: authTab.tabId, url: otherBaseUrl + '/' }
+      })
+      assert.equal(crossOrigin.isError, true)
+      assert.match(crossOrigin.content[0].text, /locked to/)
+
+      // Watch agent tab from sidebar, then click Stop in sidebar to terminate all agents
+      await sidebar("document.querySelector('.agent-tab-row').click()")
+      await until(() => sidebar("document.body.innerText.includes('Watching')"), 'watching agent tab')
+      await sidebar("document.querySelector('.agent-bar-stop').click()")
+      await until(() => sidebar("!document.querySelector('.agent-bar')"), 'agent strip removed after stop')
+      await until(() => settings(toggle + ".getAttribute('aria-checked') === 'false'"), 'settings switch synced off')
+
+      // Stopping an authenticated agent tab NEVER clears the user's real profile cookies
+      const remainingUserCookies = await session.defaultSession.cookies.get({ url: fixture.baseUrl, name: 'user_session' })
+      assert.equal(remainingUserCookies.length, 1)
+      assert.equal(remainingUserCookies[0].value, 'real-user-cookie')
+
+      const beforeStop = prompts
+      assert.equal((await inspect()).isError, true)
+      assert.equal((await client.callTool({ name: 'browser_list', arguments: {} })).isError, true)
+      assert.equal((await clientB.callTool({ name: 'browser_list', arguments: {} })).isError, true)
+      assert.equal(prompts, beforeStop)
+      await clientB.close()
+      await client.close()
+
+      await sidebar("cooper.openSettings('profiles')")
+      await until(() => settings("document.body.innerText.includes('Restore copy')"), 'workspace history')
+      const history = (action, id) => settings(`cooper.workspaceHistory(${JSON.stringify(workspace.profile.id)}, '${action}', ${JSON.stringify(id)})`)
+      await history('undo', applied.checkpointId)
+      assert.equal((await history('delete', applied.checkpointId)).length, 1)
+      await history('restore', saved.id)
+      await until(() => settings("[...document.querySelectorAll('input')].some(input => input.value.endsWith('(recovered)'))"), 'recovered profile')
+      assert.deepEqual(await history('delete', saved.id), [])
+      assert.equal((await history('save')).length, 1)
+      console.log('Passed Agent Access settings, consent, CLI, MCP, browser automation, watch and stop')
+    } finally {
+      fixture.server.close()
+      otherOriginServer.close()
+      rmSync(shotFile, { force: true })
+    }
+  }
+  run().then(() => app.exit(0), error => { console.error(error); app.exit(1) })
+}
