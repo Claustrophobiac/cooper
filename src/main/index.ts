@@ -1,3 +1,7 @@
+import { WorkspacePlans, recoverLayout } from './agents/plans'
+import { listenForAgents } from './agents/server'
+import { checkpoint, restoreCopy } from './agents/checkpoints'
+import { inspectWorkspace, findDuplicates, findInactive } from './agents/workspace'
 import {
   app,
   BaseWindow,
@@ -160,6 +164,7 @@ import devDockIcon from './assets/cooper-dev-dock.png?asset'
 import stableWinIcon from './assets/cooper-win.png?asset'
 import betaWinIcon from './assets/cooper-beta-win.png?asset'
 import devWinIcon from './assets/cooper-dev-win.png?asset'
+import { profileName, requestProfile, switchReply, switchTarget } from './profile-switch'
 import { detectReleaseChannel, Updater } from './updater'
 import { compareSemver } from './updater-logic'
 
@@ -179,15 +184,16 @@ const cooperWindowIcon =
         ? betaMacIcon
         : devMacIcon
 const cooperDevDockIcon = devDockIcon
-if (!app.isPackaged) {
-  app.setName('Cooper Dev')
-  if (!app.commandLine.hasSwitch('user-data-dir')) {
-    const profile = join(app.getPath('appData'), app.name)
-    mkdirSync(profile, { recursive: true })
-    app.setPath('userData', profile)
-    app.setPath('sessionData', profile)
-  }
+const displayName = RELEASE_CHANNEL === 'beta' ? 'Cooper Beta' : profileName(RELEASE_CHANNEL)
+// Electron also uses this name for Keychain and Linux secret storage.
+app.setName(profileName(RELEASE_CHANNEL))
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+  const profile = join(app.getPath('appData'), app.name)
+  mkdirSync(profile, { recursive: true })
+  app.setPath('userData', profile)
+  app.setPath('sessionData', profile)
 }
+const gotSingleInstanceLock = requestProfile(app, RELEASE_CHANNEL)
 // Electron exposes Chromium's FedCM Web API without implementing its dialog UI,
 // causing federated sign-in prompts (e.g. Google Identity Services) to reject
 // silently instead of falling back to standard OAuth popups.
@@ -368,6 +374,7 @@ let store: Store
 let accounts: MailAccounts
 let settings: Settings
 /** Newest What's New version the user has opened; '' = never. */
+const changelogKey = RELEASE_CHANNEL === 'beta' ? 'lastBetaChangelog' : 'lastSeenChangelog'
 let lastSeenChangelog = ''
 let downloads: Downloads
 let extensions: Extensions
@@ -4599,6 +4606,132 @@ const ABOUT_LINKS: Record<AboutLink, string> = {
   credits: 'https://github.com/Claustrophobiac/cooper/blob/main/package.json'
 }
 
+function refreshHistory() {
+  if (settingsOpen) sendOverlay(settingsView, { type: 'workspace-history-changed' })
+}
+
+ipcMain.handle('cooper:workspace-history', async (event, profileId, action, id) => {
+  if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame ||
+      appQuitting || !profileId || profileId !== engine.activeSpaceId) throw new Error('Profile unavailable')
+  if (action === 'save') checkpoint(engine, store)
+  else if (action === 'restore' || action === 'undo' || action === 'delete') {
+    if (typeof id !== 'string' || !id) throw new Error('Checkpoint required')
+    const restoring = action === 'restore'
+    const archive = restoring && store.checkpoints(profileId).some(item => item.id === id && item.archiveName)
+    const undo = action === 'undo'
+    const { response } = await dialog.showMessageBox(win, {
+      type: restoring ? 'question' : 'warning',
+      message: undo ? 'Undo this workspace change?' : archive ? 'Restore this Space to the active profile?' : restoring ? 'Restore into a new isolated profile?' : 'Delete this checkpoint?',
+      detail: undo ? 'Revert this batch only if the workspace still matches the approved result.'
+        : archive ? 'The Space and its saved tabs will return to this profile.'
+        : restoring ? 'Your current profile stays unchanged. The recovered copy has separate cookies and logins.'
+        : 'This permanently removes the saved copy. Your current tabs stay open.',
+      buttons: ['Cancel', undo ? 'Undo' : archive ? 'Restore Space' : restoring ? 'Restore copy' : 'Delete'],
+      defaultId: 0, cancelId: 0
+    })
+    if (appQuitting || profileId !== engine.activeSpaceId) throw new Error('Profile changed')
+    if (response === 1) {
+      if (restoring || undo) {
+        if (saveTimer) clearTimeout(saveTimer)
+        flush()
+        if (archive || undo) recoverLayout(engine, store, id, undo)
+        else restoreCopy(engine, store, id)
+        changed()
+      } else store.clearCheckpoints(profileId, id)
+    }
+  } else if (action !== 'list') throw new Error('Unknown action')
+  return store.checkpoints(profileId)
+})
+
+const workspacePlans = new WorkspacePlans(id => pages.has(id))
+let agentServer: Awaited<ReturnType<typeof listenForAgents>> | undefined
+let startingAgentServer = false
+
+function stopAgents() {
+  workspacePlans.clear()
+  agentServer?.stop()
+  agentServer = undefined
+}
+
+ipcMain.handle('cooper:agent-access', async (event, action: unknown) => {
+  if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
+    throw new Error('Only Cooper settings can manage agent access')
+  }
+  if (action === 'enable' && !agentServer && !startingAgentServer) {
+    startingAgentServer = true
+    try {
+      agentServer = await listenForAgents(app.getPath('userData'), RELEASE_CHANNEL, async (signal, operation) => {
+        const saving = operation.command === 'workspace.checkpoint'
+        const plan = operation.command === 'workspace.apply' ? workspacePlans.get(engine, operation.planId) : null
+        const verb = plan ? 'apply a workspace plan to' : operation.command === 'workspace.preview' ? 'preview changes to' : saving ? 'save a checkpoint of' : operation.command === 'workspace.checkpoints' ? 'list checkpoints for'
+          : operation.command === 'workspace.find_duplicates' ? 'find duplicate tabs in'
+          : operation.command === 'workspace.find_inactive' ? 'find items inactive for ' + operation.days + ' days in' : 'inspect'
+        const profile = engine.activeSpace
+        const { response } = await dialog.showMessageBox(win, {
+          signal,
+          type: 'question',
+          message: 'Allow a local tool to ' + verb + ' “' + profile.name + '” once?',
+          detail: 'The caller is unverified. Allow only if you just requested this. ' + (plan && operation.command === 'workspace.apply'
+            ? 'Check plan ' + operation.planId.slice(0, 8) + ' in your agent. Cooper will save a local checkpoint with full addresses.\n\n' +
+              plan.summary.map(line => line.replace(/[\p{Cc}\p{Cf}]/gu, ' ')).join('\n')
+            : saving
+            ? 'Cooper will keep a local copy including full addresses until you delete it or clear history. The tool gets only the checkpoint ID, time and tab count.'
+            : operation.command === 'workspace.checkpoints' ? 'The tool receives checkpoint IDs, times, tab counts and archived Space names.'
+            : 'The tool receives Space and folder names, pins, path and tab titles, web addresses without queries or fragments, and activity times. It may send these to its AI provider.'),
+          buttons: ['Deny', 'Allow once'],
+          defaultId: 0,
+          cancelId: 0
+        })
+        if (response !== 1 || signal.aborted || appQuitting) {
+          if (operation.command === 'workspace.apply') workspacePlans.discard(operation.planId)
+          throw new Error('Denied')
+        }
+        if (engine.activeSpaceId !== profile.id) throw new Error('Profile changed')
+        switch (operation.command) {
+          case 'workspace.preview': return workspacePlans.preview(engine, operation.steps)
+          case 'workspace.apply': {
+            if (saveTimer) clearTimeout(saveTimer)
+            flush()
+            const result = workspacePlans.apply(engine, store, operation.planId)
+            refreshHistory()
+            changed()
+            return result
+          }
+          case 'workspace.inspect': return inspectWorkspace(engine, profile.id)
+          case 'workspace.find_duplicates': return findDuplicates(engine, profile.id)
+          case 'workspace.find_inactive': return findInactive(engine, profile.id, operation.days)
+          case 'workspace.checkpoints': return store.checkpoints(profile.id)
+          case 'workspace.checkpoint': {
+            const summary = checkpoint(engine, store)
+            refreshHistory()
+            return summary
+          }
+        }
+      })
+      if (appQuitting) stopAgents()
+    } finally {
+      startingAgentServer = false
+    }
+  }
+  if (action === 'disable') stopAgents()
+  if (agentServer && (action === 'cli' || action === 'mcp')) {
+    const command = process.execPath
+    const args = [join(app.isPackaged ? process.resourcesPath : __dirname, 'agent.js'), agentServer.file]
+    if (action === 'mcp') {
+      clipboard.writeText(JSON.stringify({
+        mcpServers: { cooper: { command, args: [...args, 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' } } }
+      }, null, 2))
+    } else {
+      const windows = process.platform === 'win32'
+      const quote = (s: string) => "'" + s.replaceAll("'", windows ? "''" : "'\\''") + "'"
+      const prefix = windows ? "Start-Job -ScriptBlock { $env:ELECTRON_RUN_AS_NODE='1'; & " : 'ELECTRON_RUN_AS_NODE=1 '
+      const suffix = windows ? ' } | Receive-Job -Wait -AutoRemoveJob' : ''
+      clipboard.writeText(prefix + [command, ...args].map(quote).join(' ') + ' workspace inspect --json' + suffix)
+    }
+  }
+  return !!agentServer
+})
+
 const actions = {
   paletteTask: runPaletteTask,
   paletteContext: () => ({
@@ -4674,7 +4807,7 @@ const actions = {
   markWhatsNewSeen() {
     if (lastSeenChangelog === LATEST_CHANGELOG_VERSION) return
     lastSeenChangelog = LATEST_CHANGELOG_VERSION
-    store.saveLastSeenChangelog(lastSeenChangelog)
+    store.setMeta(changelogKey, lastSeenChangelog)
     changed()
   },
   async chooseDownloadsDir() {
@@ -5052,7 +5185,7 @@ const actions = {
     const progressScope = scope === 'all' ? undefined : space.id
     const visitedPins = [...pinUsage].filter(([id, usage]) =>
       usage.last && (!progressScope || engine.pins.get(id)?.spaceId === progressScope))
-    if (!visitedPins.length && pageCount === 0 && importedCount === 0 && !store.hasReadingProgress(progressScope)) {
+    if (!visitedPins.length && pageCount === 0 && importedCount === 0 && !store.hasReadingProgress(progressScope) && !store.checkpoints(progressScope).length) {
       command({ type: 'toast', label: 'No saved pages to clear' }, false)
       return
     }
@@ -5063,7 +5196,7 @@ const actions = {
     const { response } = await dialog.showMessageBox(win, {
       type: 'warning',
       message: scope === 'all' ? 'Clear history across all profiles?' : `Clear history for “${space.name}”?`,
-      detail: detail + ' Saved reading positions will also be cleared.',
+      detail: detail + ' Saved reading positions, workspace checkpoints and archived Spaces will also be cleared.',
       buttons: ['Clear History', 'Cancel'],
       defaultId: 1,
       cancelId: 1
@@ -5071,6 +5204,9 @@ const actions = {
     if (response !== 0) return
     for (const [id, { keep, unloaded }] of visitedPins) pinUsage.set(id, { keep, unloaded })
     if (visitedPins.length) savePinUsage()
+    workspacePlans.clear()
+    store.clearCheckpoints(progressScope)
+    refreshHistory()
     store.clearReadingProgress(progressScope)
     for (const [id, view] of pinViews) {
       if (!progressScope || engine.pins.get(id)?.spaceId === progressScope) {
@@ -6731,7 +6867,7 @@ const actions = {
             { icon: 'whatsnew', label: 'What’s New…', click: () => openSettings('whatsnew') },
             { icon: 'shortcuts', label: 'Keyboard & Mouse Shortcuts…', click: () => openSettings('shortcuts') },
             ...(RELEASE_CHANNEL !== 'dev' ? [windowsUpdateMenuCommand()] : []),
-            { icon: 'info', label: `About ${app.name}…`, click: () => openSettings('about') }
+            { icon: 'info', label: `About ${displayName}…`, click: () => openSettings('about') }
           ]
         },
         { type: 'separator' },
@@ -6863,10 +6999,9 @@ async function deleteSpace(spaceId: string): Promise<void> {
   const { response } = await dialog.showMessageBox(win, {
     type: 'warning',
     message: `Delete “${space.name}”?`,
-    detail:
-      count > 0
+    detail: (count > 0
         ? `Its ${count} path${count === 1 ? '' : 's'} will be deleted too. This can't be undone.`
-        : "This can't be undone.",
+        : "This can't be undone.") + ' Saved workspace checkpoints and archived Spaces will also be deleted.',
     buttons: ['Delete Profile', 'Cancel'],
     defaultId: 1,
     cancelId: 1
@@ -7699,7 +7834,7 @@ function buildMenu(): void {
   const appMenu: Electron.MenuItemConstructorOptions[] = IS_MAC
     ? [
         {
-          label: app.name,
+          label: displayName,
           submenu: [
             { role: 'about' },
             ...(RELEASE_CHANNEL !== 'dev' ? [nativeUpdateMenuItem()] : []),
@@ -7846,10 +7981,7 @@ function buildMenu(): void {
 
 // ── app lifecycle ────────────────────────────────────────────
 
-const gotSingleInstanceLock = app.requestSingleInstanceLock()
-if (!gotSingleInstanceLock) {
-  app.quit()
-}
+let switchingBuild = false
 
 const HTML_FILE_EXTS = new Set(['.html', '.htm', '.xhtml', '.shtml', '.xht'])
 function extractExternalTargets(argv: readonly string[]): string[] {
@@ -7953,13 +8085,44 @@ app.on('open-file', (e, filePath) => {
   e.preventDefault()
   queueOrOpenExternal(pathToFileURL(filePath).toString())
 })
-app.on('second-instance', (_e, argv) => {
+app.on('second-instance', async (_e, argv, _cwd, data) => {
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore()
     win.show()
     win.focus()
   }
-  for (const url of extractExternalTargets(argv)) {
+  const reply = switchReply(app.getPath('userData'), data)
+  const target = switchTarget(RELEASE_CHANNEL, reply?.channel)
+  const urls = extractExternalTargets(argv)
+  // External links should open in the active browser without interrupting work.
+  if (reply && target && !urls.length) {
+    if (switchingBuild || appQuitting || installingUpdate || confirmingQuit || !win || win.isDestroyed()) {
+      reply.send('cancel')
+      return
+    }
+    switchingBuild = true
+    reply.send('waiting')
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: `Switch to ${target}?`,
+      detail: `${displayName} will close and save your paths and pins. Both builds use the same profile.` +
+        (settings.clearOnQuit !== 'off' ? ' Your clear-on-quit settings will apply.' : ''),
+      buttons: [`Switch to ${target}`, 'Cancel'],
+      cancelId: 1,
+      defaultId: 0
+    })
+    if (response !== 0 || appQuitting || installingUpdate || !reply.send('waiting')) {
+      switchingBuild = false
+      reply.send('cancel')
+      return
+    }
+    quitConfirmed = true
+    app.once('quit', () => reply.send('switch'))
+    app.quit()
+    return
+  }
+  reply?.send('cancel')
+  for (const url of urls) {
     queueOrOpenExternal(url)
   }
 })
@@ -8016,10 +8179,10 @@ app.whenReady().then(() => {
   settings = store.loadSettings()
   updater.setAutomatic(settings.automaticUpdates)
   // New users have nothing to catch up on; only updates should light the What's New dot.
-  lastSeenChangelog = store.loadLastSeenChangelog()
+  lastSeenChangelog = store.getMeta(changelogKey) ?? ''
   if (freshInstall) {
     lastSeenChangelog = LATEST_CHANGELOG_VERSION
-    store.saveLastSeenChangelog(lastSeenChangelog)
+    store.setMeta(changelogKey, lastSeenChangelog)
     store.saveSettings(settings)
   }
   nativeTheme.themeSource = settings.theme
@@ -8258,9 +8421,10 @@ app.whenReady().then(() => {
     powerMonitor.on('on-ac', () => schedulePins())
     schedulePins()
     setInterval(manageMemory, 15_000).unref()
-    const previousVersion = store.getMeta('lastAppVersion')
+    const versionKey = RELEASE_CHANNEL === 'beta' ? 'lastBetaVersion' : 'lastAppVersion'
+    const previousVersion = store.getMeta(versionKey)
     const upgraded = app.isPackaged && previousVersion && compareSemver(app.getVersion(), previousVersion) > 0
-    if (!upgraded && settings.startupMode === 'new-path') newPath()
+    if (!upgraded && !app.commandLine.hasSwitch('cooper-resume') && settings.startupMode === 'new-path') newPath()
     else showCurrent()
     // Rows opened in the background before titles were peeked: name them now (active space first).
     const activeSid = engine.activeSpaceId
@@ -8283,7 +8447,7 @@ app.whenReady().then(() => {
     void downloads.refreshMissing()
     if (process.env.COOPER_E2E !== '1') {
       updater.start()
-      if (app.isPackaged && previousVersion !== app.getVersion()) store.setMeta('lastAppVersion', app.getVersion())
+      if (app.isPackaged && previousVersion !== app.getVersion()) store.setMeta(versionKey, app.getVersion())
     }
     // Pre-warm only ⌘K palette after the initial tab starts so it stays instant.
     setTimeout(() => {
@@ -8351,8 +8515,9 @@ app.on('before-quit', (e) => {
   }
   if (!engine || storeClosed) return
   appQuitting = true
+  stopAgents()
   stopDefaultBrowserWatch()
-  updater.dispose()
+  updater.dispose(switchingBuild)
   if (pipBlurTimer) clearTimeout(pipBlurTimer)
   if (pipWin && !pipWin.isDestroyed()) {
     closeFloatingVideo({ skipReattach: true, destroying: true })

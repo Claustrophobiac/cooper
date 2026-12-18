@@ -36,6 +36,9 @@ it('upgrades a legacy profile once without rewriting user content', () => {
     for (let launch = 0; launch < 2; launch++) {
       const store = new Store(file)
       try {
+        const backup = new DatabaseSync(file + '.pre-migration', { readOnly: true })
+        expect(backup.prepare('SELECT title FROM trails').get()?.title).toBe('Trail maps')
+        backup.close()
         const data = store.load()
         expect(data.currentPathId).toBe('t')
         expect(data.spaces[0]).toMatchObject({ name: 'Trails', currentPathId: 't' })

@@ -9,6 +9,14 @@ export const SPACE_HUES = [110, 250, 10, 190, 75, 295, 145, 35]
 export const SPACE_VIVID_MIN = 0.4
 export const SPACE_VIVID_MAX = 1.4
 
+export interface CheckpointSummary {
+  archiveName?: string
+  undoable?: boolean
+  id: string
+  createdAt: number
+  tabs: number
+}
+
 export interface Space {
   id: string
   name: string
@@ -382,6 +390,7 @@ export type SettingsSection =
   | 'passwords'
   | 'extensions'
   | 'shortcuts'
+  | 'developer'
   | 'whatsnew'
   | 'about'
 
@@ -602,6 +611,7 @@ export type UiCommand =
   | { type: 'toast'; label: string; filingId?: string }
   | { type: 'find-open'; text: string }
   | { type: 'find-result'; result: FindResult }
+  | { type: 'workspace-history-changed' }
   | { type: 'vault-locked' }
   | { type: 'settings-open'; section?: SettingsSection; target?: SettingsTarget }
   | { type: 'welcome-open'; mode: WelcomeMode; hue: number; vivid: number; colorway: Colorway }
@@ -782,6 +792,8 @@ export interface CooperApi {
   closeDownloads(): Promise<void>
 
   // settings
+  workspaceHistory(profileId: string, action: 'list' | 'save' | 'restore' | 'undo' | 'delete', id?: string): Promise<CheckpointSummary[]>
+  agentAccess(action: 'status' | 'enable' | 'disable' | 'cli' | 'mcp'): Promise<boolean>
   getSettings(): Promise<Settings>
   updateSettings(patch: Partial<Settings>, animatePageFrame?: boolean): Promise<Settings>
   /** Clears the What's New dot: the user opened the latest notes. */

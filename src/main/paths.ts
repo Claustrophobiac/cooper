@@ -100,24 +100,70 @@ export class PathEngine {
     private now: () => number = Date.now,
     private newId: () => string = randomUUID
   ) {
-    for (const s of data?.spaces ?? []) this.spaces.set(s.id, s)
-    for (const p of data?.pins ?? []) {
+    if (data) this.loadEntities(data)
+    this.currentPathId = data?.currentPathId ?? null
+    if (this.currentPathId && !this.paths.has(this.currentPathId)) this.currentPathId = null
+    this.activeSpaceId = data?.activeSpaceId ?? this.currentPath?.spaceId ?? null
+    if (this.activeSpaceId && !this.spaces.has(this.activeSpaceId)) this.activeSpaceId = null
+  }
+
+  /** Publish an already committed layout without replacing live page or pin objects. */
+  publishLayout(c: Changes) {
+    for (const id of c.deletedNodeIds) {
+      const n = this.nodes.get(id)!
+      this.indexDel(this.nodesByPath, n.pathId, n)
+      this.nodes.delete(id)
+    }
+    const patch = <T extends { id: string; spaceId: string }>(
+      rows: Map<string, T>, index: Map<string, Set<T>>, deleted: string[], updates: T[]
+    ) => {
+      for (const id of deleted) {
+        const row = rows.get(id)!
+        this.indexDel(index, row.spaceId, row)
+        rows.delete(id)
+      }
+      for (const row of updates) {
+        const existing = rows.get(row.id)
+        if (existing) Object.assign(existing, row)
+        else {
+          rows.set(row.id, row)
+          this.indexAdd(index, row.spaceId, row)
+        }
+      }
+    }
+    patch(this.sections, this.sectionsBySpace, c.deletedSectionIds, c.sections)
+    patch(this.folders, this.foldersBySpace, c.deletedFolderIds, c.folders)
+    patch(this.paths, this.pathsBySpace, c.deletedPathIds, c.paths)
+    for (const node of c.nodes) {
+      this.nodes.set(node.id, node)
+      this.indexAdd(this.nodesByPath, node.pathId, node)
+    }
+  }
+
+  attachSavedProfile(data: EngineData) {
+    if (data.spaces.length !== 1 || this.spaces.has(data.spaces[0].id)) throw new Error('Expected a new profile')
+    this.loadEntities(data)
+  }
+
+  private loadEntities(data: EngineData) {
+    for (const s of data.spaces ?? []) this.spaces.set(s.id, s)
+    for (const p of data.pins ?? []) {
       if (this.spaces.has(p.spaceId)) {
         this.pins.set(p.id, p)
         this.indexAdd(this.pinsBySpace, p.spaceId, p)
       }
     }
-    for (const sec of data?.sections ?? []) {
+    for (const sec of data.sections ?? []) {
       this.sections.set(sec.id, sec)
       this.indexAdd(this.sectionsBySpace, sec.spaceId, sec)
     }
-    for (const f of data?.folders ?? []) {
+    for (const f of data.folders ?? []) {
       const sec = f.sectionId ? this.sections.get(f.sectionId) : undefined
       const folder = { ...f, sectionId: sec && sec.spaceId === f.spaceId ? sec.id : null }
       this.folders.set(folder.id, folder)
       this.indexAdd(this.foldersBySpace, folder.spaceId, folder)
     }
-    for (const t of data?.paths ?? []) {
+    for (const t of data.paths ?? []) {
       const folder = t.folderId ? this.folders.get(t.folderId) : undefined
       const validFolder = folder && folder.spaceId === t.spaceId ? folder.id : null
       const sec = !validFolder && t.sectionId ? this.sections.get(t.sectionId) : undefined
@@ -126,14 +172,10 @@ export class PathEngine {
       this.paths.set(path.id, path)
       this.indexAdd(this.pathsBySpace, path.spaceId, path)
     }
-    for (const n of data?.nodes ?? []) {
+    for (const n of data.nodes ?? []) {
       this.nodes.set(n.id, n)
       this.indexAdd(this.nodesByPath, n.pathId, n)
     }
-    this.currentPathId = data?.currentPathId ?? null
-    if (this.currentPathId && !this.paths.has(this.currentPathId)) this.currentPathId = null
-    this.activeSpaceId = data?.activeSpaceId ?? this.currentPath?.spaceId ?? null
-    if (this.activeSpaceId && !this.spaces.has(this.activeSpaceId)) this.activeSpaceId = null
   }
 
   private indexAdd<T>(map: Map<string, Set<T>>, key: string, item: T): void {

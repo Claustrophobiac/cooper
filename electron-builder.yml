@@ -2,10 +2,14 @@ appId: com.cooper.browser
 productName: Cooper
 directories:
   output: release
+extraResources:
+  - from: out-release/main/agent.js
+    to: agent.js
 files:
   - package.json
   - from: out-release
     to: out
+    filter: ['**/*', '!main/agent.js']
 publish:
   provider: github
   owner: Claustrophobiac
