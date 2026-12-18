@@ -167,6 +167,70 @@ describe('sortMediaSessions', () => {
 })
 
 describe('MediaTracker', () => {
+  it.each([
+    ['short clip', baseProbe({ hasMedia: true, playing: true, unmutedPlaying: true, duration: 0.6, isShortClip: true })],
+    ['audio without a player', baseProbe()],
+    ['paused player', baseProbe({ hasMedia: true, duration: 60 })]
+  ] as const)('never publishes a WhatsApp ping (%s)', async (_, result) => {
+    vi.useFakeTimers()
+    const changed = vi.fn()
+    const tracker = new MediaTracker(changed)
+    const wc = mockWebContents(result, true, 'https://web.whatsapp.com/')
+    try {
+      tracker.onAudioState('pin', 'chat', wc, true)
+      expect.soft(changed).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(2000)
+      expect.soft(tracker.getSession('pin', 'chat')).toBeUndefined()
+      vi.spyOn(wc, 'isCurrentlyAudible').mockReturnValue(false)
+      tracker.onAudioState('pin', 'chat', wc, false)
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(changed).not.toHaveBeenCalled()
+    } finally {
+      tracker.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('admits sustained audio and picks up voice note metadata on the early recheck', async () => {
+    vi.useFakeTimers()
+    const tracker = new MediaTracker(() => {})
+    const wc = mockWebContents(baseProbe(), true, 'https://web.whatsapp.com/')
+    const stream = mockWebContents(baseProbe(), true)
+    try {
+      tracker.onAudioState('pin', 'chat', wc, true)
+      tracker.onAudioState('node', 'radio', stream, true)
+      await vi.advanceTimersByTimeAsync(0)
+      vi.mocked(wc.mainFrame.executeJavaScript).mockResolvedValue(baseProbe({
+        hasMedia: true, playing: true, unmutedPlaying: true, duration: 42
+      }))
+      await vi.advanceTimersByTimeAsync(450)
+      expect(tracker.getSession('pin', 'chat')).toMatchObject({ playing: true, duration: 42 })
+      await vi.advanceTimersByTimeAsync(2549)
+      expect(tracker.getSession('node', 'radio')).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(tracker.getSession('node', 'radio')?.playing).toBe(true)
+      await tracker.probe('pin', 'chat', wc)
+      expect(tracker.getSession('pin', 'chat')!.lastPlayedAt)
+        .toBeLessThan(tracker.getSession('node', 'radio')!.lastPlayedAt)
+    } finally {
+      tracker.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('discards a late playback result after navigation', async () => {
+    const tracker = new MediaTracker(() => {})
+    const wc = mockWebContents(baseProbe({ hasMedia: true, playing: true, duration: 80 }), true)
+    try {
+      const pending = tracker.probe('node', 'tab', wc)
+      tracker.onNavigated('node', 'tab')
+      await pending
+      expect(tracker.getSession('node', 'tab')).toBeUndefined()
+    } finally {
+      tracker.dispose()
+    }
+  })
+
   it('tracks, rekeys, dismisses, and un-dismisses sessions on new track', async () => {
     const onChanged = vi.fn()
     const tracker = new MediaTracker(onChanged)
