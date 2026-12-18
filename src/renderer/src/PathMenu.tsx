@@ -215,7 +215,7 @@ function Menu({ request }: { request: Request }) {
               {item.dot && <span className="path-menu-dot" aria-label="New" />}
               {item.shortcut && <kbd className="path-menu-kbd">{item.shortcut}</kbd>}
               {item.check && item.checked && <IconCheck size={15} />}
-              {item.submenu && <IconChevronRight size={14} />}
+              {item.submenu && <CommandIcon icon="expand" />}
             </button>
           )
         })}

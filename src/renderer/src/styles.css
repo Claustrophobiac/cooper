@@ -20,6 +20,14 @@
   }
 }
 
+/* Disclosure chevrons keep their solid weight when collapsed. */
+.paths .chevron > .chev,
+.path-menu button[aria-haspopup='menu'] > svg:last-child,
+.path-menu button:is([data-icon='expand'], [data-icon='collapse']) > svg:first-child {
+  & > .icon-outline { display: none; }
+  & > .icon-solid { display: inline; }
+}
+
 /* Every colour derives from the active space's hue (--h), so switching
    spaces re-tints the sidebar. @property lets the hue itself animate. */
 @property --h {
@@ -868,9 +876,15 @@ button {
   top: 50%;
   translate: 0 -50%;
 }
-/* Keep the + and × strokes at 2px when the 24px artwork renders at 12px. */
+/* Keep hover actions and modifier hints consistent at 12px and 14px. */
+:is(.row-card-act, .branch-hint, .link-hint-view) .icon-outline > :is(path, circle) {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.25px;
+}
+.new-path-btn > .favicon-btn > svg > .icon-outline > path,
 .paths .row > button.close-btn > svg > .icon-outline > path {
   vector-effect: non-scaling-stroke;
+  stroke-width: 1.75px;
 }
 /* The chevron sits 1px further in (8px from the highlight's edge) by
    borrowing from the gap before the favicon, which stays put. */
