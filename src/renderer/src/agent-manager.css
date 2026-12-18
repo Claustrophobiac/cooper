@@ -45,7 +45,7 @@
 }
 .agent-list > div + div { border-top: 1px solid var(--active); }
 .agent-list .agent-line { min-height: 43px; }
-.agent-list strong, .agent-manual span { margin-right: auto; }
+.agent-list strong { margin-right: auto; }
 .agent-list img { width: 22px; height: 22px; object-fit: contain; }
 .agent-list .agent-dark, .agent-list .agent-light { padding: 1px 3px; }
 .agent-list .agent-dark { display: none; }
@@ -57,7 +57,16 @@
 :root[data-theme='dark'] .agent-list .agent-light { display: none; }
 .agent-session { padding: 6px 0; }
 .agent-manual { flex-wrap: wrap; gap: 8px 16px; }
-.agent-manual .settings-btn { padding-inline: 2px; background: transparent; }
+.agent-manual-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-manual-actions .settings-btn {
+  flex: 1 0 auto;
+  justify-content: center;
+  background: transparent;
+}
 .agent-skill { padding-top: 13px; border-top: 1px solid var(--active); }
 .agent-stop .settings-btn {
   color: color-mix(in srgb, var(--text) 55%, #fa5140);
@@ -66,6 +75,6 @@
 @container (max-width: 390px) {
   .agent-line { flex-wrap: wrap; }
   .agent-seen { order: 1; width: 100%; padding: 0 0 6px 32px; }
-  .agent-manual span { width: 100%; }
+  .agent-manual-actions { width: 100%; }
   .agent-list .agent-line { padding-block: 6px; }
 }

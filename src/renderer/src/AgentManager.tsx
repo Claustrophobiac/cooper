@@ -100,7 +100,11 @@ export function AgentManager({ busy, run, shortcut }: {
     </div>
     {error && <div role="alert">{error}</div>}
     <div className="agent-line agent-manual">
-      <span>Manual setup</span>{copy('mcp', 'Copy MCP config')}{copy('cli', 'Copy command')}
+      <span>Manual setup</span>
+      <div className="agent-manual-actions">
+        {copy('mcp', 'Copy MCP config')}
+        {copy('cli', 'Copy command')}
+      </div>
     </div>
     <div className="agent-line agent-skill">
       <div><strong>Optional agent skill</strong>
