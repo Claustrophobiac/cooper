@@ -2502,7 +2502,11 @@ h2.settings-group-title {
 .settings-row-hint {
   line-height: 1.4;
 }
-/* Errors need every word; ordinary hints stay on one line (the (i) holds the rest). */
+/* Keep status and warning text readable at narrow widths. */
+.settings-row-text > .settings-row-hint {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .settings-row-hint[data-error] {
   white-space: normal;
   color: oklch(0.52 0.16 25);
