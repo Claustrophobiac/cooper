@@ -530,15 +530,11 @@ export function shouldTrackMedia(
   probe: RawProbeResult,
   opts: { audible: boolean; alreadyTracked: boolean }
 ): boolean {
-  if (opts.alreadyTracked) {
-    // Keep tracked sessions alive while media exists on the page or audio is active.
-    return probe.hasMedia || opts.audible
-  }
-  if (probe.isShortClip && !opts.audible && !probe.hasMediaSession) return false
-  if (opts.audible) return true
-  if (probe.hasMediaSession && probe.playing) return true
-  if (probe.unmutedPlaying && !probe.isShortClip) return true
-  return false
+  if (probe.isShortClip) return false
+  if (opts.alreadyTracked) return probe.hasMedia || opts.audible
+  if (!probe.hasMedia) return opts.audible
+  // Lingering tab audio must never surface a paused player.
+  return probe.playing && (probe.hasMediaSession || probe.unmutedPlaying || opts.audible)
 }
 
 /** Sort sessions so actively playing tabs always come first, newest first. */
@@ -552,7 +548,8 @@ export function sortMediaSessions(sessions: MediaSessionInfo[]): MediaSessionInf
 export class MediaTracker {
   private sessions = new Map<string, TrackedMedia>()
   private pipCommands = new WeakMap<WebContents, number>()
-  private probing = new Set<string>()
+  private probing = new Map<string, symbol>()
+  private audioSince = new Map<string, number>()
   private lastProbe = new Map<string, { at: number; hint?: 'playing' | 'paused' }>()
   private followupTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private pollTimer: ReturnType<typeof setInterval> | null = null
@@ -599,60 +596,11 @@ export class MediaTracker {
   }
 
   onAudioState(kind: MediaSourceKind, targetId: string, wc: WebContents, audible: boolean): void {
-    const key = mediaKey(kind, targetId)
-    const existing = this.sessions.get(key)
-    if (audible) {
-      if (YOUTUBE_HOME.test(wc.getURL())) {
-        this.onMediaStarted(kind, targetId, wc)
-        return
-      }
-      // Create an immediate lightweight entry so UI reacts before JS probe finishes.
-      if (!existing) {
-        const now = Date.now()
-        this.sessions.set(key, {
-          key,
-          kind,
-          targetId,
-          wc,
-          frameTreeNodeId: null,
-          title: null,
-          artist: null,
-          album: null,
-          artwork: null,
-          playing: true,
-          hasVideo: false,
-          videoWidth: 0,
-          videoHeight: 0,
-          unmutedVideoPlaying: false,
-          isShortVideo: false,
-          currentTime: 0,
-          duration: 0,
-          playbackRate: 1,
-          updatedAt: now,
-          canPrevious: false,
-          canNext: false,
-          lastPlayedAt: now,
-          dismissed: false,
-          dismissedTrackKey: null
-        })
-        this.syncPollTimer()
-        this.onChanged()
-      } else {
-        existing.wc = wc
-        if (!existing.playing) {
-          existing.playing = true
-          existing.lastPlayedAt = Date.now()
-          existing.dismissed = false
-          existing.dismissedTrackKey = null
-          this.syncPollTimer()
-          this.onChanged()
-        }
-      }
-      this.triggerProbe(kind, targetId, wc, 'playing')
-      // Sites like YouTube/Spotify often update MediaSession metadata a beat after audio starts.
-      this.scheduleFollowup(kind, targetId, wc, 450)
-    } else if (existing) {
-      this.triggerProbe(kind, targetId, wc, 'paused')
+    // Sound is a reason to inspect the page, not proof of playback.
+    if (audible) this.onMediaStarted(kind, targetId, wc)
+    else {
+      this.audioSince.delete(mediaKey(kind, targetId))
+      this.onMediaPaused(kind, targetId, wc)
     }
   }
 
@@ -716,6 +664,8 @@ export class MediaTracker {
       this.followupTimers.delete(key)
     }
     this.lastProbe.delete(key)
+    this.audioSince.delete(key)
+    this.probing.delete(key)
   }
 
   /** Clear media state when a tab navigates to a new document. */
@@ -726,11 +676,11 @@ export class MediaTracker {
   /** Transfer media state when a path node's WebContents is rekeyed to another node. */
   rekeyNode(fromId: string, toId: string): void {
     const fromKey = mediaKey('node', fromId)
+    this.clearKeyTimers(fromKey)
     const entry = this.sessions.get(fromKey)
     if (!entry) return
     const toKey = mediaKey('node', toId)
     this.sessions.delete(fromKey)
-    this.clearKeyTimers(fromKey)
     entry.key = toKey
     entry.targetId = toId
     this.sessions.set(toKey, entry)
@@ -889,6 +839,8 @@ export class MediaTracker {
     for (const timer of this.followupTimers.values()) clearTimeout(timer)
     this.followupTimers.clear()
     this.lastProbe.clear()
+    this.audioSince.clear()
+    this.probing.clear()
     this.sessions.clear()
   }
 
@@ -936,7 +888,8 @@ export class MediaTracker {
     if (wc.isDestroyed()) return
     const key = mediaKey(kind, targetId)
     if (this.probing.has(key)) return
-    this.probing.add(key)
+    const token = Symbol()
+    this.probing.set(key, token)
     const command = this.pipCommands.get(wc)
     try {
       const existing = this.sessions.get(key)
@@ -977,7 +930,7 @@ export class MediaTracker {
         }
       }
 
-      if (wc.isDestroyed() || command !== this.pipCommands.get(wc)) return
+      if (wc.isDestroyed() || this.probing.get(key) !== token || command !== this.pipCommands.get(wc)) return
       if (!result) {
         if (existing && !audible) {
           this.sessions.delete(key)
@@ -987,7 +940,22 @@ export class MediaTracker {
         return
       }
 
-      const keep = shouldTrackMedia(result, { audible, alreadyTracked: !!existing })
+      // Web Audio and detached audio elements can be notification sounds.
+      // Give metadata a chance to arrive, and outwait Chromium's audible tail.
+      const stillAudible = audible && wc.isCurrentlyAudible()
+      const now = Date.now()
+      if (!existing && stillAudible && !result.hasMedia && !result.isShortClip) {
+        const since = this.audioSince.get(key) ?? now
+        const remaining = 3000 - (now - since)
+        if (remaining > 0) {
+          this.audioSince.set(key, since)
+          // Preserve the earlier metadata check scheduled on play.
+          if (!this.followupTimers.has(key)) this.scheduleFollowup(kind, targetId, wc, remaining)
+          return
+        }
+      }
+      this.audioSince.delete(key)
+      const keep = shouldTrackMedia(result, { audible: stillAudible, alreadyTracked: !!existing })
       if (!keep) {
         if (existing) {
           this.sessions.delete(key)
@@ -997,10 +965,9 @@ export class MediaTracker {
         return
       }
 
-      const now = Date.now()
       // When HTML media or MediaSession is present, trust its real playback state:
       // Chromium keeps `isCurrentlyAudible()` true for ~1.5s after pausing to prevent flicker.
-      const playing = result.hasMedia ? result.playing : audible
+      const playing = result.hasMedia ? result.playing : stillAudible
       const prevPlaying = existing?.playing ?? false
       const next: TrackedMedia = {
         key,
@@ -1024,7 +991,7 @@ export class MediaTracker {
         updatedAt: now,
         canPrevious: result.canPrevious,
         canNext: result.canNext,
-        lastPlayedAt: playing ? now : (existing?.lastPlayedAt ?? now),
+        lastPlayedAt: playing && !prevPlaying ? now : (existing?.lastPlayedAt ?? now),
         dismissed: existing?.dismissed ?? false,
         dismissedTrackKey: existing?.dismissedTrackKey ?? null
       }
@@ -1062,7 +1029,7 @@ export class MediaTracker {
       this.syncPollTimer()
       if (meaningfulChange) this.onChanged()
     } finally {
-      this.probing.delete(key)
+      if (this.probing.get(key) === token) this.probing.delete(key)
     }
   }
 
