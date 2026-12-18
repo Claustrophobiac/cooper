@@ -89,9 +89,9 @@ export function AgentManager({ busy, run, shortcut }: {
               <span className="agent-seen">Requested access</span>
               <button className="settings-btn" aria-label={'Manage ' + name} aria-expanded={expanded === name}
                 onClick={() => setExpanded(expanded === name ? '' : name)}>Manage</button>
-            </> : <button className="settings-btn" disabled={busy} aria-label={'Connect ' + name}
+            </> : <button className="settings-btn" disabled={busy} aria-label={'Set up ' + name}
               title={action === 'mcp' || action === 'opencode' ? 'Copy setup configuration' : 'Copy setup command'}
-              onClick={() => void run(action)}>Connect</button>}
+              onClick={() => void run(action)}>Set up</button>}
           </div>
           {expanded === name && items.length > 0 && details(items)}
         </div>
@@ -108,11 +108,6 @@ export function AgentManager({ busy, run, shortcut }: {
       </div>
       {copy('skill', 'Copy agent skill')}
     </div>
-    <div className="agent-line agent-stop">
-      <div><strong>Emergency stop</strong>
-        <p>Press {shortcut} to revoke access and close all isolated browser tabs.</p>
-      </div>
-      <button className="settings-btn" disabled={busy} onClick={() => void run('disable')}>Revoke all access</button>
-    </div>
+    <p>Turn off Agent Access or press {shortcut} to revoke all access and close isolated tabs.</p>
   </>
 }

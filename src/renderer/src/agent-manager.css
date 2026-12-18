@@ -44,10 +44,6 @@
 .agent-session { padding: 6px 0; }
 .agent-manual { flex-wrap: wrap; gap: 8px 16px; }
 .agent-skill { padding-top: 13px; border-top: 1px solid var(--active); }
-.agent-stop .settings-btn {
-  color: color-mix(in srgb, var(--text) 55%, #fa5140);
-  background: rgb(223 71 55 / 13%);
-}
 @container (max-width: 390px) {
   .agent-line { flex-wrap: wrap; }
   .agent-seen { order: 1; width: 100%; padding: 0 0 6px 32px; }
