@@ -3948,7 +3948,7 @@ h2.settings-group-title {
 .paths .row[data-sound]:has(> :is(.branch-hint, .sign-in-key)) {
   --clear: 46px;
 }
-/* A path's top row also offers "New Path below", just left of close. Sound and
+/* Each path row offers "New Path below", just left of close. Sound and
    the title's fade step aside for both buttons. */
 .paths .row > .path-add-btn {
   right: 26px;

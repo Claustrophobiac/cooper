@@ -2915,7 +2915,7 @@ function NodeRow({
         ) : (
           <>
             {!editingThis && !renaming && (detour || s.signInIds?.includes(node.id)) && <SignInKey />}
-            {isTop && !editingThis && !renaming && (
+            {!editingThis && !renaming && (
               <button
                 className="close-btn path-add-btn"
                 aria-label="New Path below"
