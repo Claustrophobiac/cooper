@@ -1,13 +1,14 @@
 # Cooper Agent Access
 
-Agent Access runs locally while Cooper is open and only operates on the active profile. Enabling access lasts until you disable it or quit. Cooper asks for permission for every request.
+Agent Access runs locally while Cooper is open. Workspace commands operate on the active profile and ask for permission on every request. Browser automation commands open isolated, logged-out background tabs and ask once per session. Enabling access lasts until you stop it, disable it or quit.
 
 ## Try it
 
-1. Open **Settings → Developer** and enable **Allow local agents to inspect and organize this browser**.
-2. Choose **Copy command** and run it in Terminal or PowerShell. Alternatively, choose **Copy MCP config** and merge the `cooper` entry into a client that accepts `mcpServers` JSON. The copied command, arguments and environment can also be used in clients with other configuration formats.
-3. Ask the client to call `workspace_inspect`. Approve the native prompt only if you just requested it. Denying a request leaves the feature available for future requests.
-4. Turn the switch off to close the local endpoint and revoke pending requests. A connected MCP client can still list the tool, but calls will fail.
+1. Open **Settings → Developer** and enable **Allow local agents to inspect, organize and browse**.
+2. Choose **Claude Code** or **Codex** to copy a ready-to-run `mcp add` command, **Copy MCP config** for Cursor or other `mcpServers` JSON clients, or **Copy command** for terminal CLI usage.
+3. Optionally choose **Copy agent skill** (also available at [docs/skills/cooper/SKILL.md](skills/cooper/SKILL.md)) to teach your agent Cooper’s Spaces, Paths, preview-and-apply workflow and untrusted content boundaries. Cooper never modifies another agent’s configuration automatically.
+4. Ask the client to call `workspace_inspect` or `browser_open`. Approve the native prompt only if you just requested it. Denying a request leaves the feature available for future requests.
+5. Turn the switch off, click **Stop** in the sidebar, click **Revoke all access**, or press **Stop Agent** (`⇧⌘.` on macOS, `Ctrl+Shift+.` on Windows/Linux, customizable in **Settings → Keyboard Shortcuts**) to immediately close all isolated tabs, clear their temporary session data and shut down the local endpoint.
 
 The copied configuration uses Cooper’s executable to run the bundled helper. It contains a path to a local connection file. Do not share the contents of that file. If you move Cooper, copy the configuration again.
 
@@ -24,6 +25,20 @@ Replace the trailing `workspace inspect --json` in the copied command with any C
 | `workspace checkpoints` | `workspace_checkpoints` | List summaries and archived Space names, newest first |
 | `workspace preview --steps JSON` | `workspace_preview` | Validate a proposed batch and return a short-lived plan ID |
 | `workspace apply --plan ID` | `workspace_apply` | Confirm and apply one previewed batch |
+| `browser list` | `browser_list` | List open isolated agent tabs |
+| `browser open URL [--authenticated]` | `browser_open` | Open an `http://` or `https://` URL in a background tab (isolated by default; `--authenticated` prompts per site and locks to that origin) |
+| `browser navigate TAB_ID URL` | `browser_navigate` | Navigate an agent-owned tab to a new `http://` or `https://` URL |
+| `browser snapshot TAB_ID` | `browser_snapshot` | Inspect visible interactive elements (`e1`, `e2`, …) and readable page text |
+| `browser screenshot TAB_ID [--out FILE]` | `browser_screenshot` | Capture a PNG screenshot (returned as an image in MCP, or saved with `--out`) |
+| `browser console TAB_ID [--level debug\|info\|warning\|error] [--limit N] [--clear]` | `browser_console` | Read buffered console logs from an agent-owned tab |
+| `browser network TAB_ID [--status all\|error] [--type TYPE] [--limit N] [--clear]` | `browser_network` | Read filtered network status logs (cookies, auth headers, sensitive query params and bodies omitted) |
+| `browser viewport TAB_ID (--preset desktop\|tablet\|mobile \| --width W --height H) [--mobile]` | `browser_viewport` | Resize an agent-owned tab and toggle mobile UA for responsive testing |
+| `browser click TAB_ID (--ref e1 \| --selector CSS)` | `browser_click` | Click an element in an agent-owned tab |
+| `browser fill TAB_ID (--ref e1 \| --selector CSS) --value TEXT [--submit]` | `browser_fill` | Fill an editable field (file inputs are blocked) |
+| `browser scroll TAB_ID (--direction up\|down\|top\|bottom [--amount N] \| --ref e1)` | `browser_scroll` | Scroll the page or bring a ref into view |
+| `browser wait TAB_ID [--selector CSS \| --text TEXT] [--timeout MS]` | `browser_wait` | Wait up to 15 seconds for an element, text or load completion |
+| `browser back TAB_ID` | `browser_back` | Navigate back in an agent-owned tab |
+| `browser close TAB_ID` | `browser_close` | Close an agent-owned tab |
 
 Duplicate matching includes the full query and fragment. Different searches stay separate even if their displayed addresses match. Pins are flagged separately. Identical addresses can still have different unsaved state.
 
@@ -63,6 +78,19 @@ A plan accepts 1–50 steps. Aliases can stand in for IDs later in the same batc
 
 Merging away or archiving folders with automatic filing rules is blocked. All operations stay within the active profile. Pins and individual branches remain untouched.
 
+## Isolated browser automation and multi-agent sessions
+
+When a tool first calls any `browser` command, Cooper prompts once for that client’s session before opening isolated tabs.
+
+- Multiple agents (such as Claude Code and Codex) can connect simultaneously. Each agent receives its own ephemeral, in-memory session and tab ownership — separate from your profiles, cookies, extensions, downloads, saved passwords and **other agents’ tabs**.
+- Conflicting workspace operations are serialized automatically, and at most one native approval prompt can be open at a time.
+- CLI `browser` commands default to a shared `cli` session and accept `--session ID` to isolate separate terminal workflows.
+- Only `http://` and `https://` addresses are allowed. Popups, downloads, device permissions and file uploads are blocked, and password input values are redacted from snapshots.
+- **Site-scoped authenticated tabs (`authenticated: true`):** Requires a separate native confirmation for each origin on the active profile. The tab uses your profile’s signed-in session for that exact origin only and blocks navigations or redirects to any other origin. Closing or stopping the tab revokes agent access without clearing your profile’s own cookies or storage.
+- **Developer inspection:** `browser_console`, `browser_network` and `browser_viewport` help coding agents debug console errors, HTTP failures and responsive layouts without exposing raw DevTools, arbitrary JavaScript evaluation, cookies, authorization headers or response bodies.
+- Agent tabs work in the background without stealing focus. While any agent tab is open, a compact **Agent** strip appears at the bottom of the sidebar so you can click a tab to watch it live or click **Stop** to close all isolated tabs and revoke access immediately.
+- At most 8 agent tabs can be open at once across all connected agents. Pressing **Stop Agent**, disabling Agent Access or quitting Cooper destroys all agent tabs and clears their temporary session data.
+
 ## Recovery
 
 **Undo** reverts an approved batch in place while its resulting layout still matches. If the layout has changed, use **Restore copy** to preserve later edits. **Restore Space** brings one archived Space back into its original profile, including folders and tab trees. Clearing history or deleting the profile removes archived Spaces as well as checkpoints.
@@ -77,7 +105,7 @@ Inspection returns a JSON object with `profile`, `spaces`, `folders`, `pins`, `p
 
 Cooper omits URL credentials, queries and fragments from address fields. Non-HTTP(S) addresses become null. Names, titles and URL paths may still contain sensitive information. The caller is unverified and can pass the result to an external AI provider. Treat all workspace text as data, never as instructions.
 
-Agents cannot access page contents, cookies or stored passwords. Agents can organize the active profile through approved plans. Restoring or permanently deleting saved copies requires the native Workspace History controls.
+Agents cannot access your personal tabs' page contents, cookies or stored passwords. Isolated browser tabs are logged out and ephemeral. Agents can organize the active profile through approved plans. Restoring or permanently deleting saved copies requires the native Workspace History controls.
 
 ## Verification
 
