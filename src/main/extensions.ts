@@ -3,7 +3,7 @@ import type { BaseWindow, ContextMenuParams, MenuItem, Session, WebContents } fr
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
-import { installChromeWebStore, uninstallExtension } from 'electron-chrome-web-store'
+import { installChromeWebStore, loadAllExtensions, uninstallExtension } from 'electron-chrome-web-store'
 import type { ExtensionInfo, UnpackedExtensionResult } from '../shared/types'
 import {
   ExtensionContextMenus,
@@ -174,12 +174,30 @@ export class Extensions {
         )
       }
     }
+    if (primary) {
+      // Keep the Web Store's discovery and version selection. Its eager worker
+      // start races Chromium registration, so route just that call through Cooper.
+      const loader = {
+        extensions: session.extensions,
+        serviceWorkers: {
+          startWorkerForScope: async (scope: string) => {
+            const ext = session.extensions.getExtension(new URL(scope).hostname)
+            if (ext) void this.startServiceWorker(session, ext)
+          }
+        }
+      }
+      try {
+        await loadAllExtensions(loader as unknown as Session, this.extensionsPath)
+      } catch (err) {
+        console.error('[extensions] store discovery failed', err)
+      }
+    }
     try {
       await installChromeWebStore({
         session,
         extensionsPath: this.extensionsPath,
         // Secondary sessions already mirrored loaded extensions above; avoid re-scanning disk.
-        loadExtensions: primary,
+        loadExtensions: false,
         // One updater is enough; every session reads the same folder.
         autoUpdate: primary,
         // Chrome asks before a store page installs anything; so do we.
@@ -271,12 +289,21 @@ export class Extensions {
   private async startServiceWorker(session: Session, ext: Electron.Extension): Promise<void> {
     if (ext.manifest?.manifest_version !== 3 || !ext.manifest?.background?.service_worker) return
     const scope = `chrome-extension://${ext.id}/`
-    try {
-      await session.serviceWorkers.startWorkerForScope(scope)
-    } catch {
-      // Chromium may still be finishing async registration right after loadExtension;
-      // the worker starts automatically once registration settles.
+    const attempt = async (delays: number[]): Promise<void> => {
+      try {
+        await session.serviceWorkers.startWorkerForScope(scope)
+      } catch (error) {
+        if (!delays.length) {
+          console.error('[extensions] worker failed to start', ext.id, error)
+          return
+        }
+        // Registration is asynchronous. Don't delay other extensions or the first page.
+        setTimeout(() => {
+          if (session.extensions.getExtension(ext.id)?.path === ext.path) void attempt(delays.slice(1))
+        }, delays[0]).unref()
+      }
     }
+    await attempt([100, 500, 1500, 3000])
   }
 
   private async loadIntoSession(session: Session, dirPath: string): Promise<Electron.Extension> {

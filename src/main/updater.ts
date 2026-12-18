@@ -682,7 +682,8 @@ export class Updater {
     })
   }
 
-  dispose(): void {
+  dispose(switchingBuild = false): void {
+    if (switchingBuild) autoUpdater.autoInstallOnAppQuit = false
     this.started = false
     if (this.reminderTimer) clearTimeout(this.reminderTimer)
     if (this.initialTimer) {

@@ -8,6 +8,7 @@ import { extensionIdFromManifestKey, normalizeUnpackedPath } from './extensions-
 const mocks = vi.hoisted(() => ({
   showOpenDialog: vi.fn(),
   showMessageBox: vi.fn(),
+  loadAllExtensions: vi.fn(),
   installChromeWebStore: vi.fn(),
   uninstallExtension: vi.fn(),
   handleCRXProtocol: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock('electron-chrome-extensions', () => {
 })
 
 vi.mock('electron-chrome-web-store', () => ({
+  loadAllExtensions: mocks.loadAllExtensions,
   installChromeWebStore: mocks.installChromeWebStore,
   uninstallExtension: mocks.uninstallExtension
 }))
@@ -400,4 +402,20 @@ describe('pickManifestIcon', () => {
     expect(pickManifestIcon(undefined)).toBeUndefined()
     expect(pickManifestIcon({ big: 'x.png', '32': 5 })).toBeUndefined()
   })
+})
+
+it('retries a store worker that has not registered yet without blocking startup', async () => {
+  const session = new FakeSession()
+  const id = 'a'.repeat(32)
+  session.seedStoreExtension(id)
+  session.extensions.getExtension(id)!.manifest.background = { service_worker: 'background.js' }
+  session.startWorkerForScope.mockRejectedValueOnce(new Error('Failed to start service worker.'))
+  mocks.loadAllExtensions.mockImplementationOnce(async loader => {
+    await loader.serviceWorkers.startWorkerForScope(`chrome-extension://${id}`)
+  })
+  const exts = new Extensions(dummyHost, '/fake/store', session as unknown as Electron.Session)
+  await exts.init()
+  expect(session.startWorkerForScope).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() => expect(session.startWorkerForScope).toHaveBeenCalledTimes(2))
+  expect(session.startWorkerForScope).toHaveBeenLastCalledWith(`chrome-extension://${id}/`)
 })

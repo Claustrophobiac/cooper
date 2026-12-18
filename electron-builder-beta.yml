@@ -2,6 +2,7 @@ appId: com.cooper.browser.beta
 productName: Cooper Beta
 extraMetadata:
   name: cooper-beta
+  productName: Cooper Beta
   desktopName: cooper-beta.desktop
 directories:
   output: release-beta

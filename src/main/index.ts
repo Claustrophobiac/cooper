@@ -160,6 +160,7 @@ import devDockIcon from './assets/cooper-dev-dock.png?asset'
 import stableWinIcon from './assets/cooper-win.png?asset'
 import betaWinIcon from './assets/cooper-beta-win.png?asset'
 import devWinIcon from './assets/cooper-dev-win.png?asset'
+import { profileName, requestProfile, switchReply, switchTarget } from './profile-switch'
 import { detectReleaseChannel, Updater } from './updater'
 import { compareSemver } from './updater-logic'
 
@@ -179,15 +180,16 @@ const cooperWindowIcon =
         ? betaMacIcon
         : devMacIcon
 const cooperDevDockIcon = devDockIcon
-if (!app.isPackaged) {
-  app.setName('Cooper Dev')
-  if (!app.commandLine.hasSwitch('user-data-dir')) {
-    const profile = join(app.getPath('appData'), app.name)
-    mkdirSync(profile, { recursive: true })
-    app.setPath('userData', profile)
-    app.setPath('sessionData', profile)
-  }
+const displayName = RELEASE_CHANNEL === 'beta' ? 'Cooper Beta' : profileName(RELEASE_CHANNEL)
+// Electron also uses this name for Keychain and Linux secret storage.
+app.setName(profileName(RELEASE_CHANNEL))
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+  const profile = join(app.getPath('appData'), app.name)
+  mkdirSync(profile, { recursive: true })
+  app.setPath('userData', profile)
+  app.setPath('sessionData', profile)
 }
+const gotSingleInstanceLock = requestProfile(app, RELEASE_CHANNEL)
 // Electron exposes Chromium's FedCM Web API without implementing its dialog UI,
 // causing federated sign-in prompts (e.g. Google Identity Services) to reject
 // silently instead of falling back to standard OAuth popups.
@@ -368,6 +370,7 @@ let store: Store
 let accounts: MailAccounts
 let settings: Settings
 /** Newest What's New version the user has opened; '' = never. */
+const changelogKey = RELEASE_CHANNEL === 'beta' ? 'lastBetaChangelog' : 'lastSeenChangelog'
 let lastSeenChangelog = ''
 let downloads: Downloads
 let extensions: Extensions
@@ -4674,7 +4677,7 @@ const actions = {
   markWhatsNewSeen() {
     if (lastSeenChangelog === LATEST_CHANGELOG_VERSION) return
     lastSeenChangelog = LATEST_CHANGELOG_VERSION
-    store.saveLastSeenChangelog(lastSeenChangelog)
+    store.setMeta(changelogKey, lastSeenChangelog)
     changed()
   },
   async chooseDownloadsDir() {
@@ -6731,7 +6734,7 @@ const actions = {
             { icon: 'whatsnew', label: 'What’s New…', click: () => openSettings('whatsnew') },
             { icon: 'shortcuts', label: 'Keyboard & Mouse Shortcuts…', click: () => openSettings('shortcuts') },
             ...(RELEASE_CHANNEL !== 'dev' ? [windowsUpdateMenuCommand()] : []),
-            { icon: 'info', label: `About ${app.name}…`, click: () => openSettings('about') }
+            { icon: 'info', label: `About ${displayName}…`, click: () => openSettings('about') }
           ]
         },
         { type: 'separator' },
@@ -7699,7 +7702,7 @@ function buildMenu(): void {
   const appMenu: Electron.MenuItemConstructorOptions[] = IS_MAC
     ? [
         {
-          label: app.name,
+          label: displayName,
           submenu: [
             { role: 'about' },
             ...(RELEASE_CHANNEL !== 'dev' ? [nativeUpdateMenuItem()] : []),
@@ -7846,10 +7849,7 @@ function buildMenu(): void {
 
 // ── app lifecycle ────────────────────────────────────────────
 
-const gotSingleInstanceLock = app.requestSingleInstanceLock()
-if (!gotSingleInstanceLock) {
-  app.quit()
-}
+let switchingBuild = false
 
 const HTML_FILE_EXTS = new Set(['.html', '.htm', '.xhtml', '.shtml', '.xht'])
 function extractExternalTargets(argv: readonly string[]): string[] {
@@ -7953,13 +7953,44 @@ app.on('open-file', (e, filePath) => {
   e.preventDefault()
   queueOrOpenExternal(pathToFileURL(filePath).toString())
 })
-app.on('second-instance', (_e, argv) => {
+app.on('second-instance', async (_e, argv, _cwd, data) => {
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore()
     win.show()
     win.focus()
   }
-  for (const url of extractExternalTargets(argv)) {
+  const reply = switchReply(app.getPath('userData'), data)
+  const target = switchTarget(RELEASE_CHANNEL, reply?.channel)
+  const urls = extractExternalTargets(argv)
+  // External links should open in the active browser without interrupting work.
+  if (reply && target && !urls.length) {
+    if (switchingBuild || appQuitting || installingUpdate || confirmingQuit || !win || win.isDestroyed()) {
+      reply.send('cancel')
+      return
+    }
+    switchingBuild = true
+    reply.send('waiting')
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      message: `Switch to ${target}?`,
+      detail: `${displayName} will close and save your paths and pins. Both builds use the same profile.` +
+        (settings.clearOnQuit !== 'off' ? ' Your clear-on-quit settings will apply.' : ''),
+      buttons: [`Switch to ${target}`, 'Cancel'],
+      cancelId: 1,
+      defaultId: 0
+    })
+    if (response !== 0 || appQuitting || installingUpdate || !reply.send('waiting')) {
+      switchingBuild = false
+      reply.send('cancel')
+      return
+    }
+    quitConfirmed = true
+    app.once('quit', () => reply.send('switch'))
+    app.quit()
+    return
+  }
+  reply?.send('cancel')
+  for (const url of urls) {
     queueOrOpenExternal(url)
   }
 })
@@ -8016,10 +8047,10 @@ app.whenReady().then(() => {
   settings = store.loadSettings()
   updater.setAutomatic(settings.automaticUpdates)
   // New users have nothing to catch up on; only updates should light the What's New dot.
-  lastSeenChangelog = store.loadLastSeenChangelog()
+  lastSeenChangelog = store.getMeta(changelogKey) ?? ''
   if (freshInstall) {
     lastSeenChangelog = LATEST_CHANGELOG_VERSION
-    store.saveLastSeenChangelog(lastSeenChangelog)
+    store.setMeta(changelogKey, lastSeenChangelog)
     store.saveSettings(settings)
   }
   nativeTheme.themeSource = settings.theme
@@ -8258,9 +8289,10 @@ app.whenReady().then(() => {
     powerMonitor.on('on-ac', () => schedulePins())
     schedulePins()
     setInterval(manageMemory, 15_000).unref()
-    const previousVersion = store.getMeta('lastAppVersion')
+    const versionKey = RELEASE_CHANNEL === 'beta' ? 'lastBetaVersion' : 'lastAppVersion'
+    const previousVersion = store.getMeta(versionKey)
     const upgraded = app.isPackaged && previousVersion && compareSemver(app.getVersion(), previousVersion) > 0
-    if (!upgraded && settings.startupMode === 'new-path') newPath()
+    if (!upgraded && !app.commandLine.hasSwitch('cooper-resume') && settings.startupMode === 'new-path') newPath()
     else showCurrent()
     // Rows opened in the background before titles were peeked: name them now (active space first).
     const activeSid = engine.activeSpaceId
@@ -8283,7 +8315,7 @@ app.whenReady().then(() => {
     void downloads.refreshMissing()
     if (process.env.COOPER_E2E !== '1') {
       updater.start()
-      if (app.isPackaged && previousVersion !== app.getVersion()) store.setMeta('lastAppVersion', app.getVersion())
+      if (app.isPackaged && previousVersion !== app.getVersion()) store.setMeta(versionKey, app.getVersion())
     }
     // Pre-warm only ⌘K palette after the initial tab starts so it stays instant.
     setTimeout(() => {
@@ -8352,7 +8384,7 @@ app.on('before-quit', (e) => {
   if (!engine || storeClosed) return
   appQuitting = true
   stopDefaultBrowserWatch()
-  updater.dispose()
+  updater.dispose(switchingBuild)
   if (pipBlurTimer) clearTimeout(pipBlurTimer)
   if (pipWin && !pipWin.isDestroyed()) {
     closeFloatingVideo({ skipReattach: true, destroying: true })

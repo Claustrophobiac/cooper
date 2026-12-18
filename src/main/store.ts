@@ -1,3 +1,4 @@
+import { existsSync, renameSync, rmSync } from 'node:fs'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import type { DownloadInfo, Folder, ImportedHistoryItem, Pin, Section, Space, Path, PathNode } from '../shared/types'
 import { normalizeSettings, type Settings } from '../shared/settings'
@@ -102,50 +103,53 @@ export class Store {
   constructor(path: string) {
     this.db = new DatabaseSync(path)
     this.db.exec('PRAGMA secure_delete = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+    // Bump for each new migration. VACUUM INTO includes committed WAL pages.
+    const schemaVersion = 1
+    const version = Number(this.db.prepare('PRAGMA user_version').get()?.user_version)
+    if (version < schemaVersion && path !== ':memory:' && this.db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1"
+    ).get()) {
+      const backup = path + '.pre-migration'
+      const temp = backup + '.tmp'
+      try {
+        if (existsSync(temp)) rmSync(temp)
+        this.db.prepare('VACUUM INTO ?').run(temp)
+        renameSync(temp, backup)
+      } catch (error) {
+        this.db.close()
+        throw error
+      }
+    }
     this.migratePaths()
     this.db.exec(SCHEMA)
     this.migrate()
+    if (version < schemaVersion) this.db.exec(`PRAGMA user_version = ${schemaVersion}`)
+    // Older builds must keep columns added by newer builds when editing a row.
+    const upsert = (table: string, names: string) => {
+      const columns = names.split(', ')
+      const assignments = columns.slice(1).map(name => `${name}=excluded.${name}`)
+      return this.db.prepare(
+        `INSERT INTO ${table} (${names}) VALUES (${columns.map(() => '?').join(', ')})
+         ON CONFLICT(id) DO UPDATE SET ${assignments.join(', ')}`
+      )
+    }
     this.stmts = {
-      upSpace: this.db.prepare(
-        `INSERT OR REPLACE INTO spaces (id, name, icon, hue, vivid, isolated, ord, current_path_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ),
+      upSpace: upsert('spaces', 'id, name, icon, hue, vivid, isolated, ord, current_path_id, created_at'),
       delSpace: this.db.prepare('DELETE FROM spaces WHERE id = ?'),
-      upPin: this.db.prepare(
-        `INSERT OR REPLACE INTO pins (id, space_id, pinned_url, url, title, custom_title, favicon, ord, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ),
+      upPin: upsert('pins', 'id, space_id, pinned_url, url, title, custom_title, favicon, ord, created_at'),
       delPin: this.db.prepare('DELETE FROM pins WHERE id = ?'),
-      upSection: this.db.prepare(
-        `INSERT OR REPLACE INTO sections (id, space_id, name, icon, collapsed, sort_order, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      ),
+      upSection: upsert('sections', 'id, space_id, name, icon, collapsed, sort_order, created_at'),
       delSection: this.db.prepare('DELETE FROM sections WHERE id = ?'),
-      upFolder: this.db.prepare(
-        `INSERT OR REPLACE INTO folders (id, space_id, section_id, name, icon, collapsed, sort_order, created_at, domains)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ),
+      upFolder: upsert('folders', 'id, space_id, section_id, name, icon, collapsed, sort_order, created_at, domains'),
       delFolder: this.db.prepare('DELETE FROM folders WHERE id = ?'),
-      upPath: this.db.prepare(
-        `INSERT OR REPLACE INTO paths (id, space_id, section_id, folder_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order, manual_placement)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ),
-      upNode: this.db.prepare(
-        `INSERT OR REPLACE INTO nodes (id, path_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at, keep_loaded)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ),
+      upPath: upsert('paths', 'id, space_id, section_id, folder_id, title, custom_title, collapsed, current_node_id, created_at, last_used_at, sort_order, manual_placement'),
+      upNode: upsert('nodes', 'id, path_id, parent_id, url, title, favicon, scroll_y, created_at, last_visited_at, keep_loaded'),
       delPath: this.db.prepare('DELETE FROM paths WHERE id = ?'),
       delNode: this.db.prepare('DELETE FROM nodes WHERE id = ?'),
       setMeta: this.db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)'),
-      upDownload: this.db.prepare(
-        'INSERT OR REPLACE INTO downloads (id, filename, url, state, received, total, save_path, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-      ),
+      upDownload: upsert('downloads', 'id, filename, url, state, received, total, save_path, started_at'),
       delDownload: this.db.prepare('DELETE FROM downloads WHERE id = ?'),
-      upPassword: this.db.prepare(
-        `INSERT OR REPLACE INTO passwords
-         (id, origin, host, username, password_enc, notes, created_at, updated_at, last_used_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ),
+      upPassword: upsert('passwords', 'id, origin, host, username, password_enc, notes, created_at, updated_at, last_used_at'),
       delPassword: this.db.prepare('DELETE FROM passwords WHERE id = ?'),
       upImportedHistory: this.db.prepare(
         `INSERT INTO imported_history (url, title, visit_count, last_visited_at, source, batch_id)
@@ -335,18 +339,15 @@ export class Store {
     return !!this.db.prepare("SELECT 1 FROM meta WHERE key = 'settings'").get()
   }
 
-  /** Newest What's New version the user has opened; '' = never. */
-  loadLastSeenChangelog(): string {
-    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'lastSeenChangelog'").get() as Row | undefined
-    return typeof row?.value === 'string' ? row.value : ''
-  }
-
-  saveLastSeenChangelog(version: string): void {
-    this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('lastSeenChangelog', ?)").run(version)
-  }
-
   saveSettings(s: Settings): void {
-    this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('settings', ?)").run(JSON.stringify(s))
+    let previous: unknown
+    try {
+      previous = JSON.parse(this.getMeta('settings') ?? '{}')
+    } catch {
+      previous = {}
+    }
+    const extra = previous && typeof previous === 'object' ? previous : {}
+    this.setMeta('settings', JSON.stringify({ ...extra, ...s }))
   }
 
   loadUnpackedExtensions(): string[] {

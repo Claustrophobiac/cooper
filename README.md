@@ -46,7 +46,11 @@ npm run build && node scripts/navigation-smoke.cjs  # isolated Electron navigati
 ## Desktop versions
 
 Use **Cooper** for everyday browsing, or **Cooper Beta** to test upcoming builds
-side-by-side without touching your main profile.
+with the same paths, pins, spaces, preferences, passwords, extensions and site sessions.
+You can install both, but only one can use the profile at a time. Launch the other
+app and choose Switch to save and reopen your workspace. Clear-on-quit settings
+still apply. External links open in the running build. Update both apps before
+switching. Older versions may need to be closed manually.
 Packaged builds check for updates in the background and show an **Update** button
 in the sidebar footer when ready. Local Mac builds use an ad hoc signature without
 notarization; signed Mac builds auto-update in place, while unsigned Mac builds
@@ -58,9 +62,20 @@ The launcher needs this checkout and Node. Regenerate it if you move the checkou
 Source runs including `npm start` and `npm run preview` use the Dev profile and
 keep automatic updates disabled.
 
-All three apps can run together. Each stores its database, extensions and browsing
-sessions in its own folder named `Cooper`, `Cooper Beta`, or `Cooper Dev` under
+Stable and Beta use the existing `Cooper` folder. Previous standalone `Cooper Beta`
+profiles stay on disk and are not merged. Dev can run alongside either build and
+uses `Cooper Dev`. These folders live under
 `~/Library/Application Support` on macOS, `%APPDATA%` on Windows, or `~/.config` on Linux.
+
+Gate new experiments with `featuresFor(channel)` in `src/shared/features.ts`.
+Keep both channels on compatible Electron versions. Use additive database changes
+with defaults, bump `schemaVersion` before migrating and keep experimental settings
+in separate keys. Cooper saves the previous database as `cooper.db.pre-migration`
+before a schema upgrade. This backup can contain browsing history and encrypted
+passwords. It does not include Chromium session files.
+
+After building, run `node scripts/profile-switch-smoke.cjs` on a desktop with
+encrypted storage available to exercise cancellation and both directions of a switch.
 
 ### Build an installer
 

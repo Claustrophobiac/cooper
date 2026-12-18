@@ -1,3 +1,4 @@
+import { featuresFor } from '../../shared/features'
 import { PasswordManager } from './PasswordManager'
 import {
   IconAlertCircle,
@@ -3871,7 +3872,7 @@ function InfoTip({ text, label }: { text: string; label: string }) {
 /** "Version 0.1.10 (Official build, Chromium 146…) (arm64)", like Chrome's About line. */
 function buildLine(info: AppInfo): string {
   const kind = info.channel === 'beta' ? 'Beta build' : info.channel === 'dev' ? 'Development build' : 'Official build'
-  return `Version ${info.version} (${kind}, Chromium ${info.chrome}) (${info.arch})`
+  return `Version ${info.version} (${kind}, Chromium ${info.chrome}) (${info.arch})${featuresFor(info.channel).experimental ? ' · Experimental features enabled' : ''}`
 }
 
 /** What the About status line says, and which glyph sits beside it. */
