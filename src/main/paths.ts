@@ -1,3 +1,4 @@
+import { restingPin } from './pin-activity'
 import { destination, existingMatches, ruleError } from '../shared/auto-file'
 import { randomUUID } from 'node:crypto'
 import {
@@ -101,7 +102,8 @@ export class PathEngine {
     private newId: () => string = randomUUID
   ) {
     for (const s of data?.spaces ?? []) this.spaces.set(s.id, s)
-    for (const p of data?.pins ?? []) {
+    for (const saved of data?.pins ?? []) {
+      const p = restingPin(saved)
       if (this.spaces.has(p.spaceId)) {
         this.pins.set(p.id, p)
         this.indexAdd(this.pinsBySpace, p.spaceId, p)
@@ -749,7 +751,7 @@ export class PathEngine {
     opts?: { title?: string; favicon?: string | null; beforePinId?: string | null }
   ): Pin {
     const list = this.pinsInSpace(spaceId)
-    const pin: Pin = {
+    const pin = restingPin({
       id: this.newId(),
       spaceId,
       pinnedUrl,
@@ -759,7 +761,7 @@ export class PathEngine {
       favicon: opts?.favicon ?? null,
       order: list.length ? list.at(-1)!.order + 1 : 0,
       createdAt: this.now()
-    }
+    })
     this.pins.set(pin.id, pin)
     this.indexAdd(this.pinsBySpace, pin.spaceId, pin)
     this.markPin(pin)
