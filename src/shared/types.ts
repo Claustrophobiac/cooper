@@ -91,6 +91,10 @@ export interface Path {
 
 export type ItemRef = { kind: 'section' | 'folder' | 'path'; id: string }
 export type PlacePos = 'before' | 'after'
+/** Where a pin dragged into the sidebar lands: a spot in the list, or as a child of a page. */
+export type UnpinPlace =
+  | { folderId: string | null; sectionId?: string | null; ref?: ItemRef | null; pos?: PlacePos }
+  | { parentNodeId: string }
 
 export interface PathNode {
   id: string
@@ -702,7 +706,8 @@ export interface CooperApi {
   hoverPin(pinId: string | null): Promise<void>
   unloadPin(pinId: string): Promise<void>
   toggleMutePin(pinId: string): Promise<void>
-  unpin(pinId: string, asPath?: boolean): Promise<void>
+  /** Unpin; as a path by default, optionally dropped at a spot in the list or under a page. */
+  unpin(pinId: string, asPath?: boolean, place?: UnpinPlace): Promise<void>
   reorderPin(pinId: string, beforePinId: string | null): Promise<void>
   movePin(pinId: string, spaceId: string): Promise<void>
   pinMenu(pinId: string): Promise<void>

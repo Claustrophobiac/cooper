@@ -89,6 +89,7 @@ import type {
   Suggestions,
   PathMenuItem,
   PathNode,
+  UnpinPlace,
   UiCommand,
   WelcomeMode,
   AboutLink
@@ -5647,14 +5648,28 @@ const actions = {
     else pinMuted.delete(pinId)
     changed()
   },
-  unpin(pinId: string, asPath = true) {
+  unpin(pinId: string, asPath = true, place?: UnpinPlace) {
     const wasActive = activePinId === pinId
+    // Dropped under a page: that page must still exist, in the pin's space.
+    const parent = place && 'parentNodeId' in place ? engine.nodes.get(place.parentNodeId) : undefined
     const pin = engine.removePin(pinId)
     destroyPinView(pinId)
     if (!pin) return changed()
     if (asPath) {
-      const path = engine.createPath(pin.spaceId, null, { position: settings.newPathPosition })
-      const node = engine.addNode(path.id, null, pin.url || pin.pinnedUrl, { focus: true })
+      let node: PathNode
+      if (parent && engine.paths.get(parent.pathId)?.spaceId === pin.spaceId) {
+        node = engine.addNode(parent.pathId, parent.id, pin.url || pin.pinnedUrl, { focus: true })
+      } else {
+        const path = engine.createPath(pin.spaceId, null, { position: settings.newPathPosition })
+        node = engine.addNode(path.id, null, pin.url || pin.pinnedUrl, { focus: true })
+        // Dropped at a spot in the list: land there, like a dragged path.
+        if (place && !('parentNodeId' in place)) {
+          engine.placePath(path.id, place)
+          if (place.folderId) engine.setFolderCollapsed(place.folderId, false)
+          const secId = place.folderId ? engine.folders.get(place.folderId)?.sectionId : place.sectionId
+          if (secId) engine.setSectionCollapsed(secId, false)
+        }
+      }
       if (pin.title || pin.favicon) {
         engine.updateNode(node.id, { ...(pin.title ? { title: pin.title } : {}), ...(pin.favicon ? { favicon: pin.favicon } : {}) })
       }

@@ -55,6 +55,9 @@
   --icon: oklch(0.72 calc(0.03 * var(--tint)) var(--h));
   --hover: oklch(0.35 calc(0.06 * var(--tint)) var(--h) / 0.06);
   --active: oklch(0.35 calc(0.06 * var(--tint)) var(--h) / 0.11);
+  /* The pinned tab in focus sits raised: near-white with a soft shadow. */
+  --pin-raised: oklch(from var(--bg) 0.995 calc(c * 0.25) h);
+  --pin-raised-shadow: 0 1px 2px oklch(from var(--text) l c h / 0.14), 0 0 0 0.5px oklch(from var(--text) l c h / 0.1);
   --input-bg: rgb(255 255 255 / 0.55);
   /* A field being typed in: told apart by fill, never by an outline. */
   --field-focus: rgb(255 255 255 / 0.75);
@@ -93,6 +96,8 @@
     --icon: oklch(0.53 calc(0.025 * var(--tint)) var(--h));
     --hover: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.05);
     --active: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.1);
+    --pin-raised: oklch(from var(--bg) calc(l + 0.13) c h);
+    --pin-raised-shadow: 0 1px 2px rgb(0 0 0 / 0.4), inset 0 0.5px 0 rgb(255 255 255 / 0.15);
     --input-bg: rgb(0 0 0 / 0.25);
     --field-focus: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.14);
     --focus: oklch(0.82 calc(0.13 * var(--tint)) var(--h));
@@ -877,12 +882,13 @@ button {
   translate: 0 -50%;
 }
 /* Keep hover actions and modifier hints consistent at 12px and 14px. */
-:is(.row-card-act, .branch-hint, .link-hint-view) .icon-outline > :is(path, circle) {
+:is(.row-card-act, .branch-hint, .link-hint-view, .row-sound) .icon-outline > :is(path, circle) {
   vector-effect: non-scaling-stroke;
   stroke-width: 1.25px;
 }
 .new-path-btn > .favicon-btn > svg > .icon-outline > path,
-.paths .row > button.close-btn > svg > .icon-outline > path {
+.paths .row > button.close-btn > svg > .icon-outline > path,
+.download-end > button.close-btn > svg > .icon-outline > path {
   vector-effect: non-scaling-stroke;
   stroke-width: 1.75px;
 }
@@ -4268,21 +4274,23 @@ h2.settings-group-title {
   height: 34px;
   display: grid;
   place-items: center;
-  border-radius: 9px;
+  border-radius: 999px;
   background: oklch(from var(--text) l c h / 0.045);
   overflow: hidden;
-  transition: background-color 120ms ease, opacity 160ms ease, transform 100ms ease-out;
+  transition: background-color 120ms ease, box-shadow 120ms ease, opacity 160ms ease, transform 100ms ease-out;
 }
 .pin-tile:hover,
 .pin-tile[data-menu-open] {
   background: var(--hover);
 }
-.pin-tile:active {
+.pin-tile:active:not(:has(.pin-act:active)) {
   transform: scale(0.97);
 }
 .pin-tile[data-active] {
-  /* A lighter fill lifts it out of the sidebar; no border or outline. */
-  background: oklch(from var(--bg) calc(l + 0.085) c h);
+  /* Raised: the brightest fill and a soft shadow set it apart from pins that
+     are open but not in focus. */
+  background: var(--pin-raised);
+  box-shadow: var(--pin-raised-shadow);
 }
 /* A page just pinned settles into its slot. */
 .pin-tile[data-fresh] {
@@ -4312,9 +4320,10 @@ h2.settings-group-title {
 .pin-tile[data-drop='before']::before {
   content: '';
   position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
+  /* Inset so the pill's curve doesn't clip it. */
+  left: 4px;
+  top: 9px;
+  bottom: 9px;
   width: 2.5px;
   border-radius: 2px;
   background: var(--focus);
@@ -4337,16 +4346,71 @@ h2.settings-group-title {
   height: 100%;
   object-fit: contain;
 }
-.pin-away-dot {
+/* Off its pinned page: a short accent dash under the favicon. */
+.pin-away-dash {
   position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
+  left: 50%;
+  bottom: 5px;
+  width: 8px;
+  height: 2px;
+  margin-left: -4px;
+  border-radius: 2px;
   background: var(--focus);
-  opacity: 0.85;
   pointer-events: none;
+  transition: opacity 120ms ease;
+}
+/* The pin in focus, hovered: Reload (and Back, when away) replace the favicon.
+   Each action is a rounded segment 2px inside the pill: one spans it, two
+   split it into halves, round on the outside and tighter where they meet. */
+.pin-actions {
+  position: absolute;
+  inset: 2px;
+  display: flex;
+  color: var(--text);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.pin-act {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 15px;
+  transition: background-color 120ms ease;
+}
+.pin-act:not(:only-child):first-child {
+  border-radius: 15px 6px 6px 15px;
+}
+.pin-act:not(:only-child):last-child {
+  border-radius: 6px 15px 15px 6px;
+}
+.pin-act:hover {
+  background: oklch(from var(--text) l c h / 0.08);
+}
+.pin-act:active {
+  background: oklch(from var(--text) l c h / 0.14);
+}
+.pin-act svg {
+  transition: scale 100ms ease-out;
+}
+.pin-act:active svg {
+  scale: 0.9;
+}
+.pin-tile[data-active]:has(.pin-act:focus-visible) .pin-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pin-tile[data-active]:hover .pin-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .pin-tile[data-active]:hover > :is(.pin-favicon, .pin-away-dash) {
+    opacity: 0;
+  }
+}
+.pin-tile[data-active]:has(.pin-act:focus-visible) > :is(.pin-favicon, .pin-away-dash) {
+  opacity: 0;
 }
 /* Loading: the favicon breathes, same as a loading path row. */
 .pin-tile[data-loading] .pin-favicon {
@@ -4362,9 +4426,9 @@ h2.settings-group-title {
   z-index: 30;
   max-width: min(240px, calc(var(--sidebar-w, 280px) - 16px));
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 5px 8px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
   border-radius: 7px;
   background: var(--toast-bg);
   color: var(--toast-text);
@@ -4383,18 +4447,30 @@ h2.settings-group-title {
 .pin-tip[data-instant] {
   transition: none;
 }
-.pin-tip-name,
-.pin-tip-detail {
+.pin-tip-line {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pin-tip-verb {
+  opacity: 0.62;
+}
 .pin-tip-name {
   font-weight: 600;
 }
-.pin-tip-detail {
-  opacity: 0.62;
+/* The shortcut for the same action, as a small key. */
+.pin-tip-key {
+  flex-shrink: 0;
+  margin-right: -3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: oklch(from var(--toast-text) l c h / 0.1);
+  font: inherit;
   font-size: 10.5px;
+  line-height: 14px;
+  font-weight: 500;
+  color: oklch(from var(--toast-text) l c h / 0.7);
 }
 @media (prefers-reduced-motion: reduce) {
   .pin-tip,
@@ -4422,9 +4498,9 @@ h2.settings-group-title {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px 0 9px;
-  border-radius: 9px;
-  background: oklch(from var(--bg) calc(l + 0.085) c h);
+  padding: 0 12px 0 11px;
+  border-radius: 999px;
+  background: var(--pin-raised);
   box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
   animation: pin-address-in 200ms cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -4433,12 +4509,12 @@ h2.settings-group-title {
   pointer-events: none;
 }
 @keyframes pin-address-in {
-  from { clip-path: inset(0 var(--r) 0 var(--l) round 9px); }
-  to { clip-path: inset(0 0 0 0 round 9px); }
+  from { clip-path: inset(0 var(--r) 0 var(--l) round 17px); }
+  to { clip-path: inset(0 0 0 0 round 17px); }
 }
 @keyframes pin-address-out {
-  from { clip-path: inset(0 0 0 0 round 9px); }
-  to { clip-path: inset(0 var(--r) 0 var(--l) round 9px); }
+  from { clip-path: inset(0 0 0 0 round 17px); }
+  to { clip-path: inset(0 var(--r) 0 var(--l) round 17px); }
 }
 .pin-address .pin-favicon {
   flex-shrink: 0;

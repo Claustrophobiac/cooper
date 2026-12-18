@@ -1,4 +1,5 @@
 import {
+  IconArrowBackUp,
   IconKey,
   IconCircleArrowDown,
   IconChevronDown,
@@ -28,6 +29,7 @@ import type {
   Suggestions,
   PathNode,
   PathWithNodes,
+  UnpinPlace,
   UpdateState
 } from '../../shared/types'
 import { applySidebarUpdate } from '../../shared/sidebar-state'
@@ -1419,7 +1421,7 @@ function SectionRow({
         }}
         onDragEnd={() => (draggingSection = null)}
         onDragOver={(e) => {
-          if (!draggingNode && !draggingFolder && !draggingSection) return
+          if (!draggingNode && !draggingFolder && !draggingSection && !draggingPin) return
           e.stopPropagation()
           const r = e.currentTarget.getBoundingClientRect()
           const rel = (e.clientY - r.top) / r.height
@@ -1461,6 +1463,13 @@ function SectionRow({
             }
             draggingFolder = null
             return
+          }
+          if (draggingPin) {
+            return dropPinAt(
+              zone === 'into'
+                ? { folderId: null, sectionId: section.id, ref: null }
+                : { folderId: null, sectionId: null, ref: { kind: 'section', id: section.id }, pos: zone }
+            )
           }
           if (!draggingNode) return
           if (zone === 'into') {
@@ -1574,7 +1583,7 @@ function SectionRow({
                   className="folder-empty"
                   data-drop={dropEmpty ? 'into' : undefined}
                   onDragOver={(e) => {
-                    if (!draggingNode && !draggingFolder) return
+                    if (!draggingNode && !draggingFolder && !draggingPin) return
                     e.stopPropagation()
                     e.preventDefault()
                     e.dataTransfer.dropEffect = 'move'
@@ -1586,9 +1595,11 @@ function SectionRow({
                   onDrop={(e) => {
                     setDropEmpty(false)
                     e.stopPropagation()
-                    if (!draggingNode && !draggingFolder) return
+                    if (!draggingNode && !draggingFolder && !draggingPin) return
                     e.preventDefault()
-                    if (draggingFolder) {
+                    if (draggingPin) {
+                      dropPinAt({ folderId: null, sectionId: section.id, ref: null })
+                    } else if (draggingFolder) {
                       void api.placeFolder(draggingFolder, { sectionId: section.id, ref: null })
                       draggingFolder = null
                     } else if (draggingNode) {
@@ -1677,7 +1688,7 @@ function FolderRow({
         }}
         onDragEnd={() => (draggingFolder = null)}
         onDragOver={(e) => {
-          if (!draggingNode && !draggingFolder && !draggingSection) return
+          if (!draggingNode && !draggingFolder && !draggingSection && !draggingPin) return
           const r = e.currentTarget.getBoundingClientRect()
           const rel = (e.clientY - r.top) / r.height
           if (draggingSection) {
@@ -1696,7 +1707,7 @@ function FolderRow({
             setDropHere(rel < 0.5 ? 'before' : 'after')
             return
           }
-          if (!draggingNode) return
+          if (!draggingNode && !draggingPin) return
           const zone: 'before' | 'into' | 'after' = rel < 0.25 ? 'before' : rel > 0.75 ? 'after' : 'into'
           e.preventDefault()
           e.dataTransfer.dropEffect = 'move'
@@ -1724,6 +1735,13 @@ function FolderRow({
             })
             draggingFolder = null
             return
+          }
+          if (draggingPin) {
+            return dropPinAt(
+              zone === 'into'
+                ? { folderId: folder.id, sectionId: null, ref: null }
+                : { folderId: null, sectionId: folder.sectionId, ref: { kind: 'folder', id: folder.id }, pos: zone }
+            )
           }
           if (!draggingNode) return
           if (zone === 'into') {
@@ -1829,7 +1847,7 @@ function FolderRow({
                   style={{ marginLeft: depth * 16, paddingLeft: 44 }}
                   data-drop={dropEmpty ? 'into' : undefined}
                   onDragOver={(e) => {
-                    if (!draggingNode) return
+                    if (!draggingNode && !draggingPin) return
                     e.stopPropagation()
                     e.preventDefault()
                     e.dataTransfer.dropEffect = 'move'
@@ -1841,6 +1859,10 @@ function FolderRow({
                   onDrop={(e) => {
                     setDropEmpty(false)
                     e.stopPropagation()
+                    if (draggingPin) {
+                      e.preventDefault()
+                      return dropPinAt({ folderId: folder.id, sectionId: null, ref: null })
+                    }
                     if (!draggingNode) return
                     e.preventDefault()
                     if (draggingNode.wholePath) {
@@ -2122,12 +2144,20 @@ if (typeof document !== 'undefined') {
 let draggingFolder: string | null = null
 let draggingSection: string | null = null
 let draggingPin: string | null = null
+/** A pin dropped into the list: it unpins into a page right there. */
+function dropPinAt(place: UnpinPlace) {
+  if (!draggingPin) return
+  void api.unpin(draggingPin, true, place)
+  draggingPin = null
+}
 
+/** Action-aware: says what a click does from the spot under the pointer. */
 type PinTipContent = {
   id: string
+  verb: string
   name: string
-  detail: string
-  hint: string | null
+  /** The keyboard shortcut for the same action, when there is one. */
+  key: string | null
 }
 
 /**
@@ -2228,6 +2258,9 @@ function PinnedBar({
       : null
 
   const gridRef = useRef<HTMLDivElement>(null)
+  // ⌘W on an away pin takes it back to its pinned page; ⌘R reloads it.
+  const backKey = shortcutHint('closePage', s.prefs.shortcuts) || null
+  const reloadKey = shortcutHint('reload', s.prefs.shortcuts) || null
   const addressPin = editing?.kind === 'pin-address' ? s.pins.find((p) => p.id === editing.pinId) ?? null : null
 
   if (s.pins.length === 0 && !showDropZone) return null
@@ -2291,12 +2324,14 @@ function PinnedBar({
                 onMouseEnter={(e) => {
                   if (draggingPin || draggingNode || menuPinId) return
                   if (!live) void api.hoverPin(pin.id)
-                  tip.enter(e.currentTarget, {
-                    id: pin.id,
-                    name: label,
-                    detail: `${away ? pin.title || pin.url : host}${!live && !active ? ' · asleep' : ''}`,
-                    hint: away ? 'Double-click to go back' : null
-                  })
+                  tip.enter(
+                    e.currentTarget,
+                    active
+                      ? away
+                        ? { id: pin.id, verb: 'Back to', name: host, key: backKey }
+                        : { id: pin.id, verb: 'Reload', name: label, key: reloadKey }
+                      : { id: pin.id, verb: live ? 'Switch to' : 'Wake', name: label, key: null }
+                  )
                 }}
                 onMouseLeave={() => { tip.leave(); void api.hoverPin(null) }}
                 onMouseDownCapture={() => tip.dismiss()}
@@ -2354,7 +2389,49 @@ function PinnedBar({
                 }}
               >
                 <PinGlyph pin={pin} lettersOnly={s.prefs.pathIcons === 'letters'} />
-                {s.signInIds?.includes(pin.id) ? <SignInKey /> : away && <span className="pin-away-dot" aria-hidden />}
+                {s.signInIds?.includes(pin.id) ? <SignInKey /> : away && <span className="pin-away-dash" aria-hidden />}
+                {active && (
+                  // Hovering the pin in focus swaps its favicon for Reload; when it
+                  // has wandered off its pinned page, Back takes the left half.
+                  <span className="pin-actions">
+                    {away && (
+                      <>
+                        <button
+                          className="pin-act"
+                          aria-label="Back to pinned page"
+                          onMouseEnter={(e) => {
+                            if (draggingPin || draggingNode || menuPinId) return
+                            tip.enter(e.currentTarget, { id: pin.id, verb: 'Back to', name: host, key: backKey })
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            tip.dismiss()
+                            void api.resetPin(pin.id)
+                          }}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                        >
+                          <IconArrowBackUp size={15} aria-hidden />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      className="pin-act"
+                      aria-label="Reload"
+                      onMouseEnter={(e) => {
+                        if (draggingPin || draggingNode || menuPinId) return
+                        tip.enter(e.currentTarget, { id: pin.id, verb: 'Reload', name: label, key: reloadKey })
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        tip.dismiss()
+                        void api.reloadPin(pin.id)
+                      }}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                    >
+                      <IconReload size={14} aria-hidden />
+                    </button>
+                  </span>
+                )}
               </div>
             )
           })}
@@ -2381,9 +2458,11 @@ function PinnedBar({
           data-instant={tip.instant || undefined}
           style={{ '--pin-x': `${tip.x}px`, top: tip.y } as React.CSSProperties}
         >
-          <span className="pin-tip-name">{tip.content.name}</span>
-          {tip.content.detail && <span className="pin-tip-detail">{tip.content.detail}</span>}
-          {tip.content.hint && <span className="pin-tip-detail">{tip.content.hint}</span>}
+          <span className="pin-tip-line">
+            <span className="pin-tip-verb">{tip.content.verb} </span>
+            <span className="pin-tip-name">{tip.content.name}</span>
+          </span>
+          {tip.content.key && <kbd className="pin-tip-key">{tip.content.key}</kbd>}
         </div>
       )}
 
@@ -2628,7 +2707,7 @@ function NodeRow({
             setDropHere(rel < 0.5 ? 'before' : 'after')
             return
           }
-          if (!draggingNode) return
+          if (!draggingNode && !draggingPin) return
           e.stopPropagation()
           // Top / bottom edges of a path's top page reorder above or below; middle nests under the page.
           const zone: 'before' | 'into' | 'after' = isTop
@@ -2639,8 +2718,13 @@ function NodeRow({
                 : 'into'
             : 'into'
           // Over its own branch: nothing to do, and not the list's drop either.
-          if (zone === 'into' && draggingNode.branch.has(node.id)) return setDropHere(null)
-          if ((zone === 'before' || zone === 'after') && draggingNode.wholePath && draggingNode.pathId === path.id) {
+          if (draggingNode && zone === 'into' && draggingNode.branch.has(node.id)) return setDropHere(null)
+          if (
+            draggingNode &&
+            (zone === 'before' || zone === 'after') &&
+            draggingNode.wholePath &&
+            draggingNode.pathId === path.id
+          ) {
             return setDropHere(null)
           }
           e.preventDefault()
@@ -2670,6 +2754,14 @@ function NodeRow({
             })
             draggingFolder = null
             return
+          }
+          if (draggingPin) {
+            if (zone === 'into' && !open) toggleFold(node.id, false)
+            return dropPinAt(
+              zone === 'into'
+                ? { parentNodeId: node.id }
+                : { folderId: path.folderId, sectionId: path.sectionId, ref: { kind: 'path', id: path.id }, pos: zone }
+            )
           }
           if (!draggingNode) return
           if (zone === 'before' || zone === 'after') {
