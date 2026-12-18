@@ -970,10 +970,10 @@ button {
 .agent-bar {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   margin: 0 8px 4px;
-  padding: 6px 8px;
-  border-radius: 8px;
+  padding: 4px;
+  border-radius: 10px;
   background: color-mix(in oklch, var(--focus) 10%, var(--bg-deep));
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--focus) 22%, transparent);
   font-size: 12px;
@@ -985,6 +985,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 2px 4px;
 }
 .agent-bar-title {
   display: inline-flex;
@@ -992,6 +993,7 @@ button {
   gap: 6px;
   font-size: 11.5px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
   white-space: nowrap;
 }
@@ -1004,25 +1006,31 @@ button {
   flex-shrink: 0;
 }
 .agent-bar-stop {
-  height: 20px;
+  min-height: 24px;
   padding: 0 8px;
   border: none;
-  border-radius: 5px;
+  border-radius: 6px;
   background: color-mix(in oklch, var(--focus) 18%, transparent);
   color: var(--text);
   font: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 120ms ease, transform 100ms ease;
 }
 .agent-bar-stop:hover {
   background: color-mix(in oklch, var(--focus) 30%, transparent);
+}
+.agent-bar-stop:active {
+  transform: scale(0.96);
 }
 .agent-bar-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 112px;
+}
+.agent-bar-list[data-expanded] {
+  max-height: 240px;
   overflow-y: auto;
 }
 .agent-tab-row {
@@ -1030,28 +1038,27 @@ button {
   align-items: center;
   gap: 6px;
   width: 100%;
-  height: 24px;
-  padding: 0 6px;
+  min-height: 28px;
+  padding: 4px 6px;
   border: none;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
-  color: var(--muted);
+  color: var(--text);
   font: inherit;
-  font-size: 11.5px;
-  text-align: left;
+  font-size: 12px;
+  text-align: start;
   cursor: pointer;
+  transition: background-color 120ms ease, transform 100ms ease;
 }
 .agent-tab-row:hover {
   background: var(--hover);
-  color: var(--text);
+}
+.agent-tab-row:active {
+  transform: scale(0.98);
 }
 .agent-tab-row[data-active] {
-  background: color-mix(in oklch, var(--focus) 18%, transparent);
-  color: var(--text);
-}
-.agent-tab-icon {
-  flex-shrink: 0;
-  opacity: 0.72;
+  background: color-mix(in oklch, var(--focus) 20%, transparent);
+  font-weight: 500;
 }
 .agent-tab-label {
   flex: 1;
@@ -1061,32 +1068,33 @@ button {
   text-overflow: ellipsis;
 }
 .agent-tab-auth {
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 999px;
   background: color-mix(in oklch, var(--focus) 22%, transparent);
   color: var(--text);
   white-space: nowrap;
   flex-shrink: 0;
 }
-.agent-tab-owner {
-  font-size: 10px;
-  opacity: 0.72;
-  max-width: 68px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex-shrink: 0;
+.agent-bar-more {
+  width: 100%;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 120ms ease;
 }
-.agent-tab-watching {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 10.5px;
-  font-weight: 600;
-  opacity: 0.85;
-  flex-shrink: 0;
+.agent-bar-more:hover {
+  background: var(--hover);
 }
 
 .path-row {

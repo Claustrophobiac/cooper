@@ -1169,8 +1169,19 @@ const AgentTabsBar = memo(function AgentTabsBar({
   stopShortcut: string
   hidden: boolean
 }) {
+  const [expanded, setExpanded] = useState(false)
   if (!tabs.length || hidden) return null
-  const multiOwner = new Set(tabs.map((t) => t.ownerId)).size > 1
+  const overflow = tabs.length > 3
+  const visibleTabs = expanded || !overflow
+    ? tabs
+    : (() => {
+        const first = tabs.slice(0, 3)
+        if (watchingId && !first.some((t) => t.id === watchingId)) {
+          const active = tabs.find((t) => t.id === watchingId)
+          if (active) return [...tabs.slice(0, 2), active]
+        }
+        return first
+      })()
   return (
     <div className="agent-bar" role="region" aria-label="Agent controlled tabs">
       <div className="agent-bar-head">
@@ -1187,8 +1198,8 @@ const AgentTabsBar = memo(function AgentTabsBar({
           Stop
         </button>
       </div>
-      <div className="agent-bar-list">
-        {tabs.map((tab) => {
+      <div className="agent-bar-list" data-expanded={expanded || undefined}>
+        {visibleTabs.map((tab) => {
           const watching = watchingId === tab.id
           const label = pageLabel(tab.title, tab.url) || 'Isolated tab'
           return (
@@ -1196,30 +1207,31 @@ const AgentTabsBar = memo(function AgentTabsBar({
               key={tab.id}
               type="button"
               className="agent-tab-row"
+              aria-pressed={watching}
               data-active={watching || undefined}
-              title={watching ? 'Click to return to your browsing' : `Watch isolated tab (${tab.ownerName}): ${tab.url || label}`}
+              title={watching ? `Watching ${tab.ownerName} — click to return to your browsing` : `Watch ${tab.ownerName}: ${tab.url || label}`}
               onClick={() => void api.watchAgentTab(watching ? null : tab.id)}
             >
-              <IconWorld size={12} className="agent-tab-icon" aria-hidden />
               <span className="agent-tab-label">{label}</span>
-              {tab.authenticatedOrigin && !watching && (
+              {tab.authenticatedOrigin && (
                 <span className="agent-tab-auth" title={`Signed-in session locked to ${tab.authenticatedOrigin}`}>
                   Signed in
-                </span>
-              )}
-              {multiOwner && !watching && (
-                <span className="agent-tab-owner">{tab.ownerName}</span>
-              )}
-              {watching && (
-                <span className="agent-tab-watching">
-                  <IconEye size={11} aria-hidden />
-                  Watching
                 </span>
               )}
             </button>
           )
         })}
       </div>
+      {overflow && (
+        <button
+          type="button"
+          className="agent-bar-more"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? 'Show fewer' : `Show ${tabs.length - 3} more`}
+        </button>
+      )}
     </div>
   )
 })

@@ -15,7 +15,6 @@ const providers = [
 ] as const
 
 type Session = Awaited<ReturnType<typeof window.cooper.agentSessions>>[number]
-type Activity = Awaited<ReturnType<typeof window.cooper.agentActivity>>[number]
 type Action = Parameters<typeof window.cooper.agentAccess>[0]
 
 type Provider = typeof providers[number]
@@ -72,7 +71,7 @@ function AgentSetup({ provider, onClose }: { provider: Provider; onClose: () => 
         <header className="agent-line">
           <AgentLogo logo={logo} />
           <h2 id="agent-setup-title">Set up {name}</h2>
-          <button className="icon-btn" aria-label="Close setup" onClick={onClose}><IconX size={16} /></button>
+          <button type="button" className="icon-btn" aria-label="Close setup" onClick={onClose}><IconX size={16} /></button>
         </header>
         <p>{config ? 'Add Cooper to your existing MCP configuration. Keep your other servers.' : `This command adds Cooper as an MCP server for ${name}.`}</p>
         {status === 'error' ? <p role="alert">Setup unavailable. Reopen setup to try again.</p> : <>
@@ -82,7 +81,7 @@ function AgentSetup({ provider, onClose }: { provider: Provider; onClose: () => 
               <strong>{copied ? 'Next step' : 'After copying'}</strong>
               <p>{instruction}</p>
             </div>
-            <button className={'settings-btn settings-btn-icon agent-setup-copy' + (copied ? '' : ' settings-btn-primary')}
+            <button type="button" className={'settings-btn settings-btn-icon agent-setup-copy' + (copied ? '' : ' settings-btn-primary')}
               aria-live="polite" disabled={!preview || status === 'copying'} onClick={copySetup}>
               {copied ? <><IconCheck size={14} aria-hidden />Copied</> : config ? 'Copy config' : 'Copy command'}
             </button>
@@ -97,14 +96,16 @@ function AgentSetup({ provider, onClose }: { provider: Provider; onClose: () => 
 export function AgentManager({ busy, shortcut }: { busy: boolean; shortcut: string }) {
   const [setup, setSetup] = useState<Provider | null>(null)
   const [copied, setCopied] = useState<Action | null>(null)
+  const [copyStatus, setCopyStatus] = useState('')
   useEffect(() => {
     if (!copied) return
-    const timer = setTimeout(() => setCopied(null), 2000)
+    const timer = setTimeout(() => {
+      setCopied(null)
+      setCopyStatus('')
+    }, 2000)
     return () => clearTimeout(timer)
   }, [copied])
   const [sessions, setSessions] = useState<Session[]>([])
-  const [activity, setActivity] = useState<Activity[]>([])
-  const [showActivity, setShowActivity] = useState(false)
   const [expanded, setExpanded] = useState('')
   const [historyUnavailable, setHistoryUnavailable] = useState(false)
   const [error, setError] = useState('')
@@ -112,14 +113,10 @@ export function AgentManager({ busy, shortcut }: { busy: boolean; shortcut: stri
     let active = true
     async function refresh() {
       try {
-        const [nextSessions, nextActivity] = await Promise.all([
-          window.cooper.agentSessions(),
-          window.cooper.agentActivity()
-        ])
+        const nextSessions = await window.cooper.agentSessions()
         if (active) {
           setHistoryUnavailable(false)
           setSessions(nextSessions)
-          setActivity(nextActivity)
         }
       } catch {
         if (active) setHistoryUnavailable(true)
@@ -136,7 +133,7 @@ export function AgentManager({ busy, shortcut }: { busy: boolean; shortcut: stri
       setSessions(current => current.filter(session => session.id !== id))
       setError('')
     } catch {
-      setError('Could not stop the session. Try again.')
+      setError('Unable to stop this session. Turn off Agent Access to disconnect all tools.')
     }
   }
 
@@ -145,40 +142,44 @@ export function AgentManager({ busy, shortcut }: { busy: boolean; shortcut: stri
     ...provider, sessions: sessions.filter(session => provider.match.test(session.name))
   }))
   const other = sessions.filter(session => !providers.some(provider => provider.match.test(session.name)))
-  async function copyManual(action: Action) {
+  async function copyManual(action: Action, label: string) {
     setCopied(null)
+    setCopyStatus('')
     try {
       if (await window.cooper.agentAccess(action)) {
         setError('')
         setCopied(action)
+        setCopyStatus(`${label} copied.`)
       }
     } catch {
-      setError('Could not copy. Try again.')
+      setError('Unable to copy setup text. Reopen settings and try again.')
     }
   }
-  const copy = (action: Action, text: string) => (
-    <button className="settings-btn settings-btn-icon agent-copy" disabled={busy} onClick={() => void copyManual(action)}>
+  const copy = (action: Action, text: string, label: string) => (
+    <button type="button" className="settings-btn settings-btn-icon agent-copy" disabled={busy} onClick={() => void copyManual(action, label)}>
       <span style={{ visibility: copied === action ? 'hidden' : 'visible' }}><IconCopy size={14} aria-hidden />{text}</span>
-      {copied === action && <span role="status"><IconCheck size={14} aria-hidden />Copied</span>}
+      {copied === action && <span className="agent-copy-done" aria-hidden><IconCheck size={14} aria-hidden />Copied</span>}
     </button>
   )
-  function details(items: Session[]) {
+  function details(items: Session[], includeName: boolean) {
     return items.map(session => {
-      const parts = [
-        `Reported as ${session.name}`,
+      const capabilities = [
         session.tabCount > 0 ? `${session.tabCount} ${session.tabCount === 1 ? 'tab' : 'tabs'}` : null,
         session.workspaceReadApproved ? 'Reads allowed' : null,
         session.approvedOrigins.length > 0
           ? 'Signed in: ' + session.approvedOrigins.map(o => {
               try { return new URL(o).host } catch { return o }
             }).join(', ')
-          : null,
-        `Last request ${new Date(session.lastSeenAt).toLocaleTimeString()}`
+          : null
+      ].filter(Boolean)
+      const parts = [
+        includeName ? session.name : null,
+        ...(capabilities.length ? capabilities : ['Connected'])
       ].filter(Boolean)
       return (
         <div className="agent-line agent-session" key={session.id}>
           <span>{parts.join(' · ')}</span>
-          <button className="settings-btn" onClick={() => void revoke(session.id)}>Stop session</button>
+          <button type="button" className="settings-btn" aria-label={`Stop ${session.name}`} onClick={() => void revoke(session.id)}>Stop</button>
         </div>
       )
     })
@@ -186,7 +187,7 @@ export function AgentManager({ busy, shortcut }: { busy: boolean; shortcut: stri
 
   return <>
     <div className="agent-line agent-heading">
-      <strong>Your agents</strong>
+      <strong>Agents</strong>
       {historyUnavailable ? <span>Session history unavailable</span> : <span>{sessions.length} {sessions.length === 1 ? 'session' : 'sessions'}</span>}
     </div>
     <div className="agent-list">
@@ -199,57 +200,28 @@ export function AgentManager({ busy, shortcut }: { busy: boolean; shortcut: stri
               <strong>{name}</strong>
               {items.length ? <>
                 <span className="agent-seen">Requested access</span>
-                <button className="settings-btn" aria-label={'Manage ' + name} aria-expanded={expanded === name}
+                <button type="button" className="settings-btn" aria-label={'Manage ' + name} aria-expanded={expanded === name}
                   onClick={() => setExpanded(expanded === name ? '' : name)}>Manage</button>
-              </> : <button className="settings-btn" disabled={busy} aria-label={'Set up ' + name}
+              </> : <button type="button" className="settings-btn" disabled={busy} aria-label={'Set up ' + name}
                 aria-haspopup="dialog" onClick={() => setSetup(provider)}>Set up</button>}
             </div>
-            {expanded === name && items.length > 0 && details(items)}
+            {expanded === name && items.length > 0 && details(items, false)}
           </div>
         )
       })}
-      {other.length > 0 && <div>{details(other)}</div>}
+      {other.length > 0 && <div>{details(other, true)}</div>}
     </div>
     {setup && <AgentSetup provider={setup} onClose={() => setSetup(null)} />}
-    {error && <div role="alert">{error}</div>}
+    <div role="alert" className="agent-status-live">{error}</div>
+    <div role="status" className="agent-sr-only">{copyStatus}</div>
     <div className="agent-line agent-manual">
       <span>Manual setup</span>
       <div className="agent-manual-actions">
-        {copy('mcp', 'Copy MCP config')}
-        {copy('cli', 'Copy command')}
+        {copy('mcp', 'Copy MCP config', 'MCP config')}
+        {copy('cli', 'Copy command', 'CLI command')}
+        {copy('skill', 'Copy skill', 'Agent skill')}
       </div>
     </div>
-    <div className="agent-line agent-skill">
-      <div><strong>Optional agent skill</strong>
-        <p>Teach agents to work with Cooper’s Spaces, Paths and preview plans.</p>
-      </div>
-      {copy('skill', 'Copy agent skill')}
-    </div>
-    {activity.length > 0 && (
-      <div className="agent-activity">
-        <div className="agent-line">
-          <strong>Recent activity · {activity.length}</strong>
-          <button className="settings-btn" aria-expanded={showActivity} onClick={() => setShowActivity(v => !v)}>
-            {showActivity ? 'Hide' : 'Show'}
-          </button>
-        </div>
-        {showActivity && (
-          <div className="agent-activity-list" role="log" aria-label="Recent agent activity">
-            {activity.map(entry => (
-              <div className="agent-line agent-activity-row" key={entry.id}>
-                <span>
-                  <strong>{entry.command}</strong> · {entry.clientName}
-                  {entry.detail ? ` · ${entry.detail}` : ''}
-                </span>
-                <span className="agent-activity-meta" data-outcome={entry.outcome}>
-                  {entry.outcome} · {new Date(entry.timestamp).toLocaleTimeString()}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    )}
     <p>Turn off Agent Access or press {shortcut} to revoke all access and close isolated tabs.</p>
   </>
 }

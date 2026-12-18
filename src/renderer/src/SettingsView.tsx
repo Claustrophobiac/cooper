@@ -249,7 +249,7 @@ export function SettingsView() {
       setAgentsEnabled(await api.agentAccess(action))
       setAgentNotice('')
     } catch {
-      if (action !== 'status') setAgentNotice('Could not update agent access. Try again.')
+      if (action !== 'status') setAgentNotice('Could not update Agent Access. Reopen settings and try again.')
     } finally {
       if (action !== 'status') setAgentBusy(false)
     }
@@ -1989,8 +1989,8 @@ function AgentSettings({ enabled, busy, run, notice, shortcut }: {
           {q && page ? <Crumb page={page} group="Agent Access" /> : <h2 className="settings-group-title">Agent Access</h2>}
           <Toggle label="Agent Access" checked={enabled} disabled={busy} onChange={v => void run(v ? 'enable' : 'disable')} />
         </div>
-        <p>Local agents can inspect, organize and browse. Cooper asks for each workspace request and once per isolated browser session. Isolated tabs stay signed out. Access ends when Cooper quits.</p>
-        {notice && <div role="status">{notice}</div>}
+        <p>Allow local agents to organize workspaces and browse in isolated tabs until you stop them or quit Cooper.</p>
+        <div role="status" className="agent-status-live">{notice}</div>
         {enabled && <AgentManager busy={busy} shortcut={shortcut} />}
       </div>
     </div>
