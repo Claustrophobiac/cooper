@@ -60,7 +60,7 @@ export function AgentManager({ busy, run, shortcut }: {
   }))
   const other = sessions.filter(session => !providers.some(provider => provider.match.test(session.name)))
   const copy = (action: Action, text: string) => (
-    <button className="settings-btn" disabled={busy} onClick={() => void run(action)}>
+    <button className="settings-btn settings-btn-icon" disabled={busy} onClick={() => void run(action)}>
       <IconCopy size={14} aria-hidden />{text}
     </button>
   )

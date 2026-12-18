@@ -1,19 +1,13 @@
 .agent-title { margin-bottom: -8px; }
-.agent-title .settings-group-title {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 22px;
-}
 .settings-row.agent-manager {
   background: transparent;
   padding: 0;
   align-items: stretch;
   flex-direction: column;
   gap: 13px;
-  font-size: 13px;
   container-type: inline-size;
 }
-.agent-manager p, .agent-heading span, .agent-session, .agent-manual span, .agent-seen {
+.agent-manager p, .agent-heading span, .agent-session span, .agent-manual span, .agent-seen {
   margin: 0;
   color: color-mix(in srgb, var(--text) 30%, var(--muted));
   font-size: 12px;
@@ -23,28 +17,20 @@
 .agent-manager strong { font-weight: 600; }
 .agent-manager strong + p { margin-top: 4px; }
 .agent-manager [role=status] { font-size: 12px; line-height: 17px; }
-.agent-line, .agent-manager .settings-btn {
+.agent-line {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.agent-line { justify-content: space-between; }
-.agent-manager .settings-btn {
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 550;
-  min-height: 30px;
-  border-radius: 8px;
-  padding: 5px 12px;
+  justify-content: space-between;
 }
 .agent-heading { margin: 4px 0 -6px; }
 .agent-list {
-  border-radius: 12px;
+  border-radius: 10px;
   background: oklch(from var(--bg) calc(l + 0.03) c h);
-  padding: 4px 13px;
+  padding: 4px 12px;
 }
 .agent-list > div + div { border-top: 1px solid var(--active); }
-.agent-list .agent-line { min-height: 43px; }
+.agent-list .agent-line { min-height: 42px; }
 .agent-list strong, .agent-manual span { margin-right: auto; }
 .agent-list img { width: 22px; height: 22px; object-fit: contain; }
 .agent-list .agent-dark, .agent-list .agent-light { padding: 1px 3px; }
@@ -57,7 +43,6 @@
 :root[data-theme='dark'] .agent-list .agent-light { display: none; }
 .agent-session { padding: 6px 0; }
 .agent-manual { flex-wrap: wrap; gap: 8px 16px; }
-.agent-manual .settings-btn { padding-inline: 2px; background: transparent; }
 .agent-skill { padding-top: 13px; border-top: 1px solid var(--active); }
 .agent-stop .settings-btn {
   color: color-mix(in srgb, var(--text) 55%, #fa5140);
