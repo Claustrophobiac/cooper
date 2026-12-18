@@ -578,6 +578,11 @@ export type UiCommand =
   | { type: 'path-menu'; request: number; items: PathMenuItem[]; x: number; y: number; label?: string;
       hue: number; vivid: number; colorway: Colorway; highContrast: boolean; reduceMotion: boolean }
   | { type: 'path-menu-dismiss' }
+  /** The hover card beside a sidebar page row. `seq` changes only when it should animate in. */
+  | { type: 'row-card'; seq: number; nodeId: string; title: string; url: string;
+      live: boolean; hue: number; vivid: number; colorway: Colorway;
+      highContrast: boolean; reduceMotion: boolean }
+  | { type: 'row-card-hide' }
   | { type: 'edit-path'; pathId: string }
   | { type: 'rename-path'; pathId: string }
   | { type: 'rename-folder'; folderId: string }
@@ -844,6 +849,12 @@ export interface CooperApi {
   resizeLive(x: number): void
   /** The sidebar-edge hint beside the pointer at `y`, or hidden with null. */
   resizeTip(y: number | null): void
+  /** Pointer is on a page row (its right edge, top and width in window coordinates), or left it. */
+  rowCard(row: { nodeId: string; x: number; y: number; height: number } | null, now?: boolean): void
+  /** From the hover card: the pointer entered or left it. */
+  rowCardHover(over: boolean): void
+  /** From the hover card: one of its buttons. */
+  rowCardAct(act: 'sleep' | 'copy'): void
   peekSidebar(on: boolean): Promise<void>
   pointerInPeek(): Promise<boolean>
   /** The sidebar's color as #rrggbb, for the window behind the views. */

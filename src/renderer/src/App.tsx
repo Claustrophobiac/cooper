@@ -2103,6 +2103,22 @@ const NODE_DRAG_TYPE = 'application/x-cooper-node'
  * it carries its whole path. Drag data isn't readable mid-drag.
  */
 let draggingNode: { id: string; pathId: string; branch: Set<string>; wholePath: boolean } | null = null
+
+/** The page row the pointer is on, for the hover card beside it (shown and timed by main). */
+let hoveredRow: string | null = null
+function hoverRowCard(nodeId: string, el: HTMLElement): void {
+  hoveredRow = nodeId
+  const r = el.getBoundingClientRect()
+  api.rowCard({ nodeId, x: r.right + 10, y: r.top, height: r.height })
+}
+function leaveRowCard(now = false): void {
+  hoveredRow = null
+  api.rowCard(null, now)
+}
+// Scrolling the list moves the row out from under the card.
+if (typeof document !== 'undefined') {
+  document.addEventListener('scroll', () => { if (hoveredRow) leaveRowCard(true) }, true)
+}
 let draggingFolder: string | null = null
 let draggingSection: string | null = null
 let draggingPin: string | null = null
@@ -2569,6 +2585,8 @@ function NodeRow({
   useEffect(() => {
     if (active) ref.current?.scrollIntoView({ block: 'nearest' })
   }, [active])
+  // A row that goes away under the pointer (closed, folded, another space) takes its card along.
+  useEffect(() => () => { if (hoveredRow === node.id) leaveRowCard(true) }, [node.id])
 
   return (
     <>
@@ -2577,6 +2595,7 @@ function NodeRow({
         draggable={!editingThis && !renaming}
         onDragStart={(e) => {
           e.stopPropagation()
+          leaveRowCard(true)
           draggingNode = {
             id: node.id,
             pathId: path.id,
@@ -2683,11 +2702,16 @@ function NodeRow({
         data-menu-open={ctx.menuNodeId === node.id || undefined}
         data-unloaded={!live || undefined}
         data-sound={sound || undefined}
-        onMouseEnter={() => {
+        onMouseEnter={(e) => {
           if (!live && !editingThis && !draggingNode) void api.hoverPage(node.id)
+          if (!editingThis && !renaming && !draggingNode) hoverRowCard(node.id, e.currentTarget)
         }}
-        onMouseLeave={() => { if (!live) void api.hoverPage(null) }}
+        onMouseLeave={() => {
+          if (!live) void api.hoverPage(null)
+          leaveRowCard()
+        }}
         onClick={(e) => {
+          leaveRowCard(true)
           if (editingThis) return
           if (!ctx.onRowClick(node.id, e)) void api.selectNode(node.id)
         }}
@@ -2695,6 +2719,7 @@ function NodeRow({
           if ((e.target as HTMLElement).closest('input')) return
           e.preventDefault()
           e.stopPropagation()
+          leaveRowCard(true)
           if (ctx.selectedRows.has(node.id)) {
             ctx.openSelectionMenu([...ctx.selectedRows])
           } else {
@@ -2762,7 +2787,6 @@ function NodeRow({
         ) : (
           <span
             className="node-text"
-            title={isTop ? `${node.url}\nDouble-click to rename this path` : node.url}
             onDoubleClick={isTop ? () => setEditing({ kind: 'rename', pathId: path.id }) : undefined}
           >
             <span className="node-title">{main}</span>

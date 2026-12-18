@@ -6189,3 +6189,109 @@ h2.settings-group-title {
   top: 3px;
   right: 4px;
 }
+
+/* The hover card beside a page row: its own small view over the page. The
+   view leaves 28px around the card for the shadow (ROW_CARD_PAD in main). */
+.row-card-view {
+  position: fixed;
+  inset: 28px;
+}
+.row-card {
+  height: 100%;
+  padding: 2px;
+  border-radius: 9px;
+  background: oklch(from var(--bg) calc(l + 0.045) c h);
+  box-shadow: var(--popover-shadow);
+  color: var(--text);
+  transform-origin: left center;
+  animation: row-card-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.row-card[data-leaving] {
+  animation: row-card-out 110ms ease-out forwards;
+  pointer-events: none;
+}
+@keyframes row-card-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px) scale(0.97);
+  }
+}
+@keyframes row-card-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+.row-card-acts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  height: 100%;
+}
+.row-card-act {
+  position: relative;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
+}
+.row-card-act:hover:not(:disabled) {
+  background: var(--active);
+  color: var(--text);
+}
+.row-card-act:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.row-card-act:disabled {
+  opacity: 0.5;
+}
+.row-card-act[data-done] {
+  color: var(--focus);
+}
+.row-card-act:focus-visible {
+  outline: 1.5px solid var(--focus);
+  outline-offset: 1px;
+}
+/* Icon-only, so each button names itself after a beat. */
+.row-card-act::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 6px);
+  translate: -50% 0;
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  background: var(--text);
+  color: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms ease-out;
+}
+.row-card-act:hover::after {
+  opacity: 1;
+  transition-delay: 500ms;
+}
+.row-card-act[data-done]::after {
+  opacity: 1;
+  transition-delay: 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes row-card-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes row-card-out {
+    to {
+      opacity: 0;
+    }
+  }
+}

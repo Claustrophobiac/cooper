@@ -7,6 +7,7 @@ const view = location.hash.slice(1)
 const loaders: Record<string, () => Promise<ReactNode>> = {
   'tab-cycle': () => import('./TabSwitcher').then((m) => <m.TabSwitcher />),
   'path-menu': () => import('./PathMenu').then((m) => <m.PathMenu />),
+  'row-card': () => import('./RowCard').then((m) => <m.RowCard />),
   palette: () => import('./Palette').then((m) => <m.Palette />),
   find: () => import('./Find').then((m) => <m.FindBar />),
   'password-prompt': () => import('./PasswordManager').then((m) => <m.PasswordPrompt />),

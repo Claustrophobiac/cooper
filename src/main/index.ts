@@ -235,6 +235,7 @@ let findOpen = false
 /** ⌘, settings: a full-window transparent view, like the palette. */
 let settingsView: WebContentsView | null = null
 let tipView: WebContentsView | null = null
+let rowCardView: WebContentsView | null = null
 let swipeView: WebContentsView | null = null
 let linkHintView: WebContentsView | null = null
 let loadBarView: WebContentsView | null = null
@@ -895,6 +896,8 @@ function viewLayer(view: WebContentsView): number {
   if (view === findBar) return VIEW_LAYER.find
   if (view === swipeView) return VIEW_LAYER.swipe
   if (view === tipView || view === linkHintView) return VIEW_LAYER.tip
+  // Beside the sidebar, so it rides with the sidebar when that floats over the page.
+  if (view === rowCardView) return VIEW_LAYER.sidebarPeek
   if (view === passwordBubble) return VIEW_LAYER.popover
   if (view === palette) return VIEW_LAYER.palette
   if (view === settingsView || view === welcomeView) return VIEW_LAYER.modal
@@ -6913,6 +6916,106 @@ ipcMain.on('cooper:tip', (e, y: number | null) => {
   sendOverlay(view, { type: 'tip-show', ...activeTint() })
 })
 
+// The hover card beside a sidebar page row. The sidebar reports the row the
+// pointer is on; the card waits a beat before its first appearance, then
+// follows from row to row at once, and stays while the pointer is on it.
+const ROW_CARD_PAD = 28 // room around the card for its shadow
+const ROW_CARD_W = 70 // two 32px buttons, a 2px gap and a 2px inset
+const ROW_CARD_OPEN_MS = 800
+const ROW_CARD_CLOSE_MS = 140
+const ROW_CARD_WARM_MS = 350
+let rowCardNode: string | null = null
+let rowCardSeq = 0
+let rowCardTimer: ReturnType<typeof setTimeout> | undefined
+let rowCardRemoveTimer: ReturnType<typeof setTimeout> | undefined
+let rowCardWarmUntil = 0
+let rowCardOver = false
+
+function ensureRowCardView(): WebContentsView {
+  if (!rowCardView || rowCardView.webContents.isDestroyed()) {
+    rowCardView = overlayView('row-card', () => hideRowCard(true))
+  }
+  return rowCardView
+}
+
+function hideRowCard(now = false): void {
+  clearTimeout(rowCardTimer)
+  rowCardOver = false
+  if (!rowCardNode) return
+  rowCardNode = null
+  rowCardWarmUntil = Date.now() + ROW_CARD_WARM_MS
+  const view = rowCardView
+  if (!view || win.isDestroyed()) return
+  sendOverlay(view, { type: 'row-card-hide' })
+  const remove = () => {
+    if (!rowCardNode && win.contentView.children.includes(view)) win.contentView.removeChildView(view)
+  }
+  clearTimeout(rowCardRemoveTimer)
+  if (now) remove()
+  else rowCardRemoveTimer = setTimeout(remove, 120) // lets it fade out
+}
+
+function sendRowCard(nodeId: string, enter: boolean): void {
+  const node = engine.node(nodeId)
+  if (!node || !rowCardView) return
+  if (enter) rowCardSeq++
+  sendOverlay(rowCardView, {
+    type: 'row-card', seq: rowCardSeq, nodeId, title: node.title, url: node.url,
+    live: pages.has(nodeId), ...activeTint(),
+    highContrast: settings.highContrastText, reduceMotion: settings.reduceMotion
+  })
+}
+
+function showRowCard(row: { nodeId: string; x: number; y: number; height: number }, enter: boolean): void {
+  if (!engine.node(row.nodeId) || win.isDestroyed()) return
+  const view = ensureRowCardView()
+  const { width: winW, height: winH } = win.getContentBounds()
+  // As tall as the row it belongs to, and level with it.
+  const cardH = Math.round(Math.min(Math.max(row.height, 24), 48))
+  const x = Math.min(Math.round(row.x), winW - ROW_CARD_W - 8) - ROW_CARD_PAD
+  const y = Math.max(8, Math.min(Math.round(row.y), winH - cardH - 8)) - ROW_CARD_PAD
+  view.setBounds({ x, y, width: ROW_CARD_W + ROW_CARD_PAD * 2, height: cardH + ROW_CARD_PAD * 2 })
+  clearTimeout(rowCardRemoveTimer)
+  rowCardNode = row.nodeId
+  sendRowCard(row.nodeId, enter)
+  const attach = () => {
+    if (rowCardNode && !win.isDestroyed() && !win.contentView.children.includes(view)) stackView(view)
+  }
+  // Like the menus: never attach an overlay before its document has loaded.
+  if (overlayLoaded.has(view.webContents)) attach()
+  else view.webContents.once('did-finish-load', attach)
+}
+
+ipcMain.on('cooper:row-card', (e, row: { nodeId: string; x: number; y: number; height: number } | null, now?: boolean) => {
+  if (e.sender !== sidebar.webContents) return
+  clearTimeout(rowCardTimer)
+  if (!row || typeof row.nodeId !== 'string' || ![row.x, row.y, row.height].every(Number.isFinite)) {
+    if (now) hideRowCard(true)
+    else rowCardTimer = setTimeout(() => { if (!rowCardOver) hideRowCard() }, ROW_CARD_CLOSE_MS)
+    return
+  }
+  if (rowCardNode || Date.now() < rowCardWarmUntil) showRowCard(row, !rowCardNode)
+  else rowCardTimer = setTimeout(() => { if (win.isFocused()) showRowCard(row, true) }, ROW_CARD_OPEN_MS)
+})
+
+ipcMain.on('cooper:row-card-hover', (e, over: boolean) => {
+  if (e.sender !== rowCardView?.webContents) return
+  rowCardOver = !!over
+  clearTimeout(rowCardTimer)
+  if (!over) rowCardTimer = setTimeout(() => hideRowCard(), ROW_CARD_CLOSE_MS)
+})
+
+ipcMain.on('cooper:row-card-act', (e, act: 'sleep' | 'copy') => {
+  if (e.sender !== rowCardView?.webContents || !rowCardNode) return
+  const node = engine.node(rowCardNode)
+  if (!node) return hideRowCard(true)
+  if (act === 'copy') clipboard.writeText(privacy.cleanLinkForCopy(node.url))
+  if (act === 'sleep' && pages.has(node.id)) {
+    actions.unloadNode(node.id)
+    sendRowCard(node.id, false)
+  }
+})
+
 ipcMain.on('cooper:editing', (e) => {
   if (metaOf.has(e.sender)) editing.add(e.sender)
 })
@@ -8014,6 +8117,7 @@ app.whenReady().then(() => {
     if (IS_LINUX) hideWinControlsNow()
     finishCycle(false)
     dismissPathMenu()
+    hideRowCard(true)
     setCmdHeld(false)
     setShiftHeld(false)
     setRecordingShortcut(false)
