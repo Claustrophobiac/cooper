@@ -89,6 +89,7 @@ export type ShortcutId =
   | 'newProfile'
   | 'devTools'
   | 'sidebarDevTools'
+  | 'stopAgent'
 
 export const SHORTCUT_GROUPS_META: { id: ShortcutGroupId; title: string }[] = [
   { id: 'paths', title: 'Paths, folders & spaces' },
@@ -142,7 +143,8 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
     nonMacAccelerator: 'Alt+CmdOrCtrl+N'
   },
   { id: 'devTools', group: 'view', label: 'Developer Tools', defaultAccelerator: 'Alt+CmdOrCtrl+I' },
-  { id: 'sidebarDevTools', group: 'view', label: 'Sidebar Developer Tools', defaultAccelerator: 'Alt+Shift+CmdOrCtrl+I' }
+  { id: 'sidebarDevTools', group: 'view', label: 'Sidebar Developer Tools', defaultAccelerator: 'Alt+Shift+CmdOrCtrl+I' },
+  { id: 'stopAgent', group: 'view', label: 'Stop Agent', defaultAccelerator: 'Shift+CmdOrCtrl+.' }
 ]
 
 export const SHORTCUT_BY_ID: Record<ShortcutId, ShortcutDef> = Object.fromEntries(

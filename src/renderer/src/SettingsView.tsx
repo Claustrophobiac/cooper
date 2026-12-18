@@ -246,7 +246,14 @@ export function SettingsView() {
     setAgentBusy(true)
     try {
       setAgentsEnabled(await api.agentAccess(action))
-      setAgentNotice(action === 'cli' ? 'Command copied' : action === 'mcp' ? 'Configuration copied' : '')
+      setAgentNotice(
+        action === 'cli' ? 'CLI command copied'
+          : action === 'mcp' ? 'MCP configuration copied'
+          : action === 'claude' ? 'Claude Code command copied'
+          : action === 'codex' ? 'Codex command copied'
+          : action === 'skill' ? 'Agent skill copied'
+          : ''
+      )
     } catch {
       setAgentNotice('Could not update agent access. Try again.')
     } finally {
@@ -301,6 +308,11 @@ export function SettingsView() {
         if (c.type === 'default-browser-changed') {
           setInfo((cur) => (cur ? { ...cur, isDefaultBrowser: c.isDefaultBrowser } : cur))
           if (c.isDefaultBrowser) setDefaultStatus('default')
+          return
+        }
+        if (c.type === 'agent-access-changed') {
+          setAgentsEnabled(c.enabled)
+          if (!c.enabled) setAgentNotice('Agent access stopped')
           return
         }
         if (c.type !== 'settings-open') return
@@ -1576,20 +1588,33 @@ export function SettingsView() {
 
             {show('developer') && (
               <SettingsPage id="developer" q={q.trim()}>
-                <Group title="Agent Access" keywords="agent access mcp cli codex claude terminal automation">
-                  <Row label="Allow local agents to inspect and organize this browser"
-                    hint="Ask before each request for the active profile. Access turns off when you quit Cooper.">
+                <Group title="Agent Access" keywords="agent access mcp cli codex claude terminal automation browser">
+                  <Row label="Allow local agents to inspect, organize and browse"
+                    hint="Workspace requests ask every time. Isolated browser tabs stay logged out and ask once per session. Access turns off when stopped or when you quit Cooper.">
                     <Toggle checked={agentsEnabled} onChange={v => {
                       if (!agentBusy) void manageAgents(v ? 'enable' : 'disable')
                     }} />
                   </Row>
                   {agentsEnabled && (
-                    <Row label="Connect a tool" hint="Use the command in your terminal or add Cooper to your MCP configuration.">
-                      <div className="settings-inline">
-                        <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('cli')}>Copy command</button>
-                        <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('mcp')}>Copy MCP config</button>
-                      </div>
-                    </Row>
+                    <>
+                      <Row label="Connect an agent" hint="Copy a ready-to-run setup command or MCP JSON configuration.">
+                        <div className="settings-inline">
+                          <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('claude')}>Claude Code</button>
+                          <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('codex')}>Codex</button>
+                          <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('mcp')}>Copy MCP config</button>
+                          <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('cli')}>Copy command</button>
+                        </div>
+                      </Row>
+                      <Row label="Optional agent skill" hint="Teaches agents Cooper’s Spaces, Paths, preview plans and isolated tab rules without modifying their config automatically.">
+                        <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('skill')}>Copy agent skill</button>
+                      </Row>
+                      <Row
+                        label="Emergency stop"
+                        hint={`Press ${shortcutHint('stopAgent', s.shortcuts) || formatAccelerator(defaultAcceleratorFor('stopAgent'))} anytime to close all isolated tabs and revoke access.`}
+                      >
+                        <button className="settings-btn" disabled={agentBusy} onClick={() => void manageAgents('disable')}>Revoke all access</button>
+                      </Row>
+                    </>
                   )}
                   {agentNotice && <div role="status">{agentNotice}</div>}
                 </Group>

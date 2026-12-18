@@ -20,6 +20,7 @@ import {
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type {
+  AgentTabSummary,
   Folder,
   PeekBackdrop,
   Pin,
@@ -1042,6 +1043,13 @@ export function App() {
 
         <MediaPlayer sessions={s.mediaSessions} pictureInPicture={s.prefs.pictureInPicture} hidden={contentsHidden} />
 
+        <AgentTabsBar
+          tabs={s.agentTabs}
+          watchingId={s.watchingAgentTabId}
+          stopShortcut={shortcutHint('stopAgent', s.prefs.shortcuts)}
+          hidden={contentsHidden}
+        />
+
         <AnimatePresence initial={false}>
           {selectedRows.size > 0 && !contentsHidden && (
             <m.div
@@ -1149,6 +1157,72 @@ export function SidebarFooter({
     </footer>
   )
 }
+
+const AgentTabsBar = memo(function AgentTabsBar({
+  tabs,
+  watchingId,
+  stopShortcut,
+  hidden
+}: {
+  tabs: AgentTabSummary[]
+  watchingId: string | null
+  stopShortcut: string
+  hidden: boolean
+}) {
+  if (!tabs.length || hidden) return null
+  const multiOwner = new Set(tabs.map((t) => t.ownerId)).size > 1
+  return (
+    <div className="agent-bar" role="region" aria-label="Agent controlled tabs">
+      <div className="agent-bar-head">
+        <span className="agent-bar-title">
+          <span className="agent-bar-dot" aria-hidden />
+          Agent · {tabs.length === 1 ? '1 tab' : `${tabs.length} tabs`}
+        </span>
+        <button
+          type="button"
+          className="agent-bar-stop"
+          title={stopShortcut ? `Stop agent access and close all isolated tabs (${stopShortcut})` : 'Stop agent access and close all isolated tabs'}
+          onClick={() => void api.stopAgent()}
+        >
+          Stop
+        </button>
+      </div>
+      <div className="agent-bar-list">
+        {tabs.map((tab) => {
+          const watching = watchingId === tab.id
+          const label = pageLabel(tab.title, tab.url) || 'Isolated tab'
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              className="agent-tab-row"
+              data-active={watching || undefined}
+              title={watching ? 'Click to return to your browsing' : `Watch isolated tab (${tab.ownerName}): ${tab.url || label}`}
+              onClick={() => void api.watchAgentTab(watching ? null : tab.id)}
+            >
+              <IconWorld size={12} className="agent-tab-icon" aria-hidden />
+              <span className="agent-tab-label">{label}</span>
+              {tab.authenticatedOrigin && !watching && (
+                <span className="agent-tab-auth" title={`Signed-in session locked to ${tab.authenticatedOrigin}`}>
+                  Signed in
+                </span>
+              )}
+              {multiOwner && !watching && (
+                <span className="agent-tab-owner">{tab.ownerName}</span>
+              )}
+              {watching && (
+                <span className="agent-tab-watching">
+                  <IconEye size={11} aria-hidden />
+                  Watching
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+})
 
 const UpdatePill = memo(function UpdatePill({ update }: { update: UpdateState }) {
   const visible =

@@ -1,7 +1,12 @@
 import { WorkspacePlans, recoverLayout } from './agents/plans'
 import { listenForAgents } from './agents/server'
+import { AgentBrowser } from './agents/browser'
+import { originOfHttpUrl } from './agents/devtools'
+import { AgentCoordinator } from './agents/sessions'
 import { checkpoint, restoreCopy } from './agents/checkpoints'
 import { inspectWorkspace, findDuplicates, findInactive } from './agents/workspace'
+import { isBrowserRequest } from '../shared/agent-protocol'
+import cooperAgentSkill from '../../docs/skills/cooper/SKILL.md?raw'
 import {
   app,
   BaseWindow,
@@ -698,6 +703,9 @@ function snapshot(): Snapshot {
     downloadsOpen,
     downloads: downloads.list(),
     mediaSessions: media.list(resolveMediaTab, isFloatingTarget),
+    agentAccessEnabled: !!agentServer,
+    agentTabs: agentBrowser.listTabs(),
+    watchingAgentTabId,
     update: updater.getState()
   }
 }
@@ -870,7 +878,9 @@ function layout(): void {
     const pad = pageRadius()
     loadBarView.setBounds({ x: r.x + pad, y: r.y, width: Math.max(0, r.width - pad * 2), height: 3 })
   }
-  const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
+  const view = watchingAgentTabId
+    ? agentBrowser.getView(watchingAgentTabId)
+    : activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
   if (view && win.contentView.children.includes(view)) {
     if (view !== fullscreenPage) view.setBounds(r)
   }
@@ -2370,6 +2380,13 @@ function destroyView(nodeId: string): void {
 }
 
 function detach(): void {
+  if (watchingAgentTabId) {
+    const aview = agentBrowser.getView(watchingAgentTabId)
+    if (aview && win.contentView.children.includes(aview)) win.contentView.removeChildView(aview)
+    agentBrowser.returnFromWatch(watchingAgentTabId)
+    watchingAgentTabId = null
+    resumeAfterWatch = null
+  }
   const leaving = attached && engine.node(attached)
   if (leaving) activity.set(leaving, { since: Date.now(), visits: activity.get(leaving)?.visits ?? 1 })
   removePipPlaceholder()
@@ -4644,86 +4661,249 @@ ipcMain.handle('cooper:workspace-history', async (event, profileId, action, id) 
 })
 
 const workspacePlans = new WorkspacePlans(id => pages.has(id))
+const agentCoordinator = new AgentCoordinator()
 let agentServer: Awaited<ReturnType<typeof listenForAgents>> | undefined
 let startingAgentServer = false
+let watchingAgentTabId: string | null = null
+let resumeAfterWatch: { kind: 'node' | 'pin'; id: string } | null = null
+
+function restoreAfterAgentWatch(resume: { kind: 'node' | 'pin'; id: string } | null): void {
+  if (appQuitting || !win || win.isDestroyed()) return
+  if (resume?.kind === 'pin' && engine.pins.has(resume.id)) showPin(resume.id)
+  else if (resume?.kind === 'node' && engine.node(resume.id)) showNode(resume.id)
+  else if (engine.currentNode) showNode(engine.currentNode.id)
+  else {
+    layout()
+    changed()
+  }
+}
+
+const agentBrowser = new AgentBrowser(
+  () => {
+    if (!appQuitting && win && !win.isDestroyed()) changed()
+  },
+  (tabId, view) => {
+    if (watchingAgentTabId !== tabId) return
+    if (win && !win.isDestroyed() && win.contentView.children.includes(view)) {
+      win.contentView.removeChildView(view)
+    }
+    watchingAgentTabId = null
+    const resume = resumeAfterWatch
+    resumeAfterWatch = null
+    restoreAfterAgentWatch(resume)
+  }
+)
+
+function watchAgentTab(tabId: string | null): void {
+  if (appQuitting || !win || win.isDestroyed()) return
+  if (!tabId || tabId === watchingAgentTabId) {
+    if (!watchingAgentTabId) return
+    const prevId = watchingAgentTabId
+    const prevView = agentBrowser.getView(prevId)
+    if (prevView && win.contentView.children.includes(prevView)) win.contentView.removeChildView(prevView)
+    agentBrowser.returnFromWatch(prevId)
+    watchingAgentTabId = null
+    const resume = resumeAfterWatch
+    resumeAfterWatch = null
+    restoreAfterAgentWatch(resume)
+    return
+  }
+  const saved = watchingAgentTabId
+    ? resumeAfterWatch
+    : activePinId
+      ? { kind: 'pin' as const, id: activePinId }
+      : attached
+        ? { kind: 'node' as const, id: attached }
+        : null
+  if (downloadsOpen) closeDownloads()
+  detach()
+  const view = agentBrowser.detachForWatch(tabId)
+  if (!view) {
+    if (saved?.kind === 'pin' && engine.pins.has(saved.id)) showPin(saved.id)
+    else if (saved?.kind === 'node' && engine.node(saved.id)) showNode(saved.id)
+    return
+  }
+  resumeAfterWatch = saved
+  watchingAgentTabId = tabId
+  view.setBorderRadius(pageRadius())
+  stackView(view)
+  view.setBounds(pageRect())
+  changed()
+}
 
 function stopAgents() {
+  agentCoordinator.clear()
   workspacePlans.clear()
+  agentBrowser.closeAll()
   agentServer?.stop()
   agentServer = undefined
+  sendOverlay(settingsView, { type: 'agent-access-changed', enabled: false })
+  if (!appQuitting && win && !win.isDestroyed()) {
+    buildMenu()
+    changed()
+  }
 }
+
+ipcMain.handle('cooper:agent-watch', (event, tabId: unknown) => {
+  if (event.sender !== sidebar?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
+    throw new Error('Only Cooper sidebar can watch agent tabs')
+  }
+  if (tabId !== null && typeof tabId !== 'string') throw new Error('Invalid agent tab ID')
+  watchAgentTab(tabId)
+})
+
+ipcMain.handle('cooper:agent-stop', (event, clientId?: unknown) => {
+  const allowedSender = event.sender === sidebar?.webContents || event.sender === palette?.webContents
+  if (!allowedSender || event.senderFrame !== event.sender.mainFrame || appQuitting) {
+    throw new Error('Only Cooper UI can stop agent access')
+  }
+  if (typeof clientId === 'string' && clientId.length > 0) {
+    agentCoordinator.revokeClient(clientId)
+    agentBrowser.closeClient(clientId)
+    changed()
+    return
+  }
+  stopAgents()
+})
 
 ipcMain.handle('cooper:agent-access', async (event, action: unknown) => {
   if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
     throw new Error('Only Cooper settings can manage agent access')
   }
+  if (action === 'skill') {
+    clipboard.writeText(cooperAgentSkill)
+    return !!agentServer
+  }
   if (action === 'enable' && !agentServer && !startingAgentServer) {
     startingAgentServer = true
     try {
-      agentServer = await listenForAgents(app.getPath('userData'), RELEASE_CHANNEL, async (signal, operation) => {
-        const saving = operation.command === 'workspace.checkpoint'
-        const plan = operation.command === 'workspace.apply' ? workspacePlans.get(engine, operation.planId) : null
-        const verb = plan ? 'apply a workspace plan to' : operation.command === 'workspace.preview' ? 'preview changes to' : saving ? 'save a checkpoint of' : operation.command === 'workspace.checkpoints' ? 'list checkpoints for'
-          : operation.command === 'workspace.find_duplicates' ? 'find duplicate tabs in'
-          : operation.command === 'workspace.find_inactive' ? 'find items inactive for ' + operation.days + ' days in' : 'inspect'
-        const profile = engine.activeSpace
-        const { response } = await dialog.showMessageBox(win, {
-          signal,
-          type: 'question',
-          message: 'Allow a local tool to ' + verb + ' “' + profile.name + '” once?',
-          detail: 'The caller is unverified. Allow only if you just requested this. ' + (plan && operation.command === 'workspace.apply'
-            ? 'Check plan ' + operation.planId.slice(0, 8) + ' in your agent. Cooper will save a local checkpoint with full addresses.\n\n' +
-              plan.summary.map(line => line.replace(/[\p{Cc}\p{Cf}]/gu, ' ')).join('\n')
-            : saving
-            ? 'Cooper will keep a local copy including full addresses until you delete it or clear history. The tool gets only the checkpoint ID, time and tab count.'
-            : operation.command === 'workspace.checkpoints' ? 'The tool receives checkpoint IDs, times, tab counts and archived Space names.'
-            : 'The tool receives Space and folder names, pins, path and tab titles, web addresses without queries or fragments, and activity times. It may send these to its AI provider.'),
-          buttons: ['Deny', 'Allow once'],
-          defaultId: 0,
-          cancelId: 0
+      agentServer = await listenForAgents(app.getPath('userData'), RELEASE_CHANNEL, async (signal, operation, client) => {
+        agentCoordinator.touch(client)
+        const reported = client.name && client.name !== 'Local tool'
+          ? ' Reported client: “' + client.name.replace(/[\p{Cc}\p{Cf}]/gu, ' ') + '”.'
+          : ''
+        if (isBrowserRequest(operation)) {
+          return agentCoordinator.serializeClient(client.id, signal, async () => {
+            if (operation.command === 'browser.open' && operation.authenticated) {
+              const origin = originOfHttpUrl(operation.url)
+              if (!origin) throw new Error('Invalid URL')
+              const profile = engine.activeSpace
+              if (!agentCoordinator.isOriginApproved(client.id, profile.id, origin)) {
+                const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
+                  signal,
+                  type: 'question',
+                  message: 'Allow a local tool to open “' + origin + '” using your “' + profile.name + '” session?',
+                  detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. This tab will use your signed-in session for ' + origin + ' only and cannot navigate to other sites. Cooper blocks saved password autofill, direct cookie access, downloads, device permissions and file uploads. Stop Agent revokes access immediately.',
+                  buttons: ['Deny', 'Allow for this site'],
+                  defaultId: 0,
+                  cancelId: 0
+                }))
+                if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
+                if (engine.activeSpaceId !== profile.id) throw new Error('Profile changed')
+                agentCoordinator.approveOrigin(client.id, profile.id, origin)
+              }
+              const profileSession = profile.isolated
+                ? session.fromPartition(`persist:space-${profile.id}`)
+                : session.defaultSession
+              privacy.hookSession(profileSession)
+              downloads.hook(profileSession)
+              return await agentBrowser.execute(signal, operation, client, { session: profileSession, origin })
+            }
+            const needsIsolatedApproval = operation.command === 'browser.open'
+              ? !agentCoordinator.isBrowserApproved(client.id)
+              : !agentCoordinator.isBrowserApproved(client.id) && !agentCoordinator.hasAnyOriginApproved(client.id)
+            if (needsIsolatedApproval) {
+              const firstUrl = operation.command === 'browser.open'
+                ? '\n\nRequested URL: ' + operation.url.replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 200)
+                : ''
+              const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
+                signal,
+                type: 'question',
+                message: 'Allow a local tool to control isolated browser tabs?',
+                detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. Cooper will open isolated, logged-out background tabs separate from your profiles, cookies, passwords and other agents. The tool can navigate http/https pages, read pages, click, fill forms, scroll and take screenshots in its own tabs until you stop it.' + firstUrl,
+                buttons: ['Deny', 'Allow for this session'],
+                defaultId: 0,
+                cancelId: 0
+              }))
+              if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
+              agentCoordinator.approveBrowser(client.id)
+            }
+            return await agentBrowser.execute(signal, operation, client)
+          })
+        }
+        return agentCoordinator.serializeWorkspace(signal, async () => {
+          const saving = operation.command === 'workspace.checkpoint'
+          const plan = operation.command === 'workspace.apply' ? workspacePlans.get(engine, operation.planId) : null
+          const verb = plan ? 'apply a workspace plan to' : operation.command === 'workspace.preview' ? 'preview changes to' : saving ? 'save a checkpoint of' : operation.command === 'workspace.checkpoints' ? 'list checkpoints for'
+            : operation.command === 'workspace.find_duplicates' ? 'find duplicate tabs in'
+            : operation.command === 'workspace.find_inactive' ? 'find items inactive for ' + operation.days + ' days in' : 'inspect'
+          const profile = engine.activeSpace
+          const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
+            signal,
+            type: 'question',
+            message: 'Allow a local tool to ' + verb + ' “' + profile.name + '” once?',
+            detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. ' + (plan && operation.command === 'workspace.apply'
+              ? 'Check plan ' + operation.planId.slice(0, 8) + ' in your agent. Cooper will save a local checkpoint with full addresses.\n\n' +
+                plan.summary.map(line => line.replace(/[\p{Cc}\p{Cf}]/gu, ' ')).join('\n')
+              : saving
+              ? 'Cooper will keep a local copy including full addresses until you delete it or clear history. The tool gets only the checkpoint ID, time and tab count.'
+              : operation.command === 'workspace.checkpoints' ? 'The tool receives checkpoint IDs, times, tab counts and archived Space names.'
+              : 'The tool receives Space and folder names, pins, path and tab titles, web addresses without queries or fragments, and activity times. It may send these to its AI provider.'),
+            buttons: ['Deny', 'Allow once'],
+            defaultId: 0,
+            cancelId: 0
+          }))
+          if (response !== 1 || signal.aborted || appQuitting) {
+            if (operation.command === 'workspace.apply') workspacePlans.discard(operation.planId)
+            throw new Error('Denied')
+          }
+          if (engine.activeSpaceId !== profile.id) throw new Error('Profile changed')
+          switch (operation.command) {
+            case 'workspace.preview': return workspacePlans.preview(engine, operation.steps)
+            case 'workspace.apply': {
+              if (saveTimer) clearTimeout(saveTimer)
+              flush()
+              const result = workspacePlans.apply(engine, store, operation.planId)
+              refreshHistory()
+              changed()
+              return result
+            }
+            case 'workspace.inspect': return inspectWorkspace(engine, profile.id)
+            case 'workspace.find_duplicates': return findDuplicates(engine, profile.id)
+            case 'workspace.find_inactive': return findInactive(engine, profile.id, operation.days)
+            case 'workspace.checkpoints': return store.checkpoints(profile.id)
+            case 'workspace.checkpoint': {
+              const summary = checkpoint(engine, store)
+              refreshHistory()
+              return summary
+            }
+          }
         })
-        if (response !== 1 || signal.aborted || appQuitting) {
-          if (operation.command === 'workspace.apply') workspacePlans.discard(operation.planId)
-          throw new Error('Denied')
-        }
-        if (engine.activeSpaceId !== profile.id) throw new Error('Profile changed')
-        switch (operation.command) {
-          case 'workspace.preview': return workspacePlans.preview(engine, operation.steps)
-          case 'workspace.apply': {
-            if (saveTimer) clearTimeout(saveTimer)
-            flush()
-            const result = workspacePlans.apply(engine, store, operation.planId)
-            refreshHistory()
-            changed()
-            return result
-          }
-          case 'workspace.inspect': return inspectWorkspace(engine, profile.id)
-          case 'workspace.find_duplicates': return findDuplicates(engine, profile.id)
-          case 'workspace.find_inactive': return findInactive(engine, profile.id, operation.days)
-          case 'workspace.checkpoints': return store.checkpoints(profile.id)
-          case 'workspace.checkpoint': {
-            const summary = checkpoint(engine, store)
-            refreshHistory()
-            return summary
-          }
-        }
-      })
+      }, { concurrent: true })
       if (appQuitting) stopAgents()
+      else {
+        buildMenu()
+        changed()
+      }
     } finally {
       startingAgentServer = false
     }
   }
   if (action === 'disable') stopAgents()
-  if (agentServer && (action === 'cli' || action === 'mcp')) {
+  if (agentServer && (action === 'cli' || action === 'mcp' || action === 'claude' || action === 'codex')) {
     const command = process.execPath
     const args = [join(app.isPackaged ? process.resourcesPath : __dirname, 'agent.js'), agentServer.file]
+    const windows = process.platform === 'win32'
+    const quote = (s: string) => "'" + s.replaceAll("'", windows ? "''" : "'\\''") + "'"
     if (action === 'mcp') {
       clipboard.writeText(JSON.stringify({
         mcpServers: { cooper: { command, args: [...args, 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' } } }
       }, null, 2))
+    } else if (action === 'claude') {
+      clipboard.writeText('claude mcp add cooper -e ELECTRON_RUN_AS_NODE=1 -- ' + [command, ...args, 'mcp'].map(quote).join(' '))
+    } else if (action === 'codex') {
+      clipboard.writeText('codex mcp add cooper --env ELECTRON_RUN_AS_NODE=1 -- ' + [command, ...args, 'mcp'].map(quote).join(' '))
     } else {
-      const windows = process.platform === 'win32'
-      const quote = (s: string) => "'" + s.replaceAll("'", windows ? "''" : "'\\''") + "'"
       const prefix = windows ? "Start-Job -ScriptBlock { $env:ELECTRON_RUN_AS_NODE='1'; & " : 'ELECTRON_RUN_AS_NODE=1 '
       const suffix = windows ? ' } | Receive-Job -Wait -AutoRemoveJob' : ''
       clipboard.writeText(prefix + [command, ...args].map(quote).join(' ') + ' workspace inspect --json' + suffix)
@@ -7954,6 +8134,12 @@ function buildMenu(): void {
             label: 'Sidebar Developer Tools',
             accelerator: acc('sidebarDevTools'),
             click: () => sidebar.webContents.openDevTools({ mode: 'detach' })
+          },
+          {
+            label: 'Stop Agent',
+            enabled: !!agentServer,
+            accelerator: acc('stopAgent'),
+            click: () => stopAgents()
           }
         ]
       },
@@ -8213,6 +8399,7 @@ app.whenReady().then(() => {
     remove: (ids) => store.deleteDownloads(ids)
   })
   downloads.hook(session.defaultSession)
+  downloads.setBlockedWebContents(wcId => agentBrowser.ownsWebContents(wcId))
   adblock = new AdBlock(join(app.getPath('userData'), 'adblock.bin'))
   privacy = new PrivacyManager(
     adblock,
@@ -8226,6 +8413,10 @@ app.whenReady().then(() => {
     },
     () => win ?? null,
     nativeUserAgent
+  )
+  privacy.setAgentHooks(
+    wcId => agentBrowser.ownsWebContents(wcId),
+    details => agentBrowser.recordNetworkEvent(details)
   )
   passwords = new PasswordVault(
     store,

@@ -494,8 +494,24 @@ export interface Snapshot {
   downloads: DownloadInfo[]
   /** Active or recently paused media playing in live tabs (nodes or pins), playing first. */
   mediaSessions: MediaSessionInfo[]
+  /** Whether local Agent Access is currently enabled. */
+  agentAccessEnabled: boolean
+  /** Isolated background tabs currently controlled by a local agent. */
+  agentTabs: AgentTabSummary[]
+  /** Agent tab currently being watched inside Cooper, or null. */
+  watchingAgentTabId: string | null
   /** Current auto-updater state (disabled in Cooper Dev). */
   update: UpdateState
+}
+
+export interface AgentTabSummary {
+  id: string
+  title: string
+  url: string
+  loading: boolean
+  ownerId: string
+  ownerName: string
+  authenticatedOrigin?: string
 }
 
 export type LinkPeekStep = 'opened' | 'snapshot' | 'closed' | 'expanded'
@@ -612,6 +628,7 @@ export type UiCommand =
   | { type: 'find-open'; text: string }
   | { type: 'find-result'; result: FindResult }
   | { type: 'workspace-history-changed' }
+  | { type: 'agent-access-changed'; enabled: boolean }
   | { type: 'vault-locked' }
   | { type: 'settings-open'; section?: SettingsSection; target?: SettingsTarget }
   | { type: 'welcome-open'; mode: WelcomeMode; hue: number; vivid: number; colorway: Colorway }
@@ -793,7 +810,9 @@ export interface CooperApi {
 
   // settings
   workspaceHistory(profileId: string, action: 'list' | 'save' | 'restore' | 'undo' | 'delete', id?: string): Promise<CheckpointSummary[]>
-  agentAccess(action: 'status' | 'enable' | 'disable' | 'cli' | 'mcp'): Promise<boolean>
+  agentAccess(action: 'status' | 'enable' | 'disable' | 'cli' | 'mcp' | 'claude' | 'codex' | 'skill'): Promise<boolean>
+  watchAgentTab(tabId: string | null): Promise<void>
+  stopAgent(clientId?: string): Promise<void>
   getSettings(): Promise<Settings>
   updateSettings(patch: Partial<Settings>, animatePageFrame?: boolean): Promise<Settings>
   /** Clears the What's New dot: the user opened the latest notes. */

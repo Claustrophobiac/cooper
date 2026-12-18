@@ -187,6 +187,10 @@ describe('palette search and command registry', () => {
     for (const r of all) expect(SHORTCUT_BY_ID[r.shortcut!], r.id).toBeDefined()
     expect(new Set(all.map((r) => r.id)).size).toEqual(all.length)
     expect(all.some((r) => r.id === 'toggleFloatingVideo' || r.id === 'reopenClosed')).toBe(false)
+    expect(all.some((r) => r.id === 'stopAgent')).toBe(false)
+
+    c.s.agentAccessEnabled = true
+    expect(rows('stop agent').some((r) => r.id === 'stopAgent')).toBe(true)
     expect(rows('>close page')[0].danger).toBe(true)
     expect(rows('/').every((r) => r.group === 'Settings')).toBe(true)
   })

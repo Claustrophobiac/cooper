@@ -1,13 +1,24 @@
-import { parseWorkspaceRequest, type WorkspaceRequest } from '../../shared/agent-protocol'
+import { parseAgentClient, parseAgentRequest, type AgentClient, type AgentRequest } from '../../shared/agent-protocol'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { writeFileSync, rmSync } from 'node:fs'
 import { once } from 'node:events'
 
-export class PlanError extends Error {}
+export class AgentError extends Error {}
+export class PlanError extends AgentError {}
 
-export async function listenForAgents(directory: string, channel: string, request: (signal: AbortSignal, operation: WorkspaceRequest) => Promise<unknown>) {
+export interface ListenOptions {
+  /** Allow concurrent requests when the caller coordinates locking and approval prompts. */
+  concurrent?: boolean
+}
+
+export async function listenForAgents(
+  directory: string,
+  channel: string,
+  request: (signal: AbortSignal, operation: AgentRequest, client: AgentClient) => Promise<unknown>,
+  options: ListenOptions = {}
+) {
   const token = randomBytes(32).toString('hex')
   const name = 'cooper-' + randomBytes(16).toString('hex')
   const endpoint = process.platform === 'win32' ? '\\\\.\\pipe\\' + name : '/tmp/' + name
@@ -34,29 +45,31 @@ export async function listenForAgents(directory: string, channel: string, reques
       if (!input.includes('\n')) return
       received = true
       socket.setTimeout(60000)
-      let operation
+      let operation: AgentRequest | null
+      let client: AgentClient | null
       try {
         const message = JSON.parse(input)
-        const { token: supplied, version, ...params } = message
-        operation = parseWorkspaceRequest(params)
-        if (stopped || version !== 1 || supplied !== token || !operation) return socket.destroy()
+        const { token: supplied, version, client: rawClient, ...params } = message
+        operation = parseAgentRequest(params)
+        client = parseAgentClient(rawClient)
+        if (stopped || version !== 1 || supplied !== token || !operation || !client) return socket.destroy()
       } catch {
         return socket.destroy()
       }
-      if (pending) return socket.end('{"error":"Approval already pending"}\n')
+      if (!options.concurrent && pending) return socket.end('{"error":"Approval already pending"}\n')
       pending = true
       try {
-        const result = await request(controller.signal, operation)
+        const result = await request(controller.signal, operation, client)
         if (!stopped && !socket.destroyed) socket.end(JSON.stringify({ result }) + '\n')
       } catch (error) {
-        const message = error instanceof PlanError ? error.message : 'Access denied, profile changed or operation failed'
+        const message = error instanceof AgentError ? error.message : 'Access denied, profile changed or operation failed'
         if (!stopped && !socket.destroyed) socket.end(JSON.stringify({ error: message }) + '\n')
       } finally {
         pending = false
       }
     })
   })
-  server.maxConnections = 8
+  server.maxConnections = 16
   function stop() {
     if (stopped) return
     stopped = true
