@@ -137,7 +137,7 @@ import { siteOrigin, type Exception } from './compatibility'
 import { PrivacyManager } from './privacy'
 import { formatHistoryHtml, formatHistoryJson } from './privacy-rules'
 import { PageFrame } from './page-frame'
-import { cubicBezier, tween, type Tween } from './tween'
+import { cubicBezier, easeOut, tween, type Tween } from './tween'
 import {
   detectInstalledBrowsers,
   extractBrowserProfile,
@@ -1202,11 +1202,20 @@ function warmPipViews(): void {
   ensurePipPlaceholder()
 }
 
+// Inset both edges equally so the native frame and shadow shrink around
+// the same center as the video, even for odd-sized windows.
+function pipDismissBounds(b: PipBounds): PipBounds {
+  const dx = Math.round(b.width * 0.05)
+  const dy = Math.round(b.height * 0.05)
+  return { x: b.x + dx, y: b.y + dy, width: b.width - 2 * dx, height: b.height - 2 * dy }
+}
+
 function animatePipWindow(opts: {
   fromBounds?: PipBounds
   toBounds?: PipBounds
   fromOpacity?: number
   toOpacity?: number
+  opacityEase?: (t: number) => number
   ms: number
   onDone?: () => void
 }): void {
@@ -1241,13 +1250,14 @@ function animatePipWindow(opts: {
   let lastY = fb ? fb.y : Number.NaN
   let lastW = fb ? fb.width : Number.NaN
   let lastH = fb ? fb.height : Number.NaN
-  let lastOp = Number.NaN
+  let lastOp = -1
 
   pipAnimTween = tween(
     0,
     1,
     opts.ms,
-    (p) => {
+    (t) => {
+      const p = easeOut(t)
       if (!pipWin || pipWin.isDestroyed()) {
         cancelPipAnim()
         return
@@ -1274,7 +1284,8 @@ function animatePipWindow(opts: {
         }
       }
       if (opts.fromOpacity !== undefined && opts.toOpacity !== undefined) {
-        const op = Math.min(1, Math.max(0, opts.fromOpacity + (opts.toOpacity - opts.fromOpacity) * p))
+        const fade = opts.opacityEase?.(t) ?? p
+        const op = Math.min(1, Math.max(0, opts.fromOpacity + (opts.toOpacity - opts.fromOpacity) * fade))
         if (Math.abs(op - lastOp) > 0.004 || p >= 1) {
           lastOp = op
           pipWin.setOpacity(op)
@@ -1286,7 +1297,7 @@ function animatePipWindow(opts: {
       applyFinal()
       opts.onDone?.()
     },
-    { tickMs: 8 }
+    { tickMs: 8, ease: (t) => t }
   )
 }
 
@@ -1351,7 +1362,9 @@ function ensurePipWindow(): BaseWindow {
     fullscreenable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
-    // A click on the floating window acts on the first press, without activating Cooper first.
+    // A nonactivating panel lets × dismiss the player without bringing Cooper's
+    // source window forward. Back to tab explicitly focuses it when requested.
+    ...(IS_MAC ? { type: 'panel' } : {}),
     acceptFirstMouse: true,
     backgroundColor: '#000000',
     show: false
@@ -1366,7 +1379,7 @@ function ensurePipWindow(): BaseWindow {
     if (i.type !== 'keyDown') return
     if (i.key === 'Escape') {
       e.preventDefault()
-      closeFloatingVideo({ dismiss: true })
+      closeFloatingVideo({ dismiss: true, instant: true })
     } else if (i.key === ' ' && !i.meta && !i.control && !i.alt) {
       e.preventDefault()
       void actions.pipAction('toggle')
@@ -1502,6 +1515,7 @@ function syncPipUi(force = false): void {
   const state = buildFloatingVideoState()
   for (const view of [pipOverlay, pipPlaceholderAttached ? pipPlaceholderView : null]) {
     if (!view || view.webContents.isDestroyed()) continue
+    if (view === pipOverlay && pipClosing) continue
     const previous = lastPipState.get(view)
     if (!force && previous && ((!state.open && !previous.open) || isDeepStrictEqual(previous, state))) continue
     lastPipState.set(view, state)
@@ -1660,6 +1674,7 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
 function closeFloatingVideo(
   opts: {
     dismiss?: boolean
+    instant?: boolean
     returnToTab?: boolean
     keepWindow?: boolean
     skipReattach?: boolean
@@ -1704,6 +1719,7 @@ function closeFloatingVideo(
   }
 
   const canAnimate =
+    !opts.instant &&
     !opts.keepWindow &&
     !opts.skipReattach &&
     !opts.destroying &&
@@ -1721,15 +1737,19 @@ function closeFloatingVideo(
       win.show()
       win.focus()
     }
-    const cur = pipWin!.getBounds()
-    const wa = screen.getDisplayMatching(cur).workArea
-    const maxEndY = Math.max(wa.y, wa.y + wa.height - cur.height - 6)
-    const endBounds: PipBounds = { ...cur, y: Math.min(maxEndY, cur.y + 10) }
+    const fromBounds = opts.dismiss ? pipWin!.getBounds() : undefined
+    const toBounds = fromBounds && pipDismissBounds(fromBounds)
+    // Allow even a minimum-sized player to shrink during dismissal.
+    if (toBounds) pipWin!.setMinimumSize(Math.min(PIP_MIN_WIDTH, toBounds.width), Math.min(PIP_MIN_HEIGHT, toBounds.height))
 
     const finalize = () => {
       if (pipWin && !pipWin.isDestroyed()) {
         if (pipWin.contentView.children.includes(view)) pipWin.contentView.removeChildView(view)
         if (pipWin.isVisible()) pipWin.hide()
+        if (fromBounds) {
+          pipWin.setBounds(fromBounds, false)
+          pipWin.setMinimumSize(PIP_MIN_WIDTH, PIP_MIN_HEIGHT)
+        }
         pipWin.setOpacity(1)
       }
       if (!view.webContents.isDestroyed()) {
@@ -1766,11 +1786,13 @@ function closeFloatingVideo(
     syncPipUi()
     changed()
     animatePipWindow({
-      fromBounds: cur,
-      toBounds: endBounds,
-      fromOpacity: 1,
+      fromBounds,
+      toBounds,
+      fromOpacity: pipWin!.getOpacity(),
       toOpacity: 0,
-      ms: opts.returnToTab ? 110 : 130,
+      ms: opts.dismiss ? 200 : opts.returnToTab ? 110 : 130,
+      // Hold opacity for the first 35% of the shrink, as Peek does.
+      opacityEase: opts.dismiss ? (t) => easeOut(Math.max(0, (t - 0.35) / 0.65)) : undefined,
       onDone: () => {
         if (pipClosing?.finalize === finalize) pipClosing = null
         finalize()
