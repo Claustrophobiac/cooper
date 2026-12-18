@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 
@@ -49,6 +49,27 @@ if (platform !== 'mac' && platform !== 'win' && platform !== 'linux') {
       process.exit(1)
     }
     console.warn(`Warning: ${msg}`)
+  }
+
+  // The What's New card: a headline in the entry, and a screenshot of the feature committed with the release.
+  const key = noted.has(version) ? version : base
+  const starts = [...changelog.matchAll(/^\s*version:\s*'([^']+)'/gm)]
+  const at = starts.findIndex((m) => m[1] === key)
+  if (at !== -1) {
+    const entry = changelog.slice(starts[at].index, starts[at + 1]?.index ?? changelog.length)
+    const photo = `src/renderer/src/assets/whats-new/${key}.png`
+    const missing = [
+      !/^\s*spotlight:\s*\{\s*headline:\s*'[^']+'/m.test(entry) && `a spotlight headline in the ${key} entry of src/shared/changelog.ts`,
+      !existsSync(resolve(ROOT, photo)) && `the screenshot ${photo}`
+    ].filter(Boolean)
+    if (missing.length) {
+      const msg = `The What's New card needs ${missing.join(' and ')}.`
+      if (channel === 'stable') {
+        console.error(`${msg} Add it before releasing.`)
+        process.exit(1)
+      }
+      console.warn(`Warning: ${msg}`)
+    }
   }
 }
 

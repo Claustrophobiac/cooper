@@ -46,6 +46,7 @@ import { Favicon } from './Favicon'
 import { FolderIconButton } from './IconPicker'
 import { MediaPlayer } from './MediaPlayer'
 import { SpacebarToast, type ToastMessage } from './SpacebarToast'
+import { WhatsNewCard } from './WhatsNewCard'
 import { FOLDER_DRAG_TYPE, PIN_DRAG_TYPE, SECTION_DRAG_TYPE, SpaceSlide, SpaceSwitcher, PATH_DRAG_TYPE, useSpaceSwipe } from './Spaces'
 
 /** Must match main's PEEK_W / PEEK_MARGIN. */
@@ -1083,6 +1084,7 @@ export function App() {
           <AutoFileSites key={folder.id} folder={folder} snapshot={s} width={sidebarW}
             onClose={() => setRuleFolderId(null)} />
         ))}
+        <WhatsNewCard unseen={s.whatsNewUnseen} />
         <SidebarFooter
           snapshot={s}
           activeId={activeSpace.id}

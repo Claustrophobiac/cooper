@@ -24,11 +24,23 @@ export interface ChangelogHighlight {
   link?: { section: SettingsSection; group?: string; row?: string }
 }
 
+/**
+ * The release's card in the sidebar footer. Its picture is a screenshot of the feature, committed as
+ * src/renderer/src/assets/whats-new/<version>.png (an optional <version>-dark.png is used in dark
+ * mode). The background behind it cycles through the website's photos on its own.
+ */
+export interface ChangelogSpotlight {
+  /** The card's first line, e.g. "Pinned tabs, reshaped." */
+  headline: string
+}
+
 export interface ChangelogEntry {
   /** Matches package.json, without a leading "v". */
   version: string
   /** ISO date, YYYY-MM-DD. */
   date: string
+  /** Required for stable releases from 0.1.31 on (see scripts/build-release.mjs). */
+  spotlight?: ChangelogSpotlight
   highlights: ChangelogHighlight[]
   /** Smaller changes. They start collapsed. */
   fixes?: string[]
@@ -42,6 +54,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: '0.1.30',
     date: '2026-12-18',
+    spotlight: { headline: 'Pinned tabs, reshaped.' },
     highlights: [
       {
         icon: 'sparkles',
@@ -468,6 +481,16 @@ export const CHANGELOG: ChangelogEntry[] = [
 
 /** The newest version with notes, or '' when there are none. */
 export const LATEST_CHANGELOG_VERSION = CHANGELOG[0]?.version ?? ''
+
+/**
+ * The newest release's spotlight, with its place in the background cycle. The position counts
+ * releases from the oldest, so a version keeps the same background as new ones are added.
+ */
+export function latestSpotlight(): { version: string; headline: string; cycle: number } | null {
+  const entry = CHANGELOG[0]
+  if (!entry?.spotlight) return null
+  return { version: entry.version, headline: entry.spotlight.headline, cycle: CHANGELOG.length - 1 }
+}
 
 /** True when there are notes newer than the last ones the user opened. */
 export function hasUnseenChangelog(lastSeen: string): boolean {
