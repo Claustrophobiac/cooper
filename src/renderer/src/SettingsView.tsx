@@ -247,15 +247,7 @@ export function SettingsView() {
     setAgentBusy(true)
     try {
       setAgentsEnabled(await api.agentAccess(action))
-      setAgentNotice(
-        action === 'cli' ? 'CLI command copied'
-          : action === 'mcp' ? 'Configuration copied. Merge the cooper entry into your client’s mcpServers settings.'
-          : action === 'opencode' ? 'Configuration copied. Merge the cooper entry into mcp in opencode.json.'
-          : action === 'claude' ? 'Command copied. Run it in your terminal to set up Claude Code.'
-          : action === 'codex' ? 'Command copied. Run it in your terminal to set up Codex.'
-          : action === 'skill' ? 'Agent skill copied'
-          : ''
-      )
+      setAgentNotice('')
     } catch {
       setAgentNotice('Could not update agent access. Try again.')
     } finally {
@@ -510,7 +502,7 @@ export function SettingsView() {
     if (!open) return
     // Esc clears a search first, then closes (ignored while recording a shortcut).
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && document.querySelector('select:open, dialog.vault[open]')) return
+      if (e.key === 'Escape' && document.querySelector('select:open, dialog[open]')) return
       if (recordingIdRef.current || e.key !== 'Escape') return
       if (qRef.current) setQ('')
       else closeRef.current()
@@ -1987,7 +1979,7 @@ function AgentSettings({ enabled, busy, run, notice, shortcut }: {
   notice: string
   shortcut: string
 }) {
-  const { show, q } = useMatch('agent access mcp cli codex claude code opencode antigravity terminal automation browser skill emergency stop revoke manual setup')
+  const { show, q } = useMatch('agent access mcp cli codex claude code opencode antigravity terminal automation browser skill emergency stop revoke manual setup set up')
   const page = useContext(PageOf)
   if (!show) return null
   return (
@@ -1999,7 +1991,7 @@ function AgentSettings({ enabled, busy, run, notice, shortcut }: {
         </div>
         <p>Local agents can inspect, organize and browse. Cooper asks for each workspace request and once per isolated browser session. Isolated tabs stay signed out. Access ends when Cooper quits.</p>
         {notice && <div role="status">{notice}</div>}
-        {enabled && <AgentManager busy={busy} run={run} shortcut={shortcut} />}
+        {enabled && <AgentManager busy={busy} shortcut={shortcut} />}
       </div>
     </div>
   )
