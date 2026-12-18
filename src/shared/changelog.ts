@@ -57,6 +57,28 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.31',
+    date: '2026-12-18',
+    spotlight: { headline: 'Smoother floating video.', polish: true },
+    highlights: [
+      {
+        icon: 'pip',
+        title: 'Move floating video with more control',
+        body: 'The player glides more smoothly when you let go. Cancel a drag to put it back, or press Shift and an arrow key to dock it to a screen edge.'
+      },
+      {
+        icon: 'sparkles',
+        title: 'See what changed',
+        body: 'Open the What’s New card at the bottom of the sidebar to read the latest release notes, or dismiss it when you’re done.'
+      }
+    ],
+    fixes: [
+      'On macOS, closing a floating video shrinks and fades the player without bringing Cooper to the front.',
+      'Downloads opens even when the list is empty.',
+      'New Path now appears beside Close on subpaths, too.'
+    ]
+  },
+  {
     version: '0.1.30',
     date: '2026-12-18',
     spotlight: { headline: 'Pinned tabs, reshaped.' },
