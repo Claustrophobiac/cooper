@@ -46,6 +46,8 @@ export interface EnterPipResult {
   videoWidth: number
   videoHeight: number
   aspectRatio: number
+  /** Where the video sat in the tab's viewport (CSS px) just before it was isolated. */
+  videoRect: PipBounds | null
 }
 
 export const PIP_MIN_WIDTH = 240
@@ -399,6 +401,8 @@ html[data-cooper-pip="1"] body > :not([data-cooper-pip-video="1"]):not([data-coo
   padding: 0 !important;
   border: 0 !important;
   border-radius: 0 !important;
+  /* Host player sizing rules must not trail the native viewport during live resize. */
+  transition: none !important;
   object-fit: contain !important;
   background: #000 !important;
   filter: none !important;
@@ -464,6 +468,8 @@ function buildEnterPipFrameJs(requirePlaying: boolean): string {
       best = pickBest(shadowVideos);
     }
     if (!best) return { ok: false, videoWidth: 0, videoHeight: 0 };
+    const vr = best.getBoundingClientRect();
+    const rect = { x: vr.left, y: vr.top, width: vr.width, height: vr.height };
 
     // Clean any previous markings (e.g. if video element was swapped on track change).
     const prev = window.__cooperPipState;
@@ -520,8 +526,9 @@ function buildEnterPipFrameJs(requirePlaying: boolean): string {
 
     return {
       ok: true,
-      videoWidth: best.videoWidth || Math.round(best.getBoundingClientRect().width) || 16,
-      videoHeight: best.videoHeight || Math.round(best.getBoundingClientRect().height) || 9
+      videoWidth: best.videoWidth || Math.round(rect.width) || 16,
+      videoHeight: best.videoHeight || Math.round(rect.height) || 9,
+      rect
     };
   })(${cssJson}, ${JSON.stringify(requirePlaying)})`
 }
@@ -556,7 +563,8 @@ function buildEnterPipIframeHostJs(targetFrameUrl: string): string {
         }
       }
     }
-    if (!chosen) return false;
+    if (!chosen) return null;
+    const cr = chosen.getBoundingClientRect();
 
     const state = window.__cooperPipState || {
       scrollX: window.scrollX || 0,
@@ -586,7 +594,7 @@ function buildEnterPipIframeHostJs(targetFrameUrl: string): string {
       }
       cur = cur.parentElement;
     }
-    return true;
+    return { x: cr.left, y: cr.top, width: cr.width, height: cr.height };
   })(${cssJson}, ${urlJson})`
 }
 
@@ -668,7 +676,7 @@ export async function enterPipInWebContents(
   opts: { preferredFrameId?: number | null; requirePlaying?: boolean } = {}
 ): Promise<EnterPipResult> {
   if (wc.isDestroyed()) {
-    return { ok: false, frameTreeNodeId: null, videoWidth: 0, videoHeight: 0, aspectRatio: 16 / 9 }
+    return { ok: false, frameTreeNodeId: null, videoWidth: 0, videoHeight: 0, aspectRatio: 16 / 9, videoRect: null }
   }
   const js = buildEnterPipFrameJs(!!opts.requirePlaying)
   const frames = framesToSearch(wc, opts.preferredFrameId ?? null)
@@ -679,15 +687,21 @@ export async function enterPipInWebContents(
         ok?: boolean
         videoWidth?: number
         videoHeight?: number
+        rect?: PipBounds
       } | null
       if (res && res.ok) {
+        let videoRect: PipBounds | null = frame === wc.mainFrame ? (res.rect ?? null) : null
         // If video lives inside an iframe, also expand its host <iframe> in the parent frame(s).
         if (frame !== wc.mainFrame) {
           let childFrame: WebFrameMain | null = frame
           while (childFrame && childFrame.parent && !childFrame.parent.isDestroyed()) {
             const parentFrame: WebFrameMain = childFrame.parent
             try {
-              await parentFrame.executeJavaScript(buildEnterPipIframeHostJs(childFrame.url), false)
+              const hostRect = (await parentFrame.executeJavaScript(
+                buildEnterPipIframeHostJs(childFrame.url),
+                false
+              )) as PipBounds | null
+              if (parentFrame === wc.mainFrame) videoRect = hostRect ?? null
             } catch {
               /* ignore */
             }
@@ -702,14 +716,15 @@ export async function enterPipInWebContents(
           frameTreeNodeId: frame === wc.mainFrame ? null : frame.frameTreeNodeId,
           videoWidth: vw,
           videoHeight: vh,
-          aspectRatio: clampAspectRatio(vw, vh)
+          aspectRatio: clampAspectRatio(vw, vh),
+          videoRect
         }
       }
     } catch {
       /* frame navigated or destroyed */
     }
   }
-  return { ok: false, frameTreeNodeId: null, videoWidth: 0, videoHeight: 0, aspectRatio: 16 / 9 }
+  return { ok: false, frameTreeNodeId: null, videoWidth: 0, videoHeight: 0, aspectRatio: 16 / 9, videoRect: null }
 }
 
 /**

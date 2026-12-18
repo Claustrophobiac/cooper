@@ -66,6 +66,7 @@ type Editing =
   | { kind: 'rename-section'; sectionId: string }
   | { kind: 'rename-pin'; pinId: string }
   | { kind: 'edit-pin-url'; pinId: string }
+  | { kind: 'pin-address'; pinId: string }
   | { kind: 'node'; nodeId: string }
 
 export function App() {
@@ -325,6 +326,7 @@ export function App() {
       if (c.type === 'rename-section') setEditing({ kind: 'rename-section', sectionId: c.sectionId })
       if (c.type === 'rename-pin') setEditing({ kind: 'rename-pin', pinId: c.pinId })
       if (c.type === 'edit-pin-url') setEditing({ kind: 'edit-pin-url', pinId: c.pinId })
+      if (c.type === 'edit-pin-address') setEditing({ kind: 'pin-address', pinId: c.pinId })
       if (c.type === 'auto-file') setRuleFolderId(c.folderId)
       if (c.type === 'pick-folder-icon') setIconPickerFolderId(c.folderId)
       if (c.type === 'reveal-row') {
@@ -2101,6 +2103,22 @@ const NODE_DRAG_TYPE = 'application/x-cooper-node'
  * it carries its whole path. Drag data isn't readable mid-drag.
  */
 let draggingNode: { id: string; pathId: string; branch: Set<string>; wholePath: boolean } | null = null
+
+/** The page row the pointer is on, for the hover card beside it (shown and timed by main). */
+let hoveredRow: string | null = null
+function hoverRowCard(nodeId: string, el: HTMLElement): void {
+  hoveredRow = nodeId
+  const r = el.getBoundingClientRect()
+  api.rowCard({ nodeId, x: r.right + 10, y: r.top, height: r.height })
+}
+function leaveRowCard(now = false): void {
+  hoveredRow = null
+  api.rowCard(null, now)
+}
+// Scrolling the list moves the row out from under the card.
+if (typeof document !== 'undefined') {
+  document.addEventListener('scroll', () => { if (hoveredRow) leaveRowCard(true) }, true)
+}
 let draggingFolder: string | null = null
 let draggingSection: string | null = null
 let draggingPin: string | null = null
@@ -2209,6 +2227,9 @@ function PinnedBar({
       ? s.pins.find((p) => p.id === editing.pinId) ?? null
       : null
 
+  const gridRef = useRef<HTMLDivElement>(null)
+  const addressPin = editing?.kind === 'pin-address' ? s.pins.find((p) => p.id === editing.pinId) ?? null : null
+
   if (s.pins.length === 0 && !showDropZone) return null
 
   return (
@@ -2245,7 +2266,7 @@ function PinnedBar({
       }}
     >
       {s.pins.length > 0 ? (
-        <div className="pin-grid" role="list" aria-label="Pinned tabs">
+        <div ref={gridRef} className="pin-grid" role="list" aria-label="Pinned tabs">
           {s.pins.map((pin) => {
             const active = s.activePinId === pin.id && !s.downloadsOpen
             const live = livePins.has(pin.id)
@@ -2258,6 +2279,7 @@ function PinnedBar({
                 key={pin.id}
                 role="listitem"
                 className="pin-tile"
+                data-pin-id={pin.id}
                 draggable
                 data-active={active || undefined}
                 data-fresh={freshPins.includes(pin.id) || undefined}
@@ -2341,6 +2363,16 @@ function PinnedBar({
         <div className="pin-drop-empty">Drop here to pin</div>
       )}
 
+      {addressPin && (
+        <PinAddress
+          key={addressPin.id}
+          pin={addressPin}
+          gridRef={gridRef}
+          lettersOnly={s.prefs.pathIcons === 'letters'}
+          onDone={() => setEditing(null)}
+        />
+      )}
+
       {tip.content && (
         <div
           className="pin-tip"
@@ -2374,6 +2406,121 @@ function PinnedBar({
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * Cmd+L on a pin: the active tile opens out across its row into an address
+ * field. Enter loads the address in the pin; Cmd+Enter also makes it the
+ * pin's home.
+ */
+function PinAddress({
+  pin,
+  gridRef,
+  lettersOnly,
+  onDone
+}: {
+  pin: Pin
+  gridRef: React.RefObject<HTMLDivElement | null>
+  lettersOnly: boolean
+  onDone: () => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  const [box, setBox] = useState<{ top: number; left: number; width: number; l: number; r: number } | null>(null)
+  const [leaving, setLeaving] = useState(false)
+  const done = useRef(false)
+  const finish = useRef(onDone)
+  finish.current = onDone
+
+  useLayoutEffect(() => {
+    const grid = gridRef.current
+    if (!grid) return finish.current()
+    const measure = () => {
+      const tile = grid.querySelector<HTMLElement>(`[data-pin-id="${CSS.escape(pin.id)}"]`)
+      if (!tile) return finish.current()
+      setBox({
+        top: grid.offsetTop + tile.offsetTop,
+        left: grid.offsetLeft,
+        width: grid.clientWidth,
+        l: tile.offsetLeft,
+        r: grid.clientWidth - tile.offsetLeft - tile.offsetWidth
+      })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(grid)
+    return () => ro.disconnect()
+  }, [gridRef, pin.id])
+
+  useLayoutEffect(() => {
+    const el = input.current
+    if (!box || !el || done.current || document.activeElement === el) return
+    el.focus()
+    // Select it all but keep the start of the address in view.
+    el.setSelectionRange(0, el.value.length, 'backward')
+    el.scrollLeft = 0
+  }, [box])
+
+  const close = () => {
+    if (done.current) return
+    done.current = true
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) onDone()
+    else setLeaving(true)
+  }
+
+  if (!box) return null
+  return (
+    <>
+      <div
+        className="pin-address"
+        data-leaving={leaving || undefined}
+        style={
+          {
+            top: box.top,
+            left: box.left,
+            width: box.width,
+            '--l': `${box.l}px`,
+            '--r': `${box.r}px`
+          } as React.CSSProperties
+        }
+        onAnimationEnd={(e) => {
+          if (e.target === e.currentTarget && leaving) onDone()
+        }}
+      >
+        <PinGlyph pin={pin} lettersOnly={lettersOnly} />
+        <input
+          ref={input}
+          className="pin-address-input"
+          aria-label={`Address of ${pin.title || siteLabel(pin.pinnedUrl)}`}
+          defaultValue={pin.url || pin.pinnedUrl}
+          spellCheck={false}
+          autoComplete="off"
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              close()
+            } else if (e.key === 'Enter') {
+              e.preventDefault()
+              const v = e.currentTarget.value.trim()
+              const home = isMac() ? e.metaKey : e.ctrlKey
+              close()
+              if (!v) return
+              if (home) void api.setPinUrl(pin.id, v)
+              else void api.navigatePin(pin.id, v)
+            }
+          }}
+          onBlur={close}
+        />
+      </div>
+      {!leaving && (
+        <div className="pin-address-hint" aria-hidden>
+          <span><kbd>↩</kbd>Open</span>
+          <span><kbd>{isMac() ? '⌘' : 'Ctrl'}</kbd><kbd>↩</kbd>Open as home</span>
+          <span className="pin-address-hint-end"><kbd>esc</kbd></span>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -2438,6 +2585,8 @@ function NodeRow({
   useEffect(() => {
     if (active) ref.current?.scrollIntoView({ block: 'nearest' })
   }, [active])
+  // A row that goes away under the pointer (closed, folded, another space) takes its card along.
+  useEffect(() => () => { if (hoveredRow === node.id) leaveRowCard(true) }, [node.id])
 
   return (
     <>
@@ -2446,6 +2595,7 @@ function NodeRow({
         draggable={!editingThis && !renaming}
         onDragStart={(e) => {
           e.stopPropagation()
+          leaveRowCard(true)
           draggingNode = {
             id: node.id,
             pathId: path.id,
@@ -2552,11 +2702,16 @@ function NodeRow({
         data-menu-open={ctx.menuNodeId === node.id || undefined}
         data-unloaded={!live || undefined}
         data-sound={sound || undefined}
-        onMouseEnter={() => {
+        onMouseEnter={(e) => {
           if (!live && !editingThis && !draggingNode) void api.hoverPage(node.id)
+          if (!editingThis && !renaming && !draggingNode) hoverRowCard(node.id, e.currentTarget)
         }}
-        onMouseLeave={() => { if (!live) void api.hoverPage(null) }}
+        onMouseLeave={() => {
+          if (!live) void api.hoverPage(null)
+          leaveRowCard()
+        }}
         onClick={(e) => {
+          leaveRowCard(true)
           if (editingThis) return
           if (!ctx.onRowClick(node.id, e)) void api.selectNode(node.id)
         }}
@@ -2564,6 +2719,7 @@ function NodeRow({
           if ((e.target as HTMLElement).closest('input')) return
           e.preventDefault()
           e.stopPropagation()
+          leaveRowCard(true)
           if (ctx.selectedRows.has(node.id)) {
             ctx.openSelectionMenu([...ctx.selectedRows])
           } else {
@@ -2631,7 +2787,6 @@ function NodeRow({
         ) : (
           <span
             className="node-text"
-            title={isTop ? `${node.url}\nDouble-click to rename this path` : node.url}
             onDoubleClick={isTop ? () => setEditing({ kind: 'rename', pathId: path.id }) : undefined}
           >
             <span className="node-title">{main}</span>

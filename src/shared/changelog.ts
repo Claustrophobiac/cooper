@@ -40,6 +40,38 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.29',
+    date: '2026-12-18',
+    highlights: [
+      {
+        icon: 'pip',
+        title: 'Keep watching while you browse',
+        body: 'Floating video has new controls and responds faster when you drag, resize or pause it. You can see the page underneath and click to bring it back.'
+      },
+      {
+        icon: 'command',
+        title: 'Edit a pinned address in place',
+        body: 'Press ⌘L on a pinned tab to edit its address. Cooper also preloads frequently used pins when memory allows.'
+      },
+      {
+        icon: 'sparkles',
+        title: 'Choose your look',
+        body: 'Try the new Graphite colorway or stay with Soft, the new default. You can pick a look when you first open Cooper.'
+      },
+      {
+        icon: 'bolt',
+        title: 'Updates install when you quit',
+        body: 'Cooper prepares updates in the background so you can finish what you’re doing before you quit.'
+      }
+    ],
+    fixes: [
+      'Hover over a page in the sidebar to reveal quick actions.',
+      'Swiping between profiles is more reliable and includes trackpad feedback on supported Macs.',
+      'Fullscreen pages fill the screen and restore your previous window state on macOS.',
+      'Extension popups stay anchored to the footer, and Proton Pass keeps a steadier size.'
+    ]
+  },
+  {
     version: '0.1.28',
     date: '2026-12-17',
     highlights: [

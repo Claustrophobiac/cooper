@@ -20,6 +20,14 @@
   }
 }
 
+/* Disclosure chevrons keep their solid weight when collapsed. */
+.paths .chevron > .chev,
+.path-menu button[aria-haspopup='menu'] > svg:last-child,
+.path-menu button:is([data-icon='expand'], [data-icon='collapse']) > svg:first-child {
+  & > .icon-outline { display: none; }
+  & > .icon-solid { display: inline; }
+}
+
 /* Every colour derives from the active space's hue (--h), so switching
    spaces re-tints the sidebar. @property lets the hue itself animate. */
 @property --h {
@@ -868,9 +876,15 @@ button {
   top: 50%;
   translate: 0 -50%;
 }
-/* Keep the + and × strokes at 2px when the 24px artwork renders at 12px. */
+/* Keep hover actions and modifier hints consistent at 12px and 14px. */
+:is(.row-card-act, .branch-hint, .link-hint-view) .icon-outline > :is(path, circle) {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.25px;
+}
+.new-path-btn > .favicon-btn > svg > .icon-outline > path,
 .paths .row > button.close-btn > svg > .icon-outline > path {
   vector-effect: non-scaling-stroke;
+  stroke-width: 1.75px;
 }
 /* The chevron sits 1px further in (8px from the highlight's edge) by
    borrowing from the gap before the favicon, which stays put. */
@@ -4400,6 +4414,86 @@ h2.settings-group-title {
   color: var(--muted);
   transition: background-color 120ms ease, color 120ms ease;
 }
+/* Cmd+L on a pin: the active tile opens out across its row into a field. */
+.pin-address {
+  position: absolute;
+  z-index: 2;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 9px;
+  border-radius: 9px;
+  background: oklch(from var(--bg) calc(l + 0.085) c h);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  animation: pin-address-in 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.pin-address[data-leaving] {
+  animation: pin-address-out 150ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+  pointer-events: none;
+}
+@keyframes pin-address-in {
+  from { clip-path: inset(0 var(--r) 0 var(--l) round 9px); }
+  to { clip-path: inset(0 0 0 0 round 9px); }
+}
+@keyframes pin-address-out {
+  from { clip-path: inset(0 0 0 0 round 9px); }
+  to { clip-path: inset(0 var(--r) 0 var(--l) round 9px); }
+}
+.pin-address .pin-favicon {
+  flex-shrink: 0;
+}
+.pin-address-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  user-select: text;
+}
+.pin-address-hint {
+  display: flex;
+  gap: 10px;
+  padding: 7px 4px 0;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  animation: pin-address-hint-in 150ms ease-out 80ms both;
+}
+.pin-address-hint span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.pin-address-hint kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  margin: 0;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+.pin-address-hint-end {
+  margin-left: auto;
+}
+@keyframes pin-address-hint-in {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pin-address { animation: pin-address-hint-in 150ms ease-out; }
+}
+
 .pin-editor {
   margin-top: 8px;
   padding: 6px 8px;
@@ -4920,7 +5014,7 @@ h2.settings-group-title {
   --pip-text: oklch(0.96 calc(0.02 * var(--tint)) var(--h));
   --pip-muted: oklch(0.96 calc(0.02 * var(--tint)) var(--h) / 0.68);
   --pip-hover: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.14);
-  --pip-surface: oklch(0.18 calc(0.02 * var(--tint)) var(--h) / 0.84);
+  --pip-surface: oklch(0.18 calc(0.02 * var(--tint)) var(--h) / 0.96);
   --pip-hairline: oklch(1 0 0 / 0.11);
   --pip-accent: oklch(0.82 calc(0.13 * var(--tint)) var(--h));
   position: fixed;
@@ -4930,6 +5024,25 @@ h2.settings-group-title {
   user-select: none;
   color: var(--pip-text);
   touch-action: none;
+}
+/* No real blur here: this overlay is its own view, so backdrop-filter can't see
+   the video. A soft shade along the bottom steadies the dock on bright frames. */
+.pip-overlay::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 72px;
+  border-radius: 0 0 12px 12px;
+  background: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.32));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+.pip-overlay[data-visible]::before {
+  opacity: 1;
+  transition-duration: 140ms;
 }
 /* Held still over the video: the pointer goes with the controls. */
 .pip-overlay[data-cursor-hidden] {
@@ -4956,11 +5069,17 @@ h2.settings-group-title {
 }
 .pip-dock-corner {
   top: 6px;
-  right: 6px;
   display: flex;
   padding: 2px;
   border-radius: 999px;
   transform: translateY(-4px);
+}
+/* Back to tab and Close sit apart, one in each top corner. */
+.pip-dock-corner[data-side='start'] {
+  left: 6px;
+}
+.pip-dock-corner[data-side='end'] {
+  right: 6px;
 }
 /* The sidebar's Playing row, docked: progress is the row's own fill. */
 .pip-dock-bar {
@@ -4971,7 +5090,7 @@ h2.settings-group-title {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 0 3px 0 8px;
+  padding: 0 5px;
   border-radius: 8px;
   overflow: hidden;
   isolation: isolate;
@@ -4983,55 +5102,20 @@ h2.settings-group-title {
   z-index: -1;
   background: oklch(from var(--pip-accent) l c h / 0.12);
   transform-origin: left center;
-  transition: transform 500ms linear;
   pointer-events: none;
 }
 .pip-dock-bar[data-playing] .pip-dock-fill {
   background: oklch(from var(--pip-accent) l c h / 0.2);
 }
-.pip-dock-fill[data-scrubbing] {
-  transition: none;
-}
-.pip-dock-art {
-  position: relative;
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 4px;
-  overflow: hidden;
-  color: var(--pip-muted);
-}
-.pip-dock-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.pip-eq {
+/* Hovering the row previews where a click would jump: the span between now and there. */
+.pip-dock-preview {
   position: absolute;
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  background: rgb(0 0 0 / 0.45);
-}
-.pip-eq span {
-  width: 1.5px;
-  height: 8px;
-  border-radius: 1px;
-  background: #fff;
-  animation: media-eq-bar 900ms ease-in-out infinite;
-}
-.pip-eq span:nth-child(2) {
-  animation-delay: -300ms;
-  animation-duration: 740ms;
-}
-.pip-eq span:nth-child(3) {
-  animation-delay: -600ms;
-  animation-duration: 820ms;
+  transform-origin: left center;
+  transform: scaleX(0);
+  z-index: -1;
+  background: oklch(from var(--pip-accent) l c h / 0.1);
+  pointer-events: none;
 }
 .pip-dock-text {
   flex: 1;
@@ -5055,10 +5139,6 @@ h2.settings-group-title {
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   color: var(--pip-muted);
-}
-.pip-dock-ctl {
-  display: flex;
-  flex-shrink: 0;
 }
 /* Cooper's media-btn over video: bare glyph at rest, a tinted disc on hover. */
 .pip-btn {
@@ -5084,6 +5164,11 @@ h2.settings-group-title {
 .pip-btn-strong {
   color: var(--pip-text);
 }
+/* Play/Pause and Back to tab always draw their filled glyph. */
+.pip-btn[data-solid] > svg {
+  & > .icon-outline { display: none; }
+  & > .icon-solid { display: inline; }
+}
 .pip-btn:focus-visible {
   outline: 1.5px solid var(--pip-accent);
   outline-offset: -1.5px;
@@ -5101,94 +5186,171 @@ h2.settings-group-title {
     transform: none;
     transition: opacity 150ms ease;
   }
-  .pip-eq span {
-    animation: none;
-    transform: scaleY(0.7);
-  }
-}
-:root[data-reduce-motion] .pip-eq span {
-  animation: none;
-  transform: scaleY(0.7);
 }
 
+/* The tab while its video floats: a still of the page, the video's spot left
+   dark, and the whole thing one button that brings the video back. */
 .pip-placeholder {
   position: fixed;
   inset: 0;
-  display: grid;
-  place-items: center;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  padding: 24px;
 }
-.pip-placeholder-card {
-  max-width: 360px;
-  width: 100%;
-  padding: 28px 24px;
-  border-radius: 16px;
-  background: var(--surface, rgba(128, 128, 128, 0.08));
-  box-shadow: inset 0 0 0 1px var(--border, rgba(128, 128, 128, 0.14));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 8px;
+.pip-placeholder-wake {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
-.pip-placeholder-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
+.pip-placeholder-wake:disabled {
+  cursor: default;
+}
+.pip-placeholder-wake:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.pip-placeholder-still {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+.pip-placeholder-hole {
+  position: absolute;
   display: grid;
   place-items: center;
+  border-radius: 6px;
+  background: rgb(12 12 12);
+}
+.pip-placeholder-hole[data-centered] {
+  left: 50%;
+  top: 50%;
+  width: min(480px, 70%);
+  aspect-ratio: 16 / 9;
+  transform: translate(-50%, -50%);
+  border-radius: 12px;
   background: var(--active);
-  color: var(--text);
-  margin-bottom: 4px;
 }
-.pip-placeholder-heading {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+/* A window with a smaller window in its corner: where the video went. */
+.pip-placeholder-corner {
+  position: relative;
+  width: 64px;
+  height: 40px;
+  border-radius: 6px;
+  border: 1.5px solid rgb(255 255 255 / 0.35);
 }
-.pip-placeholder-title {
-  font-size: 12.5px;
-  color: var(--muted);
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.pip-placeholder-hole[data-centered] .pip-placeholder-corner {
+  border-color: var(--faint);
 }
-.pip-placeholder-actions {
-  margin-top: 10px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.pip-placeholder-corner::after {
+  content: '';
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 24px;
+  height: 14px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.55);
 }
-.pip-placeholder-btn {
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 9px;
+.pip-placeholder-hole[data-centered] .pip-placeholder-corner::after {
+  background: var(--faint);
+}
+.pip-placeholder-bar {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  translate: -50% 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  height: 34px;
+  padding: 0 5px 0 14px;
+  border-radius: 999px;
+  background: var(--toast-bg);
+  color: var(--toast-text);
   font-size: 12.5px;
-  font-weight: 650;
-  background: var(--hover);
-  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  animation: pip-placeholder-rise 260ms var(--ease-smooth-out, cubic-bezier(0.23, 1, 0.32, 1)) 60ms both;
+}
+.pip-placeholder-bar kbd {
+  font: inherit;
+  opacity: 0.6;
+}
+.pip-placeholder-bar button {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
   transition: background-color 120ms ease, transform 100ms ease;
 }
-.pip-placeholder-btn:hover {
-  background: var(--active);
+.pip-placeholder-bar button:hover {
+  background: rgb(255 255 255 / 0.24);
 }
-.pip-placeholder-btn:active {
+.pip-placeholder-bar button:active {
   transform: scale(0.97);
 }
-.pip-placeholder-primary {
-  background: var(--text);
-  color: var(--bg);
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .pip-placeholder-bar button {
+    background: rgb(0 0 0 / 0.1);
+  }
+  :root:not([data-theme='light']) .pip-placeholder-bar button:hover {
+    background: rgb(0 0 0 / 0.18);
+  }
 }
-.pip-placeholder-primary:hover {
-  opacity: 0.9;
-  background: var(--text);
-  transition: opacity var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)), background-color var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
+:root[data-theme='dark'] .pip-placeholder-bar button {
+  background: rgb(0 0 0 / 0.1);
+}
+:root[data-theme='dark'] .pip-placeholder-bar button:hover {
+  background: rgb(0 0 0 / 0.18);
+}
+/* Follows the pointer so "the page is a button" is discoverable. */
+.pip-placeholder-hint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--toast-bg);
+  color: var(--toast-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.pip-placeholder-wake:hover + .pip-placeholder-hint {
+  opacity: 1;
+}
+@keyframes pip-placeholder-rise {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pip-placeholder-bar {
+    animation-name: pip-placeholder-fade;
+  }
+}
+:root[data-reduce-motion] .pip-placeholder-bar {
+  animation-name: pip-placeholder-fade;
+}
+@keyframes pip-placeholder-fade {
+  from {
+    opacity: 0;
+  }
 }
 .media-btn[data-active] {
   color: var(--text);
@@ -6040,4 +6202,110 @@ h2.settings-group-title {
   position: absolute;
   top: 3px;
   right: 4px;
+}
+
+/* The hover card beside a page row: its own small view over the page. The
+   view leaves 28px around the card for the shadow (ROW_CARD_PAD in main). */
+.row-card-view {
+  position: fixed;
+  inset: 28px;
+}
+.row-card {
+  height: 100%;
+  padding: 2px;
+  border-radius: 9px;
+  background: oklch(from var(--bg) calc(l + 0.045) c h);
+  box-shadow: var(--popover-shadow);
+  color: var(--text);
+  transform-origin: left center;
+  animation: row-card-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.row-card[data-leaving] {
+  animation: row-card-out 110ms ease-out forwards;
+  pointer-events: none;
+}
+@keyframes row-card-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px) scale(0.97);
+  }
+}
+@keyframes row-card-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+.row-card-acts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  height: 100%;
+}
+.row-card-act {
+  position: relative;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
+}
+.row-card-act:hover:not(:disabled) {
+  background: var(--active);
+  color: var(--text);
+}
+.row-card-act:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.row-card-act:disabled {
+  opacity: 0.5;
+}
+.row-card-act[data-done] {
+  color: var(--focus);
+}
+.row-card-act:focus-visible {
+  outline: 1.5px solid var(--focus);
+  outline-offset: 1px;
+}
+/* Icon-only, so each button names itself after a beat. */
+.row-card-act::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 6px);
+  translate: -50% 0;
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  background: var(--text);
+  color: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms ease-out;
+}
+.row-card-act:hover::after {
+  opacity: 1;
+  transition-delay: 500ms;
+}
+.row-card-act[data-done]::after {
+  opacity: 1;
+  transition-delay: 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes row-card-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes row-card-out {
+    to {
+      opacity: 0;
+    }
+  }
 }

@@ -530,6 +530,18 @@ export interface FloatingVideoState {
   colorway: Colorway
 }
 
+export interface PipSnapshot {
+  /** JPEG data URL of the tab as it looked before the video floated. */
+  src: string
+  /** The tab's size (DIP) when captured, so the still lines up 1:1. */
+  width: number
+  height: number
+  /** Where the video sat in that still (DIP), or null when it couldn't be found. */
+  videoRect: { x: number; y: number; width: number; height: number } | null
+  /** The float/return shortcut, formatted for display (empty when unbound). */
+  shortcut: string
+}
+
 export type PathMenuIcon =
   | 'pin' | 'reload' | 'duplicate' | 'mute' | 'unmute' | 'unload' | 'hourglass' | 'copy' | 'edit'
   | 'collapse' | 'expand' | 'branch' | 'rename' | 'reset' | 'folder' | 'space'
@@ -566,6 +578,11 @@ export type UiCommand =
   | { type: 'path-menu'; request: number; items: PathMenuItem[]; x: number; y: number; label?: string;
       hue: number; vivid: number; colorway: Colorway; highContrast: boolean; reduceMotion: boolean }
   | { type: 'path-menu-dismiss' }
+  /** The hover card beside a sidebar page row. `seq` changes only when it should animate in. */
+  | { type: 'row-card'; seq: number; nodeId: string; title: string; url: string;
+      live: boolean; hue: number; vivid: number; colorway: Colorway;
+      highContrast: boolean; reduceMotion: boolean }
+  | { type: 'row-card-hide' }
   | { type: 'edit-path'; pathId: string }
   | { type: 'rename-path'; pathId: string }
   | { type: 'rename-folder'; folderId: string }
@@ -573,6 +590,7 @@ export type UiCommand =
   | { type: 'pick-folder-icon'; folderId: string }
   | { type: 'rename-pin'; pinId: string }
   | { type: 'edit-pin-url'; pinId: string }
+  | { type: 'edit-pin-address'; pinId: string }
   | { type: 'edit-node'; nodeId: string }
   | { type: 'toggle-fold'; nodeId: string }
   | { type: 'closed'; label: string }
@@ -594,6 +612,8 @@ export type UiCommand =
   | { type: 'load-line'; progress: number | null; hue: number; vivid: number; colorway: Colorway }
   | { type: 'link-peek'; state: LinkPeekState }
   | { type: 'pip-state'; state: FloatingVideoState }
+  /** A still of the tab taken just before its video floated, shown in the tab meanwhile. */
+  | { type: 'pip-snapshot'; snapshot: PipSnapshot | null }
   /** ⌘ went down or up: a link clicked now branches off the current page. */
   | { type: 'cmd-held'; held: boolean }
   /** ⇧ went down or up: a link clicked now opens in Peek. */
@@ -675,6 +695,8 @@ export interface CooperApi {
   selectPin(pinId: string): Promise<void>
   resetPin(pinId: string): Promise<void>
   setPinUrl(pinId: string, input: string): Promise<void>
+  /** Loads an address in the pin without changing the home it resets to. */
+  navigatePin(pinId: string, input: string): Promise<void>
   renamePin(pinId: string, title: string): Promise<void>
   reloadPin(pinId: string): Promise<void>
   hoverPin(pinId: string | null): Promise<void>
@@ -827,6 +849,12 @@ export interface CooperApi {
   resizeLive(x: number): void
   /** The sidebar-edge hint beside the pointer at `y`, or hidden with null. */
   resizeTip(y: number | null): void
+  /** Pointer is on a page row (its right edge, top and width in window coordinates), or left it. */
+  rowCard(row: { nodeId: string; x: number; y: number; height: number } | null, now?: boolean): void
+  /** From the hover card: the pointer entered or left it. */
+  rowCardHover(over: boolean): void
+  /** From the hover card: one of its buttons. */
+  rowCardAct(act: 'sleep' | 'copy'): void
   peekSidebar(on: boolean): Promise<void>
   pointerInPeek(): Promise<boolean>
   /** The sidebar's color as #rrggbb, for the window behind the views. */
@@ -858,8 +886,8 @@ export interface CooperApi {
     action: 'toggle' | 'prev' | 'next' | 'mute' | 'seek' | 'return' | 'close',
     value?: number
   ): Promise<void>
-  /** Floating window drag, reported by its overlay; release velocity in px/ms. */
-  pipDrag(phase: 'start' | 'move' | 'end' | 'cancel', vx?: number, vy?: number): void
+  /** Start carries the press in screen coordinates, end carries velocity in px/ms. */
+  pipDrag(phase: 'start' | 'move' | 'end' | 'cancel', x?: number, y?: number): void
   ready(): Promise<Snapshot>
   onSidebarState(cb: (update: import('./sidebar-state').SidebarUpdate) => void): () => void
   onState(cb: (s: Snapshot) => void): () => void

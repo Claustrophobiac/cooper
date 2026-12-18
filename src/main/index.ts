@@ -16,6 +16,7 @@ import {
   WebContentsView,
   type WebContents
 } from 'electron'
+import { isDeepStrictEqual } from 'node:util'
 import { budget, eligible, rankedPins, speculative, weight, type PinUsage } from './pin-preload'
 import { evictionBatch, pressureLevel, type Pressure, type Candidate } from './memory'
 import { insertionIndex, VIEW_LAYER } from './view-stack'
@@ -64,6 +65,7 @@ import type {
   DefaultBrowserResult,
   DetectedBrowserProfile,
   FloatingVideoState,
+  PipSnapshot,
   ImportedHistoryItem,
   ImportRecord,
   ImportRequest,
@@ -233,6 +235,7 @@ let findOpen = false
 /** ⌘, settings: a full-window transparent view, like the palette. */
 let settingsView: WebContentsView | null = null
 let tipView: WebContentsView | null = null
+let rowCardView: WebContentsView | null = null
 let swipeView: WebContentsView | null = null
 let linkHintView: WebContentsView | null = null
 let loadBarView: WebContentsView | null = null
@@ -343,6 +346,7 @@ let pipWin: BaseWindow | null = null
 let pipOverlay: WebContentsView | null = null
 let pipPlaceholderView: WebContentsView | null = null
 let pipPlaceholderAttached = false
+let pipSnapshot: PipSnapshot | null = null
 let pipTarget: PipTarget | null = null
 let pipTrigger: PipTrigger | null = null
 let pipFrameId: number | null = null
@@ -350,6 +354,7 @@ let pipAspect = 16 / 9
 let pipRemembered: RememberedPipRect | null = null
 let pipSeq = 0
 let pipBlurTimer: ReturnType<typeof setTimeout> | null = null
+let pipResizing = false
 let pipWarmed = false
 let pipAnimTween: Tween | null = null
 let pipClosing: { target: PipTarget; view: WebContentsView; frameId: number | null; finalize: () => void } | null = null
@@ -736,7 +741,105 @@ function pageRect(bounds?: { width: number; height: number }) {
   return { x, y: inset, width: Math.max(0, width - x - inset), height: Math.max(0, height - inset * 2) }
 }
 
+// HTML fullscreen belongs to a page, independently of the window's native
+// fullscreen state (the window may already be fullscreen when playback starts).
+let fullscreenPage: WebContentsView | null = null
+
+let videoWindow: (Electron.Rectangle & { maximized: boolean }) | null = null
+let resizingVideo = false
+const usedSimpleFullscreen = new WeakSet<WebContentsView>()
+
+// After simple fullscreen, Chromium can retain stale fullscreen state when
+// macOS moves the same page into a native Space. Refresh its visibility in
+// one main-process turn so the next requestFullscreen() can complete.
+function refreshFullscreenView(): void {
+  if (!IS_MAC || fullscreenPage) return
+  const view = linkPeekPage ?? (activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined)
+  if (!view || !usedSimpleFullscreen.delete(view) || !win.contentView.children.includes(view) || !view.getVisible()) return
+  const focused = view.webContents.isFocused()
+  view.setVisible(false)
+  view.setVisible(true)
+  if (focused) view.webContents.focus()
+}
+
+// AppKit animates simple fullscreen even when the page requests an instant
+// change. Size the window first so there is no distance left to animate.
+// Suppress synchronous resize callbacks until both operations have finished.
+function resizeVideoWindow(enter: boolean): void {
+  resizingVideo = true
+  try {
+    if (enter) {
+      videoWindow = { ...win.getNormalBounds(), maximized: win.isMaximized() }
+      win.setBounds(screen.getDisplayMatching(win.getBounds()).bounds, false)
+      win.setSimpleFullScreen(true)
+    } else if (videoWindow) {
+      win.setSimpleFullScreen(false)
+      const { maximized, ...normal } = videoWindow
+      if (maximized) {
+        // setBounds(workArea) loses AppKit's zoom restore frame. Rebuild it
+        // while hidden so maximize doesn't animate from the normal size.
+        const focused = win.isFocused()
+        const visible = win.isVisible()
+        if (visible) win.hide()
+        try {
+          win.setBounds(normal, false)
+          win.maximize()
+        } finally {
+          if (focused) win.show()
+          else if (visible) win.showInactive()
+          else win.hide()
+        }
+      } else {
+        win.setBounds(normal, false)
+      }
+    }
+  } finally {
+    resizingVideo = false
+  }
+}
+
+function clearFullscreenPage(): void {
+  const view = fullscreenPage
+  if (videoWindow && !win.isDestroyed()) resizeVideoWindow(false)
+  videoWindow = null
+  fullscreenPage = null
+  if (view?.webContents && !view.webContents.isDestroyed()) {
+    view.setBorderRadius(view === linkPeekPage ? 14 : pageRadius())
+  }
+}
+
+function watchPageFullscreen(view: WebContentsView): void {
+  const wc = view.webContents
+  wc.on('enter-html-full-screen', () => {
+    if (win.isDestroyed() || !win.contentView.children.includes(view)) return
+    clearFullscreenPage()
+    fullscreenPage = view
+    lastFullscreenEsc = 0
+    setPeek(false)
+    if (IS_MAC && !win.isFullScreen() && !win.isSimpleFullScreen()) {
+      syncWindowButtons()
+      setImmediate(() => {
+        if (fullscreenPage !== view || win.isDestroyed()) return
+        usedSimpleFullscreen.add(view)
+        resizeVideoWindow(true)
+        layout()
+      })
+      return
+    }
+    layout()
+  })
+  const leave = () => {
+    if (fullscreenPage !== view) return
+    clearFullscreenPage()
+    if (!win.isDestroyed()) layout()
+  }
+  wc.on('leave-html-full-screen', () => setImmediate(leave))
+  wc.once('destroyed', leave)
+}
+
 function layout(): void {
+  if (resizingVideo) return
+  if (fullscreenPage && !win.contentView.children.includes(fullscreenPage)) clearFullscreenPage()
   const bounds = win.getContentBounds()
   const { width, height } = bounds
   // While peeking, the sidebar floats above the page but must not cover it.
@@ -751,7 +854,7 @@ function layout(): void {
   layoutSignIns(downloadsOpen ? undefined : linkPeekPage?.webContents ?? activeWebContents(), r)
   if (linkPeekShellAttached) {
     linkPeekShell?.setBounds(r)
-    if (linkPeekPage && linkPeekPhase === 'open') linkPeekPage.setBounds(linkPeekPageBounds())
+    if (linkPeekPage && linkPeekPhase === 'open' && linkPeekPage !== fullscreenPage) linkPeekPage.setBounds(linkPeekPageBounds())
     syncLinkPeek()
   }
   if (findOpen) findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
@@ -761,7 +864,11 @@ function layout(): void {
   }
   const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
   if (view && win.contentView.children.includes(view)) {
-    view.setBounds(r)
+    if (view !== fullscreenPage) view.setBounds(r)
+  }
+  if (fullscreenPage) {
+    fullscreenPage.setBorderRadius(0)
+    fullscreenPage.setBounds({ x: 0, y: 0, width, height })
   }
   if (pipPlaceholderAttached && pipPlaceholderView) {
     pipPlaceholderView.setBounds(r)
@@ -789,6 +896,8 @@ function viewLayer(view: WebContentsView): number {
   if (view === findBar) return VIEW_LAYER.find
   if (view === swipeView) return VIEW_LAYER.swipe
   if (view === tipView || view === linkHintView) return VIEW_LAYER.tip
+  // Beside the sidebar, so it rides with the sidebar when that floats over the page.
+  if (view === rowCardView) return VIEW_LAYER.sidebarPeek
   if (view === passwordBubble) return VIEW_LAYER.popover
   if (view === palette) return VIEW_LAYER.palette
   if (view === settingsView || view === welcomeView) return VIEW_LAYER.modal
@@ -1032,7 +1141,7 @@ function ensureWinControlsView(): WebContentsView {
 function ensurePipPlaceholder(): WebContentsView {
   if (!pipPlaceholderView || pipPlaceholderView.webContents.isDestroyed()) {
     pipPlaceholderView = overlayView('pip-placeholder', () => {
-      if (pipPlaceholderAttached) syncPipUi()
+      if (pipPlaceholderAttached) syncPipUi(true)
     })
     pipPlaceholderView.setBorderRadius(pageRadius())
   }
@@ -1213,20 +1322,6 @@ function applyPendingPipRestore(target: PipTarget): void {
   coverTabWhileRestoring(view, frameId)
 }
 
-function layoutPip(): void {
-  if (!pipWin || pipWin.isDestroyed()) return
-  const { width, height } = pipWin.getContentBounds()
-  if (pipTarget) {
-    const view = viewOfTarget(pipTarget)
-    if (view && !view.webContents.isDestroyed()) {
-      view.setBounds({ x: 0, y: 0, width, height })
-    }
-  }
-  if (pipOverlay && !pipOverlay.webContents.isDestroyed()) {
-    pipOverlay.setBounds({ x: 0, y: 0, width, height })
-  }
-}
-
 function rememberPipPosition(): void {
   if (!pipWin || pipWin.isDestroyed() || !pipWin.isVisible() || pipAnimTween || pipClosing || pipDrag) return
   const b = pipWin.getBounds()
@@ -1264,7 +1359,7 @@ function ensurePipWindow(): BaseWindow {
   if (IS_MAC) {
     pipWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   }
-  pipOverlay = overlayView('pip', () => syncPipUi())
+  pipOverlay = overlayView('pip', () => syncPipUi(true))
   pipOverlay.setBorderRadius(12)
   pipOverlay.webContents.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return
@@ -1286,9 +1381,28 @@ function ensurePipWindow(): BaseWindow {
     }
   })
   pipWin.contentView.addChildView(pipOverlay)
-  pipWin.on('resize', layoutPip)
+  // Lay out both surfaces in the same native layout pass, including during
+  // live resize and when swapping tabs without changing the window size.
+  const root = pipWin.contentView
+  root.setLayout({
+    calculateProposedLayout: (size) => ({
+      size,
+      layouts: root.children.map((view) => ({ view, bounds: { x: 0, y: 0, ...size }, visible: true }))
+    })
+  })
+  pipWin.on('will-resize', () => {
+    if (!pipTarget || pipResizing) return
+    pipResizing = true
+    cancelPipAnim()
+    pipWin?.setOpacity(1)
+  })
   pipWin.on('moved', rememberPipPosition)
-  pipWin.on('resized', rememberPipPosition)
+  pipWin.on('resized', () => {
+    const manual = pipResizing
+    pipResizing = false
+    rememberPipPosition()
+    if (manual) syncPipUi()
+  })
   pipWin.on('close', (e) => {
     if (appQuitting) return
     e.preventDefault()
@@ -1347,8 +1461,11 @@ function buildFloatingVideoState(): FloatingVideoState {
   }
 }
 
-function syncPipUi(): void {
-  if (pipTarget) {
+const lastPipState = new WeakMap<WebContentsView, FloatingVideoState>()
+
+function syncPipUi(force = false): void {
+  if (!pipOverlay && !pipPlaceholderAttached) return
+  if (pipTarget && !pipResizing && !pipDrag) {
     const s = media.getSession(pipTarget.kind, pipTarget.targetId)
     if (s && s.videoWidth >= 80 && s.videoHeight >= 60 && pipWin && !pipWin.isDestroyed()) {
       const nextAspect = clampAspectRatio(s.videoWidth, s.videoHeight)
@@ -1358,22 +1475,40 @@ function syncPipUi(): void {
         const cur = pipWin.getBounds()
         const wa = screen.getDisplayMatching(cur).workArea
         const next = computeAspectAdjustedBounds({ current: cur, aspectRatio: pipAspect, workArea: wa })
-        if (pipWin.isVisible() && !pipDrag) {
+        if (pipWin.isVisible()) {
           animatePipWindow({ fromBounds: cur, toBounds: next, ms: 160 })
         } else {
           pipWin.setBounds(next, false)
-          layoutPip()
         }
         pipRemembered = { x: next.x, y: next.y, width: next.width }
       }
     }
   }
   const state = buildFloatingVideoState()
-  if (pipOverlay && !pipOverlay.webContents.isDestroyed()) {
-    sendOverlay(pipOverlay, { type: 'pip-state', state })
+  for (const view of [pipOverlay, pipPlaceholderAttached ? pipPlaceholderView : null]) {
+    if (!view || view.webContents.isDestroyed()) continue
+    const previous = lastPipState.get(view)
+    if (!force && previous && ((!state.open && !previous.open) || isDeepStrictEqual(previous, state))) continue
+    lastPipState.set(view, state)
+    sendOverlay(view, { type: 'pip-state', state })
   }
-  if (pipPlaceholderAttached && pipPlaceholderView && !pipPlaceholderView.webContents.isDestroyed()) {
-    sendOverlay(pipPlaceholderView, { type: 'pip-state', state })
+}
+
+/** A still of the tab as it is now, taken before the video is isolated, for the Wake placeholder. */
+async function capturePipSnapshot(view: WebContentsView): Promise<PipSnapshot | null> {
+  try {
+    const img = await view.webContents.capturePage()
+    if (img.isEmpty()) return null
+    const b = view.getBounds()
+    return {
+      src: `data:image/jpeg;base64,${img.toJPEG(82).toString('base64')}`,
+      width: b.width,
+      height: b.height,
+      videoRect: null,
+      shortcut: shortcutHint('toggleFloatingVideo', settings.shortcuts)
+    }
+  } catch {
+    return null
   }
 }
 
@@ -1394,6 +1529,10 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
 
   const seq = ++pipSeq
   const session = media.getSession(target.kind, target.targetId)
+  // Only a tab that's on screen gets a still; it must be taken before the video is isolated.
+  const onScreen = !!win && !win.isDestroyed() && win.contentView.children.includes(view)
+  const snapshot = onScreen ? await capturePipSnapshot(view) : null
+  if (seq !== pipSeq || view.webContents.isDestroyed()) return false
   const entered = await enterPipInWebContents(view.webContents, {
     preferredFrameId: session?.frameTreeNodeId ?? null,
     requirePlaying: trigger !== 'manual'
@@ -1422,6 +1561,13 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
   pipFrameId = entered.frameTreeNodeId
   pipAspect = entered.aspectRatio
   pipDismissals.clear(target)
+  if (snapshot && entered.videoRect) {
+    const z = view.webContents.getZoomFactor() || 1
+    const r = entered.videoRect
+    snapshot.videoRect = { x: r.x * z, y: r.y * z, width: r.width * z, height: r.height * z }
+  }
+  pipSnapshot = snapshot
+  sendOverlay(ensurePipPlaceholder(), { type: 'pip-snapshot', snapshot: pipSnapshot })
 
   const w = ensurePipWindow()
   const wasVisible = w.isVisible()
@@ -1455,9 +1601,8 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
       ? { ...bounds, y: Math.min(maxStartY, bounds.y + 12) }
       : bounds
     cancelPipAnim()
-    w.setOpacity(animateIn ? 0 : 1)
+    w.setOpacity(0)
     w.setBounds(startBounds, false)
-    layoutPip()
     syncPipUi()
     w.showInactive()
     changed()
@@ -1466,6 +1611,10 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
     await waitForPipFrame(view.webContents, pipFrameId, 55)
     if (seq !== pipSeq || !pipWin || pipWin.isDestroyed() || !samePipTarget(pipTarget, target)) {
       return false
+    }
+    if (pipResizing || pipDrag) {
+      w.setOpacity(1)
+      return true
     }
     if (animateIn) {
       animatePipWindow({
@@ -1480,7 +1629,6 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
     }
   } else {
     const cur = w.getBounds()
-    layoutPip()
     syncPipUi()
     changed()
     animatePipWindow({
@@ -1522,6 +1670,8 @@ function closeFloatingVideo(
     pipDismissals.mark(target, pipTrackSignature(target))
   }
 
+  pipDrag = null
+  pipResizing = false
   pipTarget = null
   pipTrigger = null
   pipFrameId = null
@@ -1874,12 +2024,14 @@ function createPage(nodeId: string): WebContentsView {
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
+      disableHtmlFullscreenWindowResize: IS_MAC,
       preload: join(__dirname, '../preload/page.js'),
       partition: partitionFor(nodeId)
     }
   })
   view.setBorderRadius(pageRadius())
   view.setBackgroundColor('#ffffff')
+  watchPageFullscreen(view)
   const wc = view.webContents
   privacy.attachWebContents(wc)
   wc.on('before-input-event', (e, i) => {
@@ -2328,12 +2480,14 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
+      disableHtmlFullscreenWindowResize: IS_MAC,
       preload: join(__dirname, '../preload/page.js'),
       partition: partitionForSpace(pin.spaceId)
     }
   })
   view.setBorderRadius(pageRadius())
   view.setBackgroundColor('#ffffff')
+  watchPageFullscreen(view)
   const wc = view.webContents
   privacy.attachWebContents(wc)
   extensions.addTab(wc)
@@ -3585,6 +3739,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
 
   const view = new WebContentsView({
     webPreferences: {
+      disableHtmlFullscreenWindowResize: IS_MAC,
       preload: join(__dirname, '../preload/page.js'),
       sandbox: true,
       contextIsolation: true,
@@ -3593,6 +3748,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   })
   view.setBorderRadius(14)
   view.setBackgroundColor('#ffffff')
+  watchPageFullscreen(view)
   const wc = view.webContents
   privacy.attachWebContents(wc)
   extensions.addTab(wc)
@@ -3600,7 +3756,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
 
   wc.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return
-    if (i.key === 'Escape' && !i.meta && !i.control && !i.alt && !i.shift) {
+    if (fullscreenPage !== view && i.key === 'Escape' && !i.meta && !i.control && !i.alt && !i.shift) {
       e.preventDefault()
       closeLinkPeek()
       return
@@ -4241,7 +4397,7 @@ function syncWindowButtons(): void {
   // Docked: wait for the sliding page edge to uncover them.
   const docked = sidebarVisible && (edgeX === null || edgeX >= TRAFFIC_LIGHTS_CLEAR)
   const floating = !sidebarVisible && peekRaised && peekButtons
-  const show = docked || floating
+  const show = !fullscreenPage && (docked || floating)
   const key = !show ? 'hidden' : floating ? 'peek' : 'docked'
   if (key === windowButtonsState) return
   windowButtonsState = key
@@ -4255,7 +4411,7 @@ function syncWindowButtons(): void {
 }
 
 function setPeek(on: boolean): void {
-  if (sidebarVisible || peeking === on) return
+  if ((on && fullscreenPage) || sidebarVisible || peeking === on) return
   peeking = on
   // Showing waits for raisePeek(): the renderer lifts the card once it has
   // painted it, so the page never sees a frame of the docked layout on top.
@@ -5177,7 +5333,7 @@ const actions = {
     }
     const wc = viewOfTarget(target)?.webContents
     if (!wc || wc.isDestroyed()) return
-    await media.control(target.kind, target.targetId, wc, action, value)
+    await media.control(target.kind, target.targetId, wc, action, value, pipFrameId)
     if (action === 'prev' || action === 'next') {
       setTimeout(() => {
         if (!wc.isDestroyed() && isFloatingTarget(target.kind, target.targetId)) {
@@ -5442,6 +5598,17 @@ const actions = {
     if (view && !view.webContents.isDestroyed()) {
       void view.webContents.loadURL(url)
     }
+    changed()
+  },
+  navigatePin(pinId: string, input: string) {
+    const url = resolveInput(input)
+    if (!url || !engine.pins.has(pinId)) return
+    if (warming.has(pinId)) destroyPinView(pinId)
+    deferredPins.delete(pinId)
+    engine.updatePin(pinId, { url })
+    const view = pinViews.get(pinId)
+    if (view && !view.webContents.isDestroyed()) void view.webContents.loadURL(url)
+    showPin(pinId)
     changed()
   },
   renamePin(pinId: string, title: string) {
@@ -6424,7 +6591,7 @@ const actions = {
     const hint = (id: ShortcutId): string | undefined => shortcutHint(id, settings.shortcuts) || undefined
     const openLocation = () => {
       if (activePinId) {
-        command({ type: 'edit-pin-url', pinId: activePinId })
+        command({ type: 'edit-pin-address', pinId: activePinId })
         return
       }
       const n = engine.currentNode
@@ -6677,18 +6844,28 @@ let pipDrag: { cx: number; cy: number; x: number; y: number; lastX: number; last
 ipcMain.on('cooper:pip-drag', (e, phase: unknown, vx: unknown, vy: unknown) => {
   if (!pipWin || pipWin.isDestroyed() || !pipOverlay || e.sender !== pipOverlay.webContents) return
   const c = screen.getCursorScreenPoint()
+  if (!pipTarget) return
   if (phase === 'start') {
     cancelPipAnim()
+    pipWin.setOpacity(1)
     const b = pipWin.getBounds()
-    pipDrag = { cx: c.x, cy: c.y, x: b.x, y: b.y, lastX: b.x, lastY: b.y }
-  } else if (phase === 'move' && pipDrag) {
+    // Start at the press, preserving movement across the drag threshold.
+    pipDrag = {
+      cx: typeof vx === 'number' && Number.isFinite(vx) ? vx : c.x,
+      cy: typeof vy === 'number' && Number.isFinite(vy) ? vy : c.y,
+      x: b.x, y: b.y, lastX: b.x, lastY: b.y
+    }
+  }
+  if ((phase === 'start' || phase === 'move' || phase === 'end') && pipDrag) {
     const nx = Math.round(pipDrag.x + c.x - pipDrag.cx)
     const ny = Math.round(pipDrag.y + c.y - pipDrag.cy)
-    if (nx === pipDrag.lastX && ny === pipDrag.lastY) return
-    pipDrag.lastX = nx
-    pipDrag.lastY = ny
-    pipWin.setPosition(nx, ny, false)
-  } else if (phase === 'end' && pipDrag) {
+    if (nx !== pipDrag.lastX || ny !== pipDrag.lastY) {
+      pipDrag.lastX = nx
+      pipDrag.lastY = ny
+      pipWin.setPosition(nx, ny, false)
+    }
+    // The final pointer sample may arrive before the next move event.
+    if (phase !== 'end') return
     pipDrag = null
     const b = pipWin.getBounds()
     const wa = screen.getDisplayNearestPoint(c).workArea
@@ -6702,10 +6879,13 @@ ipcMain.on('cooper:pip-drag', (e, phase: unknown, vx: unknown, vy: unknown) => {
     const dist = Math.hypot(next.x - b.x, next.y - b.y)
     if (dist >= 1) {
       const ms = Math.min(260, Math.max(140, Math.round(130 + dist * 0.22)))
-      animatePipWindow({ fromBounds: b, toBounds: next, ms })
+      animatePipWindow({ fromBounds: b, toBounds: next, ms, onDone: () => syncPipUi() })
+    } else {
+      syncPipUi()
     }
   } else if (phase === 'cancel') {
     pipDrag = null
+    syncPipUi()
   }
 })
 
@@ -6734,6 +6914,106 @@ ipcMain.on('cooper:tip', (e, y: number | null) => {
   tipOpen = true
   stackView(view)
   sendOverlay(view, { type: 'tip-show', ...activeTint() })
+})
+
+// The hover card beside a sidebar page row. The sidebar reports the row the
+// pointer is on; the card waits a beat before its first appearance, then
+// follows from row to row at once, and stays while the pointer is on it.
+const ROW_CARD_PAD = 28 // room around the card for its shadow
+const ROW_CARD_W = 70 // two 32px buttons, a 2px gap and a 2px inset
+const ROW_CARD_OPEN_MS = 800
+const ROW_CARD_CLOSE_MS = 140
+const ROW_CARD_WARM_MS = 350
+let rowCardNode: string | null = null
+let rowCardSeq = 0
+let rowCardTimer: ReturnType<typeof setTimeout> | undefined
+let rowCardRemoveTimer: ReturnType<typeof setTimeout> | undefined
+let rowCardWarmUntil = 0
+let rowCardOver = false
+
+function ensureRowCardView(): WebContentsView {
+  if (!rowCardView || rowCardView.webContents.isDestroyed()) {
+    rowCardView = overlayView('row-card', () => hideRowCard(true))
+  }
+  return rowCardView
+}
+
+function hideRowCard(now = false): void {
+  clearTimeout(rowCardTimer)
+  rowCardOver = false
+  if (!rowCardNode) return
+  rowCardNode = null
+  rowCardWarmUntil = Date.now() + ROW_CARD_WARM_MS
+  const view = rowCardView
+  if (!view || win.isDestroyed()) return
+  sendOverlay(view, { type: 'row-card-hide' })
+  const remove = () => {
+    if (!rowCardNode && win.contentView.children.includes(view)) win.contentView.removeChildView(view)
+  }
+  clearTimeout(rowCardRemoveTimer)
+  if (now) remove()
+  else rowCardRemoveTimer = setTimeout(remove, 120) // lets it fade out
+}
+
+function sendRowCard(nodeId: string, enter: boolean): void {
+  const node = engine.node(nodeId)
+  if (!node || !rowCardView) return
+  if (enter) rowCardSeq++
+  sendOverlay(rowCardView, {
+    type: 'row-card', seq: rowCardSeq, nodeId, title: node.title, url: node.url,
+    live: pages.has(nodeId), ...activeTint(),
+    highContrast: settings.highContrastText, reduceMotion: settings.reduceMotion
+  })
+}
+
+function showRowCard(row: { nodeId: string; x: number; y: number; height: number }, enter: boolean): void {
+  if (!engine.node(row.nodeId) || win.isDestroyed()) return
+  const view = ensureRowCardView()
+  const { width: winW, height: winH } = win.getContentBounds()
+  // As tall as the row it belongs to, and level with it.
+  const cardH = Math.round(Math.min(Math.max(row.height, 24), 48))
+  const x = Math.min(Math.round(row.x), winW - ROW_CARD_W - 8) - ROW_CARD_PAD
+  const y = Math.max(8, Math.min(Math.round(row.y), winH - cardH - 8)) - ROW_CARD_PAD
+  view.setBounds({ x, y, width: ROW_CARD_W + ROW_CARD_PAD * 2, height: cardH + ROW_CARD_PAD * 2 })
+  clearTimeout(rowCardRemoveTimer)
+  rowCardNode = row.nodeId
+  sendRowCard(row.nodeId, enter)
+  const attach = () => {
+    if (rowCardNode && !win.isDestroyed() && !win.contentView.children.includes(view)) stackView(view)
+  }
+  // Like the menus: never attach an overlay before its document has loaded.
+  if (overlayLoaded.has(view.webContents)) attach()
+  else view.webContents.once('did-finish-load', attach)
+}
+
+ipcMain.on('cooper:row-card', (e, row: { nodeId: string; x: number; y: number; height: number } | null, now?: boolean) => {
+  if (e.sender !== sidebar.webContents) return
+  clearTimeout(rowCardTimer)
+  if (!row || typeof row.nodeId !== 'string' || ![row.x, row.y, row.height].every(Number.isFinite)) {
+    if (now) hideRowCard(true)
+    else rowCardTimer = setTimeout(() => { if (!rowCardOver) hideRowCard() }, ROW_CARD_CLOSE_MS)
+    return
+  }
+  if (rowCardNode || Date.now() < rowCardWarmUntil) showRowCard(row, !rowCardNode)
+  else rowCardTimer = setTimeout(() => { if (win.isFocused()) showRowCard(row, true) }, ROW_CARD_OPEN_MS)
+})
+
+ipcMain.on('cooper:row-card-hover', (e, over: boolean) => {
+  if (e.sender !== rowCardView?.webContents) return
+  rowCardOver = !!over
+  clearTimeout(rowCardTimer)
+  if (!over) rowCardTimer = setTimeout(() => hideRowCard(), ROW_CARD_CLOSE_MS)
+})
+
+ipcMain.on('cooper:row-card-act', (e, act: 'sleep' | 'copy') => {
+  if (e.sender !== rowCardView?.webContents || !rowCardNode) return
+  const node = engine.node(rowCardNode)
+  if (!node) return hideRowCard(true)
+  if (act === 'copy') clipboard.writeText(privacy.cleanLinkForCopy(node.url))
+  if (act === 'sleep' && pages.has(node.id)) {
+    actions.unloadNode(node.id)
+    sendRowCard(node.id, false)
+  }
 })
 
 ipcMain.on('cooper:editing', (e) => {
@@ -7399,7 +7679,7 @@ function buildMenu(): void {
             accelerator: acc('openLocation'),
             click: () => {
               if (activePinId) {
-                command({ type: 'edit-pin-url', pinId: activePinId })
+                command({ type: 'edit-pin-address', pinId: activePinId })
                 return
               }
               const n = engine.currentNode
@@ -7632,7 +7912,7 @@ app.on('second-instance', (_e, argv) => {
 
 let lastFullscreenEsc = 0
 function handleFullscreenEsc(i: Electron.Input): boolean {
-  if (!settings?.doubleEscFullscreen || !win?.isFullScreen()) return false
+  if (fullscreenPage || !settings?.doubleEscFullscreen || !win?.isFullScreen()) return false
   if (i.type !== 'keyDown' || i.key !== 'Escape' || i.isAutoRepeat) return false
   const now = Date.now()
   if (now - lastFullscreenEsc < 1200) {
@@ -7790,7 +8070,8 @@ app.whenReady().then(() => {
     ...minimumSize,
     show: !maximized,
     ...(IS_MAC
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHTS }
+      // Allow the instant fullscreen bounds to extend under the menu bar.
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHTS, enableLargerThanScreen: true }
       : IS_WIN
         ? { titleBarStyle: 'hidden' as const, autoHideMenuBar: true }
         : { frame: false, autoHideMenuBar: true }),
@@ -7813,6 +8094,7 @@ app.whenReady().then(() => {
     if (handleFullscreenEsc(i)) e.preventDefault()
   })
   win.on('enter-full-screen', () => {
+    refreshFullscreenView()
     hideWinControlsNow()
     layout()
   })
@@ -7831,9 +8113,11 @@ app.whenReady().then(() => {
   }
   // A ⌘/⇧ let go of elsewhere never comes back up here.
   win.on('blur', () => {
+    if (resizingVideo) return
     if (IS_LINUX) hideWinControlsNow()
     finishCycle(false)
     dismissPathMenu()
+    hideRowCard(true)
     setCmdHeld(false)
     setShiftHeld(false)
     setRecordingShortcut(false)
@@ -7855,6 +8139,7 @@ app.whenReady().then(() => {
     maybeAutoFloatTarget(active, 'blur')
   })
   const onWinReturnFocus = () => {
+    if (resizingVideo) return
     if (pipBlurTimer) {
       clearTimeout(pipBlurTimer)
       pipBlurTimer = null
@@ -7956,7 +8241,7 @@ app.whenReady().then(() => {
 // Window close and app quit can happen in either order. Save while both window and store are available.
 function saveWindowState(): void {
   if (storeClosed || !win || win.isDestroyed()) return
-  const state = { ...win.getNormalBounds(), maximized: !win.isFullScreen() && win.isMaximized() }
+  const state = videoWindow ?? { ...win.getNormalBounds(), maximized: !win.isFullScreen() && win.isMaximized() }
   store.setMeta('mainWindow', JSON.stringify(state))
 }
 
