@@ -201,6 +201,23 @@ describe('settlePipPosition', () => {
   const minY = 25 + PIP_MARGIN
   const maxY = 25 + 875 - 225 - PIP_MARGIN
 
+  it('docks one axis at a time on a display left of the primary display', () => {
+    const display = { ...workArea, x: -1440 }
+    const bounds = { x: -800, y: minY + 10, ...size }
+    const right = settlePipPosition({ bounds, workArea: display, dock: 'ArrowRight' })
+    expect(right).toEqual({ ...bounds, x: maxX - 1440 })
+    const bottom = settlePipPosition({ bounds: right, workArea: display, dock: 'ArrowDown' })
+    expect(bottom).toEqual({ ...right, y: maxY })
+  })
+
+  it('keeps similar flicks close across the former speed cutoff', () => {
+    const drop = (velocityX: number) =>
+      settlePipPosition({ bounds: { x: 300, y: 320, ...size }, workArea, velocityX }).x
+    expect(drop(0.65) - drop(0.649)).toBeLessThanOrEqual(2)
+    expect(drop(0.1)).toBe(300)
+    expect(drop(1)).toBe(799)
+  })
+
   it('keeps deliberate free placement in the interior without forcing a corner', () => {
     const r = settlePipPosition({ bounds: { x: 520, y: 310, ...size }, workArea })
     expect(r).toEqual({ x: 520, y: 310, ...size })

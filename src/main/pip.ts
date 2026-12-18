@@ -72,6 +72,7 @@ export function settlePipPosition(opts: {
   velocityY?: number
   margin?: number
   magnetPx?: number
+  dock?: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'
 }): PipBounds {
   const { bounds: b, workArea: wa } = opts
   const m = opts.margin ?? PIP_MARGIN
@@ -84,20 +85,13 @@ export function settlePipPosition(opts: {
   const vy = Number.isFinite(opts.velocityY) ? (opts.velocityY as number) : 0
   const speed = Math.hypot(vx, vy)
 
-  // Only project forward when released with genuine momentum; slow placement stays put.
-  let projX = b.x
-  let projY = b.y
-  let magnet = opts.magnetPx ?? PIP_EDGE_MAGNET
-  if (speed >= 0.65) {
-    // Fast flick: generous glide and slightly wider edge catch.
-    projX += vx * 260
-    projY += vy * 260
-    magnet = Math.max(magnet, 64)
-  } else if (speed > 0.14) {
-    // Gentle toss: short natural coast.
-    projX += vx * 140
-    projY += vy * 140
-  }
+  // Blend from precise placement to a throw without a jump at flick speed.
+  // A full throw projects exponential decay at 0.998 per millisecond.
+  const strength = Math.min(1, Math.max(0, (speed - 0.14) / (1 - 0.14)))
+  const lead = strength / -Math.log(0.998)
+  const magnet = opts.dock ? 0 : (opts.magnetPx ?? PIP_EDGE_MAGNET + 16 * strength)
+  const projX = opts.dock === 'ArrowLeft' ? minX : opts.dock === 'ArrowRight' ? maxX : b.x + vx * lead
+  const projY = opts.dock === 'ArrowUp' ? minY : opts.dock === 'ArrowDown' ? maxY : b.y + vy * lead
 
   let x = Math.min(maxX, Math.max(minX, projX))
   let y = Math.min(maxY, Math.max(minY, projY))

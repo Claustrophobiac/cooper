@@ -9,6 +9,7 @@ import {
 } from './icons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FloatingVideoState, PipSnapshot } from '../../shared/types'
+import { pipVelocityTracker } from './pipVelocity'
 import { paintRoot } from './tint'
 
 const api = window.cooper
@@ -67,7 +68,7 @@ export function FloatingVideoOverlay() {
       sx: number
       sy: number
       moved: boolean
-      samples: [number, number, number][]
+      tracker: ReturnType<typeof pipVelocityTracker>
     }
   })
 
@@ -189,7 +190,7 @@ export function FloatingVideoOverlay() {
   }
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || !e.isPrimary || h.current.drag) return
     const t = e.target as HTMLElement
     if (t.closest('[data-hold]')) h.current.lastClick.t = -Infinity
     if (t.closest('button')) return
@@ -204,7 +205,7 @@ export function FloatingVideoOverlay() {
     }
     if (t.closest('[data-hold]')) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    h.current.drag = { id: e.pointerId, sx: e.screenX, sy: e.screenY, moved: false, samples: [[e.screenX, e.screenY, e.timeStamp]] }
+    h.current.drag = { id: e.pointerId, sx: e.screenX, sy: e.screenY, moved: false, tracker: pipVelocityTracker(e.nativeEvent) }
   }
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -235,10 +236,8 @@ export function FloatingVideoOverlay() {
     } else {
       api.pipDrag('move')
     }
-    d.samples.push([e.screenX, e.screenY, e.timeStamp])
-    while (d.samples.length > 8 || (d.samples.length > 2 && e.timeStamp - d.samples[0][2] > 120)) {
-      d.samples.shift()
-    }
+    for (const sample of e.nativeEvent.getCoalescedEvents?.() ?? []) d.tracker.add(sample)
+    d.tracker.add(e.nativeEvent)
   }
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -257,19 +256,7 @@ export function FloatingVideoOverlay() {
     r.drag = null
     if (d.moved) {
       r.holding = false
-      // Only measure release velocity from movement within the last 80ms so
-      // pausing before letting go stays right where the user placed it.
-      const recent = d.samples.filter((s) => e.timeStamp - s[2] <= 80)
-      let vx = 0
-      let vy = 0
-      if (recent.length >= 1) {
-        const a = recent[0]
-        const dt = e.timeStamp - a[2]
-        if (dt >= 4) {
-          vx = (e.screenX - a[0]) / dt
-          vy = (e.screenY - a[1]) / dt
-        }
-      }
+      const [vx, vy] = d.tracker.release(e.nativeEvent)
       api.pipDrag('end', vx, vy)
       show()
       return
@@ -321,6 +308,10 @@ export function FloatingVideoOverlay() {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
+      onLostPointerCapture={(e) => {
+        if (h.current.drag?.id === e.pointerId) onPointerCancel()
+      }}
+      aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown"
     >
       <div className="pip-dock-corner" data-side="start" data-hold>
         <button type="button" className="pip-btn" data-solid title="Back to tab" aria-label="Back to tab" onClick={control('return')}>

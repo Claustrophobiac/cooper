@@ -1370,6 +1370,20 @@ function ensurePipWindow(): BaseWindow {
     } else if (i.key === ' ' && !i.meta && !i.control && !i.alt) {
       e.preventDefault()
       void actions.pipAction('toggle')
+    } else if (
+      i.shift && !i.meta && !i.control && !i.alt &&
+      (i.key === 'ArrowLeft' || i.key === 'ArrowRight' || i.key === 'ArrowUp' || i.key === 'ArrowDown')
+    ) {
+      e.preventDefault()
+      if (!pipWin || !pipTarget || pipDrag || pipClosing || pipResizing) return
+      const bounds = pipWin.getBounds()
+      const workArea = screen.getDisplayMatching(bounds).workArea
+      const next = settlePipPosition({ bounds, workArea, dock: i.key })
+      cancelPipAnim()
+      pipWin.setOpacity(1)
+      pipWin.setPosition(next.x, next.y, false)
+      rememberPipPosition()
+      syncPipUi()
     } else if (i.key === 'ArrowLeft' && !i.meta && !i.control && !i.alt) {
       e.preventDefault()
       void actions.pipAction('prev')
@@ -6898,8 +6912,11 @@ ipcMain.on('cooper:pip-drag', (e, phase: unknown, vx: unknown, vy: unknown) => {
     } else {
       syncPipUi()
     }
-  } else if (phase === 'cancel') {
+  } else if (phase === 'cancel' && pipDrag) {
+    const { x, y } = pipDrag
+    pipWin.setPosition(x, y, false)
     pipDrag = null
+    rememberPipPosition()
     syncPipUi()
   }
 })
