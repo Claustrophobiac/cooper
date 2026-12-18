@@ -156,3 +156,30 @@ it('blocks protected archives and invalidates a preview after activity or revoca
   root.keepLoaded = true
   expect(() => plans.preview(engine, steps)).toThrow(/protected/)
 })
+
+it('closes dormant leaf tabs and paths reversibly while protecting trees and active items', () => {
+  const { engine, store, plans, path, root, child } = fixture()
+  // Cannot close a parent tab that has children (preserves browsing tree)
+  expect(() => plans.preview(engine, [{ op: 'closeTab', id: root.id }])).toThrow(/child/)
+  // Can close the leaf duplicate/child tab and undo it cleanly
+  const tabPlan = plans.preview(engine, [{ op: 'closeTab', id: child.id }])
+  const tabApplied = plans.apply(engine, store, tabPlan.planId)
+  expect(engine.nodes.has(child.id)).toBe(false)
+  expect(engine.nodes.has(root.id)).toBe(true)
+  recoverLayout(engine, store, tabApplied.checkpointId, true)
+  expect(engine.nodes.has(child.id)).toBe(true)
+
+  // Can close an entire dormant path and undo it cleanly
+  const pathPlan = plans.preview(engine, [{ op: 'closePath', id: path.id }])
+  const pathApplied = plans.apply(engine, store, pathPlan.planId)
+  expect(engine.paths.has(path.id)).toBe(false)
+  expect(engine.nodes.size).toBe(0)
+  recoverLayout(engine, store, pathApplied.checkpointId, true)
+  expect(engine.paths.has(path.id)).toBe(true)
+  expect(engine.nodes.has(root.id)).toBe(true)
+  expect(engine.nodes.has(child.id)).toBe(true)
+
+  // Blocks closing the active path
+  engine.currentPathId = path.id
+  expect(() => plans.preview(engine, [{ op: 'closePath', id: path.id }])).toThrow(/active/)
+})

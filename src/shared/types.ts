@@ -514,6 +514,25 @@ export interface AgentTabSummary {
   authenticatedOrigin?: string
 }
 
+export interface AgentSessionSummary {
+  id: string
+  name: string
+  lastSeenAt: number
+  tabCount: number
+  workspaceReadApproved: boolean
+  approvedOrigins: string[]
+}
+
+export interface AgentActivitySummary {
+  id: number
+  timestamp: number
+  clientId: string
+  clientName: string
+  command: string
+  outcome: 'allowed' | 'denied' | 'error'
+  detail?: string
+}
+
 export type LinkPeekStep = 'opened' | 'snapshot' | 'closed' | 'expanded'
 
 export interface LinkPeekState {
@@ -810,7 +829,8 @@ export interface CooperApi {
 
   // settings
   workspaceHistory(profileId: string, action: 'list' | 'save' | 'restore' | 'undo' | 'delete', id?: string): Promise<CheckpointSummary[]>
-  agentSessions(): Promise<{ id: string; name: string; lastSeenAt: number }[]>
+  agentSessions(): Promise<AgentSessionSummary[]>
+  agentActivity(): Promise<AgentActivitySummary[]>
   agentPreview(action: 'mcp' | 'claude' | 'codex' | 'opencode'): Promise<string>
   agentAccess(action: 'status' | 'enable' | 'disable' | 'cli' | 'mcp' | 'claude' | 'codex' | 'opencode' | 'skill', expected?: string): Promise<boolean>
   watchAgentTab(tabId: string | null): Promise<void>

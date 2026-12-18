@@ -1,8 +1,9 @@
 import { parseAgentClient, parseAgentRequest, type AgentClient, type AgentRequest } from '../../shared/agent-protocol'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Socket } from 'node:net'
-import { join } from 'node:path'
-import { writeFileSync, rmSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { once } from 'node:events'
 
 export class AgentError extends Error {}
@@ -13,6 +14,33 @@ export interface ListenOptions {
   concurrent?: boolean
 }
 
+function cleanupStaleEndpoint(configFile: string): void {
+  if (process.platform === 'win32') return
+  try {
+    const raw = JSON.parse(readFileSync(configFile, 'utf8'))
+    const old = typeof raw?.endpoint === 'string' ? raw.endpoint : ''
+    if (!old) return
+    const dir = dirname(old)
+    if (basename(dir).startsWith('cooper-sock-')) {
+      rmSync(dir, { recursive: true, force: true })
+    } else if (dir === '/tmp' && basename(old).startsWith('cooper-')) {
+      rmSync(old, { force: true })
+    }
+  } catch {
+    // Missing or unreadable previous config — nothing to clean up.
+  }
+}
+
+function createEndpoint(): { endpoint: string; sockDir: string | null } {
+  if (process.platform === 'win32') {
+    return { endpoint: '\\\\.\\pipe\\cooper-' + randomBytes(16).toString('hex'), sockDir: null }
+  }
+  const base = join(tmpdir(), 'cooper-sock-').length + 10 <= 96 ? tmpdir() : '/tmp'
+  const sockDir = mkdtempSync(join(base, 'cooper-sock-'))
+  chmodSync(sockDir, 0o700)
+  return { endpoint: join(sockDir, 's'), sockDir }
+}
+
 export async function listenForAgents(
   directory: string,
   channel: string,
@@ -20,9 +48,9 @@ export async function listenForAgents(
   options: ListenOptions = {}
 ) {
   const token = randomBytes(32).toString('hex')
-  const name = 'cooper-' + randomBytes(16).toString('hex')
-  const endpoint = process.platform === 'win32' ? '\\\\.\\pipe\\' + name : '/tmp/' + name
   const file = join(directory, `agent-access-${channel}.json`)
+  cleanupStaleEndpoint(file)
+  const { endpoint, sockDir } = createEndpoint()
   const sockets = new Set<Socket>()
   let stopped = false
   let pending = false
@@ -76,14 +104,16 @@ export async function listenForAgents(
     server.close()
     for (const socket of sockets) socket.destroy()
     rmSync(file, { force: true })
+    if (sockDir) rmSync(sockDir, { recursive: true, force: true })
   }
   server.listen(endpoint)
-  await once(server, 'listening')
   try {
+    await once(server, 'listening')
     rmSync(file, { force: true })
     writeFileSync(file, JSON.stringify({ endpoint, token }), { mode: 0o600, flag: 'wx' })
   } catch (error) {
     server.close()
+    if (sockDir) rmSync(sockDir, { recursive: true, force: true })
     throw error
   }
   return { file, stop }

@@ -30,9 +30,47 @@ export function sanitizeAgentUrl(raw: string): string {
 
 const RESOLVE_HELPER = `
 const __store = (globalThis.__cooperAgentRefs ??= { seq: 0, map: new Map() });
+function __walkRoots(root, visit, depth = 0) {
+  if (!root || depth > 8) return;
+  visit(root);
+  const all = root.querySelectorAll ? root.querySelectorAll('*') : [];
+  for (const el of all) {
+    if (el.shadowRoot) __walkRoots(el.shadowRoot, visit, depth + 1);
+  }
+}
+function __queryAllDeep(selector, limit = 1000) {
+  const out = [];
+  const seen = new Set();
+  __walkRoots(document, root => {
+    if (out.length >= limit) return;
+    let list;
+    try { list = root.querySelectorAll(selector); } catch { return; }
+    for (const el of list) {
+      if (out.length >= limit) break;
+      if (seen.has(el)) continue;
+      seen.add(el);
+      out.push(el);
+    }
+  });
+  return out;
+}
+function __queryOneDeep(selector) {
+  let found = null;
+  let invalid = false;
+  __walkRoots(document, root => {
+    if (found || invalid) return;
+    try {
+      const hit = root.querySelector(selector);
+      if (hit) found = hit;
+    } catch {
+      invalid = true;
+    }
+  });
+  return invalid ? { error: 'Invalid CSS selector.' } : { el: found };
+}
 function __isVisible(el) {
   if (!el || !el.isConnected) return false;
-  if (el.closest('[aria-hidden="true"]')) return false;
+  if (el.closest && el.closest('[aria-hidden="true"]')) return false;
   const style = window.getComputedStyle(el);
   if (!style || style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
   const rect = el.getBoundingClientRect();
@@ -47,7 +85,8 @@ function __labelFor(el) {
   if (aria && aria.trim()) return __clean(aria);
   const labelledBy = el.getAttribute('aria-labelledby');
   if (labelledBy) {
-    const parts = labelledBy.split(/\\s+/).map(id => document.getElementById(id)?.textContent ?? '').filter(Boolean);
+    const root = el.getRootNode && el.getRootNode();
+    const parts = labelledBy.split(/\\s+/).map(id => (root && root.getElementById ? root.getElementById(id) : null)?.textContent ?? document.getElementById(id)?.textContent ?? '').filter(Boolean);
     if (parts.length) return __clean(parts.join(' '));
   }
   if ('labels' in el && el.labels && el.labels.length) {
@@ -89,20 +128,23 @@ function __resolveTarget(ref, selector) {
     return { el };
   }
   if (selector) {
-    let el = null;
-    try { el = document.querySelector(selector); } catch { return { error: 'Invalid CSS selector.' }; }
-    if (!el) return { error: 'No element matched selector.' };
-    return { el };
+    const res = __queryOneDeep(selector);
+    if (res.error) return res;
+    if (!res.el) return { error: 'No element matched selector.' };
+    return { el: res.el };
   }
   return { error: 'Missing target ref or selector.' };
 }
 `
 
-export function buildSnapshotScript(): string {
+export function buildSnapshotScript(readOnly = false): string {
   return `(() => {
     ${RESOLVE_HELPER}
-    __store.seq = 0;
-    __store.map.clear();
+    const readOnly = ${JSON.stringify(readOnly)};
+    if (!readOnly) {
+      __store.seq = 0;
+      __store.map.clear();
+    }
     const query = [
       'a[href]',
       'button',
@@ -124,21 +166,24 @@ export function buildSnapshotScript(): string {
       '[role="switch"]',
       '[tabindex]:not([tabindex="-1"])'
     ].join(',');
-    const seen = new Set();
     const elements = [];
-    for (const el of document.querySelectorAll(query)) {
+    let seq = 0;
+    for (const el of __queryAllDeep(query, ${MAX_SNAPSHOT_ELEMENTS} * 3)) {
       if (elements.length >= ${MAX_SNAPSHOT_ELEMENTS}) break;
-      if (seen.has(el) || !__isVisible(el)) continue;
-      seen.add(el);
+      if (!__isVisible(el)) continue;
       const tag = el.tagName.toLowerCase();
-      const ref = 'e' + (++__store.seq);
-      __store.map.set(ref, el);
-      const entry = {
-        ref,
-        role: __roleFor(el),
-        tag,
-        name: __labelFor(el)
-      };
+      const role = __roleFor(el);
+      const name = __labelFor(el);
+      const entry = { role };
+      if (!readOnly) {
+        const ref = 'e' + (++__store.seq);
+        __store.map.set(ref, el);
+        entry.ref = ref;
+      } else {
+        seq++;
+      }
+      if (tag !== role) entry.tag = tag;
+      if (name) entry.name = name;
       if (tag === 'input') {
         const type = (el.getAttribute('type') || 'text').toLowerCase();
         entry.type = type;
@@ -185,13 +230,13 @@ export function buildSnapshotScript(): string {
   })()`
 }
 
-export function buildPrepareClickScript(ref?: string, selector?: string): string {
+export function buildPreparePointerScript(ref?: string, selector?: string, allowDisabled = false): string {
   return `(() => {
     ${RESOLVE_HELPER}
     const found = __resolveTarget(${JSON.stringify(ref ?? null)}, ${JSON.stringify(selector ?? null)});
     if (found.error) return found;
     const el = found.el;
-    if (el.disabled || el.getAttribute('aria-disabled') === 'true') {
+    if (!${JSON.stringify(allowDisabled)} && (el.disabled || el.getAttribute('aria-disabled') === 'true')) {
       return { error: 'Target element is disabled.' };
     }
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
@@ -209,6 +254,10 @@ export function buildPrepareClickScript(ref?: string, selector?: string): string
       name: __labelFor(el)
     };
   })()`
+}
+
+export function buildPrepareClickScript(ref?: string, selector?: string): string {
+  return buildPreparePointerScript(ref, selector, false)
 }
 
 export function buildFillScript(value: string, ref?: string, selector?: string): string {
@@ -289,12 +338,18 @@ export function buildWaitProbeScript(selector?: string, text?: string): string {
     const selector = ${JSON.stringify(selector ?? null)};
     const text = ${JSON.stringify(text ?? null)};
     if (selector) {
-      let el = null;
-      try { el = document.querySelector(selector); } catch { return { error: 'Invalid CSS selector.' }; }
-      return { matched: Boolean(el && __isVisible(el)) };
+      const res = __queryOneDeep(selector);
+      if (res.error) return res;
+      return { matched: Boolean(res.el && __isVisible(res.el)) };
     }
     if (text) {
-      return { matched: String(document.body?.innerText ?? '').includes(text) };
+      if (String(document.body?.innerText ?? '').includes(text)) return { matched: true };
+      let matched = false;
+      __walkRoots(document, root => {
+        if (matched || root === document) return;
+        if (String(root.textContent ?? '').includes(text)) matched = true;
+      });
+      return { matched };
     }
     return { matched: true };
   })()`

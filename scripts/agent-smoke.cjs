@@ -32,8 +32,9 @@ if (!process.versions.electron) {
     }
     throw Error('Timed out waiting for ' + label)
   }
-  async function startFixtureServer() {
+  async function startFixtureServer(getOtherBaseUrl) {
     const server = http.createServer((req, res) => {
+      const otherBaseUrl = getOtherBaseUrl()
       if (req.url === '/set-cookie') {
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
@@ -46,6 +47,11 @@ if (!process.versions.electron) {
         const cookie = req.headers.cookie || 'none'
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
         res.end(`<!doctype html><html><head><title>Cookies</title></head><body><h1>Cookies: ${cookie}</h1></body></html>`)
+        return
+      }
+      if (req.url === '/redirect-other') {
+        res.writeHead(302, { Location: otherBaseUrl + '/' })
+        res.end()
         return
       }
       if (req.url === '/devtools') {
@@ -93,6 +99,16 @@ if (!process.versions.electron) {
         </form>
         <div id="out"></div>
         <button id="delay-btn" type="button" onclick="setTimeout(()=>{const d=document.createElement('div');d.id='late';d.textContent='Loaded late';document.body.appendChild(d)},200)">Trigger Late</button>
+        <button id="hover-btn" type="button" onmouseenter="document.getElementById('hover-out').textContent='Hovered!'">Hover Me</button>
+        <div id="hover-out"></div>
+        <div id="shadow-host"></div>
+        <div id="key-out"></div>
+        <script>
+          const sh = document.getElementById('shadow-host').attachShadow({ mode: 'open' });
+          sh.innerHTML = '<button id="shadow-btn">Shadow Action</button>';
+          sh.getElementById('shadow-btn').onclick = () => { document.getElementById('out').textContent = 'Shadow Clicked'; };
+          window.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('key-out').textContent = 'Escaped'; });
+        </script>
         <a id="next-link" href="/page2">Go to page two</a>
         <div style="height:1800px"></div>
       </body></html>`)
@@ -102,21 +118,21 @@ if (!process.versions.electron) {
     return { server, baseUrl: `http://127.0.0.1:${port}` }
   }
   async function run() {
-    let copied, prompts = 0, allow = false
-    const fixture = await startFixtureServer()
+    let copied, prompts = 0, allow = false, allowMode = 1
     const otherOriginServer = http.createServer((_req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
       res.end('<!doctype html><html><head><title>Other Origin</title></head><body><h1>Other Origin</h1></body></html>')
     })
     await new Promise(resolve => otherOriginServer.listen(0, '127.0.0.1', resolve))
     const otherBaseUrl = `http://127.0.0.1:${otherOriginServer.address().port}`
+    const fixture = await startFixtureServer(() => otherBaseUrl)
     const shotFile = join(tmpdir(), `cooper-shot-${Date.now()}.png`)
     clipboard.writeText = value => { copied = value }
     dialog.showMessageBox = async (_, options) => {
       if (options.message.startsWith('Undo this') || options.message.startsWith('Restore into') || options.message.startsWith('Delete this checkpoint')) return { response: 1 }
       assert.match(options.message, /Allow a local tool/)
       prompts++
-      return { response: allow ? 1 : 0 }
+      return { response: allow ? allowMode : 0 }
     }
     try {
       require(join(__dirname, '../out/main/index.js'))
@@ -154,7 +170,7 @@ if (!process.versions.electron) {
       await client.connect(new StdioClientTransport(config))
       assert.deepEqual((await client.listTools()).tools.map(t => t.name), [
         'workspace_inspect', 'workspace_find_duplicates', 'workspace_checkpoint', 'workspace_checkpoints', 'workspace_find_inactive', 'workspace_preview', 'workspace_apply',
-        'browser_list', 'browser_open', 'browser_navigate', 'browser_snapshot', 'browser_screenshot', 'browser_console', 'browser_network', 'browser_viewport', 'browser_click', 'browser_fill', 'browser_scroll', 'browser_wait', 'browser_back', 'browser_close'
+        'browser_list', 'browser_open', 'browser_navigate', 'browser_snapshot', 'browser_inspect_active', 'browser_screenshot', 'browser_console', 'browser_network', 'browser_viewport', 'browser_click', 'browser_hover', 'browser_press_key', 'browser_fill', 'browser_scroll', 'browser_wait', 'browser_back', 'browser_close'
       ])
       const inspect = () => client.callTool({ name: 'workspace_inspect', arguments: {} })
       const result = await inspect()
@@ -174,6 +190,15 @@ if (!process.versions.electron) {
       assert.deepEqual(JSON.parse((await cli('checkpoints')).stdout), [saved])
       assert.equal(prompts, 8)
 
+      // Read-only active personal tab inspection (always prompts once)
+      await sidebar(`cooper.openInput(${JSON.stringify(fixture.baseUrl + '/page2')})`)
+      await until(() => webContents.getAllWebContents().some(w => w.getURL().endsWith('/page2') && !w.isLoading()), 'personal active tab')
+      const promptsBeforeActive = prompts
+      const activeSnap = await call('browser_inspect_active')
+      assert.equal(prompts, promptsBeforeActive + 1)
+      assert.equal(activeSnap.readOnly, true)
+      assert.ok(activeSnap.text.includes('Arrived on page two.'))
+
       const steps = [{ op: 'createSpace', alias: 'research', name: 'Smoke Research' }]
       const plan = await call('workspace_preview', { steps })
       assert.equal((await call('workspace_inspect')).spaces.length, workspace.spaces.length)
@@ -184,6 +209,19 @@ if (!process.versions.electron) {
       const approved = JSON.parse((await cli('preview', '--steps', JSON.stringify(steps))).stdout)
       const applied = await call('workspace_apply', { planId: approved.planId })
       assert.ok((await call('workspace_inspect')).spaces.some(s => s.id === applied.created.research))
+
+      // Tiered session-scoped workspace read consent + summaryOnly / spaceId inspect
+      allowMode = 2
+      const promptsBeforeReadSession = prompts
+      const summary = await call('workspace_inspect', { summaryOnly: true })
+      assert.equal(summary.summaryOnly, true)
+      assert.equal(prompts, promptsBeforeReadSession + 1)
+      const scoped = await call('workspace_inspect', { spaceId: applied.created.research })
+      assert.equal(scoped.spaces.length, 1)
+      assert.equal(scoped.spaces[0].id, applied.created.research)
+      // Second read required zero additional prompts
+      assert.equal(prompts, promptsBeforeReadSession + 1)
+      allowMode = 1
 
       // Browser automation: denied first, then session-approved once
       allow = false
@@ -232,17 +270,37 @@ if (!process.versions.electron) {
       const waited = await call('browser_wait', { tabId: opened.tabId, text: 'Loaded late', timeoutMs: 3000 })
       assert.equal(waited.matched, true)
 
+      // Shadow DOM click, hover, and press_key (Escape)
+      const shadowSnap = await call('browser_snapshot', { tabId: opened.tabId })
+      const shadowBtn = shadowSnap.elements.find(e => e.name === 'Shadow Action')
+      assert.ok(shadowBtn, 'expected open Shadow DOM button in snapshot')
+      await call('browser_click', { tabId: opened.tabId, ref: shadowBtn.ref })
+      await call('browser_hover', { tabId: opened.tabId, selector: '#hover-btn' })
+      await call('browser_press_key', { tabId: opened.tabId, key: 'Escape' })
+      const afterInteractions = await call('browser_snapshot', { tabId: opened.tabId })
+      assert.ok(afterInteractions.text.includes('Shadow Clicked'))
+      assert.ok(afterInteractions.text.includes('Hovered!'))
+      assert.ok(afterInteractions.text.includes('Escaped'))
+
       // Scroll down
       const scrolled = await call('browser_scroll', { tabId: opened.tabId, direction: 'down', amount: 400 })
       assert.ok(scrolled.scrollY > 0)
 
-      // Screenshot via MCP returns native image block + metadata
+      // Screenshot via MCP returns native image block (PNG & smaller JPEG)
       const shotRes = await client.callTool({ name: 'browser_screenshot', arguments: { tabId: opened.tabId } })
       assert.ok(!shotRes.isError)
       assert.equal(shotRes.content[0].type, 'image')
       assert.equal(shotRes.content[0].mimeType, 'image/png')
       const pngBytes = Buffer.from(shotRes.content[0].data, 'base64')
       assert.deepEqual([...pngBytes.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47])
+
+      const jpegRes = await client.callTool({ name: 'browser_screenshot', arguments: { tabId: opened.tabId, format: 'jpeg', quality: 75 } })
+      assert.ok(!jpegRes.isError)
+      assert.equal(jpegRes.content[0].type, 'image')
+      assert.equal(jpegRes.content[0].mimeType, 'image/jpeg')
+      const jpegBytes = Buffer.from(jpegRes.content[0].data, 'base64')
+      assert.deepEqual([...jpegBytes.subarray(0, 2)], [0xff, 0xd8])
+      assert.ok(jpegBytes.length < pngBytes.length)
 
       // Click link -> navigate to /page2 -> browser_back -> returns to /
       const freshSnap = await call('browser_snapshot', { tabId: opened.tabId })
@@ -350,13 +408,25 @@ if (!process.versions.electron) {
       const authSnap = await call('browser_snapshot', { tabId: authTab.tabId })
       assert.ok(authSnap.text.includes('user_session=real-user-cookie'))
       await until(() => sidebar("document.body.innerText.includes('Signed in')"), 'authenticated badge in sidebar')
-      // Navigating authenticated tab to a different origin is strictly blocked
+      // Navigating authenticated tab to a different origin is strictly blocked (both direct & HTTP 302 redirect)
       const crossOrigin = await client.callTool({
         name: 'browser_navigate',
         arguments: { tabId: authTab.tabId, url: otherBaseUrl + '/' }
       })
       assert.equal(crossOrigin.isError, true)
       assert.match(crossOrigin.content[0].text, /locked to/)
+      const crossRedirect = await client.callTool({
+        name: 'browser_navigate',
+        arguments: { tabId: authTab.tabId, url: fixture.baseUrl + '/redirect-other' }
+      })
+      assert.equal(crossRedirect.isError, true)
+      assert.match(crossRedirect.content[0].text, /blocked redirect/)
+
+      // Verify Settings sees enriched session metadata & recent activity log
+      const sessionsList = await settings('cooper.agentSessions()')
+      assert.ok(sessionsList.some(s => s.tabCount >= 1 && s.approvedOrigins.includes(fixture.baseUrl)))
+      const activityLog = await settings('cooper.agentActivity()')
+      assert.ok(activityLog.length > 0 && activityLog.some(e => e.command === 'browser.open'))
 
       // Watch agent tab from sidebar, then click Stop in sidebar to terminate all agents
       await sidebar("document.querySelector('.agent-tab-row').click()")

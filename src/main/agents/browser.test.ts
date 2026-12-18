@@ -19,12 +19,18 @@ describe('agent browser protocol validation', () => {
   it('accepts valid browser commands and marks them as browser requests', () => {
     const valid = [
       { command: 'browser.list' },
+      { command: 'browser.inspect_active' },
       { command: 'browser.open', url: 'http://localhost:3000/login?next=/app#top' },
       { command: 'browser.navigate', tabId: 'tab_a1b2c3d4e5f6', url: 'https://example.com/' },
       { command: 'browser.snapshot', tabId: 'tab_1' },
       { command: 'browser.screenshot', tabId: 'tab_1' },
+      { command: 'browser.screenshot', tabId: 'tab_1', format: 'jpeg', quality: 75 },
       { command: 'browser.click', tabId: 'tab_1', ref: 'e12' },
       { command: 'browser.click', tabId: 'tab_1', selector: 'button.primary' },
+      { command: 'browser.hover', tabId: 'tab_1', ref: 'e3' },
+      { command: 'browser.hover', tabId: 'tab_1', selector: '.menu-trigger' },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'Escape' },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'a', modifiers: ['meta'] },
       { command: 'browser.fill', tabId: 'tab_1', ref: 'e2', value: 'hello world', submit: true },
       { command: 'browser.fill', tabId: 'tab_1', selector: '#email', value: '' },
       { command: 'browser.scroll', tabId: 'tab_1', direction: 'down', amount: 400 },
@@ -66,6 +72,10 @@ describe('agent browser protocol validation', () => {
       { command: 'browser.wait', tabId: 'tab_1', selector: '#a', text: 'b' },
       { command: 'browser.wait', tabId: 'tab_1', timeoutMs: 50 },
       { command: 'browser.wait', tabId: 'tab_1', timeoutMs: 20000 },
+      { command: 'browser.screenshot', tabId: 'tab_1', format: 'webp' },
+      { command: 'browser.screenshot', tabId: 'tab_1', quality: 10 },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'F12' },
+      { command: 'browser.hover', tabId: 'tab_1' },
       { command: 'browser.list', extra: true }
     ]
     for (const raw of invalid) {
@@ -91,6 +101,8 @@ describe('agent browser URL and script helpers', () => {
     const snap = buildSnapshotScript()
     expect(snap).toContain('[redacted]')
     expect(snap).toContain("type === 'password'")
+    expect(snap).toContain('shadowRoot')
+    expect(buildSnapshotScript(true)).toContain('const readOnly = true')
 
     const fill = buildFillScript('quote"\'\n`$(rm -rf /)`', 'e1', undefined)
     expect(fill).toContain('File inputs cannot be filled by agents.')

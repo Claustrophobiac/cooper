@@ -58,8 +58,9 @@ function simulate(engine: PathEngine, steps: Steps, loaded: (id: string) => bool
     const section = draft.sections.get(id)
     const folder = draft.folders.get(id)
     const path = draft.paths.get(id)
-    requirePlan(section || folder || path)
-    const label = section?.name ?? folder?.name ?? 'path ' + id
+    const node = draft.nodes.get(id)
+    requirePlan(section || folder || path || (step.op === 'closeTab' && node))
+    const label = section?.name ?? folder?.name ?? node?.title ?? path?.title ?? 'item ' + id
     switch (step.op) {
       case 'rename':
         if (section) draft.renameSection(id, step.name)
@@ -127,6 +128,38 @@ function simulate(engine: PathEngine, steps: Steps, loaded: (id: string) => bool
         archives.push({ version: 1, profile: before.profile, sections: [section], folders, paths, nodes, pins: [] })
         draft.closeSection(id)
         summary.push('Archive “' + label + '” (' + paths.length + ' paths, ' + nodes.length + ' tabs)')
+        break
+      }
+      case 'closePath': {
+        requirePlan(path)
+        const nodes = draft.pathNodes(id)
+        requirePlan(
+          id !== engine.currentPathId &&
+          !nodes.some(n => n.keepLoaded || loaded(n.id) || engine.inDetour(n.id)),
+          'Cannot close an active, loaded or protected path'
+        )
+        draft.closePath(id)
+        summary.push('Close path “' + (path.title || id) + '” (' + nodes.length + ' tabs)')
+        break
+      }
+      case 'closeTab': {
+        requirePlan(node)
+        const parentPath = draft.paths.get(node.pathId)
+        requirePlan(parentPath)
+        requirePlan(
+          engine.currentPath?.currentNodeId !== id &&
+          !node.keepLoaded && !loaded(id) && !engine.inDetour(id),
+          'Cannot close an active, loaded or protected tab'
+        )
+        requirePlan(draft.children(id, node.pathId).length === 0, 'Cannot close a tab with child tabs; preserve the browsing tree or close the whole path')
+        const remaining = draft.pathNodes(node.pathId)
+        if (remaining.length <= 1) {
+          requirePlan(node.pathId !== engine.currentPathId, 'Cannot close the active path')
+          draft.closePath(node.pathId)
+        } else {
+          draft.closeNode(id, 'page')
+        }
+        summary.push('Close tab “' + (node.title || id) + '”')
         break
       }
     }
@@ -202,7 +235,7 @@ export function recoverLayout(engine: PathEngine, store: Store, id: string, undo
     spaces: [], pins: [], deletedSpaceIds: [], deletedPinIds: [],
     sections: data.sections, folders: data.folders, deletedSectionIds: missing(current.sections, data.sections),
     deletedFolderIds: missing(current.folders, data.folders), deletedPathIds: [], deletedNodeIds: [],
-    nodes: data.nodes.filter(n => !engine.nodes.has(n.id)),
+    nodes: data.nodes.filter(n => !engine.nodes.has(n.id) || engine.nodes.get(n.id)?.parentId !== n.parentId),
     paths: data.paths.map(p => {
       const live = engine.paths.get(p.id)
       return live ? { ...p, manualPlacement: !!p.manualPlacement, currentNodeId: live.currentNodeId, lastUsedAt: live.lastUsedAt } : p

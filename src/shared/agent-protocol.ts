@@ -10,10 +10,13 @@ export const stepsSchema = z.array(z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('moveFolder'), id, spaceId: id.nullable() }),
   z.strictObject({ op: z.literal('reorderSpace'), id, beforeId: id.nullable() }),
   z.strictObject({ op: z.literal('merge'), id, intoId: id }),
-  z.strictObject({ op: z.literal('archiveSpace'), id })
+  z.strictObject({ op: z.literal('archiveSpace'), id }),
+  z.strictObject({ op: z.literal('closePath'), id }),
+  z.strictObject({ op: z.literal('closeTab'), id })
 ])).min(1).max(50)
 export type Steps = z.infer<typeof stepsSchema>
 export const planIdSchema = z.uuid()
+export const spaceIdFilterSchema = id
 
 export const clientIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/)
 export const clientNameSchema = z.string().trim().min(1).max(40).regex(/^[^\p{Cc}\p{Cf}]+$/u)
@@ -54,11 +57,27 @@ export const resourceTypeFilterSchema = z.string().trim().min(1).max(32).regex(/
 export const viewportPresetSchema = z.enum(['desktop', 'tablet', 'mobile'])
 export const viewportWidthSchema = z.number().int().min(320).max(1920)
 export const viewportHeightSchema = z.number().int().min(320).max(1440)
+export const screenshotFormatSchema = z.enum(['png', 'jpeg'])
+export const screenshotQualitySchema = z.number().int().min(30).max(95)
+export const keyModifierSchema = z.enum(['shift', 'control', 'alt', 'meta'])
+const NAMED_KEYS = new Set([
+  'Enter', 'Return', 'Escape', 'Tab', 'Backspace', 'Delete', 'Space',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'Home', 'End', 'PageUp', 'PageDown'
+])
+export const pressKeySchema = z.string().min(1).max(16).refine(
+  k => NAMED_KEYS.has(k) || (/^[\x20-\x7e]$/.test(k)),
+  'Unsupported key name'
+)
 
 const targetCheck = (v: { ref?: string; selector?: string }) => (v.ref ? 1 : 0) + (v.selector ? 1 : 0) === 1
 
 const agentRequestSchema = z.union([
-  z.strictObject({ command: z.literal('workspace.inspect') }),
+  z.strictObject({
+    command: z.literal('workspace.inspect'),
+    spaceId: spaceIdFilterSchema.optional(),
+    summaryOnly: z.boolean().optional()
+  }),
   z.strictObject({ command: z.literal('workspace.find_duplicates') }),
   z.strictObject({ command: z.literal('workspace.checkpoint') }),
   z.strictObject({ command: z.literal('workspace.checkpoints') }),
@@ -69,7 +88,13 @@ const agentRequestSchema = z.union([
   z.strictObject({ command: z.literal('browser.open'), url: httpUrlSchema, authenticated: z.boolean().optional() }),
   z.strictObject({ command: z.literal('browser.navigate'), tabId: tabIdSchema, url: httpUrlSchema }),
   z.strictObject({ command: z.literal('browser.snapshot'), tabId: tabIdSchema }),
-  z.strictObject({ command: z.literal('browser.screenshot'), tabId: tabIdSchema }),
+  z.strictObject({ command: z.literal('browser.inspect_active') }),
+  z.strictObject({
+    command: z.literal('browser.screenshot'),
+    tabId: tabIdSchema,
+    format: screenshotFormatSchema.optional(),
+    quality: screenshotQualitySchema.optional()
+  }),
   z.strictObject({
     command: z.literal('browser.console'),
     tabId: tabIdSchema,
@@ -104,6 +129,18 @@ const agentRequestSchema = z.union([
     selector: selectorSchema.optional()
   }).refine(targetCheck, 'Specify exactly one of ref or selector'),
   z.strictObject({
+    command: z.literal('browser.hover'),
+    tabId: tabIdSchema,
+    ref: elementRefSchema.optional(),
+    selector: selectorSchema.optional()
+  }).refine(targetCheck, 'Specify exactly one of ref or selector'),
+  z.strictObject({
+    command: z.literal('browser.press_key'),
+    tabId: tabIdSchema,
+    key: pressKeySchema,
+    modifiers: z.array(keyModifierSchema).max(4).optional()
+  }),
+  z.strictObject({
     command: z.literal('browser.fill'),
     tabId: tabIdSchema,
     ref: elementRefSchema.optional(),
@@ -135,6 +172,14 @@ export type WorkspaceRequest = Exclude<AgentRequest, BrowserRequest>
 
 export function isBrowserRequest(req: AgentRequest): req is BrowserRequest {
   return req.command.startsWith('browser.')
+}
+
+export function isReadOnlyWorkspaceRequest(req: WorkspaceRequest): boolean {
+  return req.command === 'workspace.inspect' ||
+    req.command === 'workspace.find_duplicates' ||
+    req.command === 'workspace.find_inactive' ||
+    req.command === 'workspace.checkpoints' ||
+    req.command === 'workspace.preview'
 }
 
 export function parseAgentRequest(raw: unknown): AgentRequest | null {

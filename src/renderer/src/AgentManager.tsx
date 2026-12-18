@@ -15,6 +15,7 @@ const providers = [
 ] as const
 
 type Session = Awaited<ReturnType<typeof window.cooper.agentSessions>>[number]
+type Activity = Awaited<ReturnType<typeof window.cooper.agentActivity>>[number]
 type Action = Parameters<typeof window.cooper.agentAccess>[0]
 
 type Provider = typeof providers[number]
@@ -102,6 +103,8 @@ export function AgentManager({ busy, shortcut }: { busy: boolean; shortcut: stri
     return () => clearTimeout(timer)
   }, [copied])
   const [sessions, setSessions] = useState<Session[]>([])
+  const [activity, setActivity] = useState<Activity[]>([])
+  const [showActivity, setShowActivity] = useState(false)
   const [expanded, setExpanded] = useState('')
   const [historyUnavailable, setHistoryUnavailable] = useState(false)
   const [error, setError] = useState('')
@@ -109,10 +112,14 @@ export function AgentManager({ busy, shortcut }: { busy: boolean; shortcut: stri
     let active = true
     async function refresh() {
       try {
-        const next = await window.cooper.agentSessions()
+        const [nextSessions, nextActivity] = await Promise.all([
+          window.cooper.agentSessions(),
+          window.cooper.agentActivity()
+        ])
         if (active) {
           setHistoryUnavailable(false)
-          setSessions(next)
+          setSessions(nextSessions)
+          setActivity(nextActivity)
         }
       } catch {
         if (active) setHistoryUnavailable(true)
@@ -156,12 +163,25 @@ export function AgentManager({ busy, shortcut }: { busy: boolean; shortcut: stri
     </button>
   )
   function details(items: Session[]) {
-    return items.map(session => (
-      <div className="agent-line agent-session" key={session.id}>
-        <span>Reported as {session.name} · Last request {new Date(session.lastSeenAt).toLocaleString()}</span>
-        <button className="settings-btn" onClick={() => void revoke(session.id)}>Stop session</button>
-      </div>
-    ))
+    return items.map(session => {
+      const parts = [
+        `Reported as ${session.name}`,
+        session.tabCount > 0 ? `${session.tabCount} ${session.tabCount === 1 ? 'tab' : 'tabs'}` : null,
+        session.workspaceReadApproved ? 'Reads allowed' : null,
+        session.approvedOrigins.length > 0
+          ? 'Signed in: ' + session.approvedOrigins.map(o => {
+              try { return new URL(o).host } catch { return o }
+            }).join(', ')
+          : null,
+        `Last request ${new Date(session.lastSeenAt).toLocaleTimeString()}`
+      ].filter(Boolean)
+      return (
+        <div className="agent-line agent-session" key={session.id}>
+          <span>{parts.join(' · ')}</span>
+          <button className="settings-btn" onClick={() => void revoke(session.id)}>Stop session</button>
+        </div>
+      )
+    })
   }
 
   return <>
@@ -205,6 +225,31 @@ export function AgentManager({ busy, shortcut }: { busy: boolean; shortcut: stri
       </div>
       {copy('skill', 'Copy agent skill')}
     </div>
+    {activity.length > 0 && (
+      <div className="agent-activity">
+        <div className="agent-line">
+          <strong>Recent activity · {activity.length}</strong>
+          <button className="settings-btn" aria-expanded={showActivity} onClick={() => setShowActivity(v => !v)}>
+            {showActivity ? 'Hide' : 'Show'}
+          </button>
+        </div>
+        {showActivity && (
+          <div className="agent-activity-list" role="log" aria-label="Recent agent activity">
+            {activity.map(entry => (
+              <div className="agent-line agent-activity-row" key={entry.id}>
+                <span>
+                  <strong>{entry.command}</strong> · {entry.clientName}
+                  {entry.detail ? ` · ${entry.detail}` : ''}
+                </span>
+                <span className="agent-activity-meta" data-outcome={entry.outcome}>
+                  {entry.outcome} · {new Date(entry.timestamp).toLocaleTimeString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    )}
     <p>Turn off Agent Access or press {shortcut} to revoke all access and close isolated tabs.</p>
   </>
 }

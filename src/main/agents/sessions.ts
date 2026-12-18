@@ -5,14 +5,30 @@ export interface AgentSessionInfo {
   id: string
   name: string
   browserApproved: boolean
+  workspaceReadApproved: boolean
+  approvedOrigins: string[]
   lastSeenAt: number
 }
 
+export interface AgentActivityEntry {
+  id: number
+  timestamp: number
+  clientId: string
+  clientName: string
+  command: string
+  outcome: 'allowed' | 'denied' | 'error'
+  detail?: string
+}
+
+const MAX_ACTIVITY = 30
+
 // Serializes conflicting workspace operations, isolates per-agent browser lanes,
-// and ensures at most one native approval prompt is open at any time.
+// tracks per-client approvals & recent activity, and prevents stacked prompts.
 export class AgentCoordinator {
-  private sessions = new Map<string, AgentSessionInfo>()
+  private sessions = new Map<string, Omit<AgentSessionInfo, 'approvedOrigins'>>()
   private approvedOrigins = new Map<string, Set<string>>()
+  private activity: AgentActivityEntry[] = []
+  private activitySeq = 0
   private workspaceTail: Promise<void> = Promise.resolve()
   private clientLanes = new Map<string, Promise<void>>()
   private prompting = false
@@ -22,16 +38,23 @@ export class AgentCoordinator {
     if (existing) {
       existing.lastSeenAt = Date.now()
       if (client.name && client.name !== 'Local tool') existing.name = client.name
-      return existing
+      return this.snapshotSession(existing)
     }
-    const created: AgentSessionInfo = {
+    const created = {
       id: client.id,
       name: client.name || 'Local tool',
       browserApproved: false,
+      workspaceReadApproved: false,
       lastSeenAt: Date.now()
     }
     this.sessions.set(client.id, created)
-    return created
+    return this.snapshotSession(created)
+  }
+
+  private snapshotSession(s: Omit<AgentSessionInfo, 'approvedOrigins'>): AgentSessionInfo {
+    const origins = [...(this.approvedOrigins.get(s.id) ?? [])]
+      .map(key => key.slice(key.indexOf('::') + 2))
+    return { ...s, approvedOrigins: [...new Set(origins)] }
   }
 
   isBrowserApproved(clientId: string): boolean {
@@ -41,6 +64,15 @@ export class AgentCoordinator {
   approveBrowser(clientId: string): void {
     const s = this.sessions.get(clientId)
     if (s) s.browserApproved = true
+  }
+
+  isWorkspaceReadApproved(clientId: string): boolean {
+    return this.sessions.get(clientId)?.workspaceReadApproved ?? false
+  }
+
+  approveWorkspaceRead(clientId: string): void {
+    const s = this.sessions.get(clientId)
+    if (s) s.workspaceReadApproved = true
   }
 
   isOriginApproved(clientId: string, profileId: string, origin: string): boolean {
@@ -60,8 +92,33 @@ export class AgentCoordinator {
     set.add(`${profileId}::${origin}`)
   }
 
+  recordActivity(
+    client: AgentClient,
+    command: string,
+    outcome: AgentActivityEntry['outcome'],
+    detail?: string
+  ): void {
+    const cleanedDetail = detail
+      ? detail.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 120)
+      : undefined
+    this.activity.unshift({
+      id: ++this.activitySeq,
+      timestamp: Date.now(),
+      clientId: client.id,
+      clientName: client.name || 'Local tool',
+      command,
+      outcome,
+      ...(cleanedDetail ? { detail: cleanedDetail } : {})
+    })
+    if (this.activity.length > MAX_ACTIVITY) this.activity.length = MAX_ACTIVITY
+  }
+
+  listActivity(): AgentActivityEntry[] {
+    return this.activity.map(e => ({ ...e }))
+  }
+
   listSessions(): AgentSessionInfo[] {
-    return [...this.sessions.values()].map(s => ({ ...s }))
+    return [...this.sessions.values()].map(s => this.snapshotSession(s))
   }
 
   revokeClient(clientId: string): void {
@@ -73,6 +130,7 @@ export class AgentCoordinator {
   clear(): void {
     this.sessions.clear()
     this.approvedOrigins.clear()
+    this.activity = []
     this.clientLanes.clear()
   }
 

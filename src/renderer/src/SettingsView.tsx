@@ -244,14 +244,14 @@ export function SettingsView() {
   const [agentNotice, setAgentNotice] = useState('')
   const [agentBusy, setAgentBusy] = useState(false)
   async function manageAgents(action: Parameters<typeof api.agentAccess>[0]) {
-    setAgentBusy(true)
+    if (action !== 'status') setAgentBusy(true)
     try {
       setAgentsEnabled(await api.agentAccess(action))
       setAgentNotice('')
     } catch {
-      setAgentNotice('Could not update agent access. Try again.')
+      if (action !== 'status') setAgentNotice('Could not update agent access. Try again.')
     } finally {
-      setAgentBusy(false)
+      if (action !== 'status') setAgentBusy(false)
     }
   }
   useEffect(() => {

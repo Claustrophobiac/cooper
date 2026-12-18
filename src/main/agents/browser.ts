@@ -7,6 +7,7 @@ import {
   AGENT_WORLD_ID,
   buildFillScript,
   buildPrepareClickScript,
+  buildPreparePointerScript,
   buildScrollScript,
   buildSnapshotScript,
   buildWaitProbeScript,
@@ -42,12 +43,31 @@ interface AgentTab {
   ownerId: string
   ownerName: string
   authenticatedOrigin: string | null
+  blockedRedirectOrigin: string | null
   viewport: ViewportSpec
   defaultUserAgent: string
   consoleLogs: ConsoleLogEntry[]
   networkLogs: NetworkLogEntry[]
   view: WebContentsView
   loading: boolean
+}
+
+const ELECTRON_KEY_MAP: Record<string, string> = {
+  Enter: 'Return',
+  Return: 'Return',
+  Escape: 'Escape',
+  Tab: 'Tab',
+  Backspace: 'Backspace',
+  Delete: 'Delete',
+  Space: 'Space',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown'
 }
 
 function abortError() {
@@ -318,6 +338,34 @@ export class AgentBrowser {
     return result as T
   }
 
+  countTabsForClient(clientId: string): number {
+    let n = 0
+    for (const tab of this.tabs.values()) {
+      if (tab.ownerId === clientId && !tab.view.webContents.isDestroyed()) n++
+    }
+    return n
+  }
+
+  async inspectReadOnlyWebContents(wc: WebContents, signal: AbortSignal) {
+    if (signal.aborted) throw abortError()
+    if (wc.isDestroyed()) throw new AgentError('Active tab is no longer available.')
+    const url = sanitizeAgentUrl(wc.getURL())
+    if (!url) throw new AgentError('Active tab is not an http:// or https:// page.')
+    const data = await this.runScript<{
+      viewport: { width: number; height: number; scrollX: number; scrollY: number; scrollHeight: number }
+      elements: unknown[]
+      text: string
+      truncated: boolean
+    }>(wc, buildSnapshotScript(true), signal)
+    return {
+      url,
+      title: wc.getTitle() || '',
+      readOnly: true,
+      ...data,
+      untrusted: true
+    }
+  }
+
   async execute(
     signal: AbortSignal,
     op: BrowserRequest,
@@ -338,8 +386,10 @@ export class AgentBrowser {
         return this.navigateTab(op.tabId, op.url, client.id, signal)
       case 'browser.snapshot':
         return this.snapshotTab(op.tabId, client.id, signal)
+      case 'browser.inspect_active':
+        throw new AgentError('Use the active-tab inspection path.')
       case 'browser.screenshot':
-        return this.screenshotTab(op.tabId, client.id, signal)
+        return this.screenshotTab(op.tabId, client.id, op.format ?? 'png', op.quality ?? 80, signal)
       case 'browser.console':
         return this.readConsole(op.tabId, client.id, op.level, op.limit ?? 50, op.clear ?? false)
       case 'browser.network':
@@ -348,6 +398,10 @@ export class AgentBrowser {
         return this.setViewport(op.tabId, client.id, resolveViewport(op), signal)
       case 'browser.click':
         return this.clickInTab(op.tabId, op.ref, op.selector, client.id, signal)
+      case 'browser.hover':
+        return this.hoverInTab(op.tabId, op.ref, op.selector, client.id, signal)
+      case 'browser.press_key':
+        return this.pressKeyInTab(op.tabId, op.key, op.modifiers ?? [], client.id, signal)
       case 'browser.fill':
         return this.fillInTab(op.tabId, op.value, op.ref, op.selector, op.submit ?? false, client.id, signal)
       case 'browser.scroll':
@@ -401,9 +455,28 @@ export class AgentBrowser {
     const defaultUserAgent = wc.getUserAgent()
     wc.setAudioMuted(true)
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+    const tab: AgentTab = {
+      id,
+      ownerId: client.id,
+      ownerName: client.name,
+      authenticatedOrigin: authContext?.origin ?? null,
+      blockedRedirectOrigin: null,
+      viewport,
+      defaultUserAgent,
+      consoleLogs: [],
+      networkLogs: [],
+      view,
+      loading: true
+    }
     const allowNav = (nextUrl: string) => {
       if (!isAllowedAgentUrl(nextUrl)) return false
-      if (authContext) return originOfHttpUrl(nextUrl) === authContext.origin
+      if (authContext) {
+        const nextOrigin = originOfHttpUrl(nextUrl)
+        if (nextOrigin !== authContext.origin) {
+          tab.blockedRedirectOrigin = nextOrigin ?? nextUrl.slice(0, 80)
+          return false
+        }
+      }
       return true
     }
     wc.on('will-navigate', (e, nextUrl) => {
@@ -416,18 +489,6 @@ export class AgentBrowser {
     wc.on('login', e => e.preventDefault())
     wc.on('select-client-certificate', e => e.preventDefault())
 
-    const tab: AgentTab = {
-      id,
-      ownerId: client.id,
-      ownerName: client.name,
-      authenticatedOrigin: authContext?.origin ?? null,
-      viewport,
-      defaultUserAgent,
-      consoleLogs: [],
-      networkLogs: [],
-      view,
-      loading: true
-    }
     this.tabs.set(id, tab)
     this.webContentsToTab.set(wcId, tab)
     host.contentView.addChildView(view)
@@ -456,11 +517,21 @@ export class AgentBrowser {
     notify()
 
     try {
+      tab.blockedRedirectOrigin = null
       await wc.loadURL(url).catch(err => {
+        if (tab.blockedRedirectOrigin && authContext) {
+          throw new AgentError(`Authenticated tab blocked redirect to ${tab.blockedRedirectOrigin}; locked to ${authContext.origin}.`)
+        }
         if (err && typeof err === 'object' && 'code' in err && err.code === 'ERR_ABORTED') return
         throw new AgentError(`Could not load URL (${err instanceof Error ? err.message : 'navigation failed'}).`)
       })
+      if (tab.blockedRedirectOrigin && authContext) {
+        throw new AgentError(`Authenticated tab blocked redirect to ${tab.blockedRedirectOrigin}; locked to ${authContext.origin}.`)
+      }
       await waitForLoad(wc, signal)
+      if (tab.blockedRedirectOrigin && authContext) {
+        throw new AgentError(`Authenticated tab blocked redirect to ${tab.blockedRedirectOrigin}; locked to ${authContext.origin}.`)
+      }
       if (signal.aborted) throw abortError()
       return this.tabInfo(tab)
     } catch (error) {
@@ -476,10 +547,17 @@ export class AgentBrowser {
       throw new AgentError(`Authenticated tab is locked to ${tab.authenticatedOrigin}.`)
     }
     const wc = tab.view.webContents
+    tab.blockedRedirectOrigin = null
     await wc.loadURL(url).catch(err => {
+      if (tab.blockedRedirectOrigin && tab.authenticatedOrigin) {
+        throw new AgentError(`Authenticated tab blocked redirect to ${tab.blockedRedirectOrigin}; locked to ${tab.authenticatedOrigin}.`)
+      }
       if (err && typeof err === 'object' && 'code' in err && err.code === 'ERR_ABORTED') return
       throw new AgentError(`Could not load URL (${err instanceof Error ? err.message : 'navigation failed'}).`)
     })
+    if (tab.blockedRedirectOrigin && tab.authenticatedOrigin) {
+      throw new AgentError(`Authenticated tab blocked redirect to ${tab.blockedRedirectOrigin}; locked to ${tab.authenticatedOrigin}.`)
+    }
     await waitForLoad(wc, signal)
     return this.tabInfo(tab)
   }
@@ -544,7 +622,13 @@ export class AgentBrowser {
     }
   }
 
-  private async screenshotTab(tabId: string, clientId: string, signal: AbortSignal) {
+  private async screenshotTab(
+    tabId: string,
+    clientId: string,
+    format: 'png' | 'jpeg',
+    quality: number,
+    signal: AbortSignal
+  ) {
     const tab = this.requireTab(tabId, clientId)
     if (signal.aborted) throw abortError()
     const wc = tab.view.webContents
@@ -567,12 +651,57 @@ export class AgentBrowser {
       img = img.resize({ width: SCREENSHOT_MAX_WIDTH, quality: 'good' })
     }
     const finalSize = img.getSize()
+    const isJpeg = format === 'jpeg'
+    const buf = isJpeg ? img.toJPEG(quality) : img.toPNG()
     return {
       ...this.tabInfo(tab),
-      mimeType: 'image/png',
+      mimeType: isJpeg ? 'image/jpeg' : 'image/png',
       width: finalSize.width,
       height: finalSize.height,
-      dataBase64: img.toPNG().toString('base64')
+      dataBase64: buf.toString('base64')
+    }
+  }
+
+  private async hoverInTab(tabId: string, ref: string | undefined, selector: string | undefined, clientId: string, signal: AbortSignal) {
+    const tab = this.requireTab(tabId, clientId)
+    const wc = tab.view.webContents
+    const target = await this.runScript<{ x: number; y: number; tag: string; role: string; name: string }>(
+      wc,
+      buildPreparePointerScript(ref, selector, true),
+      signal
+    )
+    wc.sendInputEvent({ type: 'mouseMove', x: target.x, y: target.y })
+    await waitMs(60, signal)
+    return {
+      ...this.tabInfo(tab),
+      hovered: { tag: target.tag, role: target.role, name: target.name }
+    }
+  }
+
+  private async pressKeyInTab(
+    tabId: string,
+    key: string,
+    modifiers: Array<'shift' | 'control' | 'alt' | 'meta'>,
+    clientId: string,
+    signal: AbortSignal
+  ) {
+    const tab = this.requireTab(tabId, clientId)
+    const wc = tab.view.webContents
+    const keyCode = ELECTRON_KEY_MAP[key] ?? key
+    const mods = modifiers.length ? modifiers : undefined
+    wc.sendInputEvent({ type: 'keyDown', keyCode, ...(mods ? { modifiers: mods } : {}) })
+    if (key === 'Enter' || key === 'Return') {
+      wc.sendInputEvent({ type: 'char', keyCode: '\r', ...(mods ? { modifiers: mods } : {}) })
+    } else if (key === 'Space') {
+      wc.sendInputEvent({ type: 'char', keyCode: ' ', ...(mods ? { modifiers: mods } : {}) })
+    } else if (key.length === 1 && !modifiers.some(m => m === 'control' || m === 'meta' || m === 'alt')) {
+      wc.sendInputEvent({ type: 'char', keyCode: key, ...(mods ? { modifiers: mods } : {}) })
+    }
+    wc.sendInputEvent({ type: 'keyUp', keyCode, ...(mods ? { modifiers: mods } : {}) })
+    await settleAfterInteraction(wc, signal)
+    return {
+      ...this.tabInfo(tab),
+      pressed: key
     }
   }
 

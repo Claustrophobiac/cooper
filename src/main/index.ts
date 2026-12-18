@@ -5,7 +5,7 @@ import { originOfHttpUrl } from './agents/devtools'
 import { AgentCoordinator } from './agents/sessions'
 import { checkpoint, restoreCopy } from './agents/checkpoints'
 import { inspectWorkspace, findDuplicates, findInactive } from './agents/workspace'
-import { isBrowserRequest } from '../shared/agent-protocol'
+import { isBrowserRequest, isReadOnlyWorkspaceRequest } from '../shared/agent-protocol'
 import cooperAgentSkill from '../../docs/skills/cooper/SKILL.md?raw'
 import {
   app,
@@ -4766,7 +4766,21 @@ ipcMain.handle('cooper:agent-sessions', event => {
   if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
     throw new Error('Only Cooper settings can list agent sessions')
   }
-  return agentCoordinator.listSessions().map(({ id, name, lastSeenAt }) => ({ id, name, lastSeenAt }))
+  return agentCoordinator.listSessions().map(({ id, name, lastSeenAt, workspaceReadApproved, approvedOrigins }) => ({
+    id,
+    name,
+    lastSeenAt,
+    tabCount: agentBrowser.countTabsForClient(id),
+    workspaceReadApproved,
+    approvedOrigins
+  }))
+})
+
+ipcMain.handle('cooper:agent-activity', event => {
+  if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
+    throw new Error('Only Cooper settings can read agent activity')
+  }
+  return agentCoordinator.listActivity()
 })
 
 ipcMain.handle('cooper:agent-stop', (event, clientId?: unknown) => {
@@ -4832,102 +4846,152 @@ ipcMain.handle('cooper:agent-access', async (event, action: unknown, expected?: 
         const reported = client.name && client.name !== 'Local tool'
           ? ' Reported client: “' + client.name.replace(/[\p{Cc}\p{Cf}]/gu, ' ') + '”.'
           : ''
+        const runWithLog = async <T>(detail: string | undefined, fn: () => Promise<T>): Promise<T> => {
+          try {
+            const res = await fn()
+            agentCoordinator.recordActivity(client, operation.command, 'allowed', detail)
+            return res
+          } catch (error) {
+            const denied = error instanceof Error && error.message === 'Denied'
+            agentCoordinator.recordActivity(client, operation.command, denied ? 'denied' : 'error', detail)
+            throw error
+          }
+        }
         if (isBrowserRequest(operation)) {
           return agentCoordinator.serializeClient(client.id, signal, async () => {
-            if (operation.command === 'browser.open' && operation.authenticated) {
-              const origin = originOfHttpUrl(operation.url)
-              if (!origin) throw new Error('Invalid URL')
-              const profile = engine.activeSpace
-              if (!agentCoordinator.isOriginApproved(client.id, profile.id, origin)) {
+            if (operation.command === 'browser.inspect_active') {
+              const wc = activeWebContents()
+              if (!wc) throw new Error('No active page')
+              const activeOrigin = originOfHttpUrl(wc.getURL())
+              if (!activeOrigin) throw new Error('Active page is not a web page')
+              const safeTitle = (wc.getTitle() || activeOrigin).replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 120)
+              return runWithLog(activeOrigin, async () => {
                 const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
                   signal,
                   type: 'question',
-                  message: 'Allow a local tool to open “' + origin + '” using your “' + profile.name + '” session?',
-                  detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. This tab will use your signed-in session for ' + origin + ' only and cannot navigate to other sites. Cooper blocks saved password autofill, direct cookie access, downloads, device permissions and file uploads. Stop Agent revokes access immediately.',
-                  buttons: ['Deny', 'Allow for this site'],
+                  message: 'Allow a local tool to read your active tab “' + safeTitle + '” once?',
+                  detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. Cooper will share read-only visible elements and text from ' + activeOrigin + ' (password fields are redacted). The tool cannot click, type or read cookies on your personal tab.',
+                  buttons: ['Deny', 'Allow once'],
                   defaultId: 0,
                   cancelId: 0
                 }))
                 if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
-                if (engine.activeSpaceId !== profile.id) throw new Error('Profile changed')
-                agentCoordinator.approveOrigin(client.id, profile.id, origin)
+                if (activeWebContents() !== wc) throw new Error('Active tab changed')
+                return await agentBrowser.inspectReadOnlyWebContents(wc, signal)
+              })
+            }
+            if (operation.command === 'browser.open' && operation.authenticated) {
+              const origin = originOfHttpUrl(operation.url)
+              if (!origin) throw new Error('Invalid URL')
+              const profile = engine.activeSpace
+              return runWithLog(origin, async () => {
+                if (!agentCoordinator.isOriginApproved(client.id, profile.id, origin)) {
+                  const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
+                    signal,
+                    type: 'question',
+                    message: 'Allow a local tool to open “' + origin + '” using your “' + profile.name + '” session?',
+                    detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. This tab will use your signed-in session for ' + origin + ' only and cannot navigate to other sites. Cooper blocks saved password autofill, direct cookie access, downloads, device permissions and file uploads. Stop Agent revokes access immediately.',
+                    buttons: ['Deny', 'Allow for this site'],
+                    defaultId: 0,
+                    cancelId: 0
+                  }))
+                  if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
+                  if (engine.activeSpaceId !== profile.id) throw new Error('Profile changed')
+                  agentCoordinator.approveOrigin(client.id, profile.id, origin)
+                }
+                const profileSession = profile.isolated
+                  ? session.fromPartition(`persist:space-${profile.id}`)
+                  : session.defaultSession
+                privacy.hookSession(profileSession)
+                downloads.hook(profileSession)
+                return await agentBrowser.execute(signal, operation, client, { session: profileSession, origin })
+              })
+            }
+            const detail = operation.command === 'browser.open' || operation.command === 'browser.navigate'
+              ? originOfHttpUrl(operation.url) ?? undefined
+              : 'tabId' in operation ? operation.tabId : undefined
+            return runWithLog(detail, async () => {
+              const needsIsolatedApproval = operation.command === 'browser.open'
+                ? !agentCoordinator.isBrowserApproved(client.id)
+                : !agentCoordinator.isBrowserApproved(client.id) && !agentCoordinator.hasAnyOriginApproved(client.id)
+              if (needsIsolatedApproval) {
+                const firstUrl = operation.command === 'browser.open'
+                  ? '\n\nRequested URL: ' + operation.url.replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 200)
+                  : ''
+                const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
+                  signal,
+                  type: 'question',
+                  message: 'Allow a local tool to control isolated browser tabs?',
+                  detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. Cooper will open isolated, logged-out background tabs separate from your profiles, cookies, passwords and other agents. The tool can navigate http/https pages, read pages, click, fill forms, scroll and take screenshots in its own tabs until you stop it.' + firstUrl,
+                  buttons: ['Deny', 'Allow for this session'],
+                  defaultId: 0,
+                  cancelId: 0
+                }))
+                if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
+                agentCoordinator.approveBrowser(client.id)
               }
-              const profileSession = profile.isolated
-                ? session.fromPartition(`persist:space-${profile.id}`)
-                : session.defaultSession
-              privacy.hookSession(profileSession)
-              downloads.hook(profileSession)
-              return await agentBrowser.execute(signal, operation, client, { session: profileSession, origin })
-            }
-            const needsIsolatedApproval = operation.command === 'browser.open'
-              ? !agentCoordinator.isBrowserApproved(client.id)
-              : !agentCoordinator.isBrowserApproved(client.id) && !agentCoordinator.hasAnyOriginApproved(client.id)
-            if (needsIsolatedApproval) {
-              const firstUrl = operation.command === 'browser.open'
-                ? '\n\nRequested URL: ' + operation.url.replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 200)
-                : ''
-              const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
-                signal,
-                type: 'question',
-                message: 'Allow a local tool to control isolated browser tabs?',
-                detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. Cooper will open isolated, logged-out background tabs separate from your profiles, cookies, passwords and other agents. The tool can navigate http/https pages, read pages, click, fill forms, scroll and take screenshots in its own tabs until you stop it.' + firstUrl,
-                buttons: ['Deny', 'Allow for this session'],
-                defaultId: 0,
-                cancelId: 0
-              }))
-              if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
-              agentCoordinator.approveBrowser(client.id)
-            }
-            return await agentBrowser.execute(signal, operation, client)
+              return await agentBrowser.execute(signal, operation, client)
+            })
           })
         }
         return agentCoordinator.serializeWorkspace(signal, async () => {
-          const saving = operation.command === 'workspace.checkpoint'
-          const plan = operation.command === 'workspace.apply' ? workspacePlans.get(engine, operation.planId) : null
-          const verb = plan ? 'apply a workspace plan to' : operation.command === 'workspace.preview' ? 'preview changes to' : saving ? 'save a checkpoint of' : operation.command === 'workspace.checkpoints' ? 'list checkpoints for'
-            : operation.command === 'workspace.find_duplicates' ? 'find duplicate tabs in'
-            : operation.command === 'workspace.find_inactive' ? 'find items inactive for ' + operation.days + ' days in' : 'inspect'
           const profile = engine.activeSpace
-          const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
-            signal,
-            type: 'question',
-            message: 'Allow a local tool to ' + verb + ' “' + profile.name + '” once?',
-            detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. ' + (plan && operation.command === 'workspace.apply'
-              ? 'Check plan ' + operation.planId.slice(0, 8) + ' in your agent. Cooper will save a local checkpoint with full addresses.\n\n' +
-                plan.summary.map(line => line.replace(/[\p{Cc}\p{Cf}]/gu, ' ')).join('\n')
-              : saving
-              ? 'Cooper will keep a local copy including full addresses until you delete it or clear history. The tool gets only the checkpoint ID, time and tab count.'
-              : operation.command === 'workspace.checkpoints' ? 'The tool receives checkpoint IDs, times, tab counts and archived Space names.'
-              : 'The tool receives Space and folder names, pins, path and tab titles, web addresses without queries or fragments, and activity times. It may send these to its AI provider.'),
-            buttons: ['Deny', 'Allow once'],
-            defaultId: 0,
-            cancelId: 0
-          }))
-          if (response !== 1 || signal.aborted || appQuitting) {
-            if (operation.command === 'workspace.apply') workspacePlans.discard(operation.planId)
-            throw new Error('Denied')
-          }
-          if (engine.activeSpaceId !== profile.id) throw new Error('Profile changed')
-          switch (operation.command) {
-            case 'workspace.preview': return workspacePlans.preview(engine, operation.steps)
-            case 'workspace.apply': {
-              if (saveTimer) clearTimeout(saveTimer)
-              flush()
-              const result = workspacePlans.apply(engine, store, operation.planId)
-              refreshHistory()
-              changed()
-              return result
+          return runWithLog(profile.name, async () => {
+            const readOnly = isReadOnlyWorkspaceRequest(operation)
+            const saving = operation.command === 'workspace.checkpoint'
+            const plan = operation.command === 'workspace.apply' ? workspacePlans.get(engine, operation.planId) : null
+            if (!readOnly || !agentCoordinator.isWorkspaceReadApproved(client.id)) {
+              const verb = plan ? 'apply a workspace plan to' : operation.command === 'workspace.preview' ? 'preview changes to' : saving ? 'save a checkpoint of' : operation.command === 'workspace.checkpoints' ? 'list checkpoints for'
+                : operation.command === 'workspace.find_duplicates' ? 'find duplicate tabs in'
+                : operation.command === 'workspace.find_inactive' ? 'find items inactive for ' + operation.days + ' days in' : 'inspect'
+              const buttons = readOnly ? ['Deny', 'Allow once', 'Allow reads for this session'] : ['Deny', 'Allow once']
+              const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
+                signal,
+                type: 'question',
+                message: 'Allow a local tool to ' + verb + ' “' + profile.name + '” once?',
+                detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. ' + (plan && operation.command === 'workspace.apply'
+                  ? 'Check plan ' + operation.planId.slice(0, 8) + ' in your agent. Cooper will save a local checkpoint with full addresses.\n\n' +
+                    plan.summary.map(line => line.replace(/[\p{Cc}\p{Cf}]/gu, ' ')).join('\n')
+                  : saving
+                  ? 'Cooper will keep a local copy including full addresses until you delete it or clear history. The tool gets only the checkpoint ID, time and tab count.'
+                  : operation.command === 'workspace.checkpoints' ? 'The tool receives checkpoint IDs, times, tab counts and archived Space names.'
+                  : 'The tool receives Space and folder names, pins, path and tab titles, web addresses without queries or fragments, and activity times. It may send these to its AI provider.'),
+                buttons,
+                defaultId: 0,
+                cancelId: 0
+              }))
+              const allowed = response === 1 || (readOnly && response === 2)
+              if (!allowed || signal.aborted || appQuitting) {
+                if (operation.command === 'workspace.apply') workspacePlans.discard(operation.planId)
+                throw new Error('Denied')
+              }
+              if (readOnly && response === 2) agentCoordinator.approveWorkspaceRead(client.id)
             }
-            case 'workspace.inspect': return inspectWorkspace(engine, profile.id)
-            case 'workspace.find_duplicates': return findDuplicates(engine, profile.id)
-            case 'workspace.find_inactive': return findInactive(engine, profile.id, operation.days)
-            case 'workspace.checkpoints': return store.checkpoints(profile.id)
-            case 'workspace.checkpoint': {
-              const summary = checkpoint(engine, store)
-              refreshHistory()
-              return summary
+            if (engine.activeSpaceId !== profile.id) throw new Error('Profile changed')
+            switch (operation.command) {
+              case 'workspace.preview': return workspacePlans.preview(engine, operation.steps)
+              case 'workspace.apply': {
+                if (saveTimer) clearTimeout(saveTimer)
+                flush()
+                const result = workspacePlans.apply(engine, store, operation.planId)
+                refreshHistory()
+                changed()
+                return result
+              }
+              case 'workspace.inspect': return inspectWorkspace(engine, profile.id, {
+                spaceId: operation.spaceId,
+                summaryOnly: operation.summaryOnly
+              })
+              case 'workspace.find_duplicates': return findDuplicates(engine, profile.id)
+              case 'workspace.find_inactive': return findInactive(engine, profile.id, operation.days)
+              case 'workspace.checkpoints': return store.checkpoints(profile.id)
+              case 'workspace.checkpoint': {
+                const summary = checkpoint(engine, store)
+                refreshHistory()
+                return summary
+              }
             }
-          }
+          })
         })
       }, { concurrent: true })
       if (appQuitting) stopAgents()

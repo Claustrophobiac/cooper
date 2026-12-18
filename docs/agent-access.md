@@ -18,7 +18,7 @@ Replace the trailing `workspace inspect --json` in the copied command with any C
 
 | CLI | MCP | Result |
 | --- | --- | --- |
-| `workspace inspect` | `workspace_inspect` | Profile structure and tab metadata |
+| `workspace inspect [--space ID] [--summary]` | `workspace_inspect` | Profile structure, Space activity counts and tab metadata (optionally filtered or summary-only) |
 | `workspace find-duplicates` | `workspace_find_duplicates` | Exact duplicate web addresses, grouped before redaction |
 | `workspace find-inactive --days 30` | `workspace_find_inactive` with integer `days` | Candidate Spaces, folders, paths and tabs |
 | `workspace checkpoint` | `workspace_checkpoint` | Create a local checkpoint and return its ID, time and tab count |
@@ -28,12 +28,15 @@ Replace the trailing `workspace inspect --json` in the copied command with any C
 | `browser list` | `browser_list` | List open isolated agent tabs |
 | `browser open URL [--authenticated]` | `browser_open` | Open an `http://` or `https://` URL in a background tab (isolated by default; `--authenticated` prompts per site and locks to that origin) |
 | `browser navigate TAB_ID URL` | `browser_navigate` | Navigate an agent-owned tab to a new `http://` or `https://` URL |
-| `browser snapshot TAB_ID` | `browser_snapshot` | Inspect visible interactive elements (`e1`, `e2`, …) and readable page text |
-| `browser screenshot TAB_ID [--out FILE]` | `browser_screenshot` | Capture a PNG screenshot (returned as an image in MCP, or saved with `--out`) |
+| `browser snapshot TAB_ID` | `browser_snapshot` | Inspect visible interactive elements (`e1`, `e2`, …) across page & open Shadow DOM and readable text |
+| `browser inspect-active` | `browser_inspect_active` | One-time read-only snapshot of your currently focused personal tab (always prompts) |
+| `browser screenshot TAB_ID [--format png\|jpeg] [--quality N] [--out FILE]` | `browser_screenshot` | Capture a PNG or compact JPEG screenshot (returned as an image in MCP, or saved with `--out`) |
 | `browser console TAB_ID [--level debug\|info\|warning\|error] [--limit N] [--clear]` | `browser_console` | Read buffered console logs from an agent-owned tab |
 | `browser network TAB_ID [--status all\|error] [--type TYPE] [--limit N] [--clear]` | `browser_network` | Read filtered network status logs (cookies, auth headers, sensitive query params and bodies omitted) |
 | `browser viewport TAB_ID (--preset desktop\|tablet\|mobile \| --width W --height H) [--mobile]` | `browser_viewport` | Resize an agent-owned tab and toggle mobile UA for responsive testing |
 | `browser click TAB_ID (--ref e1 \| --selector CSS)` | `browser_click` | Click an element in an agent-owned tab |
+| `browser hover TAB_ID (--ref e1 \| --selector CSS)` | `browser_hover` | Hover over an element to open menus or tooltips |
+| `browser press-key TAB_ID KEY [--modifiers shift,meta]` | `browser_press_key` | Press a keyboard key (`Escape`, `Tab`, `Enter`, `ArrowDown`, etc.) |
 | `browser fill TAB_ID (--ref e1 \| --selector CSS) --value TEXT [--submit]` | `browser_fill` | Fill an editable field (file inputs are blocked) |
 | `browser scroll TAB_ID (--direction up\|down\|top\|bottom [--amount N] \| --ref e1)` | `browser_scroll` | Scroll the page or bring a ref into view |
 | `browser wait TAB_ID [--selector CSS \| --text TEXT] [--timeout MS]` | `browser_wait` | Wait up to 15 seconds for an element, text or load completion |
@@ -75,6 +78,8 @@ A plan accepts 1–50 steps. Aliases can stand in for IDs later in the same batc
 | `reorderSpace` | `id`, `beforeId` of another Space or null for the end |
 | `merge` | Move the contents of `id` into `intoId` and remove the empty source. Both must be Spaces or both folders. |
 | `archiveSpace` | `id` of a dormant Space. Cooper refuses active paths, loaded pages, protected tabs and temporary sign-in flows. |
+| `closePath` | `id` of a dormant path. Refuses active, loaded, protected or sign-in pages. Fully recoverable via Undo. |
+| `closeTab` | `id` of a dormant leaf tab (no children). Preserves browsing trees and refuses active, loaded or protected tabs. |
 
 Merging away or archiving folders with automatic filing rules is blocked. All operations stay within the active profile. Pins and individual branches remain untouched.
 

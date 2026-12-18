@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createConnection } from 'node:net'
 import { describe, expect, it } from 'vitest'
 import { parseAgentClient } from '../../shared/agent-protocol'
@@ -27,8 +27,20 @@ describe('agent client parsing and coordinator', () => {
     expect(coord.isBrowserApproved('b')).toBe(false)
 
     coord.approveBrowser('a')
+    coord.approveWorkspaceRead('a')
     expect(coord.isBrowserApproved('a')).toBe(true)
+    expect(coord.isWorkspaceReadApproved('a')).toBe(true)
     expect(coord.isBrowserApproved('b')).toBe(false)
+    expect(coord.isWorkspaceReadApproved('b')).toBe(false)
+
+    // Records bounded activity entries, newest first
+    for (let i = 0; i < 35; i++) {
+      coord.recordActivity({ id: 'a', name: 'Claude Code' }, 'workspace.inspect', i % 2 ? 'allowed' : 'denied', `run-${i}`)
+    }
+    const log = coord.listActivity()
+    expect(log).toHaveLength(30)
+    expect(log[0].detail).toBe('run-34')
+    expect(log[29].detail).toBe('run-5')
 
     let release!: () => void
     const first = coord.withApprovalPrompt(() => new Promise<string>(resolve => {
@@ -98,6 +110,9 @@ describe('agent client parsing and coordinator', () => {
     }, { concurrent: true })
     try {
       const { endpoint, token } = JSON.parse(readFileSync(server.file, 'utf8'))
+      if (process.platform !== 'win32') {
+        expect(statSync(dirname(endpoint)).mode & 0o777).toBe(0o700)
+      }
       const send = (payload: Record<string, unknown>) => new Promise<string>((resolve, reject) => {
         const socket = createConnection(endpoint)
         let data = ''
@@ -116,6 +131,8 @@ describe('agent client parsing and coordinator', () => {
       releaseFirst()
       expect(JSON.parse(await p1)).toEqual({ result: { who: 'first', name: 'Claude Code' } })
       expect(seen).toEqual(['first', 'second'])
+      server.stop()
+      if (process.platform !== 'win32') expect(existsSync(dirname(endpoint))).toBe(false)
     } finally {
       server.stop()
       rmSync(directory, { recursive: true, force: true })
