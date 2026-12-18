@@ -32,6 +32,11 @@ export interface ChangelogHighlight {
 export interface ChangelogSpotlight {
   /** The card's first line, e.g. "Pinned tabs, reshaped." */
   headline: string
+  /**
+   * A release that only fixes and polishes what's there: the card uses the shared polish picture
+   * (assets/whats-new/polish) instead of a screenshot, so none needs to be committed.
+   */
+  polish?: boolean
 }
 
 export interface ChangelogEntry {
@@ -486,10 +491,20 @@ export const LATEST_CHANGELOG_VERSION = CHANGELOG[0]?.version ?? ''
  * The newest release's spotlight, with its place in the background cycle. The position counts
  * releases from the oldest, so a version keeps the same background as new ones are added.
  */
-export function latestSpotlight(): { version: string; headline: string; cycle: number } | null {
+export function latestSpotlight(): {
+  version: string
+  headline: string
+  polish: boolean
+  cycle: number
+} | null {
   const entry = CHANGELOG[0]
   if (!entry?.spotlight) return null
-  return { version: entry.version, headline: entry.spotlight.headline, cycle: CHANGELOG.length - 1 }
+  return {
+    version: entry.version,
+    headline: entry.spotlight.headline,
+    polish: !!entry.spotlight.polish,
+    cycle: CHANGELOG.length - 1
+  }
 }
 
 /** True when there are notes newer than the last ones the user opened. */

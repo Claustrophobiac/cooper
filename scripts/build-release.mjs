@@ -51,7 +51,8 @@ if (platform !== 'mac' && platform !== 'win' && platform !== 'linux') {
     console.warn(`Warning: ${msg}`)
   }
 
-  // The What's New card: a headline in the entry, and a screenshot of the feature committed with the release.
+  // The What's New card: a headline in the entry, and a screenshot of the feature committed with the
+  // release. A release that only polishes sets polish: true and uses the shared picture.
   const key = noted.has(version) ? version : base
   const starts = [...changelog.matchAll(/^\s*version:\s*'([^']+)'/gm)]
   const at = starts.findIndex((m) => m[1] === key)
@@ -60,7 +61,9 @@ if (platform !== 'mac' && platform !== 'win' && platform !== 'linux') {
     const photo = `src/renderer/src/assets/whats-new/${key}.png`
     const missing = [
       !/^\s*spotlight:\s*\{\s*headline:\s*'[^']+'/m.test(entry) && `a spotlight headline in the ${key} entry of src/shared/changelog.ts`,
-      !existsSync(resolve(ROOT, photo)) && `the screenshot ${photo}`
+      // A polish-only release uses the shared picture instead.
+      !/\bpolish:\s*true\b/.test(entry) && !existsSync(resolve(ROOT, photo)) &&
+        `the screenshot ${photo} (or polish: true in its spotlight, for a release with no new feature)`
     ].filter(Boolean)
     if (missing.length) {
       const msg = `The What's New card needs ${missing.join(' and ')}.`

@@ -2,11 +2,14 @@ import { AnimatePresence, m } from 'motion/react'
 import { useState } from 'react'
 import { latestSpotlight } from '../../shared/changelog'
 import { IconChevronRight, IconX } from './icons'
+// Releases that only polish existing features share one picture.
+import polishLight from './assets/whats-new/polish/polish.png'
+import polishDark from './assets/whats-new/polish/polish-dark.png'
 
 const api = window.cooper
 
-// Each release commits a screenshot of its feature as assets/whats-new/<version>.png
-// (and optionally <version>-dark.png). The card stays hidden until that file exists.
+// Each feature release commits a screenshot as assets/whats-new/<version>.png (and optionally
+// <version>-dark.png). The card stays hidden until that file exists, unless the release is polish.
 const photos = import.meta.glob<string>('./assets/whats-new/*.png', { eager: true, import: 'default' })
 const photo = (name: string): string | undefined => photos[`./assets/whats-new/${name}.png`]
 
@@ -17,8 +20,8 @@ const CYCLE = ['pins', 'hero', 'links', 'memory', 'search', 'privacy']
   .filter(Boolean)
 
 const spotlight = latestSpotlight()
-const light = spotlight ? photo(spotlight.version) : undefined
-const dark = spotlight ? photo(`${spotlight.version}-dark`) : undefined
+const light = spotlight ? (spotlight.polish ? polishLight : photo(spotlight.version)) : undefined
+const dark = spotlight ? (spotlight.polish ? polishDark : photo(`${spotlight.version}-dark`)) : undefined
 const background = spotlight && CYCLE.length ? CYCLE[spotlight.cycle % CYCLE.length] : undefined
 
 /**
