@@ -420,7 +420,7 @@ export interface Snapshot {
   spaces: Space[]
   activeSpaceId: string
   /** Pinned favorite tabs at the top of the active profile's sidebar, in display order. */
-  pins: Pin[]
+  pins: (Pin & { unread?: { count: string; color: string; native: boolean } })[]
   /** Currently active pinned tab, or null when viewing a path page. */
   activePinId: string | null
   livePinIds: string[]

@@ -2246,6 +2246,7 @@ function PinnedBar({
   const [dropPinId, setDropPinId] = useState<string | null>(null)
   const barRef = useRef<HTMLDivElement>(null)
   const tip = usePinTip(barRef)
+  const tipCount = tip.content && s.pins.find(pin => pin.id === tip.content?.id)?.unread?.count
   // Pins present when this bar mounted (app start, space switch) appear as-is;
   // only ones added while it's on screen get the settle-in animation.
   const knownPins = useRef<Set<string> | null>(null)
@@ -2307,7 +2308,8 @@ function PinnedBar({
             const live = livePins.has(pin.id)
             const loading = loadingPins.has(pin.id)
             const away = pin.url !== pin.pinnedUrl
-            const label = pin.customTitle && pin.title ? pin.title : pageLabel(pin.title, pin.url || pin.pinnedUrl)
+            const name = pin.customTitle && pin.title ? pin.title : pageLabel(pin.title, pin.url || pin.pinnedUrl)
+            const label = pin.unread ? `${pin.unread.count} unread · ${name}` : name
             const host = siteLabel(pin.pinnedUrl)
             return (
               <div
@@ -2331,8 +2333,8 @@ function PinnedBar({
                     active
                       ? away
                         ? { id: pin.id, verb: 'Back to', name: host, key: backKey }
-                        : { id: pin.id, verb: 'Reload', name: label, key: reloadKey }
-                      : { id: pin.id, verb: live ? 'Switch to' : 'Wake', name: label, key: null }
+                        : { id: pin.id, verb: 'Reload', name, key: reloadKey }
+                      : { id: pin.id, verb: live ? 'Switch to' : 'Wake', name, key: null }
                   )
                 }}
                 onMouseLeave={() => { tip.leave(); void api.hoverPin(null) }}
@@ -2421,7 +2423,7 @@ function PinnedBar({
                       aria-label="Reload"
                       onMouseEnter={(e) => {
                         if (draggingPin || draggingNode || menuPinId) return
-                        tip.enter(e.currentTarget, { id: pin.id, verb: 'Reload', name: label, key: reloadKey })
+                        tip.enter(e.currentTarget, { id: pin.id, verb: 'Reload', name, key: reloadKey })
                       }}
                       onClick={(e) => {
                         e.stopPropagation()
@@ -2464,6 +2466,7 @@ function PinnedBar({
             <span className="pin-tip-verb">{tip.content.verb} </span>
             <span className="pin-tip-name">{tip.content.name}</span>
           </span>
+          {tipCount && <span>{tipCount} unread</span>}
           {tip.content.key && <kbd className="pin-tip-key">{tip.content.key}</kbd>}
         </div>
       )}
@@ -2609,10 +2612,19 @@ function SignInKey() {
   return <span className="sign-in-key" title="Sign-in in progress" role="img" aria-label="Sign-in in progress"><IconKey size={13} /></span>
 }
 
-const PinGlyph = memo(function PinGlyph({ pin, lettersOnly }: { pin: Pin; lettersOnly: boolean }) {
+const PinGlyph = memo(function PinGlyph({ pin, lettersOnly }: { pin: Snapshot['pins'][number]; lettersOnly: boolean }) {
   const [broken, setBroken] = useState(false)
   useEffect(() => setBroken(false), [pin.favicon])
   const showImg = !lettersOnly && !!pin.favicon && !broken
+  const unread = pin.unread
+  if (!lettersOnly && unread && (!unread.native || !showImg)) {
+    const text = parseInt(unread.count, 10) > 99 ? '99+' : unread.count
+    return (
+      <span className="pin-favicon pin-count" style={{ backgroundColor: unread.color }} aria-hidden>
+        {text}
+      </span>
+    )
+  }
   return (
     <span className="pin-favicon" aria-hidden>
       {showImg ? (

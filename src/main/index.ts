@@ -18,6 +18,7 @@ import {
 } from 'electron'
 import { isDeepStrictEqual } from 'node:util'
 import { budget, eligible, rankedPins, speculative, weight, type PinUsage } from './pin-preload'
+import { PinActivity } from './pin-activity'
 import { evictionBatch, pressureLevel, type Pressure, type Candidate } from './memory'
 import { insertionIndex, VIEW_LAYER } from './view-stack'
 import {
@@ -432,6 +433,7 @@ const metaOf = new WeakMap<WebContents, PageMeta>()
 
 /** Pinned favorite tabs (top of sidebar): persistent views, reclaimable under critical pressure, external links → Peek. */
 const pinViews = new Map<string, WebContentsView>()
+const pinActivity = new WeakMap<WebContents, PinActivity>()
 const pinMeta = new WeakMap<WebContents, { pinId: string; lastGesture: number }>()
 let activePinId: string | null = null
 const pinLoading = new Set<string>()
@@ -643,7 +645,11 @@ function snapshot(): Snapshot {
   return {
     spaces: engine.orderedSpaces(),
     activeSpaceId: space.id,
-    pins: engine.pinsInSpace(space.id),
+    pins: engine.pinsInSpace(space.id).map(pin => {
+      const wc = pinViews.get(pin.id)?.webContents
+      const activity = wc && !warming.has(pin.id) && !wc.isDestroyed() && pinActivity.get(wc)
+      return activity ? activity.snapshot(pin) : pin
+    }),
     activePinId,
     livePinIds: [...pinViews.keys()].filter(id => !warming.has(id)),
     signInIds: [...pages, ...pinViews].filter(([, view]) => hasSignIn(view.webContents)).map(([id]) => id),
@@ -2020,6 +2026,8 @@ function activateMailbox(wc: WebContents, target: string) {
   const patch = { url: next.url, title: next.view?.webContents.getTitle() || new URL(target).hostname }
   if (pin) {
     pinLoading.delete(id)
+    const wc = next.view?.webContents
+    if (wc) patch.title = pinActivity.get(wc)?.setTitle(next.url, patch.title) ?? patch.title
     engine.updatePin(id, patch)
   } else {
     loading.delete(id)
@@ -2533,6 +2541,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
   extensions.addTab(wc)
   const pmeta = { pinId, lastGesture: 0 }
   pinMeta.set(wc, pmeta)
+  pinActivity.set(wc, new PinActivity())
   watchReader(wc)
   pinViews.set(pinId, view)
   if (background) {
@@ -2611,6 +2620,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     changed()
   })
   wc.on('did-navigate', (_e, url) => {
+    pinActivity.set(wc, new PinActivity())
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (isFloatingTarget('pin', pinId)) closeFloatingVideo()
     pipDismissals.clear({ kind: 'pin', targetId: pinId })
@@ -2636,16 +2646,16 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     changed()
   })
   wc.on('page-title-updated', (_e, title) => {
+    const plainTitle = pinActivity.get(wc)!.setTitle(wc.getURL(), title)
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
-    engine.updatePin(pinId, { title })
+    if (!pin.customTitle && pin.title !== plainTitle) engine.updatePin(pinId, { title: plainTitle })
     changed()
   })
   wc.on('page-favicon-updated', (_e, icons) => {
+    const fallback = pinActivity.get(wc)!.setIcon(icons[0] ?? null)
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
-    if (icons[0]) {
-      engine.updatePin(pinId, { favicon: icons[0] })
-      changed()
-    }
+    if (fallback && fallback !== pin.favicon) engine.updatePin(pinId, { favicon: fallback })
+    changed()
   })
   wc.on('audio-state-changed', (e) => {
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
@@ -2740,7 +2750,7 @@ function showPin(pinId: string): void {
     speculative.delete(wc)
     wc.setAudioMuted(false)
     const url = wc.getURL() || pin.pinnedUrl
-    engine.updatePin(pinId, { url, title: wc.getTitle() || pin.title })
+    engine.updatePin(pinId, { url, title: pinActivity.get(wc)!.setTitle(url, wc.getTitle()) || pin.title })
     applyZoom(wc, url)
   }
   const view = ensurePinView(pinId)
