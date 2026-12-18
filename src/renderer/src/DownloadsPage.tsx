@@ -31,7 +31,7 @@ export function DownloadsPage() {
   const qRef = useRef(q)
   qRef.current = q
   const root = useRef<HTMLElement>(null)
-  const lastSig = useRef('')
+  const lastSig = useRef<string | null>(null) // An empty list has the signature ''.
 
   useEffect(() => {
     const take = (snap: Snapshot) => {
