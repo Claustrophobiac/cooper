@@ -12,21 +12,21 @@ export const SETTINGS_LINKS = {
     'Your browser',
     'Default Browser',
     'make default|system browser',
-    'Open links from other apps'
+    'Default browser'
   ),
   importBrowser: link(
     'general',
     'Your browser',
     'Import Browser Data',
     'bring things over|migrate|import bookmarks|import history',
-    'Bring things over'
+    'Import browser data'
   ),
   downloadsDir: link(
     'general',
     'Downloads',
     'Download Location',
     'download folder|downloads directory|save to',
-    'Save to'
+    'Download folder'
   ),
   readerStyle: link('appearance', 'Reader Mode', 'Reader Appearance', 'reader font|reader theme|newsreader'),
   readerOrigins: link('appearance', 'Reader Mode', 'Automatic Reader Mode', 'reader sites|reader websites'),
@@ -46,7 +46,7 @@ export const SETTINGS_LINKS = {
     'Pages',
     'Sites with Custom Zoom',
     'site zoom|reset zoom overrides|per site zoom',
-    'Page zoom'
+    'Default page zoom'
   ),
   adBlock: link('privacy', 'Blocking', 'Block Ads and Trackers', 'adblock|ad blocker|ad blocking|block ads|ghostery'),
   adBlockAllowlist: link(
@@ -59,7 +59,7 @@ export const SETTINGS_LINKS = {
   adBlockCustomFiltersEnabled: link(
     'privacy',
     'Blocking',
-    'Use My Own Filters',
+    'Use Custom Filter Rules',
     'enable custom filters|ublock origin|adblock plus'
   ),
   adBlockCustomFilters: link(
@@ -67,7 +67,7 @@ export const SETTINGS_LINKS = {
     'Blocking',
     'Custom Filter Rules',
     'custom filters|adblock rules',
-    'Use my own filters'
+    'Use custom filter rules'
   ),
   filterLists: link('privacy', 'Blocking', 'Filter Lists', 'update filters'),
   blockThirdPartyCookies: link(
@@ -75,7 +75,7 @@ export const SETTINGS_LINKS = {
     'Tracking & links',
     'Block Third-Party Cookies',
     'third party cookies|cross site tracking',
-    'Stop trackers following you between sites'
+    'Block third-party cookies'
   ),
   stripTrackingParams: link(
     'privacy',
@@ -97,14 +97,14 @@ export const SETTINGS_LINKS = {
     'Site permissions',
     'Notification Requests',
     'notifications|allow notifications',
-    'Let sites ask to send notifications'
+    'Allow notification requests'
   ),
   sitePermissions: link(
     'privacy',
     'Site permissions',
     'Site Permissions',
     'camera|microphone|location|geolocation|clipboard permissions',
-    'Camera, microphone, location and notifications'
+    'Saved permissions'
   ),
   clearHistory: link(
     'privacy',
@@ -113,14 +113,14 @@ export const SETTINGS_LINKS = {
     'clear history|export history|clear browsing data'
   ),
   cookies: link('privacy', 'Browsing data', 'Cookies and Site Data', 'clear cookies|clear site data'),
-  cache: link('privacy', 'Browsing data', 'Cache', 'clear cache'),
+  cache: link('privacy', 'Browsing data', 'Cached Images and Files', 'clear cache'),
   clearOnQuit: link('privacy', 'Browsing data', 'Clear Automatically on Quit', 'clear on exit|clear on quit'),
   proxy: link(
     'privacy',
     'Network & proxy',
     'Network Proxy',
     'proxy|socks5|pac url|proxy server|vpn',
-    'Send everything through a proxy'
+    'Network proxy'
   ),
   webrtcIpProtection: link(
     'privacy',
@@ -131,7 +131,7 @@ export const SETTINGS_LINKS = {
   passwordManager: link(
     'passwords',
     'Password manager',
-    'Manage Passwords With',
+    'Password Manager',
     'password manager|password extension'
   ),
   vault: link(
@@ -141,7 +141,7 @@ export const SETTINGS_LINKS = {
     'vault|password generator|import passwords|export passwords|password backup'
   ),
   offerSavePasswords: link('passwords', 'Your passwords', 'Offer to Save Passwords', 'save passwords'),
-  autofillPasswords: link('passwords', 'Your passwords', 'Fill in Sign-ins', 'autofill passwords|password autofill'),
+  autofillPasswords: link('passwords', 'Your passwords', 'Autofill Passwords', 'autofill passwords|password autofill'),
   passwordLockMinutes: link('passwords', 'Your passwords', 'Lock After Inactivity', 'vault timeout|password lock'),
   requireTouchIdToFill: link(
     'passwords',
@@ -153,13 +153,13 @@ export const SETTINGS_LINKS = {
   passwordNeverSaveHosts: link(
     'passwords',
     'Your passwords',
-    'Sites Never Asked',
+    'Never Save Passwords on These Sites',
     'never save passwords|password exceptions'
   ),
   autofillContactDetails: link(
     'passwords',
     'Filling in forms',
-    'Fill in Your Contact Details',
+    'Autofill Contact Details',
     'contact autofill|autofill forms'
   ),
   contactProfile: link(
@@ -167,7 +167,7 @@ export const SETTINGS_LINKS = {
     'Filling in forms',
     'Contact Profile',
     'contact details|name email phone address|postal code',
-    'Fill in your contact details'
+    'Autofill contact details'
   ),
   installedExtensions: link(
     'extensions',

@@ -57,6 +57,29 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.32',
+    date: '2026-12-18',
+    spotlight: { headline: 'Clearer settings. Live pinned tabs.', polish: true },
+    highlights: [
+      {
+        icon: 'sparkles',
+        title: 'Find settings at a glance',
+        body: 'Shorter labels make settings easier to scan. Hover over an info icon or focus it with the keyboard for more detail.',
+        link: { section: 'browsing', group: 'Searching' }
+      },
+      {
+        icon: 'window',
+        title: 'See unread counts on pinned tabs',
+        body: 'Pinned tabs update their icons and show unread counts as sites change, so you can spot new activity without opening each tab.'
+      }
+    ],
+    fixes: [
+      'Notification sounds no longer take over the sidebar media player.',
+      'Cooper and Cooper Beta now share a profile. You can use one at a time.',
+      'Cooper retries extension setup when a background worker is slow to start.'
+    ]
+  },
+  {
     version: '0.1.31',
     date: '2026-12-18',
     spotlight: { headline: 'Smoother floating video.', polish: true },
