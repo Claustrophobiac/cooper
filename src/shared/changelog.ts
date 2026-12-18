@@ -40,6 +40,32 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.30',
+    date: '2026-12-18',
+    highlights: [
+      {
+        icon: 'sparkles',
+        title: 'Pinned tabs, reshaped',
+        body: 'Pinned tabs are now pills, and the one you’re on sits raised so you can find it at a glance.'
+      },
+      {
+        icon: 'click',
+        title: 'Reload or go back from the pin',
+        body: 'Hover the pinned tab you’re on to reload it. If it has wandered off its pinned page, the pill splits into Back and Reload.'
+      },
+      {
+        icon: 'folder',
+        title: 'Drag a pin into your paths',
+        body: 'Drop a pinned tab anywhere in the sidebar: between paths, into a folder, or under a page.'
+      }
+    ],
+    fixes: [
+      'Hovering a pin now says what a click will do, with its shortcut.',
+      'A short dash under the favicon marks a pin that’s away from its pinned page.',
+      'Sound and close icons in the sidebar and Downloads have more consistent line weights.'
+    ]
+  },
+  {
     version: '0.1.29',
     date: '2026-12-18',
     highlights: [
