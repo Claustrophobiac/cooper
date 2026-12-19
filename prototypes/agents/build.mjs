@@ -9,7 +9,7 @@ const bundle = await build({
   plugins: [react()],
   build: {
     modulePreload:false, write: false, cssCodeSplit: false, assetsInlineLimit: Infinity,
-    rollupOptions: { input: dir + '/demo.tsx', output: { format: 'iife', codeSplitting: false } }
+    rollupOptions: { input: dir + '/demo.tsx', output: { format: 'es', codeSplitting: false } }
   }
 })
 const output = bundle.output
