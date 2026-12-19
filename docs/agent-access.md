@@ -116,3 +116,5 @@ Reading the active personal tab requires separate one-time permission. The agent
 ## Verification
 
 Run `npm run build` followed by `node scripts/agent-smoke.cjs`. This launches Electron with a temporary profile, substitutes consent responses, and checks settings, both transports and revocation. Run `npm test -- src/main/agents` for the protocol and metadata tests.
+
+To preview the indicators without connecting an agent, run `node prototypes/agents/build.mjs` from the repository root and open `prototypes/agent-indicators.html`. The preview uses the real sidebar with sample data. Pulse is the shipping indicator. The other orb options are for comparison only.
