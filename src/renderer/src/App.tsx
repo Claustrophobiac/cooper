@@ -1,3 +1,4 @@
+import { AgentRing, AgentTwist } from './AgentTwist'
 import {
   IconArrowBackUp,
   IconKey,
@@ -1119,9 +1120,11 @@ export function SidebarFooter({
   toast: ToastMessage | null
   clearToast: () => void
 }) {
+  const mark = agentMark(s, activeId)
   return (
-    <footer className="spacebar" {...agentMark(s, activeId)} data-speaking={toast ? '' : undefined}>
+    <footer className="spacebar" {...mark} data-speaking={toast ? '' : undefined}>
       <SpaceSwitcher
+        updating={mark?.['data-agent'] === 'updating'}
         spaces={s.spaces}
         activeId={activeId}
         renamingId={renamingSpace}
@@ -1228,7 +1231,7 @@ function AgentTabs({ tabs, watchingId, stopShortcut }: {
                   trigger.current?.focus()
                   void api.watchAgentTab(active ? null : tab.id)
                 }}>
-                {active ? <IconEye size={14} aria-hidden /> : <IconWorld size={14} aria-hidden />}
+                {active ? <IconEye size={14} aria-hidden /> : <AgentRing />}
                 <span className="space-option-name">{name}</span>
                 {tab.authenticatedOrigin && <IconLock size={13} aria-hidden />}
               </button>
@@ -1478,6 +1481,7 @@ function SectionRow({
 }) {
   const { s, editing, setEditing } = ctx
   const open = !section.collapsed
+  const mark = agentMark(s, section.id)
   const activeTab = ctx.hiddenTab?.container === section ? ctx.hiddenTab.node : undefined
   const renaming = editing?.kind === 'rename-section' && editing.sectionId === section.id
   const [dropHere, setDropHere] = useState<'before' | 'into' | 'after' | null>(null)
@@ -1492,7 +1496,7 @@ function SectionRow({
     <div className="section">
       <div
         className="row section-row" data-reveal-id={section.id}
-        {...agentMark(s, section.id)} tabIndex={-1}
+        {...mark} tabIndex={-1}
         data-active={activeTab ? true : undefined}
         aria-current={activeTab ? 'true' : undefined}
         title={activeTab && (activeTab.title || activeTab.url)}
@@ -1601,6 +1605,7 @@ function SectionRow({
           }}
         >
           <ChevronIcon open={open} />
+          {mark?.['data-agent'] === 'updating' && <AgentTwist open={open} />}
         </button>
         {renaming ? (
           <InlineInput
@@ -1746,6 +1751,7 @@ function FolderRow({
     }
   }
   const open = !folder.collapsed
+  const mark = agentMark(s, folder.id)
   const activeTab = ctx.hiddenTab?.container === folder ? ctx.hiddenTab.node : undefined
   const renaming = editing?.kind === 'rename-folder' && editing.folderId === folder.id
   const [dropHere, setDropHere] = useState<'before' | 'into' | 'after' | null>(null)
@@ -1759,7 +1765,7 @@ function FolderRow({
         aria-current={activeTab ? 'true' : undefined}
         title={activeTab && (activeTab.title || activeTab.url)}
         data-folder-id={folder.id}
-        {...agentMark(s, folder.id)} tabIndex={-1}
+        {...mark} tabIndex={-1}
         style={{ marginLeft: depth * 16, paddingLeft: 4, '--indent': '4px' } as React.CSSProperties}
         draggable={!renaming}
         data-menu-open={ctx.menuFolderId === folder.id || ctx.iconPickerFolderId === folder.id || undefined}
@@ -1874,6 +1880,7 @@ function FolderRow({
           }}
         >
           <ChevronIcon open={open} />
+          {mark?.['data-agent'] === 'updating' && <AgentTwist open={open} />}
         </button>
         <FolderIconButton
           icon={folder.icon}
@@ -2754,6 +2761,7 @@ function NodeRow({
   const { s, liveNodes, loadingNodes, mutedNodes, audibleNodes, detourNodes, editing, setEditing, openOverrides, toggleFold } = ctx
   const kids = byParent.get(node.id) ?? []
   const open = openOverrides.get(node.id) ?? !autoFold
+  const mark = agentMark(s, node.id, !node.parentId ? path.id : undefined)
   const active = s.currentNodeId === node.id && !s.downloadsOpen && !s.activePinId && !s.watchingAgentTabId
   const live = liveNodes.has(node.id)
   const loading = loadingNodes.has(node.id)
@@ -2895,7 +2903,7 @@ function NodeRow({
           draggingNode = null
         }}
         className="row node-row" data-reveal-id={node.id}
-        {...agentMark(s, node.id, !node.parentId ? path.id : undefined)} tabIndex={-1}
+        {...mark} tabIndex={-1}
         style={{ marginLeft: depth * 16, paddingLeft: 4, '--indent': '4px' } as React.CSSProperties}
         data-active={active || undefined}
         data-selected={ctx.selectedRows.has(node.id) || undefined}
@@ -2947,6 +2955,7 @@ function NodeRow({
           }}
         >
           {kids.length ? <ChevronIcon open={open} /> : <span className="dot" />}
+          {mark?.['data-agent'] === 'updating' && <AgentTwist open={kids.length ? open : undefined} />}
         </button>
         <LoadLayer loading={loading} progress={s.loadProgress[node.id]} />
         <button

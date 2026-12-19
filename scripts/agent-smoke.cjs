@@ -215,15 +215,17 @@ if (!process.versions.electron) {
         const root = document.documentElement
         const reduced = root.hasAttribute('data-reduce-motion')
         root.setAttribute('data-reduce-motion', '')
-        const pulse = getComputedStyle(row.querySelector('.chevron'), '::after')
-        const icon = getComputedStyle(document.querySelector('.topbar > .icon-btn:last-child'))
+        const dots = row.querySelectorAll('.chevron > .agent-twist > i')
+        const icon = getComputedStyle(row.querySelector('.chevron'))
+        const dot = getComputedStyle(dots[0])
         const result = [getComputedStyle(row.querySelector('.node-title')).animationName,
-          pulse.animationName, pulse.color === icon.color, pulse.backgroundImage !== 'none']
+          dot.animationName, dot.color === icon.color, dots.length, dot.transform !== 'none']
         root.toggleAttribute('data-reduce-motion', reduced)
         return result
-      })()`), ['none', 'none', true, true])
+      })()`), ['none', 'none', true, 8, true])
       assert.ok((await call('workspace_inspect')).spaces.some(s => s.id === applied.created.research))
       await until(() => sidebar("!!document.querySelector('.section-row[data-agent=updated]')"), 'settled Space mark')
+      assert.equal(await sidebar("!!document.querySelector('.section-row .agent-twist')"), false)
 
       // Tiered session-scoped workspace read consent + summaryOnly / spaceId inspect
       allowMode = 2
@@ -452,12 +454,17 @@ if (!process.versions.electron) {
       assert.equal(await sidebar("!!document.querySelector('[data-agent]')"), false)
       await sidebar("document.querySelector('.agent-trigger').click()")
       await until(() => sidebar("!!document.querySelector('.agent-tab-row')"), 'tab picker')
-      const checkTabShimmer = async () => {
+      const checkTabShimmer = async (watching = false) => {
+        assert.equal(await sidebar("document.querySelectorAll('.agent-trigger .agent-ring').length"), 0)
+        assert.equal(await sidebar("document.querySelectorAll('.agent-tab-row:first-of-type .agent-ring > i').length"), watching ? 0 : 8)
         const [skipMotion, normal, quiet] = await sidebar(`(() => {
           const root = document.documentElement
           const reduced = root.hasAttribute('data-reduce-motion')
-          const names = () => ['.agent-trigger > svg', '.agent-tab-row .space-option-name']
-            .map(selector => getComputedStyle(document.querySelector(selector)).animationName)
+          const targets = ['.agent-trigger > svg:first-child', '.agent-tab-row .space-option-name']
+          if (document.querySelector('.agent-tab-row:first-of-type .agent-ring')) {
+            targets.push('.agent-tab-row:first-of-type .agent-ring')
+          }
+          const names = () => targets.map(selector => getComputedStyle(document.querySelector(selector)).animationName)
           const skipMotion = reduced || matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches
           const normal = names()
           root.setAttribute('data-reduce-motion', '')
@@ -465,15 +472,18 @@ if (!process.versions.electron) {
           root.toggleAttribute('data-reduce-motion', reduced)
           return [skipMotion, normal, quiet]
         })()`)
-        assert.deepEqual(normal, skipMotion ? ['none', 'none'] : ['agent-sweep', 'agent-sweep'])
-        assert.deepEqual(quiet, ['none', 'none'])
+        const expected = ['agent-icon-sweep', 'agent-sweep']
+        if (!watching) expected.push('agent-spin')
+        const still = expected.map(() => 'none')
+        assert.deepEqual(normal, skipMotion ? still : expected)
+        assert.deepEqual(quiet, still)
       }
       await checkTabShimmer()
       await sidebar("document.querySelector('.agent-tab-row').click()")
       await until(() => sidebar("document.querySelector('.agent-trigger')?.title.startsWith('Watching')"), 'watch indicator')
       await sidebar("document.querySelector('.agent-trigger').click()")
       await until(() => sidebar("Boolean(document.querySelector('.agent-tab-row[aria-pressed=\"true\"]'))"), 'watching agent tab')
-      await checkTabShimmer()
+      await checkTabShimmer(true)
       await sidebar("document.querySelector('.agent-stop').click()")
       await until(() => sidebar("!document.querySelector('.agent-trigger')"), 'agent indicator removed after stop')
       await until(() => settings(toggle + ".getAttribute('aria-checked') === 'false'"), 'settings switch synced off')

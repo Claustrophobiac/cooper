@@ -672,7 +672,7 @@ function markAgentWork(label: string, ids: string[], update = false) {
     agentMark = { ids: targets, label: 'Updated by agent', phase: 'updated' }
     changed()
     markTimer = setTimeout(clear, 1600)
-  }, 1250)
+  }, 2250)
 }
 
 function snapshot(): Snapshot {

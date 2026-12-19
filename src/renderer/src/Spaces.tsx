@@ -1,3 +1,4 @@
+import { AgentTwist } from './AgentTwist'
 import { IconCheck, IconChevronDown, IconLock, IconPlus, IconSettings } from './icons'
 import { AnimatePresence, m } from 'motion/react'
 import { memo, useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react'
@@ -21,11 +22,13 @@ const EASE_OUT = [0.23, 1, 0.32, 1] as const
  * onto it opens the list so the path can be dropped on another space.
  */
 export const SpaceSwitcher = memo(function SpaceSwitcher({
+  updating,
   spaces,
   activeId,
   renamingId,
   setRenamingId
 }: {
+  updating?: boolean
   spaces: Space[]
   activeId: string
   /** The space being renamed (double-click, its menu, or a brand-new space). */
@@ -136,6 +139,7 @@ export const SpaceSwitcher = memo(function SpaceSwitcher({
             }}
           >
             <SpaceOrb hue={active.hue} />
+            {updating && <AgentTwist />}
             <span className="space-switch-name">{active.name}</span>
             {active.isolated && <LockIcon />}
             <IconChevronDown className="space-switch-chev" size={12} aria-hidden />

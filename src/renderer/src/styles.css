@@ -994,87 +994,101 @@ button {
 
 .agent-tab-row .space-option-name { flex: 0 1 auto; margin-inline-end: auto; }
 
-/* Both ends show the original ink. At 350% width only the outer 30%
-   is visible at either endpoint, so the entire wave clears before it loops. */
-.agent-trigger > svg:first-child,
-.pin-tile[data-agent='reading'] .pin-favicon,
+/* AICSS Thinking State timing and ink, retaining Cooper's row metrics. */
 .agent-tab-row .space-option-name,
 :is(.row, .spacebar):is([data-agent='updating'], [data-agent='reading']) :is(.node-title, .space-switch-name) {
-  mask: var(--agent-mask, linear-gradient(90deg,
-    #000 31%, #0005 45% 55%, #000 69%)) 99% 0 / 350% 100% no-repeat;
-  /* A workspace mark lasts one pass. Leave the text fully legible at either end. */
-  animation: agent-sweep 1250ms ease infinite;
+  background: linear-gradient(90deg, #a1a1a1 30%, rgb(161 161 161 / 45%) 45% 55%, #a1a1a1 70%) 100% 0 / 300% 100%;
+  background-clip: text;
+  -webkit-text-fill-color: var(--agent-fill, transparent);
+  animation: agent-sweep 2250ms ease infinite;
+}
+@keyframes agent-sweep {
+  0%, 18% { background-position: 100% 0; }
+  82%, 100% { background-position: 0 0; }
 }
 .agent-trigger > svg:first-child,
-.agent-tab-row .space-option-name { animation-duration: 2250ms; }
-@keyframes agent-sweep {
-  0%, 18% { mask-position: 99% 0; }
-  82%, 100% { mask-position: 1% 0; }
+.pin-tile[data-agent='reading'] .pin-favicon {
+  mask: linear-gradient(90deg, black 30%, rgb(0 0 0 / 45%) 45% 55%, black 70%) 100% 0 / 300% 100%;
+  animation: agent-icon-sweep 2250ms ease infinite;
+}
+@keyframes agent-icon-sweep {
+  0%, 18% { mask-position: 100% 0; }
+  82%, 100% { mask-position: 0 0; }
 }
 
-/* The nine dots occupy the existing 16px disclosure slot. Hover restores its control. */
-.row[data-agent='updating'] > .chevron:not(:hover, :focus-visible),
-.spacebar[data-agent='updating'] .space-switch:not(:hover, :focus-visible) {
-  position: relative;
-}
-.row[data-agent='updating'] > .chevron:not(:hover, :focus-visible) > *,
-.spacebar[data-agent='updating'] .space-switch:not(:hover, :focus-visible) .space-orb {
-  visibility: hidden;
-}
-.row[data-agent='updating'] > .chevron:not(:hover, :focus-visible)::after,
-.spacebar[data-agent='updating'] .space-switch:not(:hover, :focus-visible)::after {
-  content: '';
+/* Keep the disclosure target and its resting artwork in place. */
+.row[data-agent='updating'] > .chevron,
+.spacebar[data-agent='updating'] .space-switch { position: relative; }
+.agent-twist {
   position: absolute;
-  width: 12px;
-  height: 12px;
-  inset-inline-start: 2px;
-  top: calc(50% - 6px);
+  inset: 0;
+  width: 16px;
+  height: 16px;
+  margin-block: auto;
+  color: var(--muted);
   pointer-events: none;
 }
-.spacebar[data-agent='updating'] .space-switch:not(:hover, :focus-visible)::after { inset-inline-start: 7px; }
-
-/* Three distances from the center, painted in one 12px square. The initial
-   radii double as the resting glyph when animation is disabled. */
-@property --orb-core { syntax: '<length>'; inherits: false; initial-value: 1px; }
-@property --orb-cross { syntax: '<length>'; inherits: false; initial-value: .8px; }
-@property --orb-corners { syntax: '<length>'; inherits: false; initial-value: .6px; }
-.agent-pulse,
-.row[data-agent='updating'] > .chevron:not(:hover, :focus-visible)::after,
-.spacebar[data-agent='updating'] .space-switch:not(:hover, :focus-visible)::after {
-  color: var(--icon);
-  --core: currentColor var(--orb-core), transparent calc(var(--orb-core) + .45px);
-  --cross: currentColor var(--orb-cross), transparent calc(var(--orb-cross) + .45px);
-  --corners: currentColor var(--orb-corners), transparent calc(var(--orb-corners) + .45px);
-  background:
-    radial-gradient(circle, var(--core)) center / 100% 100% no-repeat,
-    radial-gradient(circle, var(--cross)) -2px center / 8px 8px repeat-x,
-    radial-gradient(circle, var(--cross)) center -2px / 8px 8px repeat-y,
-    radial-gradient(circle, var(--corners)) -2px -2px / 8px 8px;
-  animation: agent-pulse 1250ms ease-in-out infinite;
+.space-switch > .agent-twist { inset-inline-start: 5px; }
+.agent-twist > i {
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  transform: var(--ring);
+  opacity: var(--strength);
+  animation: agent-twist 2250ms linear infinite;
 }
-@keyframes agent-pulse {
-  0%, 100% { --orb-core: .38px; --orb-cross: .38px; --orb-corners: .38px; }
-  24% { --orb-core: 1.12px; }
-  16%, 78% { --orb-cross: .38px; }
-  40% { --orb-cross: 1.12px; }
-  24%, 88% { --orb-corners: .38px; }
-  48% { --orb-corners: 1.12px; }
-  64% { --orb-core: .38px; }
+/* Spin the whole ring with one animation, keeping the lock and eye still. */
+.agent-twist.agent-ring {
+  position: relative;
+  inset: auto;
+  flex: none;
+  animation: agent-spin 4.2s linear infinite;
 }
-:root[data-reduce-motion] { --agent-mask: none; }
+.agent-ring > i { animation: none; }
+@keyframes agent-spin { to { transform: rotate(1turn); } }
+@keyframes agent-twist {
+  0% { transform: var(--start); opacity: 0; animation-timing-function: ease-out; }
+  4% { transform: var(--out); opacity: var(--strength); animation-timing-function: ease-out; }
+  12% { transform: var(--ring); }
+  88% { transform: var(--turned); animation-timing-function: ease-in-out; }
+  96% { transform: var(--back); opacity: var(--strength); }
+  100% { transform: var(--end); opacity: 0; }
+}
+:is(.chevron, .space-switch):has(> .agent-twist) > :is(.chev, .dot, .space-orb) {
+  opacity: 0;
+  animation: agent-rest 2250ms linear infinite;
+}
+@keyframes agent-rest {
+  0%, 100% { opacity: var(--rest-opacity, 1); }
+  4%, 96% { opacity: 0; }
+}
+/* Keep both timelines running while the pointer reveals the underlying control. */
+.chevron > .dot { --rest-opacity: .55; }
+:is(.chevron, .space-switch):is(:hover, :focus-visible) > .agent-twist { visibility: hidden; }
+:is(.chevron, .space-switch):is(:hover, :focus-visible):has(> .agent-twist) > :is(.chev, .dot, .space-orb) {
+  opacity: var(--rest-opacity, 1) !important;
+}
+:root[data-high-contrast], :root[data-reduce-motion] { --agent-fill: currentColor; }
 :root[data-reduce-motion] .agent-tab-row .space-option-name,
 :root[data-reduce-motion] .agent-trigger > svg:first-child,
 :root[data-reduce-motion] [data-agent] :is(.node-title, .space-switch-name, .pin-favicon),
-:root[data-reduce-motion] [data-agent] :is(.chevron, .space-switch)::after {
+:root[data-reduce-motion] [data-agent] :is(.chev, .dot, .space-orb),
+:root[data-reduce-motion] .agent-ring,
+:root[data-reduce-motion] .agent-twist > i {
   animation: none !important;
+  mask: none !important;
 }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  :root { --agent-mask: none; }
+  :root { --agent-fill: currentColor; }
   .agent-tab-row .space-option-name,
   .agent-trigger > svg:first-child,
   [data-agent] :is(.node-title, .space-switch-name, .pin-favicon),
-  [data-agent] :is(.chevron, .space-switch)::after {
+  [data-agent] :is(.chev, .dot, .space-orb),
+  .agent-ring,
+  .agent-twist > i {
     animation: none !important;
+    mask: none !important;
   }
 }
 
