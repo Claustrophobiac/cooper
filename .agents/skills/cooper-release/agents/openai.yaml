@@ -1,0 +1,4 @@
+interface:
+  display_name: "Cooper Release"
+  short_description: "Build Cooper Beta and publish approved releases"
+  default_prompt: "Use $cooper-release to prepare a local Cooper Beta build with Agent."
