@@ -967,135 +967,122 @@ button {
   background: color-mix(in oklch, var(--focus) 28%, transparent);
 }
 
-.agent-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0 8px 4px;
-  padding: 4px;
-  border-radius: 10px;
-  background: color-mix(in oklch, var(--focus) 10%, var(--bg-deep));
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--focus) 22%, transparent);
-  font-size: 12px;
+/* Isolated tabs have no corresponding personal path. Use the existing toolbar gap. */
+.agent-access { flex: none; -webkit-app-region: no-drag; }
+.agent-trigger { position: relative; }
+.agent-lock { position: absolute; bottom: 2px; right: 1px; color: inherit; background: var(--bg); border-radius: 3px; }
+.space-menu.agent-tabs {
+  inset: 40px 8px auto auto;
+  width: min(264px, calc(100% - 16px));
+  max-height: calc(100% - 48px);
+  overflow-y: auto;
   color: var(--text);
-  flex-shrink: 0;
+  -webkit-app-region: no-drag;
 }
-.agent-bar-head {
+.agent-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 2px 4px;
-}
-.agent-bar-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
+  padding-inline-start: 8px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-  white-space: nowrap;
 }
-.agent-bar-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--focus);
-  box-shadow: 0 0 0 2px color-mix(in oklch, var(--focus) 28%, transparent);
-  flex-shrink: 0;
+.agent-stop { font: inherit; font-weight: 500; color: inherit; min-height: 28px; padding-inline: 8px; border-radius: 9px; }
+.agent-stop:hover, .agent-tab-row:hover { background: var(--hover); }
+.agent-tab-row { text-align: start; }
+.agent-tab-row > svg { flex: none; }
+.agent-tab-row[aria-pressed=true] { background: var(--active); }
+
+.agent-tab-row .space-option-name { flex: 0 1 auto; margin-inline-end: auto; }
+
+/* Both ends show the original ink. At 350% width only the outer 30%
+   is visible at either endpoint, so the entire wave clears before it loops. */
+.agent-trigger > svg:first-child,
+.pin-tile[data-agent='reading'] .pin-favicon,
+.agent-tab-row .space-option-name,
+:is(.row, .spacebar):is([data-agent='updating'], [data-agent='reading']) :is(.node-title, .space-switch-name) {
+  mask: var(--agent-mask, linear-gradient(90deg,
+    #000 31%, #0005 45% 55%, #000 69%)) 99% 0 / 350% 100% no-repeat;
+  /* A workspace mark lasts one pass. Leave the text fully legible at either end. */
+  animation: agent-sweep 1250ms ease infinite;
 }
-.agent-bar-stop {
-  min-height: 24px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 6px;
-  background: color-mix(in oklch, var(--focus) 18%, transparent);
-  color: var(--text);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 120ms ease, transform 100ms ease;
+.agent-trigger > svg:first-child,
+.agent-tab-row .space-option-name { animation-duration: 2250ms; }
+@keyframes agent-sweep {
+  0%, 18% { mask-position: 99% 0; }
+  82%, 100% { mask-position: 1% 0; }
 }
-.agent-bar-stop:hover {
-  background: color-mix(in oklch, var(--focus) 30%, transparent);
+
+/* The nine dots occupy the existing 16px disclosure slot. Hover restores its control. */
+.row[data-agent='updating'] > .chevron:not(:hover, :focus-visible),
+.spacebar[data-agent='updating'] .space-switch:not(:hover, :focus-visible) {
+  position: relative;
 }
-.agent-bar-stop:active {
-  transform: scale(0.96);
+.row[data-agent='updating'] > .chevron:not(:hover, :focus-visible) > *,
+.spacebar[data-agent='updating'] .space-switch:not(:hover, :focus-visible) .space-orb {
+  visibility: hidden;
 }
-.agent-bar-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.row[data-agent='updating'] > .chevron:not(:hover, :focus-visible)::after,
+.spacebar[data-agent='updating'] .space-switch:not(:hover, :focus-visible)::after {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  inset-inline-start: 2px;
+  top: calc(50% - 6px);
+  pointer-events: none;
 }
-.agent-bar-list[data-expanded] {
-  max-height: 240px;
-  overflow-y: auto;
+.spacebar[data-agent='updating'] .space-switch:not(:hover, :focus-visible)::after { inset-inline-start: 7px; }
+
+/* Three distances from the center, painted in one 12px square. The initial
+   radii double as the resting glyph when animation is disabled. */
+@property --orb-core { syntax: '<length>'; inherits: false; initial-value: 1px; }
+@property --orb-cross { syntax: '<length>'; inherits: false; initial-value: .8px; }
+@property --orb-corners { syntax: '<length>'; inherits: false; initial-value: .6px; }
+.agent-pulse,
+.row[data-agent='updating'] > .chevron:not(:hover, :focus-visible)::after,
+.spacebar[data-agent='updating'] .space-switch:not(:hover, :focus-visible)::after {
+  color: var(--icon);
+  --core: currentColor var(--orb-core), transparent calc(var(--orb-core) + .45px);
+  --cross: currentColor var(--orb-cross), transparent calc(var(--orb-cross) + .45px);
+  --corners: currentColor var(--orb-corners), transparent calc(var(--orb-corners) + .45px);
+  background:
+    radial-gradient(circle, var(--core)) center / 100% 100% no-repeat,
+    radial-gradient(circle, var(--cross)) -2px center / 8px 8px repeat-x,
+    radial-gradient(circle, var(--cross)) center -2px / 8px 8px repeat-y,
+    radial-gradient(circle, var(--corners)) -2px -2px / 8px 8px;
+  animation: agent-pulse 1250ms ease-in-out infinite;
 }
-.agent-tab-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 28px;
-  padding: 4px 6px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  text-align: start;
-  cursor: pointer;
-  transition: background-color 120ms ease, transform 100ms ease;
+@keyframes agent-pulse {
+  0%, 100% { --orb-core: .38px; --orb-cross: .38px; --orb-corners: .38px; }
+  24% { --orb-core: 1.12px; }
+  16%, 78% { --orb-cross: .38px; }
+  40% { --orb-cross: 1.12px; }
+  24%, 88% { --orb-corners: .38px; }
+  48% { --orb-corners: 1.12px; }
+  64% { --orb-core: .38px; }
 }
-.agent-tab-row:hover {
-  background: var(--hover);
+:root[data-reduce-motion] { --agent-mask: none; }
+:root[data-reduce-motion] .agent-tab-row .space-option-name,
+:root[data-reduce-motion] .agent-trigger > svg:first-child,
+:root[data-reduce-motion] [data-agent] :is(.node-title, .space-switch-name, .pin-favicon),
+:root[data-reduce-motion] [data-agent] :is(.chevron, .space-switch)::after {
+  animation: none !important;
 }
-.agent-tab-row:active {
-  transform: scale(0.98);
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  :root { --agent-mask: none; }
+  .agent-tab-row .space-option-name,
+  .agent-trigger > svg:first-child,
+  [data-agent] :is(.node-title, .space-switch-name, .pin-favicon),
+  [data-agent] :is(.chevron, .space-switch)::after {
+    animation: none !important;
+  }
 }
-.agent-tab-row[data-active] {
-  background: color-mix(in oklch, var(--focus) 20%, transparent);
-  font-weight: 500;
-}
-.agent-tab-label {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.agent-tab-auth {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--focus) 22%, transparent);
-  color: var(--text);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.agent-bar-more {
-  width: 100%;
-  min-height: 26px;
-  padding: 2px 6px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  text-align: start;
-  cursor: pointer;
-  transition: background-color 120ms ease;
-}
-.agent-bar-more:hover {
-  background: var(--hover);
-}
+
+/* The settled state uses the existing disclosure mark. */
+.paths .row[data-agent='updated'] > .chevron { color: var(--text); }
+.paths .row[data-agent='updated'] > .chevron .dot { background: var(--text); width: 5px; height: 5px; opacity: 1; }
+.paths .row[data-agent='updated'] > .chevron:has(.chev) { background: var(--active); }
+.spacebar[data-agent='updated'] .space-orb { outline: 1.5px solid var(--text); outline-offset: 1px; border-radius: 50%; }
 
 .path-row {
   padding-left: 0;

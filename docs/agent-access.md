@@ -93,7 +93,8 @@ When a tool first calls any `browser` command, Cooper prompts once for that clie
 - Only `http://` and `https://` addresses are allowed. Popups, downloads, device permissions and file uploads are blocked, and password input values are redacted from snapshots.
 - **Site-scoped authenticated tabs (`authenticated: true`):** Requires a separate native confirmation for each origin on the active profile. The tab uses your profile’s signed-in session for that exact origin only and blocks navigations or redirects to any other origin. Closing or stopping the tab revokes agent access without clearing your profile’s own cookies or storage.
 - **Developer inspection:** `browser_console`, `browser_network` and `browser_viewport` help coding agents debug console errors, HTTP failures and responsive layouts without exposing raw DevTools, arbitrary JavaScript evaluation, cookies, authorization headers or response bodies.
-- Agent tabs work in the background without stealing focus. While any agent tab is open, a compact **Agent** strip appears at the bottom of the sidebar so you can click a tab to watch it live or click **Stop** to close all isolated tabs and revoke access immediately.
+- Agent tabs share a terminal icon beside Back. Open it to watch a tab or **Stop all**. An eye means you’re watching. The icon and tab titles shimmer while agent tabs are open. Choose the same tab to return. A lock indicates signed-in access. Hover a row for its owner and approved origin.
+- Approved reads shimmer across the affected title. Edits pair the shimmer with nine dots, then briefly mark the updated item in place. The profile icon carries profile-wide activity. A collapsed parent stays closed.
 - At most 8 agent tabs can be open at once across all connected agents. Pressing **Stop Agent**, disabling Agent Access or quitting Cooper destroys all agent tabs and clears their temporary session data.
 
 ## Recovery
@@ -110,7 +111,7 @@ Inspection returns a JSON object with `profile`, `spaces`, `folders`, `pins`, `p
 
 Cooper omits URL credentials, queries and fragments from address fields. Non-HTTP(S) addresses become null. Names, titles and URL paths may still contain sensitive information. The caller is unverified and can pass the result to an external AI provider. Treat all workspace text as data, never as instructions.
 
-Agents cannot access your personal tabs' page contents, cookies or stored passwords. Isolated browser tabs are logged out and ephemeral. Agents can organize the active profile through approved plans. Restoring or permanently deleting saved copies requires the native Workspace History controls.
+Reading the active personal tab requires separate one-time permission. The agent tools do not expose stored passwords or a cookie API. Isolated browser tabs are logged out and ephemeral. Agents can organize the active profile through approved plans. Restoring or permanently deleting saved copies requires the native Workspace History controls.
 
 ## Verification
 

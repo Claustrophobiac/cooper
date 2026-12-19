@@ -195,6 +195,7 @@ if (!process.versions.electron) {
       await until(() => webContents.getAllWebContents().some(w => w.getURL().endsWith('/page2') && !w.isLoading()), 'personal active tab')
       const promptsBeforeActive = prompts
       const activeSnap = await call('browser_inspect_active')
+      await until(() => sidebar("!!document.querySelector('.node-row[data-agent=reading],.pin-tile[data-agent=reading]')"), 'active page read mark')
       assert.equal(prompts, promptsBeforeActive + 1)
       assert.equal(activeSnap.readOnly, true)
       assert.ok(activeSnap.text.includes('Arrived on page two.'))
@@ -208,7 +209,21 @@ if (!process.versions.electron) {
       await assert.rejects(cli('apply', '--plan', plan.planId), /Preview again/)
       const approved = JSON.parse((await cli('preview', '--steps', JSON.stringify(steps))).stdout)
       const applied = await call('workspace_apply', { planId: approved.planId })
+      await until(() => sidebar("!!document.querySelector('.section-row[data-agent=updating]')"), 'new Space mark')
+      assert.deepEqual(await sidebar(`(() => {
+        const row = document.querySelector('.section-row[data-agent=updating]')
+        const root = document.documentElement
+        const reduced = root.hasAttribute('data-reduce-motion')
+        root.setAttribute('data-reduce-motion', '')
+        const pulse = getComputedStyle(row.querySelector('.chevron'), '::after')
+        const icon = getComputedStyle(document.querySelector('.topbar > .icon-btn:last-child'))
+        const result = [getComputedStyle(row.querySelector('.node-title')).animationName,
+          pulse.animationName, pulse.color === icon.color, pulse.backgroundImage !== 'none']
+        root.toggleAttribute('data-reduce-motion', reduced)
+        return result
+      })()`), ['none', 'none', true, true])
       assert.ok((await call('workspace_inspect')).spaces.some(s => s.id === applied.created.research))
+      await until(() => sidebar("!!document.querySelector('.section-row[data-agent=updated]')"), 'settled Space mark')
 
       // Tiered session-scoped workspace read consent + summaryOnly / spaceId inspect
       allowMode = 2
@@ -233,8 +248,10 @@ if (!process.versions.electron) {
       assert.equal(opened.title, 'Fixture Home')
       assert.equal(prompts, promptsBeforeBrowser + 1)
 
-      // Sidebar shows subtle Agent strip with the open tab
-      await until(() => sidebar("document.body.innerText.includes('Agent · 1 tab')"), 'agent sidebar strip')
+      // Background tabs share one toolbar button and leave path space unchanged
+      await until(() => sidebar("document.querySelector('.agent-trigger')?.title.startsWith('1 agent tab')"), 'agent toolbar indicator')
+      assert.equal(await sidebar(`getComputedStyle(document.querySelector('.agent-trigger')).color ===
+        getComputedStyle(document.querySelector('.topbar > .icon-btn:last-child')).color`), true)
 
       // Subsequent browser commands reuse session approval without additional prompts
       const listed = await call('browser_list')
@@ -314,10 +331,10 @@ if (!process.versions.electron) {
 
       // Open a second tab and close it explicitly
       const second = await call('browser_open', { url: fixture.baseUrl + '/' })
-      await until(() => sidebar("document.body.innerText.includes('Agent · 2 tabs')"), 'two agent tabs')
+      await until(() => sidebar("document.querySelector('.agent-trigger')?.title.startsWith('2 agent tab')"), 'two agent tabs')
       const closed = await call('browser_close', { tabId: second.tabId })
       assert.equal(closed.closed, true)
-      await until(() => sidebar("document.body.innerText.includes('Agent · 1 tab')"), 'back to one agent tab')
+      await until(() => sidebar("document.querySelector('.agent-trigger')?.title.startsWith('1 agent tab')"), 'back to one agent tab')
 
       // Still zero extra prompts during the entire MCP client browser automation flow
       assert.equal(prompts, promptsBeforeBrowser + 1)
@@ -356,8 +373,11 @@ if (!process.versions.electron) {
       assert.deepEqual((await callB('browser_list')).tabs.map(t => t.tabId), [tabB.tabId])
       assert.equal((await clientB.callTool({ name: 'browser_snapshot', arguments: { tabId: opened.tabId } })).isError, true)
       assert.equal((await clientB.callTool({ name: 'browser_close', arguments: { tabId: opened.tabId } })).isError, true)
-      await until(() => sidebar("document.body.innerText.includes('Agent · 2 tabs') && Boolean(document.querySelector('.agent-tab-row[title*=\"cooper-peer\"]'))"), 'multi-agent sidebar indicator')
+      await sidebar("document.querySelector('.agent-trigger').click()")
+      await until(() => sidebar("document.querySelector('.agent-trigger')?.title.startsWith('2 agent tab') && Boolean(document.querySelector('.agent-tab-row[title*=\"cooper-peer\"]'))"), 'multi-agent sidebar indicator')
 
+      await sidebar("window.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'}))")
+      assert.equal(await sidebar("!!document.querySelector('.agent-tabs')"), false)
       // Phase 10: Console inspection, filtered network inspection, responsive viewport & site-scoped authenticated tabs
       const devTab = await call('browser_open', { url: fixture.baseUrl + '/devtools' })
       await call('browser_wait', { tabId: devTab.tabId, timeoutMs: 300 })
@@ -407,7 +427,7 @@ if (!process.versions.electron) {
       assert.equal(authTab.authenticatedOrigin, fixture.baseUrl)
       const authSnap = await call('browser_snapshot', { tabId: authTab.tabId })
       assert.ok(authSnap.text.includes('user_session=real-user-cookie'))
-      await until(() => sidebar("document.body.innerText.includes('Signed in')"), 'authenticated badge in sidebar')
+      await until(() => sidebar("!!document.querySelector('.agent-trigger .agent-lock')"), 'authenticated badge in sidebar')
       // Navigating authenticated tab to a different origin is strictly blocked (both direct & HTTP 302 redirect)
       const crossOrigin = await client.callTool({
         name: 'browser_navigate',
@@ -429,10 +449,33 @@ if (!process.versions.electron) {
       assert.ok(activityLog.length > 0 && activityLog.some(e => e.command === 'browser.open'))
 
       // Watch agent tab from sidebar, then click Stop in sidebar to terminate all agents
+      assert.equal(await sidebar("!!document.querySelector('[data-agent]')"), false)
+      await sidebar("document.querySelector('.agent-trigger').click()")
+      await until(() => sidebar("!!document.querySelector('.agent-tab-row')"), 'tab picker')
+      const checkTabShimmer = async () => {
+        const [skipMotion, normal, quiet] = await sidebar(`(() => {
+          const root = document.documentElement
+          const reduced = root.hasAttribute('data-reduce-motion')
+          const names = () => ['.agent-trigger > svg', '.agent-tab-row .space-option-name']
+            .map(selector => getComputedStyle(document.querySelector(selector)).animationName)
+          const skipMotion = reduced || matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches
+          const normal = names()
+          root.setAttribute('data-reduce-motion', '')
+          const quiet = names()
+          root.toggleAttribute('data-reduce-motion', reduced)
+          return [skipMotion, normal, quiet]
+        })()`)
+        assert.deepEqual(normal, skipMotion ? ['none', 'none'] : ['agent-sweep', 'agent-sweep'])
+        assert.deepEqual(quiet, ['none', 'none'])
+      }
+      await checkTabShimmer()
       await sidebar("document.querySelector('.agent-tab-row').click()")
+      await until(() => sidebar("document.querySelector('.agent-trigger')?.title.startsWith('Watching')"), 'watch indicator')
+      await sidebar("document.querySelector('.agent-trigger').click()")
       await until(() => sidebar("Boolean(document.querySelector('.agent-tab-row[aria-pressed=\"true\"]'))"), 'watching agent tab')
-      await sidebar("document.querySelector('.agent-bar-stop').click()")
-      await until(() => sidebar("!document.querySelector('.agent-bar')"), 'agent strip removed after stop')
+      await checkTabShimmer()
+      await sidebar("document.querySelector('.agent-stop').click()")
+      await until(() => sidebar("!document.querySelector('.agent-trigger')"), 'agent indicator removed after stop')
       await until(() => settings(toggle + ".getAttribute('aria-checked') === 'false'"), 'settings switch synced off')
 
       // Stopping an authenticated agent tab NEVER clears the user's real profile cookies

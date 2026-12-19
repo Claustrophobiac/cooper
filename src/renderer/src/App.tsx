@@ -1,6 +1,8 @@
 import {
   IconArrowBackUp,
   IconKey,
+  IconTerminal2,
+  IconLock,
   IconCircleArrowDown,
   IconChevronDown,
   IconChevronLeft,
@@ -566,7 +568,7 @@ export function App() {
     const section = sectionId ? s.sections.find(sec => sec.id === sectionId) : undefined
     // A collapsed Space hides the folder too, so it takes priority.
     const container = section?.collapsed ? section : folder?.collapsed ? folder : undefined
-    const hiddenTab = container && currentNode && !s.activePinId && !s.downloadsOpen
+    const hiddenTab = container && currentNode && !s.activePinId && !s.downloadsOpen && !s.watchingAgentTabId
       ? { container, node: currentNode }
       : undefined
 
@@ -852,6 +854,10 @@ export function App() {
             </button>
           )}
           <span className="topbar-spacer" />
+          {!!s.agentTabs.length && !contentsHidden && (
+            <AgentTabs tabs={s.agentTabs} watchingId={s.watchingAgentTabId}
+              stopShortcut={shortcutHint('stopAgent', s.prefs.shortcuts)} />
+          )}
           <IconButton
             label={(() => {
               const k = shortcutHint('back', s.prefs.shortcuts)
@@ -1043,13 +1049,6 @@ export function App() {
 
         <MediaPlayer sessions={s.mediaSessions} pictureInPicture={s.prefs.pictureInPicture} hidden={contentsHidden} />
 
-        <AgentTabsBar
-          tabs={s.agentTabs}
-          watchingId={s.watchingAgentTabId}
-          stopShortcut={shortcutHint('stopAgent', s.prefs.shortcuts)}
-          hidden={contentsHidden}
-        />
-
         <AnimatePresence initial={false}>
           {selectedRows.size > 0 && !contentsHidden && (
             <m.div
@@ -1112,7 +1111,7 @@ export function App() {
 export function SidebarFooter({
   snapshot: s, activeId, actionPartition, renamingSpace, setRenamingSpace, toast, clearToast
 }: {
-  snapshot: Pick<Snapshot, 'spaces' | 'prefs' | 'update' | 'downloads'>
+  snapshot: Pick<Snapshot, 'spaces' | 'prefs' | 'update' | 'downloads' | 'agentMark'>
   activeId: string
   actionPartition?: string
   renamingSpace: string | null
@@ -1121,7 +1120,7 @@ export function SidebarFooter({
   clearToast: () => void
 }) {
   return (
-    <footer className="spacebar" data-speaking={toast ? '' : undefined}>
+    <footer className="spacebar" {...agentMark(s, activeId)} data-speaking={toast ? '' : undefined}>
       <SpaceSwitcher
         spaces={s.spaces}
         activeId={activeId}
@@ -1158,83 +1157,88 @@ export function SidebarFooter({
   )
 }
 
-const AgentTabsBar = memo(function AgentTabsBar({
-  tabs,
-  watchingId,
-  stopShortcut,
-  hidden
-}: {
+function agentMark(s: Pick<Snapshot, 'agentMark'>, id: string, pathId?: string) {
+  const mark = s.agentMark
+  if (mark && (mark.ids.includes(id) || (pathId && mark.ids.includes(pathId)))) {
+    return { 'data-agent': mark.phase, 'aria-description': mark.label }
+  }
+}
+
+function AgentTabs({ tabs, watchingId, stopShortcut }: {
   tabs: AgentTabSummary[]
   watchingId: string | null
   stopShortcut: string
-  hidden: boolean
 }) {
-  const [expanded, setExpanded] = useState(false)
-  if (!tabs.length || hidden) return null
-  const overflow = tabs.length > 3
-  const visibleTabs = expanded || !overflow
-    ? tabs
-    : (() => {
-        const first = tabs.slice(0, 3)
-        if (watchingId && !first.some((t) => t.id === watchingId)) {
-          const active = tabs.find((t) => t.id === watchingId)
-          if (active) return [...tabs.slice(0, 2), active]
-        }
-        return first
-      })()
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const watching = tabs.find(tab => tab.id === watchingId)
+  const signedIn = tabs.some(tab => tab.authenticatedOrigin)
+  const label = watching ? 'Watching ' + watching.ownerName : tabs.length === 1 ? '1 agent tab' : tabs.length + ' agent tabs'
+  const hint = label + (signedIn ? ' · Signed in' : '') + (stopShortcut ? ' · Stop all ' + stopShortcut : '')
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: Event) => {
+      if (!anchor.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const close = () => setOpen(false)
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      close()
+      trigger.current?.focus()
+    }
+    window.addEventListener('keydown', key, true)
+    window.addEventListener('pointerdown', outside, true)
+    window.addEventListener('focusin', outside)
+    window.addEventListener('blur', close)
+    return () => {
+      window.removeEventListener('keydown', key, true)
+      window.removeEventListener('pointerdown', outside, true)
+      window.removeEventListener('focusin', outside)
+      window.removeEventListener('blur', close)
+    }
+  }, [open])
   return (
-    <div className="agent-bar" role="region" aria-label="Agent controlled tabs">
-      <div className="agent-bar-head">
-        <span className="agent-bar-title">
-          <span className="agent-bar-dot" aria-hidden />
-          Agent · {tabs.length === 1 ? '1 tab' : `${tabs.length} tabs`}
-        </span>
-        <button
-          type="button"
-          className="agent-bar-stop"
-          title={stopShortcut ? `Stop agent access and close all isolated tabs (${stopShortcut})` : 'Stop agent access and close all isolated tabs'}
-          onClick={() => void api.stopAgent()}
-        >
-          Stop
-        </button>
-      </div>
-      <div className="agent-bar-list" data-expanded={expanded || undefined}>
-        {visibleTabs.map((tab) => {
-          const watching = watchingId === tab.id
-          const label = pageLabel(tab.title, tab.url) || 'Isolated tab'
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              className="agent-tab-row"
-              aria-pressed={watching}
-              data-active={watching || undefined}
-              title={watching ? `Watching ${tab.ownerName} — click to return to your browsing` : `Watch ${tab.ownerName}: ${tab.url || label}`}
-              onClick={() => void api.watchAgentTab(watching ? null : tab.id)}
-            >
-              <span className="agent-tab-label">{label}</span>
-              {tab.authenticatedOrigin && (
-                <span className="agent-tab-auth" title={`Signed-in session locked to ${tab.authenticatedOrigin}`}>
-                  Signed in
-                </span>
-              )}
-            </button>
-          )
-        })}
-      </div>
-      {overflow && (
-        <button
-          type="button"
-          className="agent-bar-more"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((v) => !v)}
-        >
-          {expanded ? 'Show fewer' : `Show ${tabs.length - 3} more`}
-        </button>
+    <div ref={anchor} className="agent-access">
+      <button ref={trigger} type="button" className="icon-btn agent-trigger" title={hint}
+        aria-label={watching ? 'Agent tabs · ' + hint : hint} aria-expanded={open} aria-controls={open ? 'agent-tabs' : undefined}
+        data-open={open || undefined} data-active={!!watching || undefined}
+        onClick={() => setOpen(!open)}>
+        {watching ? <IconEye size={16} aria-hidden /> : <IconTerminal2 size={16} aria-hidden />}
+        {signedIn && <IconLock className="agent-lock" size={10} aria-hidden />}
+      </button>
+      {open && (
+        <div className="space-menu agent-tabs" id="agent-tabs" role="group" aria-label="Agent tabs">
+          <div className="agent-actions">
+            <span>Agent tabs</span>
+            <button className="agent-stop" title={stopShortcut ? 'Stop all agents (' + stopShortcut + ')' : 'Stop all agents'}
+              onClick={() => void api.stopAgent()}>Stop all</button>
+          </div>
+          {tabs.map(tab => {
+            const active = tab.id === watchingId
+            const name = pageLabel(tab.title, tab.url) || (tab.loading ? 'Loading…' : 'Untitled')
+            const detail = tab.ownerName + (tab.authenticatedOrigin ? ' · Signed in to ' + tab.authenticatedOrigin : '')
+            return (
+              <button key={tab.id} className="space-option agent-tab-row" aria-pressed={active}
+                title={detail + '\n' + (active ? 'Return to your page' : tab.url || name)}
+                aria-label={(active ? 'Stop watching ' : 'Watch ') + name + ', ' + detail}
+                onClick={() => {
+                  setOpen(false)
+                  trigger.current?.focus()
+                  void api.watchAgentTab(active ? null : tab.id)
+                }}>
+                {active ? <IconEye size={14} aria-hidden /> : <IconWorld size={14} aria-hidden />}
+                <span className="space-option-name">{name}</span>
+                {tab.authenticatedOrigin && <IconLock size={13} aria-hidden />}
+              </button>
+            )
+          })}
+        </div>
       )}
     </div>
   )
-})
+}
 
 const UpdatePill = memo(function UpdatePill({ update }: { update: UpdateState }) {
   const visible =
@@ -1487,7 +1491,8 @@ function SectionRow({
   return (
     <div className="section">
       <div
-        className="row section-row" data-reveal-id={section.id} tabIndex={-1}
+        className="row section-row" data-reveal-id={section.id}
+        {...agentMark(s, section.id)} tabIndex={-1}
         data-active={activeTab ? true : undefined}
         aria-current={activeTab ? 'true' : undefined}
         title={activeTab && (activeTab.title || activeTab.url)}
@@ -1753,7 +1758,8 @@ function FolderRow({
         data-active={activeTab ? true : undefined}
         aria-current={activeTab ? 'true' : undefined}
         title={activeTab && (activeTab.title || activeTab.url)}
-        data-folder-id={folder.id} tabIndex={-1}
+        data-folder-id={folder.id}
+        {...agentMark(s, folder.id)} tabIndex={-1}
         style={{ marginLeft: depth * 16, paddingLeft: 4, '--indent': '4px' } as React.CSSProperties}
         draggable={!renaming}
         data-menu-open={ctx.menuFolderId === folder.id || ctx.iconPickerFolderId === folder.id || undefined}
@@ -2390,7 +2396,7 @@ function PinnedBar({
       {s.pins.length > 0 ? (
         <div ref={gridRef} className="pin-grid" role="list" aria-label="Pinned tabs">
           {s.pins.map((pin) => {
-            const active = s.activePinId === pin.id && !s.downloadsOpen
+            const active = s.activePinId === pin.id && !s.downloadsOpen && !s.watchingAgentTabId
             const live = livePins.has(pin.id)
             const loading = loadingPins.has(pin.id)
             const away = pin.url !== pin.pinnedUrl
@@ -2403,6 +2409,7 @@ function PinnedBar({
                 role="listitem"
                 className="pin-tile"
                 data-pin-id={pin.id}
+                {...agentMark(s, pin.id)}
                 draggable
                 data-active={active || undefined}
                 data-fresh={freshPins.includes(pin.id) || undefined}
@@ -2747,7 +2754,7 @@ function NodeRow({
   const { s, liveNodes, loadingNodes, mutedNodes, audibleNodes, detourNodes, editing, setEditing, openOverrides, toggleFold } = ctx
   const kids = byParent.get(node.id) ?? []
   const open = openOverrides.get(node.id) ?? !autoFold
-  const active = s.currentNodeId === node.id && !s.downloadsOpen && !s.activePinId
+  const active = s.currentNodeId === node.id && !s.downloadsOpen && !s.activePinId && !s.watchingAgentTabId
   const live = liveNodes.has(node.id)
   const loading = loadingNodes.has(node.id)
   const sound = mutedNodes.has(node.id) ? 'muted' : audibleNodes.has(node.id) ? 'playing' : null
@@ -2887,7 +2894,8 @@ function NodeRow({
           }
           draggingNode = null
         }}
-        className="row node-row" data-reveal-id={node.id} tabIndex={-1}
+        className="row node-row" data-reveal-id={node.id}
+        {...agentMark(s, node.id, !node.parentId ? path.id : undefined)} tabIndex={-1}
         style={{ marginLeft: depth * 16, paddingLeft: 4, '--indent': '4px' } as React.CSSProperties}
         data-active={active || undefined}
         data-selected={ctx.selectedRows.has(node.id) || undefined}
