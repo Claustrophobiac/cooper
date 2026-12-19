@@ -507,6 +507,8 @@ export interface LinkPeekState {
   loading: boolean
   canGoBack: boolean
   canGoForward: boolean
+  /** True when Peek opened from a path page and Expand will branch into that path. */
+  canBranch?: boolean
   hue: number
   vivid: number
   colorway: Colorway

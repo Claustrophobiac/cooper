@@ -213,17 +213,19 @@ export function LinkPeek() {
                   {copied ? <IconCheck size={14} aria-hidden /> : <IconLink size={14} aria-hidden />}
                 </m.span>
               </button>
-              <button
-                className="link-peek-pill link-peek-action"
-                aria-label="Open in New Path"
-                title="Open in New Path"
-                onClick={() => void api.expandLinkPeek(true)}
-              >
-                <IconExternalLink size={14} aria-hidden />
-              </button>
+              {st.canBranch && (
+                <button
+                  className="link-peek-pill link-peek-action"
+                  aria-label="Open in New Path"
+                  title="Open in New Path"
+                  onClick={() => void api.expandLinkPeek(true)}
+                >
+                  <IconExternalLink size={14} aria-hidden />
+                </button>
+              )}
               <button
                 className="link-peek-pill link-peek-expand"
-                title={`Expand into current path (${modCombo('O')})`}
+                title={st.canBranch ? `Expand into current path (${modCombo('O')})` : `Expand into new path (${modCombo('O')})`}
                 onClick={(e) => void api.expandLinkPeek(e.altKey)}
               >
                 <IconArrowsMaximize size={13} aria-hidden />

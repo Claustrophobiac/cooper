@@ -3754,6 +3754,7 @@ function linkPeekState(): LinkPeekState {
     loading: linkPeekLoading,
     canGoBack: !!hist?.canGoBack(),
     canGoForward: !!hist?.canGoForward(),
+    canBranch: !!(linkPeekParentNodeId && engine.node(linkPeekParentNodeId)),
     hue: engine.activeSpace.hue,
     vivid: engine.activeSpace.vivid,
     colorway: settings.colorway,
@@ -3799,6 +3800,7 @@ function detachPeekShell(): void {
   linkPeekShellAttached = false
   linkPeekBackdrop = null
   linkPeekSnapshot = null
+  linkPeekParentNodeId = null
   syncLinkPeek()
   if (linkPeekShell) win.contentView.removeChildView(linkPeekShell)
 }
@@ -3837,7 +3839,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   linkPeekTitle = ''
   linkPeekFavicon = null
   linkPeekLoading = true
-  linkPeekParentNodeId = fromNodeId ?? engine.currentNode?.id ?? null
+  linkPeekParentNodeId = fromNodeId ?? null
 
   const space = engine.activeSpace
   let partition: string | undefined
@@ -4029,7 +4031,7 @@ async function expandLinkPeek(asNewPath = false): Promise<void> {
   const url = linkPeekUrl
   const title = linkPeekTitle
   const favicon = linkPeekFavicon
-  const parentId = linkPeekParentNodeId ?? engine.currentNode?.id ?? null
+  const parentId = linkPeekParentNodeId
   const wasOpen = linkPeekPhase === 'open'
   const view = linkPeekPage
   linkPeekOpen = false
