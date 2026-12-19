@@ -2065,7 +2065,7 @@ function activateMailbox(wc: WebContents, target: string) {
   const view = pin ? ensurePinView(id) : ensureView(id)
   if (view && visible) {
     stackView(view)
-    extensions.selectTab(view.webContents)
+    selectExtensionTab(view.webContents)
     layout()
     syncLoadBar()
     if (!downloadsOpen && !linkPeekOpen && !settingsOpen && !paletteOpen) view.webContents.focus()
@@ -2079,7 +2079,7 @@ function pagePopups(wc: WebContents) {
     paint: (view, state) => sendOverlay(view, { type: 'link-peek', state }),
     theme: () => ({ ...activeTint(), reduceMotion: reducedMotion(), pageRadius: pageRadius() }),
     snapshot: capturePeekSnapshot, backdrop: capturePeekBackdrop,
-    parent: win, attach: stackView, hosts: () => settings.signInHosts, native: () => settings.nativeSignIn,
+    parent: win, extensions, attach: stackView, hosts: () => settings.signInHosts, native: () => settings.nativeSignIn,
     changed() { if (!appQuitting && !win.isDestroyed()) { layout(); changed() } },
     account: url => activateMailbox(wc, url),
     path(url) {
@@ -2789,7 +2789,7 @@ function showPin(pinId: string): void {
     detach()
     stackView(view)
     activePinId = pinId
-    extensions.selectTab(view.webContents)
+    selectExtensionTab(view.webContents)
   }
   layout()
   applyPendingPipRestore(nextTarget)
@@ -2971,7 +2971,7 @@ function showNode(nodeId: string, newRoot = false): void {
     detach()
     stackView(view)
     attached = nodeId
-    extensions.selectTab(view.webContents)
+    selectExtensionTab(view.webContents)
   }
   layout()
   applyPendingPipRestore(nextTarget)
@@ -3737,19 +3737,23 @@ function syncLinkPeek(): void {
   sendOverlay(linkPeekShell, { type: 'link-peek', state: linkPeekState() })
 }
 
+function selectExtensionTab(page: WebContents): void {
+  extensions.selectTab(signInPage(page) ?? page)
+}
+
 function syncActiveExtensionTab(): void {
   if (linkPeekOpen && linkPeekPage && !linkPeekPage.webContents.isDestroyed()) {
-    extensions.selectTab(linkPeekPage.webContents)
+    selectExtensionTab(linkPeekPage.webContents)
     return
   }
   if (activePinId) {
     const pview = pinViews.get(activePinId)
-    if (pview && !pview.webContents.isDestroyed()) extensions.selectTab(pview.webContents)
+    if (pview && !pview.webContents.isDestroyed()) selectExtensionTab(pview.webContents)
     return
   }
   if (attached) {
     const view = pages.get(attached)
-    if (view && !view.webContents.isDestroyed()) extensions.selectTab(view.webContents)
+    if (view && !view.webContents.isDestroyed()) selectExtensionTab(view.webContents)
   }
 }
 

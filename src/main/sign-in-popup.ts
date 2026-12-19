@@ -46,6 +46,7 @@ interface Host {
   snapshot(view: WebContentsView, width: number): Promise<string | null>
   backdrop(owner: WebContents): Promise<string | null>
   parent: BaseWindow
+  extensions: { addTab(page: WebContents): void; selectTab(page: WebContents): void }
   attach(view: WebContentsView): void
   changed(): void
   account(url: string): void
@@ -104,6 +105,7 @@ class SignIn {
     this.full = (!!gmail(this.source) && URL.parse(url)?.origin === 'https://accounts.google.com') ||
       (!!mailbox(this.source) && !gmail(this.source) && ['login.microsoftonline.com', 'login.live.com', 'login.microsoft.com'].includes(new URL(url).hostname))
     this.page = view.webContents
+    host.extensions.addTab(this.page)
     pending.set(owner, this)
     owner.once('destroyed', this.dispose)
     this.page.once('destroyed', this.dismiss)
@@ -244,6 +246,7 @@ class SignIn {
       this.view.setBorderRadius(14)
     }
     if (opening) {
+      if (!this.page.isDestroyed()) this.host.extensions.selectTab(this.page)
       this.host.attach(this.shell)
       if (this.phase === 'opening' && this.host.theme().reduceMotion) this.phase = 'open'
       if (this.phase === 'open') this.showPage()
@@ -323,7 +326,10 @@ class SignIn {
     }
     if (this.shell.webContents && !this.shell.webContents.isDestroyed()) this.shell.webContents.close()
     if (this.host.parent.isDestroyed()) return
-    if (visible && !this.owner.isDestroyed() && this.host.parent.isFocused()) this.owner.focus()
+    if (visible && !this.owner.isDestroyed()) {
+      this.host.extensions.selectTab(this.owner)
+      if (this.host.parent.isFocused()) this.owner.focus()
+    }
     this.host.changed()
   }
 }
