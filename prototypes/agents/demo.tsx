@@ -27,13 +27,13 @@ const tabs = ['Letterforms in print', 'The history of italics', 'Studio proofs']
 const states = {
   Idle:'Agent Access is idle. No indicator appears.',
   Read:'A soft highlight travels through the active path title.',
-  Updating:'Choose an orb to see it beside Typography and Sketchbook.',
+  Updating:'Twist turns the path chevron and dot into rotating rings.',
   Updated:'The original in-place mark remains briefly after the update.',
-  Background:'Agent tab titles shimmer in the background. Select a tab to watch it.',
+  Background:'A rotating ring marks each background tab. Select a tab to watch it.',
   Watch:'The eye marks a live view. Select the same tab again to return.',
   'Signed in':'A small lock marks signed-in access. Open the tab list to see which tab uses it.'
 }
-let state = 'Updating'
+let state = 'Background'
 let watching: string | null = null
 let update: (value: unknown)=>void
 let current = paths[0].nodes[0]
@@ -46,10 +46,19 @@ function render() {
   space.hue=Number((el('color') as HTMLSelectElement).value)
   const agentTabs=state==='Signed in' ? [...tabs.slice(0,2),{...tabs[2],authenticatedOrigin:'https://folio.example'}]
     : ['Background','Watch'].includes(state) ? tabs.slice(0,2) : []
-  const agentMark=state==='Read'?{phase:'reading',ids:[current.pathId==='p2'&&folders[0].collapsed?'folder':current.pathId==='p0'&&sections[0].collapsed?'work':current.id],label:'Read by agent'}:
-    state==='Updating'||state==='Updated'?{
-      ids:['work','folder'],phase:state==='Updating'?'updating':'updated',label:state+' by agent'
-    }:undefined
+  const path = paths.find(item => item.id === current.pathId)
+  const readTarget = sections.find(item => item.id === path?.sectionId && item.collapsed)
+    ?? folders.find(item => item.id === path?.folderId && item.collapsed)
+    ?? current
+  const agentMark = state === 'Read'
+    ? { phase: 'reading', ids: [readTarget.id], label: 'Read by agent' }
+    : state === 'Updating' || state === 'Updated'
+      ? {
+          ids: sections[0].collapsed ? [sections[0].id] : paths[0].nodes.slice(0, 2).map(node => node.id),
+          phase: state === 'Updating' ? 'updating' : 'updated',
+          label: state + ' by agent'
+        }
+      : undefined
   el('headline').textContent=tabs.find(t=>t.id===watching)?.title ?? current.title
   el('notes').textContent=states[state]
   for(const btn of el('states').children) btn.setAttribute('aria-pressed',String(btn.textContent===state))
@@ -76,20 +85,6 @@ function select(next:string) {
   watching=state==='Watch'?'tab0':null
   render()
   showTabs()
-}
-for (const name of ['Pulse', 'Pearl', 'Halo', 'Orbit', 'Ripple']) {
-  const button = document.createElement('button')
-  button.dataset.orb = name
-  const glyph = document.createElement('i')
-  if (name === 'Pulse') glyph.className = 'agent-pulse'
-  button.append(glyph, name)
-  button.setAttribute('aria-pressed', String(name === 'Pulse'))
-  button.onclick = () => {
-    el('window').dataset.orb = name
-    for (const item of el('orbs').children) item.setAttribute('aria-pressed', String(item === button))
-    select('Updating')
-  }
-  el('orbs').append(button)
 }
 for(const key of Object.keys(states)){
   const button=document.createElement('button')

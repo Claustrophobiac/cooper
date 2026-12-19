@@ -93,8 +93,8 @@ When a tool first calls any `browser` command, Cooper prompts once for that clie
 - Only `http://` and `https://` addresses are allowed. Popups, downloads, device permissions and file uploads are blocked, and password input values are redacted from snapshots.
 - **Site-scoped authenticated tabs (`authenticated: true`):** Requires a separate native confirmation for each origin on the active profile. The tab uses your profile’s signed-in session for that exact origin only and blocks navigations or redirects to any other origin. Closing or stopping the tab revokes agent access without clearing your profile’s own cookies or storage.
 - **Developer inspection:** `browser_console`, `browser_network` and `browser_viewport` help coding agents debug console errors, HTTP failures and responsive layouts without exposing raw DevTools, arbitrary JavaScript evaluation, cookies, authorization headers or response bodies.
-- Agent tabs share a terminal icon beside Back. Open it to watch a tab or **Stop all**. An eye means you’re watching. The icon and tab titles shimmer while agent tabs are open. Choose the same tab to return. A lock indicates signed-in access. Hover a row for its owner and approved origin.
-- Approved reads shimmer across the affected title. Edits pair the shimmer with nine dots, then briefly mark the updated item in place. The profile icon carries profile-wide activity. A collapsed parent stays closed.
+- Agent tabs share a terminal icon beside Back. Open it to watch a tab or **Stop all**. An eye means you’re watching. Tab titles shimmer. Each background tab has a ring in the list. Choose the same tab to return. A lock indicates signed-in access. Hover a row for its owner and approved origin.
+- Approved reads shimmer across the affected title. Edits pair the shimmer with a rotating ring of eight dots, then briefly mark the updated item in place. The profile icon carries profile-wide activity. A collapsed parent stays closed.
 - At most 8 agent tabs can be open at once across all connected agents. Pressing **Stop Agent**, disabling Agent Access or quitting Cooper destroys all agent tabs and clears their temporary session data.
 
 ## Recovery
@@ -117,4 +117,4 @@ Reading the active personal tab requires separate one-time permission. The agent
 
 Run `npm run build` followed by `node scripts/agent-smoke.cjs`. This launches Electron with a temporary profile, substitutes consent responses, and checks settings, both transports and revocation. Run `npm test -- src/main/agents` for the protocol and metadata tests.
 
-To preview the indicators without connecting an agent, run `node prototypes/agents/build.mjs` from the repository root and open `prototypes/agent-indicators.html`. The preview uses the real sidebar with sample data. Pulse is the shipping indicator. The other orb options are for comparison only.
+To preview the indicators without connecting an agent, run `node prototypes/agents/build.mjs` from the repository root and open `prototypes/agent-indicators.html`. The preview uses the real sidebar with sample data.
