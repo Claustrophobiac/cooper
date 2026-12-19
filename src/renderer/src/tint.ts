@@ -1,4 +1,4 @@
-import type { Colorway } from '../../shared/settings'
+import { DEFAULT_SETTINGS, type Colorway } from '../../shared/settings'
 
 /** How much each colorway scales the tint's chroma. */
 export const COLORWAY_TINT: Record<Colorway, number> = { soft: 0.3, vivid: 1, graphite: 0.08 }
@@ -8,13 +8,13 @@ export const GRAPHITE_HUE = 285
 
 /** The colorways in the order they're offered, with how each one's preview is drawn. */
 export const COLORWAY_CHOICES: readonly { id: Colorway; label: string; tint: number; hue?: number }[] = [
+  { id: 'graphite', label: 'Graphite', tint: COLORWAY_TINT.graphite, hue: GRAPHITE_HUE },
   { id: 'soft', label: 'Soft', tint: COLORWAY_TINT.soft },
-  { id: 'vivid', label: 'Vivid', tint: COLORWAY_TINT.vivid },
-  { id: 'graphite', label: 'Graphite', tint: COLORWAY_TINT.graphite, hue: GRAPHITE_HUE }
+  { id: 'vivid', label: 'Vivid', tint: COLORWAY_TINT.vivid }
 ]
 
 /** The hue and tint a colorway actually paints for a space. */
-export function colorwayTint(hue: number, colorway: Colorway = 'soft', vivid = 1): { hue: number; tint: number } {
+export function colorwayTint(hue: number, colorway: Colorway = DEFAULT_SETTINGS.colorway, vivid = 1): { hue: number; tint: number } {
   return colorway === 'graphite'
     ? { hue: GRAPHITE_HUE, tint: COLORWAY_TINT.graphite }
     : { hue, tint: COLORWAY_TINT[colorway] * vivid }
@@ -24,7 +24,7 @@ export function colorwayTint(hue: number, colorway: Colorway = 'soft', vivid = 1
  * Tints this window: the profile's hue, at its own vividness times the
  * colorway's. Only chroma scales, so text contrast holds in every case.
  */
-export function paintRoot(hue: number, colorway: Colorway = 'soft', vivid = 1): void {
+export function paintRoot(hue: number, colorway: Colorway = DEFAULT_SETTINGS.colorway, vivid = 1): void {
   const root = document.documentElement
   const t = colorwayTint(hue, colorway, vivid)
   root.style.setProperty('--h', String(t.hue))

@@ -307,7 +307,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autofillContactDetails: false,
   contactProfile: { ...DEFAULT_CONTACT_PROFILE },
   theme: 'system',
-  colorway: 'soft',
+  colorway: 'graphite',
   readerStyle: readerStyle(),
   readerOrigins: [],
   forceDarkPages: false,

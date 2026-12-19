@@ -46,6 +46,7 @@ import {
   type DefaultBrowserDeps
 } from './default-browser'
 import {
+  DEFAULT_SETTINGS,
   linkHost,
   normalizeSettings,
   SEARCH_ENGINES,
@@ -566,7 +567,7 @@ function activeTint(): { hue: number; vivid: number; colorway: Colorway } {
   return {
     hue: sp?.hue ?? 110,
     vivid: sp?.vivid ?? 1,
-    colorway: settings?.colorway ?? 'soft'
+    colorway: settings?.colorway ?? DEFAULT_SETTINGS.colorway
   }
 }
 
@@ -4411,7 +4412,7 @@ function syncWinControls(animate: boolean): void {
     maximized: win.isMaximized(),
     hue: sp?.hue ?? 110,
     vivid: sp?.vivid ?? 1,
-    colorway: settings?.colorway ?? 'soft',
+    colorway: settings?.colorway ?? DEFAULT_SETTINGS.colorway,
     highContrast: !!settings?.highContrastText,
     reduceMotion: !!settings?.reduceMotion,
     animate

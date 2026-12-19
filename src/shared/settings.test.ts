@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeSettings } from './settings'
 
+describe('profile colorway', () => {
+  it('defaults to Graphite and keeps saved colorways', () => {
+    expect(normalizeSettings({}).colorway).toBe('graphite')
+    expect(normalizeSettings({ colorway: 'unknown' }).colorway).toBe('graphite')
+    for (const colorway of ['graphite', 'soft', 'vivid']) {
+      expect(normalizeSettings({ colorway }).colorway).toBe(colorway)
+    }
+  })
+})
+
 describe('Picture-in-Picture settings', () => {
   it('starts off even for profiles with the old automatic pop-out default', () => {
     expect(normalizeSettings({}).pictureInPicture).toBe(false)

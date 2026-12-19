@@ -33,19 +33,19 @@
 @property --h {
   syntax: '<number>';
   inherits: true;
-  initial-value: 110;
+  initial-value: 285;
 }
 /* Colorway: scales every tint's chroma. Lightness never moves, so text
    contrast is the same in every colorway and every space hue. */
 @property --tint {
   syntax: '<number>';
   inherits: true;
-  initial-value: 1;
+  initial-value: 0.08;
 }
 
 :root {
-  --h: 110;
-  --tint: 1;
+  --h: 285;
+  --tint: 0.08;
   --bg: oklch(0.915 calc(0.055 * var(--tint)) var(--h));
   --bg-deep: oklch(0.885 calc(0.06 * var(--tint)) var(--h));
   --text: oklch(0.27 calc(0.025 * var(--tint)) var(--h));

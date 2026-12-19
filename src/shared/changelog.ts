@@ -145,7 +145,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         icon: 'sparkles',
         title: 'Choose your look',
-        body: 'Try the new Graphite colorway or stay with Soft, the new default. You can pick a look when you first open Cooper.'
+        body: 'Graphite is the default for new profiles. Soft and Vivid are still available. You can pick a look when you first open Cooper.'
       },
       {
         icon: 'bolt',

@@ -41,6 +41,7 @@ import {
   IconRemoveFromSpace
 } from './icons'
 import { duplicates, matchScore, parseQuery, type PaletteTask } from '../../shared/palette'
+import { COLORWAY_CHOICES } from './tint'
 import { SETTINGS_LINKS } from '../../shared/settings-links'
 import {
   DEFAULT_ZOOM_OPTIONS,
@@ -649,7 +650,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
       ['system', 'light', 'dark'],
       'theme|dark mode|night mode|light mode|system theme'
     ),
-    choice('colorway', 'Change Colorway', ['soft', 'vivid', 'graphite'], 'tint|soft|vivid|graphite|gray|grey'),
+    choice('colorway', 'Change Colorway', COLORWAY_CHOICES.map(({ id }) => id), 'tint|soft|vivid|graphite|gray|grey'),
     choice(
       'searchEngine',
       'Change Search Engine',
