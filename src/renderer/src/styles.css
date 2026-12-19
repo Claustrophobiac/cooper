@@ -4380,7 +4380,6 @@ h2.settings-group-title {
   border-radius: 2px;
   background: var(--focus);
   pointer-events: none;
-  transition: opacity 120ms ease;
 }
 /* The pin in focus, hovered: Reload (and Back, when away) replace the favicon.
    Each action is a rounded segment 2px inside the pill: one spans it, two
@@ -4392,7 +4391,6 @@ h2.settings-group-title {
   color: var(--text);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease;
 }
 .pin-act {
   flex: 1;
@@ -4429,11 +4427,11 @@ h2.settings-group-title {
     pointer-events: auto;
   }
   .pin-tile[data-active]:hover > :is(.pin-favicon, .pin-away-dash) {
-    opacity: 0;
+    visibility: hidden;
   }
 }
 .pin-tile[data-active]:has(.pin-act:focus-visible) > :is(.pin-favicon, .pin-away-dash) {
-  opacity: 0;
+  visibility: hidden;
 }
 /* Loading: the favicon breathes, same as a loading path row. */
 .pin-tile[data-loading] .pin-favicon {
