@@ -149,13 +149,22 @@ export class AgentCoordinator {
     this.clientLanes.clear()
   }
 
+  /** Called whenever an approval prompt opens or closes. */
+  onPromptChange?: (open: boolean) => void
+
+  get isPrompting(): boolean {
+    return this.prompting
+  }
+
   async withApprovalPrompt<T>(fn: () => Promise<T>): Promise<T> {
     if (this.prompting) throw new AgentError('Approval already pending')
     this.prompting = true
+    this.onPromptChange?.(true)
     try {
       return await fn()
     } finally {
       this.prompting = false
+      this.onPromptChange?.(false)
     }
   }
 

@@ -1,8 +1,8 @@
 import { AgentRing, AgentTwist } from './AgentTwist'
+import { AgentFace, type AgentFaceState } from './AgentFace'
 import {
   IconArrowBackUp,
   IconKey,
-  IconTerminal2,
   IconLock,
   IconCircleArrowDown,
   IconChevronDown,
@@ -863,8 +863,9 @@ export function App() {
             </button>
           )}
           <span className="topbar-spacer" />
-          {!!s.agentTabs.length && !contentsHidden && (
+          {(!!s.agentTabs.length || s.agentAsking || !!s.agentMark) && !contentsHidden && (
             <AgentTabs tabs={s.agentTabs} watchingId={s.watchingAgentTabId}
+              phase={s.agentMark?.phase} asking={s.agentAsking}
               stopShortcut={shortcutHint('stopAgent', s.prefs.shortcuts)} />
           )}
           <IconButton
@@ -1176,9 +1177,11 @@ function agentMark(s: Pick<Snapshot, 'agentMark'>, id: string, pathId?: string) 
   }
 }
 
-function AgentTabs({ tabs, watchingId, stopShortcut }: {
+function AgentTabs({ tabs, watchingId, phase, asking, stopShortcut }: {
   tabs: AgentTabSummary[]
   watchingId: string | null
+  phase?: NonNullable<Snapshot['agentMark']>['phase']
+  asking: boolean
   stopShortcut: string
 }) {
   const [open, setOpen] = useState(false)
@@ -1186,8 +1189,19 @@ function AgentTabs({ tabs, watchingId, stopShortcut }: {
   const trigger = useRef<HTMLButtonElement>(null)
   const watching = tabs.find(tab => tab.id === watchingId)
   const signedIn = tabs.some(tab => tab.authenticatedOrigin)
-  const label = watching ? 'Watching ' + watching.ownerName : tabs.length === 1 ? '1 agent tab' : tabs.length + ' agent tabs'
-  const hint = label + (signedIn ? ' · Signed in' : '') + (stopShortcut ? ' · Stop all ' + stopShortcut : '')
+  // Approval outranks activity; watching only shows while agents are otherwise quiet.
+  const face: AgentFaceState = asking ? 'ask'
+    : phase === 'updated' ? 'happy'
+    : phase === 'updating' ? 'scan'
+    : phase === 'reading' ? 'glance'
+    : watching ? 'gaze'
+    : 'rest'
+  const status = asking ? 'Waiting for your approval'
+    : phase === 'updated' ? 'Agent finished'
+    : phase ? 'Agent working'
+    : watching ? 'Watching ' + watching.ownerName
+    : tabs.length === 1 ? '1 agent tab' : tabs.length + ' agent tabs'
+  const hint = status + (signedIn ? ' · Signed in' : '') + (stopShortcut ? ' · Stop all ' + stopShortcut : '')
   useEffect(() => {
     if (!open) return
     const outside = (event: Event) => {
@@ -1215,9 +1229,9 @@ function AgentTabs({ tabs, watchingId, stopShortcut }: {
     <div ref={anchor} className="agent-access">
       <button ref={trigger} type="button" className="icon-btn agent-trigger" title={hint}
         aria-label={watching ? 'Agent tabs · ' + hint : hint} aria-expanded={open} aria-controls={open ? 'agent-tabs' : undefined}
-        data-open={open || undefined} data-active={!!watching || undefined}
+        data-open={open || undefined} data-active={!!watching || undefined} data-face={face}
         onClick={() => setOpen(!open)}>
-        {watching ? <IconEye size={16} aria-hidden /> : <IconTerminal2 size={16} aria-hidden />}
+        <AgentFace state={face} working={phase === 'updating'} />
         {signedIn && <IconLock className="agent-lock" size={10} aria-hidden />}
       </button>
       {open && (

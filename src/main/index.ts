@@ -749,6 +749,7 @@ function snapshot(): Snapshot {
     agentAccessEnabled: !!agentServer,
     agentTabs: agentBrowser.listTabs(),
     agentMark,
+    agentAsking: agentCoordinator.isPrompting,
     watchingAgentTabId,
     update: updater.getState()
   }
@@ -4710,6 +4711,8 @@ ipcMain.handle('cooper:workspace-history', async (event, profileId, action, id) 
 
 const workspacePlans = new WorkspacePlans(id => pages.has(id))
 const agentCoordinator = new AgentCoordinator()
+// The toolbar face asks while a native approval prompt is open.
+agentCoordinator.onPromptChange = () => { if (!appQuitting) changed() }
 let agentServer: Awaited<ReturnType<typeof listenForAgents>> | undefined
 let agentLauncherPath: string | undefined
 let startingAgentServer = false

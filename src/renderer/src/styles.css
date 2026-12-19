@@ -970,6 +970,15 @@ button {
 /* Isolated tabs have no corresponding personal path. Use the existing toolbar gap. */
 .agent-access { flex: none; -webkit-app-region: no-drag; }
 .agent-trigger { position: relative; }
+/* The face: quiet at rest, full ink while an agent reads, edits, asks or finishes. */
+.agent-trigger:not([data-face='rest']) { color: var(--text); }
+.agent-trigger[data-face='gaze'] { background: var(--active); }
+.agent-trigger[data-face='ask'] { animation: agent-ask 1.6s ease-in-out infinite; }
+@keyframes agent-ask {
+  0%, 100% { background: var(--hover); }
+  50% { background: var(--active); }
+}
+.agent-face { overflow: visible; }
 .agent-lock { position: absolute; bottom: 2px; right: 1px; color: inherit; background: var(--bg); border-radius: 3px; }
 .space-menu.agent-tabs {
   inset: 40px 8px auto auto;
@@ -1006,7 +1015,6 @@ button {
   0%, 18% { background-position: 100% 0; }
   82%, 100% { background-position: 0 0; }
 }
-.agent-trigger > svg:first-child,
 .pin-tile[data-agent='reading'] .pin-favicon {
   mask: linear-gradient(90deg, black 30%, rgb(0 0 0 / 45%) 45% 55%, black 70%) 100% 0 / 300% 100%;
   animation: agent-icon-sweep 2250ms ease infinite;
@@ -1071,7 +1079,7 @@ button {
 }
 :root[data-high-contrast], :root[data-reduce-motion] { --agent-fill: currentColor; }
 :root[data-reduce-motion] .agent-tab-row .space-option-name,
-:root[data-reduce-motion] .agent-trigger > svg:first-child,
+:root[data-reduce-motion] .agent-trigger[data-face='ask'],
 :root[data-reduce-motion] [data-agent] :is(.node-title, .space-switch-name, .pin-favicon),
 :root[data-reduce-motion] [data-agent] :is(.chev, .dot, .space-orb),
 :root[data-reduce-motion] .agent-ring,
@@ -1082,7 +1090,7 @@ button {
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
   :root { --agent-fill: currentColor; }
   .agent-tab-row .space-option-name,
-  .agent-trigger > svg:first-child,
+  .agent-trigger[data-face='ask'],
   [data-agent] :is(.node-title, .space-switch-name, .pin-favicon),
   [data-agent] :is(.chev, .dot, .space-orb),
   .agent-ring,
