@@ -646,6 +646,35 @@ function attachedHistory(): Electron.NavigationHistory | null {
   return wc ? wc.navigationHistory : null
 }
 
+// Keep brief agent feedback on the item it touched. No sidebar list changes.
+let agentMark: Snapshot['agentMark']
+let markTimer: NodeJS.Timeout | undefined
+function markAgentWork(label: string, ids: string[], update = false) {
+  if (!ids.length || !agentServer || appQuitting) return
+  clearTimeout(markTimer)
+  // A folded parent represents its hidden children. Never expand it just to show activity.
+  const visible = ids.map(id => {
+    const path = engine.paths.get(engine.nodes.get(id)?.pathId ?? id)
+    const folder = engine.folders.get(path?.folderId ?? id)
+    const section = engine.sections.get(folder?.sectionId ?? path?.sectionId ?? '')
+    return section?.collapsed ? section.id : folder?.collapsed ? folder.id : id
+  })
+  const targets = [...new Set(visible)]
+  const clear = () => {
+    agentMark = undefined
+    if (!appQuitting) changed()
+  }
+  agentMark = { label, ids: targets, phase: update ? 'updating' : 'reading' }
+  changed()
+  // Local writes commit synchronously. Give the feedback one pass without delaying the operation.
+  markTimer = setTimeout(() => {
+    if (!update || appQuitting) return clear()
+    agentMark = { ids: targets, label: 'Updated by agent', phase: 'updated' }
+    changed()
+    markTimer = setTimeout(clear, 1600)
+  }, 1250)
+}
+
 function snapshot(): Snapshot {
   const space = engine.activeSpace
   const h = attachedHistory()
@@ -711,6 +740,7 @@ function snapshot(): Snapshot {
     mediaSessions: media.list(resolveMediaTab, isFloatingTarget),
     agentAccessEnabled: !!agentServer,
     agentTabs: agentBrowser.listTabs(),
+    agentMark,
     watchingAgentTabId,
     update: updater.getState()
   }
@@ -4742,6 +4772,8 @@ function watchAgentTab(tabId: string | null): void {
 }
 
 function stopAgents() {
+  clearTimeout(markTimer)
+  agentMark = undefined
   agentCoordinator.clear()
   workspacePlans.clear()
   agentBrowser.closeAll()
@@ -4877,7 +4909,10 @@ ipcMain.handle('cooper:agent-access', async (event, action: unknown, expected?: 
                 }))
                 if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
                 if (activeWebContents() !== wc) throw new Error('Active tab changed')
-                return await agentBrowser.inspectReadOnlyWebContents(wc, signal)
+                const target = activePinId ?? attached
+                const result = await agentBrowser.inspectReadOnlyWebContents(wc, signal)
+                if (target) markAgentWork('Read by agent', [target])
+                return result
               })
             }
             if (operation.command === 'browser.open' && operation.authenticated) {
@@ -4936,7 +4971,7 @@ ipcMain.handle('cooper:agent-access', async (event, action: unknown, expected?: 
         }
         return agentCoordinator.serializeWorkspace(signal, async () => {
           const profile = engine.activeSpace
-          return runWithLog(profile.name, async () => {
+          const response = await runWithLog(profile.name, async () => {
             const readOnly = isReadOnlyWorkspaceRequest(operation)
             const saving = operation.command === 'workspace.checkpoint'
             const plan = operation.command === 'workspace.apply' ? workspacePlans.get(engine, operation.planId) : null
@@ -4974,6 +5009,13 @@ ipcMain.handle('cooper:agent-access', async (event, action: unknown, expected?: 
                 if (saveTimer) clearTimeout(saveTimer)
                 flush()
                 const result = workspacePlans.apply(engine, store, operation.planId)
+                const targets = new Set(Object.values(result.created))
+                for (const step of plan?.steps ?? []) {
+                  if ('id' in step) targets.add(step.id)
+                  if ('intoId' in step) targets.add(step.intoId)
+                }
+                const ids = [...targets].filter(id => engine.sections.has(id) || engine.folders.has(id) || engine.paths.has(id))
+                markAgentWork('Updating workspace', ids.length ? ids : [profile.id], true)
                 refreshHistory()
                 changed()
                 return result
@@ -4992,6 +5034,14 @@ ipcMain.handle('cooper:agent-access', async (event, action: unknown, expected?: 
               }
             }
           })
+          if (operation.command !== 'workspace.apply') {
+            const target = operation.command === 'workspace.inspect' && operation.spaceId
+            const saving = operation.command === 'workspace.checkpoint'
+            if (saving || !agentMark || agentMark.phase === 'reading') {
+              markAgentWork(saving ? 'Saving checkpoint' : 'Inspected by agent', [target || profile.id], saving)
+            }
+          }
+          return response
         })
       }, { concurrent: true })
       if (appQuitting) stopAgents()

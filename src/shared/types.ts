@@ -498,6 +498,7 @@ export interface Snapshot {
   agentAccessEnabled: boolean
   /** Isolated background tabs currently controlled by a local agent. */
   agentTabs: AgentTabSummary[]
+  agentMark?: { ids: string[]; label: string; phase: 'reading' | 'updating' | 'updated' }
   /** Agent tab currently being watched inside Cooper, or null. */
   watchingAgentTabId: string | null
   /** Current auto-updater state (disabled in Cooper Dev). */
