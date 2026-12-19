@@ -572,7 +572,10 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .closing-panel .rows { padding: 0 2px 8px; }
 
 /* Peek: Shift-click opens the link in a floating card over the dimmed page. */
-.peek-stage .window { max-width: 900px; }
+/* Size the page to the Deepgram capture so both edges stay visible. */
+.peek-stage .window { max-width: 900px; aspect-ratio: auto; }
+#peek-page .shot { flex: none; aspect-ratio: 1440 / 1239; }
+#peek-demo[data-peek="expanded"] .peek-frame { visibility: hidden; }
 .peek-stage .app, .peek-stage .app * { pointer-events: none; }
 .app .peek-shade { position: absolute; z-index: 2; background: rgb(0 0 0 / 0.28); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); opacity: 0; border-radius: 10px; transition: opacity 180ms cubic-bezier(.23,1,.32,1); }
 .app .peek-frame { position: absolute; z-index: 3; overflow: hidden; border-radius: 14px; background: #fff;
@@ -1826,13 +1829,16 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
         // Keep it: Expand into the path.
         const e = rel(expandBtn); const ex = e.x + e.w * 0.5, ey = e.y + e.h * 0.6;
         await move(ex, ey); ring(ex, ey); expandBtn.classList.add('press'); await tap(); expandBtn.classList.remove('press');
-        pd.setAttribute('data-peek', 'expanding'); place(frame, p);
+        pd.setAttribute('data-peek', 'expanding'); place(frame, rel(pageCard));
         ptree.innerHTML = prow('logosystem', 'Logo Inspiration | Logosystem', 0, false) + prow('fontsinuse', 'Fonts In Use', 0, false) + prow('siteofsites', 'Site of Sites', 0, true);
         const child = document.createElement('div'); child.innerHTML = prow('deepgram', 'Deepgram | Voice AI', 1, null, true);
         const w = child.firstElementChild; w.classList.add('enter'); ptree.appendChild(w);
         requestAnimationFrame(() => requestAnimationFrame(() => w.classList.remove('enter')));
-        await sleep(260); baseImg.src = 'assets/shots/listed.jpg'; await sleep(120);
-        pd.removeAttribute('data-peek');
+        // Keep the snapshot covering the page until the replacement is ready.
+        await Promise.allSettled(frame.getAnimations().map(animation => animation.finished));
+        baseImg.src = 'assets/shots/listed.jpg';
+        await baseImg.decode().catch(() => {});
+        pd.setAttribute('data-peek', 'expanded');
         await sleep(3000); pc.classList.remove('on'); await sleep(700);
       }
     };
@@ -2006,18 +2012,19 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     const { cur, at, move, click, sleep } = demoCursor(mem);
     const rows = [...mem.querySelectorAll('.mem-list .row')], list = mem.querySelector('.mem-list');
     const val = mem.querySelector('#mem-val'), fill = mem.querySelector('#mem-fill');
-    const CAP = 2600;
+    const CAP = 2600, swapMs = 180;
     const total = () => rows.reduce((t, r) => t + (r.hasAttribute('data-unloaded') ? 0 : +r.dataset.mb), 0);
     const meter = () => { const t = total(); val.textContent = t >= 1000 ? (t / 1000).toFixed(1) + ' GB' : t + ' MB'; fill.style.transform = `scaleX(${t / CAP})`; };
-    const size = async (r, text) => { const el = r.querySelector('.mem-size'); el.classList.add('swap'); await sleep(180); el.textContent = text; el.classList.remove('swap'); };
-    const unload = (r) => { r.setAttribute('data-unloaded', ''); size(r, 'Unloaded'); meter(); };
+    const size = async (r, text) => { const el = r.querySelector('.mem-size'); el.classList.add('swap'); await sleep(swapMs); el.textContent = text; el.classList.remove('swap'); };
+    const unload = (r) => { r.setAttribute('data-unloaded', ''); meter(); return size(r, 'Unloaded'); };
     const reset = () => { rows.forEach((r, i) => { r.removeAttribute('data-unloaded'); r.toggleAttribute('data-active', i === 0); r.querySelector('.mem-size').textContent = r.dataset.mb + ' MB'; }); meter(); };
     const order = [5, 2, 3, 4]; // 3h, 2h, 1h, 45m
     const loop = async () => {
       await sleep(0);
       for (;;) {
         reset(); list.classList.remove('fade'); await sleep(1400);
-        for (const i of order) { unload(rows[i]); await sleep(900); }
+        // The label swap shares the loop's single pausable timer.
+        for (const i of order) { await unload(rows[i]); await sleep(900 - swapMs); }
         await sleep(900);
         const r = rows[3], p = at(r.querySelector('.node-title'), 0.4);
         cur.classList.add('on'); move(at(mem, 0.75, 1.05)); await sleep(60); move(p); await sleep(800); await click(p);
@@ -2027,7 +2034,13 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
         await sleep(1800); list.classList.add('fade'); await sleep(320);
       }
     };
-    if (reduce) order.forEach((i) => unload(rows[i])); else loop();
+    if (reduce) {
+      for (const i of order) {
+        rows[i].setAttribute('data-unloaded', '');
+        rows[i].querySelector('.mem-size').textContent = 'Unloaded';
+      }
+      meter();
+    } else loop();
   }
 
   /* ── Passwords card: click the field, Cooper offers a login, one click fills and signs in ── */
