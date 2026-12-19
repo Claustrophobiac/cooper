@@ -31,6 +31,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import cooperAgentSkill from '../../docs/skills/cooper/SKILL.md?raw'
 
 const [file, ...args] = process.argv.slice(2)
 const unavailable = 'Open Cooper and enable Agent Access in Developer settings.'
@@ -308,7 +309,10 @@ async function main() {
     return
   }
   if (args.length !== 1 || args[0] !== 'mcp') throw new Error('Expected mcp, workspace or browser')
-  const server = new McpServer({ name: 'cooper', version: '1.2.0' })
+  const server = new McpServer(
+    { name: 'cooper', version: '1.3.0' },
+    { instructions: cooperAgentSkill.trim() }
+  )
   const mcpClientId = 'mcp_' + randomBytes(6).toString('hex')
   const currentClient = () => {
     const name = sanitizeClientName(server.server.getClientVersion()?.name)

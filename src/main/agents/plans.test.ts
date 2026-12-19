@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { PathEngine } from '../paths'
 import { Store } from '../store'
-import { WorkspacePlans, recoverLayout } from './plans'
+import { WorkspacePlans, formatPlanDetail, recoverLayout, summarizePlanToast } from './plans'
 import { parseWorkspaceRequest } from '../../shared/agent-protocol'
 
 const databases: Store[] = []
@@ -182,4 +182,25 @@ it('closes dormant leaf tabs and paths reversibly while protecting trees and act
   // Blocks closing the active path
   engine.currentPathId = path.id
   expect(() => plans.preview(engine, [{ op: 'closePath', id: path.id }])).toThrow(/active/)
+})
+
+it('formats human-readable summaries without raw UUIDs and caps dialog detail lines', () => {
+  const { engine, plans, path, b } = fixture()
+  const movePlan = plans.preview(engine, [{ op: 'movePath', id: path.id, destinationId: b.id }])
+  expect(movePlan.summary[0]).toBe('Move “example.com” to B')
+  expect(movePlan.summary[0]).not.toContain(path.id)
+
+  const closePlan = plans.preview(engine, [{ op: 'closePath', id: path.id }])
+  expect(closePlan.summary[0]).toBe('Close “example.com” (2 tabs)')
+
+  const many = Array.from({ length: 12 }, (_, i) => `Move “Page ${i + 1}” to Work`)
+  const detail = formatPlanDetail(many, 8)
+  expect(detail.split('\n')).toHaveLength(9)
+  expect(detail.endsWith('…and 4 more changes')).toBe(true)
+
+  expect(summarizePlanToast([{ op: 'movePath', id: path.id, destinationId: b.id }])).toBe('Moved 1 path')
+  expect(summarizePlanToast([
+    { op: 'createSpace', alias: 's', name: 'S' },
+    { op: 'movePath', id: path.id, destinationId: 's' }
+  ])).toBe('Organized 2 changes')
 })

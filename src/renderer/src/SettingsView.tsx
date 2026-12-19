@@ -1563,6 +1563,8 @@ export function SettingsView() {
             {show('developer') && (
               <SettingsPage id="developer" q={q.trim()}>
                 <AgentSettings enabled={agentsEnabled} busy={agentBusy} run={manageAgents} notice={agentNotice}
+                  confirmEdits={s.agentConfirmEdits}
+                  onConfirmEdits={(v) => update({ agentConfirmEdits: v })}
                   shortcut={shortcutHint('stopAgent', s.shortcuts) || formatAccelerator(defaultAcceleratorFor('stopAgent'))} />
               </SettingsPage>
             )}
@@ -1972,14 +1974,16 @@ function WorkspaceHistory({ profileId }: { profileId: string }) {
   )
 }
 
-function AgentSettings({ enabled, busy, run, notice, shortcut }: {
+function AgentSettings({ enabled, busy, run, notice, confirmEdits, onConfirmEdits, shortcut }: {
   enabled: boolean
   busy: boolean
   run: (action: Parameters<typeof api.agentAccess>[0]) => Promise<void>
   notice: string
+  confirmEdits: boolean
+  onConfirmEdits: (value: boolean) => void
   shortcut: string
 }) {
-  const { show, q } = useMatch('agent access mcp cli codex claude code opencode antigravity terminal automation browser skill emergency stop revoke manual setup set up')
+  const { show, q } = useMatch('agent access mcp cli codex claude code opencode antigravity terminal automation browser connect disconnect confirm undo emergency stop manual setup')
   const page = useContext(PageOf)
   if (!show) return null
   return (
@@ -1989,9 +1993,21 @@ function AgentSettings({ enabled, busy, run, notice, shortcut }: {
           {q && page ? <Crumb page={page} group="Agent Access" /> : <h2 className="settings-group-title">Agent Access</h2>}
           <Toggle label="Agent Access" checked={enabled} disabled={busy} onChange={v => void run(v ? 'enable' : 'disable')} />
         </div>
-        <p>Allow local agents to organize workspaces and browse in isolated tabs until you stop them or quit Cooper.</p>
+        <p>Allow local agents to organize workspaces and browse in isolated tabs. Stays on across restarts until you turn it off.</p>
         <div role="status" className="agent-status-live">{notice}</div>
-        {enabled && <AgentManager busy={busy} shortcut={shortcut} />}
+        {enabled && (
+          <>
+            <AgentManager busy={busy} shortcut={shortcut} />
+            <div className="agent-line agent-pref">
+              <div>
+                <strong>Ask before applying workspace edits</strong>
+                <p>When off, edits apply right away with one-click Undo.</p>
+              </div>
+              <Toggle label="Ask before applying workspace edits" checked={confirmEdits} onChange={onConfirmEdits} />
+            </div>
+            <p>Press {shortcut} anytime to stop all agents and close isolated tabs.</p>
+          </>
+        )}
       </div>
     </div>
   )

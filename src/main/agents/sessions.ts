@@ -4,6 +4,7 @@ import { AgentError } from './server'
 export interface AgentSessionInfo {
   id: string
   name: string
+  sessionApproved: boolean
   browserApproved: boolean
   workspaceReadApproved: boolean
   approvedOrigins: string[]
@@ -43,6 +44,7 @@ export class AgentCoordinator {
     const created = {
       id: client.id,
       name: client.name || 'Local tool',
+      sessionApproved: false,
       browserApproved: false,
       workspaceReadApproved: false,
       lastSeenAt: Date.now()
@@ -55,6 +57,19 @@ export class AgentCoordinator {
     const origins = [...(this.approvedOrigins.get(s.id) ?? [])]
       .map(key => key.slice(key.indexOf('::') + 2))
     return { ...s, approvedOrigins: [...new Set(origins)] }
+  }
+
+  isSessionApproved(clientId: string): boolean {
+    return this.sessions.get(clientId)?.sessionApproved ?? false
+  }
+
+  approveSession(clientId: string): void {
+    const s = this.sessions.get(clientId)
+    if (s) {
+      s.sessionApproved = true
+      s.browserApproved = true
+      s.workspaceReadApproved = true
+    }
   }
 
   isBrowserApproved(clientId: string): boolean {

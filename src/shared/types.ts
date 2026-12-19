@@ -515,6 +515,15 @@ export interface AgentTabSummary {
   authenticatedOrigin?: string
 }
 
+export type AgentProviderId = 'claude' | 'codex' | 'opencode' | 'antigravity'
+
+export interface AgentProviderStatus {
+  id: AgentProviderId
+  configPath: string
+  detected: boolean
+  connected: boolean
+}
+
 export interface AgentSessionSummary {
   id: string
   name: string
@@ -644,7 +653,7 @@ export type UiCommand =
   | { type: 'toggle-fold'; nodeId: string }
   | { type: 'closed'; label: string }
   | { type: 'auto-file'; folderId: string }
-  | { type: 'toast'; label: string; filingId?: string }
+  | { type: 'toast'; label: string; filingId?: string; checkpointId?: string }
   | { type: 'find-open'; text: string }
   | { type: 'find-result'; result: FindResult }
   | { type: 'workspace-history-changed' }
@@ -724,6 +733,7 @@ export interface CooperApi {
   moveFolder(folderId: string, spaceId: string): Promise<void>
   saveFolderDomains(folderId: string, domains: string[], moveExisting: boolean): Promise<string | null>
   undoFiling(id: string): Promise<void>
+  undoAgentBatch(checkpointId: string): Promise<boolean>
   /** Opens the native right-click menu for a folder. */
   folderMenu(folderId: string): Promise<void>
   /** Sidebar Spaces (sections) */
@@ -832,7 +842,9 @@ export interface CooperApi {
   workspaceHistory(profileId: string, action: 'list' | 'save' | 'restore' | 'undo' | 'delete', id?: string): Promise<CheckpointSummary[]>
   agentSessions(): Promise<AgentSessionSummary[]>
   agentActivity(): Promise<AgentActivitySummary[]>
-  agentPreview(action: 'mcp' | 'claude' | 'codex' | 'opencode'): Promise<string>
+  agentProviders(): Promise<AgentProviderStatus[]>
+  agentConnect(id: AgentProviderId, connect: boolean): Promise<AgentProviderStatus>
+  agentPreview(action: 'mcp' | 'claude' | 'codex' | 'opencode' | 'cli'): Promise<string>
   agentAccess(action: 'status' | 'enable' | 'disable' | 'cli' | 'mcp' | 'claude' | 'codex' | 'opencode' | 'skill', expected?: string): Promise<boolean>
   watchAgentTab(tabId: string | null): Promise<void>
   stopAgent(clientId?: string): Promise<void>

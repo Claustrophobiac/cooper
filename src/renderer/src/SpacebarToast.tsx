@@ -17,13 +17,14 @@ export interface ToastMessage {
   key: number
   undo: boolean
   filingId?: string
+  checkpointId?: string
   /** Cooper just updated: offers What's New instead of Undo. */
   whatsNew?: boolean
 }
 
 /** Closes stay up long enough to reach Undo; confirmations get out of the way. */
 const lifeFor = (t: ToastMessage) =>
-  t.whatsNew ? 8000 : t.undo ? 5000 : t.label.startsWith('Press') ? 3000 : 2500
+  t.whatsNew ? 8000 : t.checkpointId ? 6500 : t.undo ? 5000 : t.label.startsWith('Press') ? 3000 : 2500
 
 /** The kind of message, read from its first word: picks the icon. */
 const groupOf = (t: ToastMessage) => (t.undo && !t.filingId ? 'closed' : t.label.split(' ')[0])

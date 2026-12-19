@@ -130,7 +130,7 @@ if (!process.versions.electron) {
     clipboard.writeText = value => { copied = value }
     dialog.showMessageBox = async (_, options) => {
       if (options.message.startsWith('Undo this') || options.message.startsWith('Restore into') || options.message.startsWith('Delete this checkpoint')) return { response: 1 }
-      assert.match(options.message, /Allow a local tool/)
+      assert.match(options.message, /^(Allow (a local tool|“[^”]+”)|Apply \d+ changes?)/)
       prompts++
       return { response: allow ? allowMode : 0 }
     }
@@ -143,20 +143,20 @@ if (!process.versions.electron) {
       const toggle = "document.querySelector('.agent-manager [role=switch]')"
       assert.equal(await settings(toggle + ".getAttribute('aria-checked')"), 'false')
       await settings(toggle + '.click()')
-      await until(() => settings("document.body.innerText.includes('Copy MCP config')"), 'enabled')
+      await until(() => settings("document.body.innerText.includes('Connected apps')"), 'enabled')
+      assert.equal((await settings('cooper.getSettings()')).agentAccessEnabled, true)
       await settings("cooper.agentAccess('cli')")
       const command = copied
       await settings("cooper.agentAccess('claude')")
-      assert.match(copied, /^claude mcp add cooper -e ELECTRON_RUN_AS_NODE=1 -- /)
+      assert.match(copied, /^claude mcp add cooper -- /)
+      assert.ok(!copied.includes('ELECTRON_RUN_AS_NODE'))
       await settings("cooper.agentAccess('codex')")
-      assert.match(copied, /^codex mcp add cooper --env ELECTRON_RUN_AS_NODE=1 -- /)
-      await settings("cooper.agentAccess('skill')")
-      assert.match(copied, /# Cooper Agent Skill/)
+      assert.match(copied, /^codex mcp add cooper -- /)
+      assert.ok(!copied.includes('ELECTRON_RUN_AS_NODE'))
       await settings("cooper.agentAccess('mcp')")
       const config = JSON.parse(copied).mcpServers.cooper
-      const runCli = (group, ...args) => promisify(execFile)(config.command,
-        [...config.args.slice(0, -1), group, ...args, '--json'],
-        { env: { ...process.env, ...config.env } })
+      assert.ok(!config.env)
+      const runCli = (group, ...args) => promisify(execFile)(config.command, [group, ...args, '--json'])
       const cli = (...args) => runCli('workspace', ...(args.length ? args : ['inspect']))
       const browserCli = (...args) => runCli('browser', ...args)
 
@@ -168,6 +168,8 @@ if (!process.versions.electron) {
 
       const client = new Client({ name: 'cooper-test', version: '1' })
       await client.connect(new StdioClientTransport(config))
+      // MCP server automatically delivers Cooper's skill instructions on handshake
+      assert.match(client.getInstructions() || '', /# Cooper Agent Skill/)
       assert.deepEqual((await client.listTools()).tools.map(t => t.name), [
         'workspace_inspect', 'workspace_find_duplicates', 'workspace_checkpoint', 'workspace_checkpoints', 'workspace_find_inactive', 'workspace_preview', 'workspace_apply',
         'browser_list', 'browser_open', 'browser_navigate', 'browser_snapshot', 'browser_inspect_active', 'browser_screenshot', 'browser_console', 'browser_network', 'browser_viewport', 'browser_click', 'browser_hover', 'browser_press_key', 'browser_fill', 'browser_scroll', 'browser_wait', 'browser_back', 'browser_close'
@@ -175,6 +177,7 @@ if (!process.versions.electron) {
       const inspect = () => client.callTool({ name: 'workspace_inspect', arguments: {} })
       const result = await inspect()
       assert.equal(JSON.parse(result.content[0].text).profile.id, workspace.profile.id)
+      // 1 denied CLI + 1 allowed CLI + 1 allowed MCP pairing = 3 prompts total
       assert.equal(prompts, 3)
 
       const call = async (name, args = {}) => {
@@ -182,15 +185,16 @@ if (!process.versions.electron) {
         assert.ok(!res.isError, res.content[0].text)
         return JSON.parse(res.content[0].text)
       }
+      // Paired sessions run workspace reads and checkpoints with zero extra prompts
       assert.equal((await call('workspace_find_inactive', { days: 30 })).days, 30)
       assert.ok(Array.isArray((await call('workspace_find_duplicates')).groups))
       assert.equal(JSON.parse((await cli('find-inactive', '--days', '60')).stdout).days, 60)
       const saved = await call('workspace_checkpoint')
       assert.deepEqual(Object.keys(saved).sort(), ['createdAt', 'id', 'tabs'])
       assert.deepEqual(JSON.parse((await cli('checkpoints')).stdout), [saved])
-      assert.equal(prompts, 8)
+      assert.equal(prompts, 3)
 
-      // Read-only active personal tab inspection (always prompts once)
+      // Read-only active personal tab inspection ALWAYS prompts once
       await sidebar(`cooper.openInput(${JSON.stringify(fixture.baseUrl + '/page2')})`)
       await until(() => webContents.getAllWebContents().some(w => w.getURL().endsWith('/page2') && !w.isLoading()), 'personal active tab')
       const promptsBeforeActive = prompts
@@ -200,15 +204,22 @@ if (!process.versions.electron) {
       assert.equal(activeSnap.readOnly, true)
       assert.ok(activeSnap.text.includes('Arrived on page two.'))
 
+      // Opt-in confirm mode: denying workspace_apply prompts & discards plan
       const steps = [{ op: 'createSpace', alias: 'research', name: 'Smoke Research' }]
+      await settings('cooper.updateSettings({ agentConfirmEdits: true })')
       const plan = await call('workspace_preview', { steps })
       assert.equal((await call('workspace_inspect')).spaces.length, workspace.spaces.length)
       allow = false
       await assert.rejects(cli('apply', '--plan', plan.planId), /Access denied/)
       allow = true
       await assert.rejects(cli('apply', '--plan', plan.planId), /Preview again/)
+
+      // Default Apply-with-Undo mode: zero confirmation modal, saves checkpoint + shows Undo toast
+      await settings('cooper.updateSettings({ agentConfirmEdits: false })')
+      const promptsBeforeApply = prompts
       const approved = JSON.parse((await cli('preview', '--steps', JSON.stringify(steps))).stdout)
       const applied = await call('workspace_apply', { planId: approved.planId })
+      assert.equal(prompts, promptsBeforeApply)
       await until(() => sidebar("!!document.querySelector('.section-row[data-agent=updating]')"), 'new Space mark')
       assert.deepEqual(await sidebar(`(() => {
         const row = document.querySelector('.section-row[data-agent=updating]')
@@ -227,28 +238,21 @@ if (!process.versions.electron) {
       await until(() => sidebar("!!document.querySelector('.section-row[data-agent=updated]')"), 'settled Space mark')
       assert.equal(await sidebar("!!document.querySelector('.section-row .agent-twist')"), false)
 
-      // Tiered session-scoped workspace read consent + summaryOnly / spaceId inspect
-      allowMode = 2
-      const promptsBeforeReadSession = prompts
+      // summaryOnly & spaceId inspect run with zero additional prompts
+      const promptsBeforeSummary = prompts
       const summary = await call('workspace_inspect', { summaryOnly: true })
       assert.equal(summary.summaryOnly, true)
-      assert.equal(prompts, promptsBeforeReadSession + 1)
       const scoped = await call('workspace_inspect', { spaceId: applied.created.research })
       assert.equal(scoped.spaces.length, 1)
       assert.equal(scoped.spaces[0].id, applied.created.research)
-      // Second read required zero additional prompts
-      assert.equal(prompts, promptsBeforeReadSession + 1)
-      allowMode = 1
+      assert.equal(prompts, promptsBeforeSummary)
 
-      // Browser automation: denied first, then session-approved once
-      allow = false
-      await assert.rejects(browserCli('open', fixture.baseUrl + '/'), /Access denied/)
-      allow = true
+      // Browser automation: paired client opens isolated tabs with zero extra prompts
       const promptsBeforeBrowser = prompts
       const opened = await call('browser_open', { url: fixture.baseUrl + '/' })
       assert.ok(opened.tabId.startsWith('tab_'))
       assert.equal(opened.title, 'Fixture Home')
-      assert.equal(prompts, promptsBeforeBrowser + 1)
+      assert.equal(prompts, promptsBeforeBrowser)
 
       // Background tabs share one toolbar button and leave path space unchanged
       await until(() => sidebar("document.querySelector('.agent-trigger')?.title.startsWith('1 agent tab')"), 'agent toolbar indicator')
@@ -338,12 +342,12 @@ if (!process.versions.electron) {
       assert.equal(closed.closed, true)
       await until(() => sidebar("document.querySelector('.agent-trigger')?.title.startsWith('1 agent tab')"), 'back to one agent tab')
 
-      // Still zero extra prompts during the entire MCP client browser automation flow
-      assert.equal(prompts, promptsBeforeBrowser + 1)
+      // Still zero extra prompts during the entire paired MCP client browser automation flow
+      assert.equal(prompts, promptsBeforeBrowser)
 
-      // CLI has its own isolated session: gets its own approval, cannot touch MCP's tab, and can open/screenshot/navigate/close its own tab
+      // CLI is already paired too, cannot touch MCP's tab, and can open/screenshot/navigate/close its own tab
       const cliTab = JSON.parse((await browserCli('open', fixture.baseUrl + '/')).stdout)
-      assert.equal(prompts, promptsBeforeBrowser + 2)
+      assert.equal(prompts, promptsBeforeBrowser)
       await assert.rejects(browserCli('screenshot', opened.tabId), /Unknown agent tab/)
       const cliShot = JSON.parse((await browserCli('screenshot', cliTab.tabId, '--out', shotFile)).stdout)
       assert.equal(cliShot.savedTo, shotFile)
@@ -352,7 +356,7 @@ if (!process.versions.electron) {
       assert.equal(navigated.title, 'Page Two')
       assert.equal(JSON.parse((await browserCli('close', cliTab.tabId)).stdout).closed, true)
 
-      // Multi-agent isolation: second MCP client gets its own approval, tabs, and cookie jar
+      // Multi-agent isolation: second MCP client gets its own pairing prompt, tabs, and cookie jar
       await call('browser_navigate', { tabId: opened.tabId, url: fixture.baseUrl + '/set-cookie' })
       await call('browser_navigate', { tabId: opened.tabId, url: fixture.baseUrl + '/cookies' })
       const clientACookies = await call('browser_snapshot', { tabId: opened.tabId })
@@ -366,8 +370,8 @@ if (!process.versions.electron) {
         return JSON.parse(res.content[0].text)
       }
       const tabB = await callB('browser_open', { url: fixture.baseUrl + '/cookies' })
-      // Second distinct MCP agent required its own session approval prompt
-      assert.equal(prompts, promptsBeforeBrowser + 3)
+      // Second distinct MCP agent required its own session pairing prompt
+      assert.equal(prompts, promptsBeforeBrowser + 1)
       const clientBCookies = await callB('browser_snapshot', { tabId: tabB.tabId })
       assert.ok(clientBCookies.text.includes('Cookies: none'))
       assert.ok(!clientBCookies.text.includes('alpha-only'))
@@ -487,6 +491,7 @@ if (!process.versions.electron) {
       await sidebar("document.querySelector('.agent-stop').click()")
       await until(() => sidebar("!document.querySelector('.agent-trigger')"), 'agent indicator removed after stop')
       await until(() => settings(toggle + ".getAttribute('aria-checked') === 'false'"), 'settings switch synced off')
+      assert.equal((await settings('cooper.getSettings()')).agentAccessEnabled, false)
 
       // Stopping an authenticated agent tab NEVER clears the user's real profile cookies
       const remainingUserCookies = await session.defaultSession.cookies.get({ url: fixture.baseUrl, name: 'user_session' })

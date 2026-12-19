@@ -1,0 +1,247 @@
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+
+export type AgentProviderId = 'claude' | 'codex' | 'opencode' | 'antigravity'
+
+export interface AgentProviderStatus {
+  id: AgentProviderId
+  configPath: string
+  detected: boolean
+  connected: boolean
+}
+
+export interface ConnectEnv {
+  homeDir?: string
+  xdgConfigHome?: string
+  appData?: string
+  platform?: NodeJS.Platform
+}
+
+const PROVIDERS: readonly AgentProviderId[] = ['claude', 'codex', 'opencode', 'antigravity']
+
+function shQuote(value: string): string {
+  return "'" + value.replaceAll("'", "'\\''") + "'"
+}
+
+function cmdQuote(value: string): string {
+  return '"' + value.replaceAll('"', '""') + '"'
+}
+
+function tomlString(value: string): string {
+  return JSON.stringify(value)
+}
+
+function atomicWrite(filePath: string, content: string, mode?: number): void {
+  mkdirSync(dirname(filePath), { recursive: true })
+  const tmp = `${filePath}.cooper-${process.pid}-${Date.now()}.tmp`
+  writeFileSync(tmp, content, mode !== undefined ? { mode, encoding: 'utf8' } : 'utf8')
+  renameSync(tmp, filePath)
+}
+
+function backupOnce(filePath: string): void {
+  if (!existsSync(filePath)) return
+  const bak = `${filePath}.cooper.bak`
+  if (!existsSync(bak)) {
+    try { copyFileSync(filePath, bak) } catch { /* best-effort backup */ }
+  }
+}
+
+export function ensureAgentLauncher(opts: {
+  userDataDir: string
+  execPath: string
+  agentJsPath: string
+  configFile: string
+  platform?: NodeJS.Platform
+}): string {
+  const platform = opts.platform ?? process.platform
+  const binDir = join(opts.userDataDir, 'bin')
+  mkdirSync(binDir, { recursive: true })
+  if (platform === 'win32') {
+    const launcher = join(binDir, 'cooper-mcp.cmd')
+    const script = [
+      '@echo off',
+      'set ELECTRON_RUN_AS_NODE=1',
+      'if "%~1"=="" (',
+      `  ${cmdQuote(opts.execPath)} ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} mcp`,
+      ') else (',
+      `  ${cmdQuote(opts.execPath)} ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} %*`,
+      ')',
+      ''
+    ].join('\r\n')
+    atomicWrite(launcher, script)
+    return launcher
+  }
+  const launcher = join(binDir, 'cooper-mcp')
+  const script = [
+    '#!/bin/sh',
+    'export ELECTRON_RUN_AS_NODE=1',
+    'if [ "$#" -eq 0 ]; then set -- mcp; fi',
+    `exec ${shQuote(opts.execPath)} ${shQuote(opts.agentJsPath)} ${shQuote(opts.configFile)} "$@"`,
+    ''
+  ].join('\n')
+  atomicWrite(launcher, script, 0o755)
+  chmodSync(launcher, 0o755)
+  return launcher
+}
+
+export function providerConfigPath(id: AgentProviderId, env: ConnectEnv = {}): string {
+  const home = env.homeDir ?? homedir()
+  const platform = env.platform ?? process.platform
+  switch (id) {
+    case 'claude':
+      return join(home, '.claude.json')
+    case 'codex':
+      return join(home, '.codex', 'config.toml')
+    case 'opencode': {
+      const base = platform === 'win32'
+        ? (env.appData ?? process.env.APPDATA ?? join(home, 'AppData', 'Roaming'))
+        : (env.xdgConfigHome ?? process.env.XDG_CONFIG_HOME ?? join(home, '.config'))
+      return join(base, 'opencode', 'opencode.json')
+    }
+    case 'antigravity':
+      return join(home, '.gemini', 'antigravity', 'mcp_config.json')
+  }
+}
+
+function readJsonObject(filePath: string): Record<string, unknown> {
+  if (!existsSync(filePath)) return {}
+  const raw = readFileSync(filePath, 'utf8').trim()
+  if (!raw) return {}
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error(`Could not read ${filePath} because it is not valid JSON.`)
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`Unexpected config format in ${filePath}.`)
+  }
+  return parsed as Record<string, unknown>
+}
+
+const CODEX_COOPER_HEADER = /^\s*\[\s*mcp_servers\.cooper(?:\.[^\]]+)?\s*\]\s*(?:#.*)?$/
+const TOML_TABLE_HEADER = /^\s*\[/
+
+function stripCodexCooperBlock(toml: string): { content: string; found: boolean } {
+  const lines = toml.split(/\r?\n/)
+  const out: string[] = []
+  let skipping = false
+  let found = false
+  for (const line of lines) {
+    if (CODEX_COOPER_HEADER.test(line)) {
+      skipping = true
+      found = true
+      continue
+    }
+    if (skipping && TOML_TABLE_HEADER.test(line)) {
+      skipping = false
+    }
+    if (!skipping) out.push(line)
+  }
+  const cleaned = out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()
+  return { content: cleaned ? cleaned + '\n' : '', found }
+}
+
+function hasCodexCooperBlock(toml: string): boolean {
+  return toml.split(/\r?\n/).some(line => CODEX_COOPER_HEADER.test(line))
+}
+
+export function getProviderStatus(id: AgentProviderId, env: ConnectEnv = {}): AgentProviderStatus {
+  const configPath = providerConfigPath(id, env)
+  const exists = existsSync(configPath)
+  const detected = exists || (id !== 'claude' && existsSync(dirname(configPath)))
+  let connected = false
+  if (exists) {
+    try {
+      if (id === 'codex') {
+        connected = hasCodexCooperBlock(readFileSync(configPath, 'utf8'))
+      } else {
+        const obj = readJsonObject(configPath)
+        const map = id === 'opencode' ? obj.mcp : obj.mcpServers
+        connected = !!(map && typeof map === 'object' && !Array.isArray(map) && Object.hasOwn(map, 'cooper'))
+      }
+    } catch {
+      connected = false
+    }
+  }
+  return { id, configPath, detected, connected }
+}
+
+export function listProviderStatuses(env: ConnectEnv = {}): AgentProviderStatus[] {
+  return PROVIDERS.map(id => getProviderStatus(id, env))
+}
+
+export function connectProvider(id: AgentProviderId, launcherPath: string, env: ConnectEnv = {}): AgentProviderStatus {
+  const configPath = providerConfigPath(id, env)
+  backupOnce(configPath)
+  if (id === 'codex') {
+    const existing = existsSync(configPath) ? readFileSync(configPath, 'utf8') : ''
+    const { content } = stripCodexCooperBlock(existing)
+    const block = `[mcp_servers.cooper]\ncommand = ${tomlString(launcherPath)}\nargs = ["mcp"]\n`
+    const next = content ? `${content.trimEnd()}\n\n${block}` : block
+    atomicWrite(configPath, next)
+    return getProviderStatus(id, env)
+  }
+  const obj = readJsonObject(configPath)
+  if (id === 'opencode') {
+    const prev = obj.mcp && typeof obj.mcp === 'object' && !Array.isArray(obj.mcp)
+      ? (obj.mcp as Record<string, unknown>)
+      : {}
+    obj.mcp = { ...prev, cooper: { type: 'local', command: [launcherPath, 'mcp'] } }
+  } else if (id === 'claude') {
+    const prev = obj.mcpServers && typeof obj.mcpServers === 'object' && !Array.isArray(obj.mcpServers)
+      ? (obj.mcpServers as Record<string, unknown>)
+      : {}
+    obj.mcpServers = { ...prev, cooper: { type: 'stdio', command: launcherPath, args: ['mcp'] } }
+  } else {
+    const prev = obj.mcpServers && typeof obj.mcpServers === 'object' && !Array.isArray(obj.mcpServers)
+      ? (obj.mcpServers as Record<string, unknown>)
+      : {}
+    obj.mcpServers = { ...prev, cooper: { command: launcherPath, args: ['mcp'] } }
+  }
+  atomicWrite(configPath, JSON.stringify(obj, null, 2) + '\n')
+  return getProviderStatus(id, env)
+}
+
+export function disconnectProvider(id: AgentProviderId, env: ConnectEnv = {}): AgentProviderStatus {
+  const configPath = providerConfigPath(id, env)
+  if (!existsSync(configPath)) return getProviderStatus(id, env)
+  backupOnce(configPath)
+  if (id === 'codex') {
+    const existing = readFileSync(configPath, 'utf8')
+    const { content, found } = stripCodexCooperBlock(existing)
+    if (found) atomicWrite(configPath, content)
+    return getProviderStatus(id, env)
+  }
+  const obj = readJsonObject(configPath)
+  const key = id === 'opencode' ? 'mcp' : 'mcpServers'
+  const prev = obj[key]
+  if (prev && typeof prev === 'object' && !Array.isArray(prev) && Object.hasOwn(prev, 'cooper')) {
+    const next = { ...(prev as Record<string, unknown>) }
+    delete next.cooper
+    obj[key] = next
+    atomicWrite(configPath, JSON.stringify(obj, null, 2) + '\n')
+  }
+  return getProviderStatus(id, env)
+}
+
+export function formatManualSetup(
+  action: 'claude' | 'codex' | 'opencode' | 'mcp' | 'cli',
+  launcherPath: string,
+  platform: NodeJS.Platform = process.platform
+): string {
+  const q = platform === 'win32' ? cmdQuote(launcherPath) : shQuote(launcherPath)
+  switch (action) {
+    case 'claude':
+      return `claude mcp add cooper -- ${q}`
+    case 'codex':
+      return `codex mcp add cooper -- ${q}`
+    case 'opencode':
+      return JSON.stringify({ mcp: { cooper: { type: 'local', command: [launcherPath] } } }, null, 2)
+    case 'mcp':
+      return JSON.stringify({ mcpServers: { cooper: { command: launcherPath } } }, null, 2)
+    case 'cli':
+      return `${q} workspace inspect --json`
+  }
+}

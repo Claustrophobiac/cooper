@@ -347,7 +347,15 @@ export function App() {
       }
       if (c.type === 'toggle-fold') toggleFold(c.nodeId)
       if (c.type === 'closed') setToast({ label: `Closed “${c.label || 'page'}”`, key: Date.now(), undo: true })
-      if (c.type === 'toast') setToast({ label: c.label, key: Date.now(), undo: !!c.filingId, filingId: c.filingId })
+      if (c.type === 'toast') {
+        setToast({
+          label: c.label,
+          key: Date.now(),
+          undo: !!(c.filingId || c.checkpointId),
+          filingId: c.filingId,
+          checkpointId: c.checkpointId
+        })
+      }
       if (c.type === 'rename-space') setRenamingSpace(c.spaceId)
       if (c.type === 'cmd-held') setCmdHeld(c.held)
       if (c.type === 'shift-held') setShiftHeld(c.held)
@@ -1142,11 +1150,12 @@ export function SidebarFooter({
       </div>
       <SpacebarToast
         toast={toast}
-        undoHint={toast?.filingId ? '' : shortcutHint('reopenClosed', s.prefs.shortcuts)}
+        undoHint={toast?.filingId || toast?.checkpointId ? '' : shortcutHint('reopenClosed', s.prefs.shortcuts)}
         onAction={() => {
           clearToast()
           if (toast?.whatsNew) void api.openSettings('whatsnew')
           else if (toast?.filingId) void api.undoFiling(toast.filingId)
+          else if (toast?.checkpointId) void api.undoAgentBatch(toast.checkpointId)
           else if (toast?.undo) void api.undoClose()
         }}
         onDismiss={() => {

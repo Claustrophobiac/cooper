@@ -257,6 +257,10 @@ export interface Settings {
   defaultZoom: number
   /** Zoom level per hostname (Chromium zoom levels; 0 = 100%). */
   zoom: Record<string, number>
+  /** Keep local Agent Access enabled across Cooper restarts. */
+  agentAccessEnabled: boolean
+  /** Require an explicit confirmation dialog before applying workspace edits (default off: apply with one-click Undo). */
+  agentConfirmEdits: boolean
   /** Custom keyboard shortcut overrides (Electron accelerators; `''` = disabled). */
   shortcuts: ShortcutOverrides
 }
@@ -341,6 +345,8 @@ export const DEFAULT_SETTINGS: Settings = {
   swipeSpaces: true,
   defaultZoom: 100,
   zoom: {},
+  agentAccessEnabled: false,
+  agentConfirmEdits: false,
   shortcuts: {}
 }
 
@@ -468,6 +474,8 @@ export function normalizeSettings(raw: unknown): Settings {
   if (typeof s.defaultZoom !== 'number' || !Number.isFinite(s.defaultZoom)) s.defaultZoom = 100
   s.defaultZoom = Math.min(200, Math.max(50, Math.round(s.defaultZoom)))
   if (!s.zoom || typeof s.zoom !== 'object') s.zoom = {}
+  s.agentAccessEnabled = r.agentAccessEnabled === true
+  s.agentConfirmEdits = r.agentConfirmEdits === true
   s.shortcuts = normalizeShortcuts(r.shortcuts)
   return s
 }

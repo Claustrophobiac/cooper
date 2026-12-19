@@ -8,6 +8,32 @@ import { PlanError } from './server'
 type Snapshot = ReturnType<typeof capture>
 type Plan = { profileId: string; revision: string; steps: Steps; expiresAt: number; summary: string[] }
 
+const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
+
+export function formatPlanDetail(summary: string[], maxLines = 8): string {
+  const clean = summary.map(line => line.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()).filter(Boolean)
+  if (clean.length <= maxLines) return clean.join('\n')
+  const shown = clean.slice(0, maxLines)
+  const rest = clean.length - maxLines
+  return [...shown, `…and ${plural(rest, 'more change')}`].join('\n')
+}
+
+export function summarizePlanToast(steps: Steps): string {
+  if (steps.length === 0) return 'Workspace updated'
+  const ops = new Set(steps.map(s => s.op))
+  if (ops.size === 1) {
+    const [only] = ops
+    if (only === 'movePath') return `Moved ${plural(steps.length, 'path')}`
+    if (only === 'closePath') return `Closed ${plural(steps.length, 'path')}`
+    if (only === 'closeTab') return `Closed ${plural(steps.length, 'tab')}`
+    if (only === 'archiveSpace') return `Archived ${plural(steps.length, 'Space')}`
+    if (only === 'createSpace') return `Created ${plural(steps.length, 'Space')}`
+    if (only === 'createFolder') return `Created ${plural(steps.length, 'folder')}`
+    if (only === 'rename') return `Renamed ${plural(steps.length, 'item')}`
+  }
+  return `Organized ${plural(steps.length, 'change')}`
+}
+
 function requirePlan(condition: unknown, message = 'Invalid or out-of-profile item'): asserts condition {
   if (!condition) throw new PlanError(message)
 }
@@ -60,7 +86,10 @@ function simulate(engine: PathEngine, steps: Steps, loaded: (id: string) => bool
     const path = draft.paths.get(id)
     const node = draft.nodes.get(id)
     requirePlan(section || folder || path || (step.op === 'closeTab' && node))
-    const label = section?.name ?? folder?.name ?? node?.title ?? path?.title ?? 'item ' + id
+    const firstNode = path ? draft.pathNodes(id)[0] : undefined
+    const hostFallback = firstNode?.url ? (() => { try { return new URL(firstNode.url).hostname } catch { return firstNode.url } })() : ''
+    const pathLabel = path ? (path.title || firstNode?.title || hostFallback || 'untitled path') : undefined
+    const label = section?.name || folder?.name || node?.title || pathLabel || 'item ' + id
     switch (step.op) {
       case 'rename':
         if (section) draft.renameSection(id, step.name)
@@ -82,7 +111,7 @@ function simulate(engine: PathEngine, steps: Steps, loaded: (id: string) => bool
         requirePlan(!target || destination)
         const folderId = target && draft.folders.has(target) ? target : null
         draft.placePath(id, { folderId, sectionId: folderId ? null : target })
-        summary.push('Move path ' + id + ' to ' + (destination?.name ?? 'top level'))
+        summary.push('Move “' + label + '” to ' + (destination?.name ?? 'top level'))
         break
       }
       case 'reorderSpace': {
@@ -104,7 +133,7 @@ function simulate(engine: PathEngine, steps: Steps, loaded: (id: string) => bool
             else draft.placePath(child.item.id, { folderId: null, sectionId: target })
           }
           draft.ungroupSection(id)
-          summary.push('Merge “' + label + '” into “' + into.name + '” (' + items.length + ' items)')
+          summary.push('Merge “' + label + '” into “' + into.name + '” (' + plural(items.length, 'item') + ')')
         } else {
           const into = draft.folders.get(target)
           requirePlan(folder && into)
@@ -112,7 +141,7 @@ function simulate(engine: PathEngine, steps: Steps, loaded: (id: string) => bool
           const paths = draft.pathsInFolder(id)
           for (const p of paths) draft.placePath(p.id, { folderId: target })
           draft.ungroupFolder(id)
-          summary.push('Merge “' + label + '” into “' + into.name + '” (' + paths.length + ' paths)')
+          summary.push('Merge “' + label + '” into “' + into.name + '” (' + plural(paths.length, 'path') + ')')
         }
         break
       }
@@ -127,7 +156,7 @@ function simulate(engine: PathEngine, steps: Steps, loaded: (id: string) => bool
         requirePlan(!folders.some(f => f.domains?.length), 'Cannot archive automatic filing rules')
         archives.push({ version: 1, profile: before.profile, sections: [section], folders, paths, nodes, pins: [] })
         draft.closeSection(id)
-        summary.push('Archive “' + label + '” (' + paths.length + ' paths, ' + nodes.length + ' tabs)')
+        summary.push('Archive “' + label + '” (' + plural(paths.length, 'path') + ', ' + plural(nodes.length, 'tab') + ')')
         break
       }
       case 'closePath': {
@@ -139,7 +168,7 @@ function simulate(engine: PathEngine, steps: Steps, loaded: (id: string) => bool
           'Cannot close an active, loaded or protected path'
         )
         draft.closePath(id)
-        summary.push('Close path “' + (path.title || id) + '” (' + nodes.length + ' tabs)')
+        summary.push('Close “' + label + '” (' + plural(nodes.length, 'tab') + ')')
         break
       }
       case 'closeTab': {
