@@ -33,19 +33,19 @@
 @property --h {
   syntax: '<number>';
   inherits: true;
-  initial-value: 110;
+  initial-value: 285;
 }
 /* Colorway: scales every tint's chroma. Lightness never moves, so text
    contrast is the same in every colorway and every space hue. */
 @property --tint {
   syntax: '<number>';
   inherits: true;
-  initial-value: 1;
+  initial-value: 0.08;
 }
 
 :root {
-  --h: 110;
-  --tint: 1;
+  --h: 285;
+  --tint: 0.08;
   --bg: oklch(0.915 calc(0.055 * var(--tint)) var(--h));
   --bg-deep: oklch(0.885 calc(0.06 * var(--tint)) var(--h));
   --text: oklch(0.27 calc(0.025 * var(--tint)) var(--h));
@@ -1647,12 +1647,13 @@ kbd {
 /* The rightmost action absorbs the remaining width. Keep its menu anchored. */
 .downloads-anchor {
   position: relative;
-  container: downloads / inline-size;
   inline-size: 28px;
   min-inline-size: 28px;
+  transition: inline-size 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
+/* Busy: icon + a two-digit slot, so 10–99% never reflows the footer. */
 .downloads-anchor:has(.downloads-pill[data-label]) {
-  inline-size: 200px;
+  inline-size: 57px;
 }
 /* Downloads & Update sit at the far right of the footer inside .spacebar-end. */
 .update-pill[data-critical] {
@@ -1803,8 +1804,8 @@ kbd {
 .update-pill:not([data-busy]):active {
   transform: scale(0.97);
 }
-/* At rest just the icon, evenly padded; while something downloads it names
-   it and shows the percentage, and fills like a loading row. */
+/* At rest just the icon, evenly padded; while something downloads it shows
+   the percentage and fills like a loading row. */
 .downloads-pill {
   position: relative;
   isolation: isolate;
@@ -1822,25 +1823,17 @@ kbd {
   font-weight: 600;
   transition: background-color 120ms ease-out, color 120ms ease-out;
 }
+/* Optics: the icon stays centred in the left cap (14px in, as at rest), and
+   the % ink sits as far from the right edge as the circle's ink from the
+   left (~7.3px). */
 .downloads-pill[data-label] {
-  padding: 0 10px 0 7px;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 0 6.5px 0 6px;
 }
 .downloads-pill > svg,
 .downloads-pill-pct {
   flex-shrink: 0;
-}
-@container downloads (width < 144px) {
-  .downloads-pill-label {
-    display: none;
-  }
-}
-@container downloads (width < 76px) {
-  .downloads-pill[data-label] {
-    padding: 0 6px;
-  }
-  .downloads-pill-pct {
-    display: none;
-  }
 }
 .downloads-pill:hover,
 .downloads-pill[aria-expanded='true'] {
@@ -1853,15 +1846,22 @@ kbd {
 .downloads-pill[data-active] {
   color: var(--text);
 }
-.downloads-pill-label {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
+/* Matches the update pill's busy percentage. */
 .downloads-pill-pct {
-  color: var(--muted);
+  min-width: 24.5px;
+  text-align: center;
+  line-height: 1;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.downloads-pill-pct-sym {
+  font-size: 0.85em;
+  font-weight: 650;
+  opacity: 0.72;
+  margin-left: 0.5px;
 }
 /* Raised: lighter than the sidebar, lifted by a soft shadow, no border. */
 .downloads-pop {
@@ -2786,6 +2786,20 @@ h2.settings-group-title {
 }
 .visual-choice:active .visual-thumb {
   transform: scale(0.97);
+}
+.visual-thumb-icon {
+  width: 58px;
+  height: 58px;
+  padding: 4px;
+  border-radius: 16px;
+  background: oklch(from var(--text) l c h / 0.04);
+}
+.visual-app-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.18));
 }
 /* Each drawing carries its own colors, from the same formulas as :root,
    so the sidebar takes the current space's tint. */

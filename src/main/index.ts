@@ -6,6 +6,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   nativeTheme,
   powerMonitor,
   net,
@@ -46,12 +47,14 @@ import {
   type DefaultBrowserDeps
 } from './default-browser'
 import {
+  DEFAULT_SETTINGS,
   linkHost,
   normalizeSettings,
   SEARCH_ENGINES,
   SIDEBAR_MAX,
   SIDEBAR_MIN,
   SIDEBAR_TOGGLE_MS,
+  type AppIcon,
   type Colorway,
   type PermissionDecision,
   type SearchEngineId,
@@ -161,6 +164,10 @@ import devDockIcon from './assets/cooper-dev-dock.png?asset'
 import stableWinIcon from './assets/cooper-win.png?asset'
 import betaWinIcon from './assets/cooper-beta-win.png?asset'
 import devWinIcon from './assets/cooper-dev-win.png?asset'
+import chromeIcon from './assets/cooper-chrome.png?asset'
+import chromeDockIcon from './assets/cooper-chrome-dock.png?asset'
+import liquidIcon from './assets/cooper-liquid.png?asset'
+import liquidDockIcon from './assets/cooper-liquid-dock.png?asset'
 import { profileName, requestProfile, switchReply, switchTarget } from './profile-switch'
 import { detectReleaseChannel, Updater } from './updater'
 import { compareSemver } from './updater-logic'
@@ -181,6 +188,27 @@ const cooperWindowIcon =
         ? betaMacIcon
         : devMacIcon
 const cooperDevDockIcon = devDockIcon
+
+function resolveWindowIcon(icon: AppIcon): string {
+  if (icon === 'chrome') return chromeIcon
+  if (icon === 'liquid') return liquidIcon
+  return cooperWindowIcon
+}
+
+function applyAppIcon(icon: AppIcon, initial = false): void {
+  if (IS_MAC) {
+    if (icon === 'chrome') app.dock?.setIcon(chromeDockIcon)
+    else if (icon === 'liquid') app.dock?.setIcon(liquidDockIcon)
+    else if (!app.isPackaged) app.dock?.setIcon(cooperDevDockIcon)
+    else if (!initial) app.dock?.setIcon(nativeImage.createEmpty())
+    return
+  }
+  const next = resolveWindowIcon(icon)
+  if (win && !win.isDestroyed()) win.setIcon(next)
+  for (const bw of BrowserWindow.getAllWindows()) {
+    if (!bw.isDestroyed()) bw.setIcon(next)
+  }
+}
 const displayName = RELEASE_CHANNEL === 'beta' ? 'Cooper Beta' : profileName(RELEASE_CHANNEL)
 // Electron also uses this name for Keychain and Linux secret storage.
 app.setName(profileName(RELEASE_CHANNEL))
@@ -566,7 +594,7 @@ function activeTint(): { hue: number; vivid: number; colorway: Colorway } {
   return {
     hue: sp?.hue ?? 110,
     vivid: sp?.vivid ?? 1,
-    colorway: settings?.colorway ?? 'soft'
+    colorway: settings?.colorway ?? DEFAULT_SETTINGS.colorway
   }
 }
 
@@ -3307,6 +3335,7 @@ function saveSettings(patch: Partial<Settings>, animatePageFrame = false): Setti
   const prevPip = settings.pictureInPicture
   const prevWidth = settings.sidebarWidth
   const prevTheme = settings.theme
+  const prevAppIcon = settings.appIcon
   const prevPageCard = settings.pageCard
   const prevForceDark = settings.forceDarkPages
   const prevLoadingLine = settings.loadingLine
@@ -3330,6 +3359,7 @@ function saveSettings(patch: Partial<Settings>, animatePageFrame = false): Setti
   } else if (settings.forceDarkPages !== prevForceDark) {
     syncAllDark()
   }
+  if (settings.appIcon !== prevAppIcon) applyAppIcon(settings.appIcon)
   if (settings.loadingLine !== prevLoadingLine) syncLoadBar()
   if (settings.defaultZoom !== prevDefaultZoom || settings.zoom !== prevZoom) {
     for (const [id, view] of pages) {
@@ -4411,7 +4441,7 @@ function syncWinControls(animate: boolean): void {
     maximized: win.isMaximized(),
     hue: sp?.hue ?? 110,
     vivid: sp?.vivid ?? 1,
-    colorway: settings?.colorway ?? 'soft',
+    colorway: settings?.colorway ?? DEFAULT_SETTINGS.colorway,
     highContrast: !!settings?.highContrastText,
     reduceMotion: !!settings?.reduceMotion,
     animate
@@ -4567,7 +4597,7 @@ async function runPaletteTask(task: import('../shared/palette').PaletteTask): Pr
     case 'window': {
       const url = resolveInput(task.input)
       if (!/^https?:\/\//i.test(url)) return
-      const child = new BrowserWindow({width: 1050, height: 760, parent: win,
+      const child = new BrowserWindow({width: 1050, height: 760, parent: win, icon: resolveWindowIcon(settings.appIcon),
         webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: partitionForSpace(profile) }})
       child.webContents.on('before-input-event', (event, input) => {
         if (input.type !== 'keyDown' || !(IS_MAC ? input.meta : input.control)) return
@@ -8081,12 +8111,12 @@ app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return
   const nativeUserAgent = app.userAgentFallback
   app.userAgentFallback = browserIdentity(nativeUserAgent)
-  if (!app.isPackaged) app.dock?.setIcon(cooperDevDockIcon)
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
   importedHistoryCache = store.loadImportedHistory()
   loadImportBatches()
   const freshInstall = !store.hasSettings()
   settings = store.loadSettings()
+  applyAppIcon(settings.appIcon, true)
   updater.setAutomatic(settings.automaticUpdates)
   // New users have nothing to catch up on; only updates should light the What's New dot.
   lastSeenChangelog = store.getMeta(changelogKey) ?? ''
@@ -8192,7 +8222,7 @@ app.whenReady().then(() => {
   const displays = [primary, ...screen.getAllDisplays().filter((d) => d.id !== primary.id)]
   const { bounds, maximized } = restoreWindowState(store.getMeta('mainWindow'), displays.map((d) => d.workArea))
   win = new BaseWindow({
-    icon: cooperWindowIcon,
+    icon: resolveWindowIcon(settings.appIcon),
     ...bounds,
     ...minimumSize,
     show: !maximized,

@@ -34,7 +34,7 @@ import type {
   UpdateState
 } from '../../shared/types'
 import { applySidebarUpdate } from '../../shared/sidebar-state'
-import { SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_TOGGLE_MS, type SearchEngineId } from '../../shared/settings'
+import { DEFAULT_SETTINGS, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_TOGGLE_MS, type SearchEngineId } from '../../shared/settings'
 import { colorwayTint, oklchToHex, paintRoot } from './tint'
 import { altClickLabel, isMac, modClickLabel } from '../../shared/platform'
 import { shortcutHint } from '../../shared/shortcuts'
@@ -371,7 +371,7 @@ export function App() {
   // sidebar's color, for this space and the current light/dark theme.
   useEffect(() => {
     if (!activeSpace) return
-    const colorway = s?.prefs.colorway ?? 'soft'
+    const colorway = s?.prefs.colorway ?? DEFAULT_SETTINGS.colorway
     const { hue, tint } = colorwayTint(activeSpace.hue, colorway, activeSpace.vivid)
     const dark = matchMedia('(prefers-color-scheme: dark)')
     // Matches `color-mix(in oklab, var(--bg), var(--bg-deep))` in styles.css without DOM/canvas probes.

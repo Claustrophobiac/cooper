@@ -41,8 +41,10 @@ import {
   IconRemoveFromSpace
 } from './icons'
 import { duplicates, matchScore, parseQuery, type PaletteTask } from '../../shared/palette'
+import { COLORWAY_CHOICES } from './tint'
 import { SETTINGS_LINKS } from '../../shared/settings-links'
 import {
+  APP_ICON_CHOICES,
   DEFAULT_ZOOM_OPTIONS,
   MAILTO_HANDLERS,
   MEMORY_MODES,
@@ -649,7 +651,14 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
       ['system', 'light', 'dark'],
       'theme|dark mode|night mode|light mode|system theme'
     ),
-    choice('colorway', 'Change Colorway', ['soft', 'vivid', 'graphite'], 'tint|soft|vivid|graphite|gray|grey'),
+    choice('colorway', 'Change Colorway', COLORWAY_CHOICES.map(({ id }) => id), 'tint|soft|vivid|graphite|gray|grey'),
+    choice(
+      'appIcon',
+      'Change App Icon',
+      APP_ICON_CHOICES.map(({ id }) => id),
+      'icon|dock|logo|chrome|liquid|default',
+      (v) => APP_ICON_CHOICES.find((c) => c.id === v)?.label ?? v
+    ),
     choice(
       'searchEngine',
       'Change Search Engine',
