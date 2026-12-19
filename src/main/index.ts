@@ -1351,6 +1351,33 @@ function rememberPipPosition(): void {
   }
 }
 
+type MacPipPanelAddon = { setPreventsActivation: (handle: Buffer, prevents?: boolean) => boolean }
+let macPipPanelAddon: MacPipPanelAddon | null | undefined
+
+function preventMacPipActivation(window: BaseWindow): void {
+  if (!IS_MAC) return
+  if (macPipPanelAddon === undefined) {
+    macPipPanelAddon = null
+    const addonPath = join(app.isPackaged ? process.resourcesPath : __dirname, 'pip-panel.node')
+    if (existsSync(addonPath)) {
+      try {
+        const mod = { exports: {} as Partial<MacPipPanelAddon> }
+        process.dlopen(mod, addonPath)
+        if (typeof mod.exports.setPreventsActivation === 'function') {
+          macPipPanelAddon = mod.exports as MacPipPanelAddon
+        }
+      } catch {
+        // Optional native helper; falls back to Electron's type: 'panel'.
+      }
+    }
+  }
+  try {
+    macPipPanelAddon?.setPreventsActivation(window.getNativeWindowHandle(), true)
+  } catch {
+    /* ignore */
+  }
+}
+
 function ensurePipWindow(): BaseWindow {
   if (pipWin && !pipWin.isDestroyed()) return pipWin
   const wa = screen.getDisplayMatching(win.getBounds()).workArea
@@ -1381,6 +1408,7 @@ function ensurePipWindow(): BaseWindow {
   pipWin.setAlwaysOnTop(true, 'floating')
   if (IS_MAC) {
     pipWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+    preventMacPipActivation(pipWin)
   }
   pipOverlay = overlayView('pip', () => syncPipUi(true))
   pipOverlay.setBorderRadius(12)

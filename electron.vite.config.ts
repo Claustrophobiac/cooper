@@ -1,11 +1,78 @@
 import react from '@vitejs/plugin-react'
-import { resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
+
+function findNodeIncludeDir(): string {
+  const candidates = [
+    resolve(dirname(process.execPath), '../include/node'),
+    process.config?.variables && 'node_prefix' in process.config.variables
+      ? resolve(String(process.config.variables.node_prefix), 'include/node')
+      : '',
+    '/usr/local/include/node',
+    '/opt/homebrew/include/node'
+  ].filter(Boolean)
+  const hit = candidates.find((dir) => existsSync(join(dir, 'node_api.h')))
+  if (!hit) throw new Error('Could not locate node_api.h to build pip-panel.node')
+  return hit
+}
+
+let cachedPipPanel: { sourceText: string; binary: Buffer } | null = null
+
+function compileMacPipPanel(sourcePath: string): Buffer {
+  const sourceText = readFileSync(sourcePath, 'utf8')
+  if (cachedPipPanel && cachedPipPanel.sourceText === sourceText) return cachedPipPanel.binary
+  const includeDir = findNodeIncludeDir()
+  const workDir = mkdtempSync(join(tmpdir(), 'cooper-pip-panel-'))
+  try {
+    const outPath = join(workDir, 'pip-panel.node')
+    execFileSync(
+      'clang++',
+      [
+        '-std=c++17',
+        '-ObjC++',
+        '-fobjc-arc',
+        '-O2',
+        '-shared',
+        '-undefined',
+        'dynamic_lookup',
+        '-mmacosx-version-min=12.0',
+        '-arch',
+        'arm64',
+        '-arch',
+        'x86_64',
+        `-I${includeDir}`,
+        '-framework',
+        'Cocoa',
+        sourcePath,
+        '-o',
+        outPath
+      ],
+      { stdio: 'inherit' }
+    )
+    const binary = readFileSync(outPath)
+    cachedPipPanel = { sourceText, binary }
+    return binary
+  } finally {
+    rmSync(workDir, { recursive: true, force: true })
+  }
+}
 
 export default defineConfig({
   main: {
     // The optional trackpad binding is only installed on macOS.
-    build: { rollupOptions: { external: ['macos-haptics'] } }
+    build: { rollupOptions: { external: ['macos-haptics'] } },
+    plugins: [{
+      name: 'cooper-macos-pip-panel',
+      generateBundle() {
+        if (process.platform !== 'darwin') return
+        const sourcePath = resolve(__dirname, 'src/main/native/pip-panel.mm')
+        this.addWatchFile(sourcePath)
+        this.emitFile({ type: 'asset', fileName: 'pip-panel.node', source: compileMacPipPanel(sourcePath) })
+      }
+    }]
   },
   preload: {
     build: {
