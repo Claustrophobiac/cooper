@@ -93,7 +93,8 @@ export function progressOf(d: DownloadInfo): number {
 
 /**
  * The downloads button at the bottom-right of the sidebar: just the icon at
- * rest; while something downloads it names it and fills as it goes. Its list
+ * rest; while something downloads it shows the percentage and fills as it
+ * goes (the name is in its tooltip and list). Its list
  * pops up above it, opens by itself when a download starts, and closes on Esc
  * or a click anywhere else (including the page, which blurs this window).
  */
@@ -138,6 +139,8 @@ export const DownloadsButton = memo(function DownloadsButton({
   const total = active.reduce((n, d) => n + d.total, 0)
   const pct = total ? active.reduce((n, d) => n + d.received, 0) / total : 0
   const label = active.length === 1 ? active[0].filename : active.length > 1 ? `${active.length} downloads` : null
+  // Floored and capped: 100% wouldn't fit the pill, which collapses on completion anyway.
+  const shown = Math.min(99, Math.floor(pct * 100))
 
   if (!alwaysShow && items.length === 0) return null
 
@@ -147,7 +150,7 @@ export const DownloadsButton = memo(function DownloadsButton({
         className="downloads-pill"
         aria-label="Downloads"
         aria-expanded={clickMode === 'popover' ? open : undefined}
-        title={label ? `Downloads · ${label} · ${Math.round(pct * 100)}%` : 'Downloads'}
+        title={label ? `Downloads · ${label} · ${shown}%` : 'Downloads'}
         data-active={active.length > 0 || undefined}
         data-label={label ? '' : undefined}
         onClick={() => {
@@ -162,10 +165,10 @@ export const DownloadsButton = memo(function DownloadsButton({
         <Fill p={pct} state={active.length ? 'progressing' : 'idle'} />
         <IconCircleArrowDown size={16} aria-hidden />
         {label && (
-          <>
-            <span className="downloads-pill-label">{label}</span>
-            <span className="downloads-pill-pct">{Math.round(pct * 100)}%</span>
-          </>
+          <span className="downloads-pill-pct">
+            {shown}
+            <span className="downloads-pill-pct-sym">%</span>
+          </span>
         )}
       </button>
       <AnimatePresence>
