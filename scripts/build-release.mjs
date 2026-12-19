@@ -31,6 +31,10 @@ if (channel !== 'stable' && channel !== 'beta') {
   console.error(`Unknown --channel "${channel}". Expected "stable" or "beta".`)
   process.exit(1)
 }
+if (publish !== 'never' || extraBuilderArgs.some(arg => /^(-p|--publish)(=|$)/.test(arg))) {
+  console.error('Local builds cannot publish. Use the GitHub Release workflow.')
+  process.exit(1)
+}
 if (platform !== 'mac' && platform !== 'win' && platform !== 'linux') {
   console.error(`Unknown --platform "${platform}". Expected "mac", "win", or "linux".`)
   process.exit(1)
