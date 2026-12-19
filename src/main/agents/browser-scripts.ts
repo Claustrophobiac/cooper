@@ -354,3 +354,146 @@ export function buildWaitProbeScript(selector?: string, text?: string): string {
     return { matched: true };
   })()`
 }
+
+export function buildQueryScript(
+  selector: string,
+  opts: { styles?: string[]; attributes?: string[]; includeText?: boolean; limit?: number } = {}
+): string {
+  const styles = opts.styles ?? []
+  const attributes = opts.attributes ?? []
+  const includeText = Boolean(opts.includeText)
+  const limit = Math.max(1, Math.min(50, opts.limit ?? 20))
+  return `(() => {
+    ${RESOLVE_HELPER}
+    const selector = ${JSON.stringify(selector)};
+    const styleProps = ${JSON.stringify(styles)};
+    const attrNames = ${JSON.stringify(attributes)};
+    const includeText = ${JSON.stringify(includeText)};
+    const limit = ${JSON.stringify(limit)};
+    try { document.querySelector(selector); } catch { return { error: 'Invalid CSS selector.' }; }
+    const all = __queryAllDeep(selector, 1000);
+    const elements = [];
+    for (const el of all) {
+      if (elements.length >= limit) break;
+      const tag = el.tagName.toLowerCase();
+      const role = __roleFor(el);
+      const name = __labelFor(el);
+      const r = el.getBoundingClientRect();
+      const entry = {
+        tag,
+        role,
+        visible: __isVisible(el),
+        rect: {
+          x: Math.round(r.left),
+          y: Math.round(r.top),
+          width: Math.round(r.width),
+          height: Math.round(r.height)
+        }
+      };
+      if (name) entry.name = name;
+      const isPassword = tag === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'password';
+      if (includeText && !isPassword) {
+        entry.text = __clean(el.innerText || el.textContent || '', 500);
+      }
+      if (attrNames.length) {
+        const attrs = {};
+        for (const attr of attrNames) {
+          const lower = attr.toLowerCase();
+          if (isPassword && lower === 'value') {
+            attrs[attr] = el.value ? '[redacted]' : null;
+            continue;
+          }
+          let val = el.getAttribute(attr);
+          if (val !== null && (lower === 'href' || lower === 'src')) {
+            try {
+              const u = new URL(val, location.href);
+              if (u.protocol === 'http:' || u.protocol === 'https:') {
+                u.username = '';
+                u.password = '';
+                val = u.toString().slice(0, 500);
+              }
+            } catch {}
+          }
+          attrs[attr] = val !== null ? String(val).slice(0, 500) : null;
+        }
+        entry.attributes = attrs;
+      }
+      if (styleProps.length) {
+        const cs = window.getComputedStyle(el);
+        const styles = {};
+        for (const prop of styleProps) {
+          styles[prop] = cs ? cs.getPropertyValue(prop).trim() : '';
+        }
+        entry.styles = styles;
+      }
+      elements.push(entry);
+    }
+    return { total: all.length, elements };
+  })()`
+}
+
+export function buildMeasureTargetScript(ref?: string, selector?: string): string {
+  return `(() => {
+    ${RESOLVE_HELPER}
+    const found = __resolveTarget(${JSON.stringify(ref ?? null)}, ${JSON.stringify(selector ?? null)});
+    if (found.error) return found;
+    const el = found.el;
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    const r = el.getBoundingClientRect();
+    const x = Math.max(0, Math.floor(r.left));
+    const y = Math.max(0, Math.floor(r.top));
+    const right = Math.min(window.innerWidth, Math.ceil(r.right));
+    const bottom = Math.min(window.innerHeight, Math.ceil(r.bottom));
+    const width = right - x;
+    const height = bottom - y;
+    if (width <= 0 || height <= 0) return { error: 'Target element is outside the visible viewport.' };
+    return { x, y, width, height };
+  })()`
+}
+
+export function buildAnnotateOverlayScript(show: boolean): string {
+  if (!show) {
+    return `(() => {
+      const existing = document.getElementById('__cooperAgentOverlay');
+      if (existing) existing.remove();
+      return { removed: true };
+    })()`
+  }
+  return `(() => {
+    ${RESOLVE_HELPER}
+    const existing = document.getElementById('__cooperAgentOverlay');
+    if (existing) existing.remove();
+    if (__store.map.size === 0) {
+      const query = 'a[href],button,input:not([type="hidden"]),textarea,select,summary,[role="button"],[role="link"],[role="textbox"],[role="tab"],[tabindex]:not([tabindex="-1"])';
+      for (const el of __queryAllDeep(query, ${MAX_SNAPSHOT_ELEMENTS} * 2)) {
+        if (__store.map.size >= ${MAX_SNAPSHOT_ELEMENTS}) break;
+        if (!__isVisible(el)) continue;
+        __store.map.set('e' + (++__store.seq), el);
+      }
+    }
+    const root = document.createElement('div');
+    root.id = '__cooperAgentOverlay';
+    root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden;';
+    let count = 0;
+    for (const [ref, el] of __store.map.entries()) {
+      if (!el || !el.isConnected || !__isVisible(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.bottom <= 0 || r.right <= 0 || r.top >= window.innerHeight || r.left >= window.innerWidth) continue;
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;box-sizing:border-box;border:1.5px solid #2563eb;background:rgba(37,99,235,0.06);border-radius:3px;' +
+        'left:' + Math.max(0, r.left) + 'px;top:' + Math.max(0, r.top) + 'px;' +
+        'width:' + Math.max(2, Math.min(window.innerWidth - Math.max(0, r.left), r.width)) + 'px;' +
+        'height:' + Math.max(2, Math.min(window.innerHeight - Math.max(0, r.top), r.height)) + 'px;';
+      const badge = document.createElement('span');
+      badge.textContent = ref;
+      badge.style.cssText = 'position:fixed;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#fff;background:#1d4ed8;padding:2px 4px;border-radius:3px;box-shadow:0 1px 2px rgba(0,0,0,0.35);' +
+        'left:' + Math.max(0, Math.min(window.innerWidth - 32, r.left)) + 'px;' +
+        'top:' + Math.max(0, r.top - 15) + 'px;';
+      root.appendChild(box);
+      root.appendChild(badge);
+      count++;
+    }
+    (document.documentElement || document.body).appendChild(root);
+    return { count };
+  })()`
+}

@@ -20,10 +20,20 @@ function displayTitle(title: string): string {
 export interface InspectOptions {
   spaceId?: string
   summaryOnly?: boolean
+  activePinId?: string | null
+}
+
+export type ActiveWorkspaceContext = {
+  spaceId: string | null
+  folderId: string | null
+  pathId: string | null
+  tabId: string | null
+  pinId: string | null
 }
 
 type FullWorkspaceInspection = {
   profile: { id: string; name: string }
+  active: ActiveWorkspaceContext
   spaces: { id: string; name: string; order: number; folderCount: number; pathCount: number; tabCount: number; lastActivityAt: number }[]
   folders: { id: string; name: string; spaceId: string | null; order: number }[]
   pins: { id: string; title: string; url: string | null; order: number }[]
@@ -33,6 +43,7 @@ type FullWorkspaceInspection = {
 
 type SummaryWorkspaceInspection = {
   profile: { id: string; name: string }
+  active: ActiveWorkspaceContext
   summaryOnly: true
   spaces: FullWorkspaceInspection['spaces']
   folders: FullWorkspaceInspection['folders']
@@ -41,8 +52,8 @@ type SummaryWorkspaceInspection = {
   totalTabs: number
 }
 
-export function inspectWorkspace(engine: PathEngine, profileId: string, options?: { spaceId?: string; summaryOnly?: false }): FullWorkspaceInspection
-export function inspectWorkspace(engine: PathEngine, profileId: string, options: { spaceId?: string; summaryOnly: true }): SummaryWorkspaceInspection
+export function inspectWorkspace(engine: PathEngine, profileId: string, options?: { spaceId?: string; summaryOnly?: false; activePinId?: string | null }): FullWorkspaceInspection
+export function inspectWorkspace(engine: PathEngine, profileId: string, options: { spaceId?: string; summaryOnly: true; activePinId?: string | null }): SummaryWorkspaceInspection
 export function inspectWorkspace(engine: PathEngine, profileId: string, options?: InspectOptions): FullWorkspaceInspection | SummaryWorkspaceInspection
 export function inspectWorkspace(engine: PathEngine, profileId: string, options: InspectOptions = {}): FullWorkspaceInspection | SummaryWorkspaceInspection {
   const profile = engine.spaces.get(profileId)
@@ -100,9 +111,28 @@ export function inspectWorkspace(engine: PathEngine, profileId: string, options:
   const folders = (options.spaceId ? allFolders.filter(f => f.sectionId === options.spaceId) : allFolders)
     .map(({ id, name, sectionId, order }) => ({ id, name, spaceId: sectionId, order }))
 
+  const activePin = options.activePinId && allPins.some(p => p.id === options.activePinId)
+    ? options.activePinId
+    : null
+  const activePath = !activePin && engine.currentPathId
+    ? allPaths.find(p => p.id === engine.currentPathId) ?? null
+    : null
+  const active: ActiveWorkspaceContext = activePin
+    ? { spaceId: null, folderId: null, pathId: null, tabId: null, pinId: activePin }
+    : activePath
+      ? {
+          spaceId: activePath.sectionId ?? (activePath.folderId ? folderSpace.get(activePath.folderId) ?? null : null),
+          folderId: activePath.folderId ?? null,
+          pathId: activePath.id,
+          tabId: activePath.currentNodeId ?? null,
+          pinId: null
+        }
+      : { spaceId: null, folderId: null, pathId: null, tabId: null, pinId: null }
+
   if (options.summaryOnly) {
     return {
       profile: { id: profile.id, name: profile.name },
+      active,
       summaryOnly: true,
       spaces,
       folders,
@@ -118,6 +148,7 @@ export function inspectWorkspace(engine: PathEngine, profileId: string, options:
 
   return {
     profile: { id: profile.id, name: profile.name },
+    active,
     spaces,
     folders,
     pins: options.spaceId
@@ -129,6 +160,71 @@ export function inspectWorkspace(engine: PathEngine, profileId: string, options:
       const { id, parentId, title, url, lastVisitedAt } = engine.pathEntry(node)
       return { id, pathId: path.id, parentId, title: displayTitle(title), url: pageUrl(url), lastVisitedAt }
     }))
+  }
+}
+
+export type WorkspaceSearchHit =
+  | { kind: 'space'; id: string; name: string; pathCount: number; tabCount: number; lastActivityAt: number }
+  | { kind: 'folder'; id: string; name: string; spaceId: string | null }
+  | { kind: 'pin'; id: string; title: string; url: string | null; active: boolean }
+  | { kind: 'path'; id: string; title: string; spaceId: string | null; folderId: string | null; lastUsedAt: number; tabCount: number; active: boolean }
+  | { kind: 'tab'; id: string; pathId: string; parentId: string | null; title: string; url: string | null; lastVisitedAt: number; active: boolean }
+
+export function searchWorkspace(
+  engine: PathEngine,
+  profileId: string,
+  query: string,
+  limit = 30,
+  activePinId?: string | null
+) {
+  const snapshot = inspectWorkspace(engine, profileId, { activePinId })
+  const needle = query.trim().toLowerCase()
+  const tokens = needle.split(/\s+/).filter(Boolean)
+  const cap = Math.max(1, Math.min(100, limit))
+  const tabCounts = new Map<string, number>()
+  for (const t of snapshot.tabs) tabCounts.set(t.pathId, (tabCounts.get(t.pathId) ?? 0) + 1)
+
+  const score = (primary: string, secondary = ''): number => {
+    const p = primary.toLowerCase()
+    const s = secondary.toLowerCase()
+    const combined = s ? `${p} ${s}` : p
+    if (!tokens.length || !tokens.every(tok => combined.includes(tok))) return -1
+    if (p === needle) return 100
+    if (p.startsWith(needle)) return 80
+    if (p.includes(needle)) return 60
+    if (s.includes(needle)) return 40
+    return 20
+  }
+
+  const ranked: Array<{ score: number; recency: number; hit: WorkspaceSearchHit }> = []
+  for (const space of snapshot.spaces) {
+    const sc = score(space.name)
+    if (sc >= 0) ranked.push({ score: sc + 5, recency: space.lastActivityAt, hit: { kind: 'space', id: space.id, name: space.name, pathCount: space.pathCount, tabCount: space.tabCount, lastActivityAt: space.lastActivityAt } })
+  }
+  for (const folder of snapshot.folders) {
+    const sc = score(folder.name)
+    if (sc >= 0) ranked.push({ score: sc + 4, recency: 0, hit: { kind: 'folder', id: folder.id, name: folder.name, spaceId: folder.spaceId } })
+  }
+  for (const pin of snapshot.pins) {
+    const sc = score(pin.title, pin.url ?? '')
+    if (sc >= 0) ranked.push({ score: sc + 6, recency: 0, hit: { kind: 'pin', id: pin.id, title: pin.title, url: pin.url, active: snapshot.active.pinId === pin.id } })
+  }
+  for (const path of snapshot.paths) {
+    const sc = score(path.title)
+    if (sc >= 0) ranked.push({ score: sc + 2, recency: path.lastUsedAt, hit: { kind: 'path', id: path.id, title: path.title, spaceId: path.spaceId, folderId: path.folderId, lastUsedAt: path.lastUsedAt, tabCount: tabCounts.get(path.id) ?? 0, active: snapshot.active.pathId === path.id } })
+  }
+  for (const tab of snapshot.tabs) {
+    const sc = score(tab.title, tab.url ?? '')
+    if (sc >= 0) ranked.push({ score: sc, recency: tab.lastVisitedAt, hit: { kind: 'tab', id: tab.id, pathId: tab.pathId, parentId: tab.parentId, title: tab.title, url: tab.url, lastVisitedAt: tab.lastVisitedAt, active: snapshot.active.tabId === tab.id } })
+  }
+
+  ranked.sort((a, b) => (b.score - a.score) || (b.recency - a.recency))
+  return {
+    profile: snapshot.profile,
+    query: query.trim(),
+    totalMatches: ranked.length,
+    results: ranked.slice(0, cap).map(r => r.hit),
+    untrusted: true
   }
 }
 

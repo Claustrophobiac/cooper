@@ -24,12 +24,24 @@ export function summarizePlanToast(steps: Steps): string {
   if (ops.size === 1) {
     const [only] = ops
     if (only === 'movePath') return `Moved ${plural(steps.length, 'path')}`
+    if (only === 'movePaths') {
+      const count = steps.reduce((n, s) => n + (s.op === 'movePaths' ? s.ids.length : 0), 0)
+      return `Moved ${plural(count, 'path')}`
+    }
     if (only === 'closePath') return `Closed ${plural(steps.length, 'path')}`
+    if (only === 'closePaths') {
+      const count = steps.reduce((n, s) => n + (s.op === 'closePaths' ? s.ids.length : 0), 0)
+      return `Closed ${plural(count, 'path')}`
+    }
     if (only === 'closeTab') return `Closed ${plural(steps.length, 'tab')}`
     if (only === 'archiveSpace') return `Archived ${plural(steps.length, 'Space')}`
     if (only === 'createSpace') return `Created ${plural(steps.length, 'Space')}`
     if (only === 'createFolder') return `Created ${plural(steps.length, 'folder')}`
+    if (only === 'deleteFolder') return `Deleted ${plural(steps.length, 'folder')}`
     if (only === 'rename') return `Renamed ${plural(steps.length, 'item')}`
+    if (only === 'reorderSpace' || only === 'reorderFolder' || only === 'reorderPath') {
+      return `Reordered ${plural(steps.length, 'item')}`
+    }
   }
   return `Organized ${plural(steps.length, 'change')}`
 }
@@ -80,6 +92,36 @@ function simulate(engine: PathEngine, steps: Steps, loaded: (id: string) => bool
       summary.push('Create ' + (step.op === 'createSpace' ? 'Space' : 'folder') + ' “' + step.name + '”')
       continue
     }
+    if (step.op === 'movePaths') {
+      const target = step.destinationId && resolve(step.destinationId)
+      const destination = target ? draft.folders.get(target) ?? draft.sections.get(target) : null
+      requirePlan(!target || destination)
+      const folderId = target && draft.folders.has(target) ? target : null
+      const uniqueIds = [...new Set(step.ids.map(resolve))]
+      for (const pid of uniqueIds) {
+        requirePlan(draft.paths.has(pid))
+        draft.placePath(pid, { folderId, sectionId: folderId ? null : target })
+      }
+      summary.push('Move ' + plural(uniqueIds.length, 'path') + ' to ' + (destination?.name ?? 'top level'))
+      continue
+    }
+    if (step.op === 'closePaths') {
+      const uniqueIds = [...new Set(step.ids.map(resolve))]
+      let totalTabs = 0
+      for (const pid of uniqueIds) {
+        requirePlan(draft.paths.has(pid))
+        const nodes = draft.pathNodes(pid)
+        requirePlan(
+          pid !== engine.currentPathId &&
+          !nodes.some(n => n.keepLoaded || loaded(n.id) || engine.inDetour(n.id)),
+          'Cannot close an active, loaded or protected path'
+        )
+        totalTabs += nodes.length
+        draft.closePath(pid)
+      }
+      summary.push('Close ' + plural(uniqueIds.length, 'path') + ' (' + plural(totalTabs, 'tab') + ')')
+      continue
+    }
     const id = resolve(step.id)
     const section = draft.sections.get(id)
     const folder = draft.folders.get(id)
@@ -119,6 +161,66 @@ function simulate(engine: PathEngine, steps: Steps, loaded: (id: string) => bool
         requirePlan(section && target !== id)
         draft.placeSection(id, target ? { kind: 'section', id: target } : null)
         summary.push('Move “' + label + '” ' + (target ? 'before “' + draft.sections.get(target)!.name + '”' : 'to the end'))
+        break
+      }
+      case 'reorderFolder': {
+        requirePlan(folder)
+        if (step.beforeId === null) {
+          draft.placeFolder(id, { sectionId: folder.sectionId, ref: null })
+          summary.push('Move folder “' + label + '” to the end')
+        } else {
+          const before = resolve(step.beforeId)
+          requirePlan(before !== id)
+          const targetFolder = draft.folders.get(before)
+          const targetPath = draft.paths.get(before)
+          if (targetFolder) {
+            requirePlan(targetFolder.sectionId === folder.sectionId, 'Target folder is in a different Space')
+            draft.placeFolder(id, { sectionId: folder.sectionId, ref: { kind: 'folder', id: before }, pos: 'before' })
+            summary.push('Move folder “' + label + '” before “' + targetFolder.name + '”')
+          } else if (targetPath) {
+            requirePlan(targetPath.folderId === null && targetPath.sectionId === folder.sectionId, 'Target item is in a different Space')
+            draft.placeFolder(id, { sectionId: folder.sectionId, ref: { kind: 'path', id: before }, pos: 'before' })
+            summary.push('Move folder “' + label + '” before “' + (targetPath.title || before) + '”')
+          } else {
+            requirePlan(false)
+          }
+        }
+        break
+      }
+      case 'reorderPath': {
+        requirePlan(path)
+        if (step.beforeId === null) {
+          draft.placePath(id, { folderId: path.folderId, sectionId: path.folderId ? null : path.sectionId, ref: null })
+          summary.push('Move “' + label + '” to the end')
+        } else {
+          const before = resolve(step.beforeId)
+          requirePlan(before !== id)
+          const targetPath = draft.paths.get(before)
+          const targetFolder = draft.folders.get(before)
+          if (path.folderId !== null) {
+            requirePlan(targetPath && targetPath.folderId === path.folderId, 'Target path is in a different folder')
+            draft.placePath(id, { folderId: path.folderId, sectionId: null, ref: { kind: 'path', id: before }, pos: 'before' })
+            summary.push('Move “' + label + '” before “' + (targetPath.title || before) + '”')
+          } else if (targetPath) {
+            requirePlan(targetPath.folderId === null && targetPath.sectionId === path.sectionId, 'Target path is in a different container')
+            draft.placePath(id, { folderId: null, sectionId: path.sectionId, ref: { kind: 'path', id: before }, pos: 'before' })
+            summary.push('Move “' + label + '” before “' + (targetPath.title || before) + '”')
+          } else if (targetFolder) {
+            requirePlan(targetFolder.sectionId === path.sectionId, 'Target folder is in a different container')
+            draft.placePath(id, { folderId: null, sectionId: path.sectionId, ref: { kind: 'folder', id: before }, pos: 'before' })
+            summary.push('Move “' + label + '” before “' + targetFolder.name + '”')
+          } else {
+            requirePlan(false)
+          }
+        }
+        break
+      }
+      case 'deleteFolder': {
+        requirePlan(folder)
+        requirePlan(!folder.domains?.length, 'Cannot delete a folder with automatic filing rules')
+        requirePlan(draft.pathsInFolder(id).length === 0, 'Cannot delete a non-empty folder; move or close its paths first')
+        draft.ungroupFolder(id)
+        summary.push('Delete empty folder “' + label + '”')
         break
       }
       case 'merge': {
@@ -212,7 +314,7 @@ export class WorkspacePlans {
   preview(engine: PathEngine, steps: Steps) {
     const { before, summary } = simulate(engine, steps, this.loaded)
     const planId = randomUUID()
-    const expiresAt = Date.now() + 300000
+    const expiresAt = Date.now() + 900000
     if (this.plans.size >= 12) this.plans.delete(this.plans.keys().next().value!)
     this.plans.set(planId, { profileId: before.profile.id, revision: revision(before, true), steps: structuredClone(steps), expiresAt, summary })
     return { planId, expiresAt, steps, summary }

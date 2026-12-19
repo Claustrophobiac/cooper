@@ -58,6 +58,22 @@ describe('agent client parsing and coordinator', () => {
     expect(coord.listSessions()).toEqual([])
   })
 
+  it('tracks multi-origin authenticated approvals scoped per client and profile', () => {
+    const coord = new AgentCoordinator()
+    coord.touch({ id: 'agent-1', name: 'Claude Code' })
+    coord.approveOrigin('agent-1', 'profile-a', 'https://app.example.com')
+    coord.approveOrigin('agent-1', 'profile-a', 'https://accounts.google.com')
+
+    expect(coord.isOriginApproved('agent-1', 'profile-a', 'https://app.example.com')).toBe(true)
+    expect(coord.isOriginApproved('agent-1', 'profile-a', 'https://accounts.google.com')).toBe(true)
+    expect(coord.isOriginApproved('agent-1', 'profile-b', 'https://app.example.com')).toBe(false)
+    expect(coord.isOriginApproved('agent-2', 'profile-a', 'https://app.example.com')).toBe(false)
+    expect(coord.listSessions()[0].approvedOrigins).toEqual(['https://app.example.com', 'https://accounts.google.com'])
+
+    coord.revokeClient('agent-1')
+    expect(coord.hasAnyOriginApproved('agent-1')).toBe(false)
+  })
+
   it('serializes conflicting workspace commands while allowing distinct agents to browse concurrently', async () => {
     const coord = new AgentCoordinator()
     const controller = new AbortController()

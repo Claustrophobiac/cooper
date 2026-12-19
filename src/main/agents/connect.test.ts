@@ -30,6 +30,9 @@ describe('agent launcher & 1-click connect', () => {
         platform: 'darwin'
       })
       expect(launcher).toBe(join(dir, 'bin', 'cooper-mcp'))
+      const cli = join(dir, 'bin', 'cooper')
+      expect(existsSync(cli)).toBe(true)
+      expect(statSync(cli).mode & 0o111).toBeTruthy()
       const body = readFileSync(launcher, 'utf8')
       expect(body).toContain('export ELECTRON_RUN_AS_NODE=1')
       expect(body).toContain("'/Applications/Cooper Beta.app/Contents/MacOS/Cooper Beta'")

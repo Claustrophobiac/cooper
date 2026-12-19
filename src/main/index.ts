@@ -12,7 +12,7 @@ import {
   type AgentProviderId
 } from './agents/connect'
 import { checkpoint, restoreCopy } from './agents/checkpoints'
-import { inspectWorkspace, findDuplicates, findInactive } from './agents/workspace'
+import { inspectWorkspace, searchWorkspace, findDuplicates, findInactive } from './agents/workspace'
 import { isBrowserRequest } from '../shared/agent-protocol'
 import cooperAgentSkill from '../../docs/skills/cooper/SKILL.md?raw'
 import {
@@ -4954,28 +4954,37 @@ async function startAgentServer(persistOn = false): Promise<void> {
           if (operation.command === 'browser.open' && operation.authenticated) {
             const origin = originOfHttpUrl(operation.url)
             if (!origin) throw new Error('Invalid URL')
+            const origins = [origin, ...(operation.allowedOrigins ?? []).filter(o => o !== origin)]
             const profile = engine.activeSpace
-            return runWithLog(origin, async () => {
-              if (!agentCoordinator.isOriginApproved(client.id, profile.id, origin)) {
+            return runWithLog(origins.join(', '), async () => {
+              const unapproved = origins.filter(o => !agentCoordinator.isOriginApproved(client.id, profile.id, o))
+              if (unapproved.length > 0) {
+                const originList = origins.length === 1
+                  ? `“${origin}”`
+                  : `${origins.length} sites (${origins.join(', ')})`
                 const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
                   signal,
                   type: 'question',
-                  message: 'Allow a local tool to open “' + origin + '” using your “' + profile.name + '” session?',
-                  detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. This tab will use your signed-in session for ' + origin + ' only and cannot navigate to other sites. Cooper blocks saved password autofill, direct cookie access, downloads, device permissions and file uploads. Stop Agent revokes access immediately.',
-                  buttons: ['Deny', 'Allow for this site'],
+                  message: `Allow a local tool to open ${originList} using your “${profile.name}” session?`,
+                  detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. This tab will use your signed-in session only for ' + origins.join(', ') + ' and cannot navigate to other sites. Cooper blocks saved password autofill, direct cookie access, downloads, device permissions and file uploads. Stop Agent revokes access immediately.',
+                  buttons: ['Deny', origins.length === 1 ? 'Allow for this site' : 'Allow for these sites'],
                   defaultId: 0,
                   cancelId: 0
                 }))
                 if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
                 if (engine.activeSpaceId !== profile.id) throw new Error('Profile changed')
-                agentCoordinator.approveOrigin(client.id, profile.id, origin)
+                for (const o of unapproved) agentCoordinator.approveOrigin(client.id, profile.id, o)
               }
               const profileSession = profile.isolated
                 ? session.fromPartition(`persist:space-${profile.id}`)
                 : session.defaultSession
               privacy.hookSession(profileSession)
               downloads.hook(profileSession)
-              return await agentBrowser.execute(signal, operation, client, { session: profileSession, origin })
+              return await agentBrowser.execute(signal, operation, client, {
+                session: profileSession,
+                origin,
+                allowedOrigins: origins
+              })
             })
           }
           const detail = operation.command === 'browser.open' || operation.command === 'browser.navigate'
@@ -5019,6 +5028,7 @@ async function startAgentServer(persistOn = false): Promise<void> {
               const targets = new Set(Object.values(result.created))
               for (const step of plan?.steps ?? []) {
                 if ('id' in step) targets.add(step.id)
+                if ('ids' in step) for (const itemId of step.ids) targets.add(itemId)
                 if ('intoId' in step) targets.add(step.intoId)
               }
               const ids = [...targets].filter(id => engine.sections.has(id) || engine.folders.has(id) || engine.paths.has(id))
@@ -5032,8 +5042,10 @@ async function startAgentServer(persistOn = false): Promise<void> {
             }
             case 'workspace.inspect': return inspectWorkspace(engine, profile.id, {
               spaceId: operation.spaceId,
-              summaryOnly: operation.summaryOnly
+              summaryOnly: operation.summaryOnly,
+              activePinId
             })
+            case 'workspace.search': return searchWorkspace(engine, profile.id, operation.query, operation.limit, activePinId)
             case 'workspace.find_duplicates': return findDuplicates(engine, profile.id)
             case 'workspace.find_inactive': return findInactive(engine, profile.id, operation.days)
             case 'workspace.checkpoints': return store.checkpoints(profile.id)

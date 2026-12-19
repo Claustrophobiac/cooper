@@ -59,6 +59,7 @@ export function ensureAgentLauncher(opts: {
   mkdirSync(binDir, { recursive: true })
   if (platform === 'win32') {
     const launcher = join(binDir, 'cooper-mcp.cmd')
+    const cli = join(binDir, 'cooper.cmd')
     const script = [
       '@echo off',
       'set ELECTRON_RUN_AS_NODE=1',
@@ -69,10 +70,18 @@ export function ensureAgentLauncher(opts: {
       ')',
       ''
     ].join('\r\n')
+    const cliScript = [
+      '@echo off',
+      'set ELECTRON_RUN_AS_NODE=1',
+      `${cmdQuote(opts.execPath)} ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} %*`,
+      ''
+    ].join('\r\n')
     atomicWrite(launcher, script)
+    atomicWrite(cli, cliScript)
     return launcher
   }
   const launcher = join(binDir, 'cooper-mcp')
+  const cli = join(binDir, 'cooper')
   const script = [
     '#!/bin/sh',
     'export ELECTRON_RUN_AS_NODE=1',
@@ -80,8 +89,16 @@ export function ensureAgentLauncher(opts: {
     `exec ${shQuote(opts.execPath)} ${shQuote(opts.agentJsPath)} ${shQuote(opts.configFile)} "$@"`,
     ''
   ].join('\n')
+  const cliScript = [
+    '#!/bin/sh',
+    'export ELECTRON_RUN_AS_NODE=1',
+    `exec ${shQuote(opts.execPath)} ${shQuote(opts.agentJsPath)} ${shQuote(opts.configFile)} "$@"`,
+    ''
+  ].join('\n')
   atomicWrite(launcher, script, 0o755)
   chmodSync(launcher, 0o755)
+  atomicWrite(cli, cliScript, 0o755)
+  chmodSync(cli, 0o755)
   return launcher
 }
 

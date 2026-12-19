@@ -204,3 +204,101 @@ it('formats human-readable summaries without raw UUIDs and caps dialog detail li
     { op: 'movePath', id: path.id, destinationId: 's' }
   ])).toBe('Organized 2 changes')
 })
+
+it('supports bulk movePaths/closePaths, deleteFolder, and reorderFolder/reorderPath with full undo', () => {
+  const { engine, store, plans, profile, a, b, folder, path } = fixture()
+  const p2 = engine.createPath(profile.id, folder.id)
+  engine.addNode(p2.id, null, 'https://two.example/', { focus: true })
+  const f2 = engine.createFolder(profile.id, 'Archive', a.id)
+  store.save(engine.drainChanges(), engine.currentPathId, profile.id)
+
+  // Cannot delete non-empty folder
+  expect(() => plans.preview(engine, [{ op: 'deleteFolder', id: folder.id }])).toThrow(/non-empty/)
+
+  // Cannot delete folder with automatic filing rules
+  f2.domains = ['example.com']
+  expect(() => plans.preview(engine, [{ op: 'deleteFolder', id: f2.id }])).toThrow(/filing rules/)
+  f2.domains = []
+
+  // Bulk move both paths out of folder, delete the now-empty folder, and reorder
+  const plan = plans.preview(engine, [
+    { op: 'movePaths', ids: [path.id, p2.id], destinationId: b.id },
+    { op: 'deleteFolder', id: folder.id },
+    { op: 'reorderPath', id: p2.id, beforeId: path.id }
+  ])
+  expect(plan.expiresAt).toBeGreaterThan(Date.now() + 800000)
+  expect(plan.summary).toEqual([
+    'Move 2 paths to B',
+    'Delete empty folder “Docs”',
+    expect.stringContaining('before')
+  ])
+
+  const applied = plans.apply(engine, store, plan.planId)
+  expect(engine.folders.has(folder.id)).toBe(false)
+  expect(engine.sectionItems(b.id).map(x => x.item.id)).toEqual([p2.id, path.id])
+
+  // Undo restores folder and original path placement
+  recoverLayout(engine, store, applied.checkpointId, true)
+  expect(engine.folders.has(folder.id)).toBe(true)
+  expect(engine.paths.get(path.id)?.folderId).toBe(folder.id)
+
+  // Reorder folders within the same Space and reject cross-Space reorder
+  const bFolder = engine.createFolder(profile.id, 'Other', b.id)
+  store.save(engine.drainChanges(), engine.currentPathId, profile.id)
+  expect(() => plans.preview(engine, [{ op: 'reorderFolder', id: f2.id, beforeId: bFolder.id }])).toThrow(/different Space/)
+  const reorderPlan = plans.preview(engine, [{ op: 'reorderFolder', id: f2.id, beforeId: folder.id }])
+  plans.apply(engine, store, reorderPlan.planId)
+  expect(engine.foldersInSection(a.id).map(f => f.id)).toEqual([f2.id, folder.id])
+
+  // Bulk closePaths protects active paths, then closes dormant paths and undoes cleanly
+  expect(() => plans.preview(engine, [{ op: 'closePaths', ids: [path.id, p2.id] }])).toThrow(/active/)
+  const otherPath = engine.createPath(profile.id)
+  engine.currentPathId = otherPath.id
+  store.save(engine.drainChanges(), engine.currentPathId, profile.id)
+  const closePlan = plans.preview(engine, [{ op: 'closePaths', ids: [path.id, p2.id] }])
+  expect(closePlan.summary[0]).toBe('Close 2 paths (3 tabs)')
+  const closed = plans.apply(engine, store, closePlan.planId)
+  expect(engine.paths.has(path.id)).toBe(false)
+  expect(engine.paths.has(p2.id)).toBe(false)
+  recoverLayout(engine, store, closed.checkpointId, true)
+  expect(engine.paths.has(path.id)).toBe(true)
+  expect(engine.paths.has(p2.id)).toBe(true)
+
+  // Toast summaries for bulk ops
+  expect(summarizePlanToast([{ op: 'movePaths', ids: [path.id, p2.id], destinationId: b.id }])).toBe('Moved 2 paths')
+  expect(summarizePlanToast([{ op: 'closePaths', ids: [path.id, p2.id] }])).toBe('Closed 2 paths')
+  expect(summarizePlanToast([{ op: 'deleteFolder', id: f2.id }])).toBe('Deleted 1 folder')
+  expect(summarizePlanToast([{ op: 'reorderFolder', id: f2.id, beforeId: null }])).toBe('Reordered 1 item')
+})
+
+it('deduplicates bulk path IDs, moves into aliases and top level, and validates in-folder reordering', () => {
+  const { engine, store, plans, profile, a, folder, path } = fixture()
+  const p2 = engine.createPath(profile.id, folder.id)
+  engine.addNode(p2.id, null, 'https://two.example/', { focus: true })
+  const p3 = engine.createPath(profile.id)
+  engine.addNode(p3.id, null, 'https://three.example/', { focus: true })
+  store.save(engine.drainChanges(), engine.currentPathId, profile.id)
+
+  // Cross-folder reorderPath is rejected
+  expect(() => plans.preview(engine, [{ op: 'reorderPath', id: path.id, beforeId: p3.id }])).toThrow(/different folder/)
+
+  // Reorder inside folder (move path to end with beforeId: null)
+  const inFolder = plans.preview(engine, [{ op: 'reorderPath', id: path.id, beforeId: null }])
+  plans.apply(engine, store, inFolder.planId)
+  expect(engine.pathsInFolder(folder.id).map(p => p.id)).toEqual([p2.id, path.id])
+
+  // Move duplicate IDs into a newly created alias folder, then to top-level (null)
+  const aliasPlan = plans.preview(engine, [
+    { op: 'createFolder', name: 'Grouped', alias: 'grp', spaceId: a.id },
+    { op: 'movePaths', ids: [path.id, path.id, p2.id], destinationId: 'grp' }
+  ])
+  expect(aliasPlan.summary[1]).toBe('Move 2 paths to Grouped')
+  const applied = plans.apply(engine, store, aliasPlan.planId)
+  expect(engine.pathsInFolder(applied.created.grp).map(p => p.id)).toEqual([path.id, p2.id])
+
+  const topPlan = plans.preview(engine, [{ op: 'movePaths', ids: [path.id, p2.id], destinationId: null }])
+  expect(topPlan.summary[0]).toBe('Move 2 paths to top level')
+  plans.apply(engine, store, topPlan.planId)
+  expect(engine.paths.get(path.id)?.folderId).toBeNull()
+  expect(engine.paths.get(path.id)?.sectionId).toBeNull()
+})

@@ -5,9 +5,12 @@ import type { AgentTabSummary } from '../../shared/types'
 import { AgentError } from './server'
 import {
   AGENT_WORLD_ID,
+  buildAnnotateOverlayScript,
   buildFillScript,
+  buildMeasureTargetScript,
   buildPrepareClickScript,
   buildPreparePointerScript,
+  buildQueryScript,
   buildScrollScript,
   buildSnapshotScript,
   buildWaitProbeScript,
@@ -36,6 +39,7 @@ const SCREENSHOT_MAX_WIDTH = 1280
 export interface AuthenticatedTabContext {
   session: Session
   origin: string
+  allowedOrigins?: string[]
 }
 
 interface AgentTab {
@@ -43,6 +47,7 @@ interface AgentTab {
   ownerId: string
   ownerName: string
   authenticatedOrigin: string | null
+  authenticatedOrigins: Set<string> | null
   blockedRedirectOrigin: string | null
   viewport: ViewportSpec
   defaultUserAgent: string
@@ -317,13 +322,15 @@ export class AgentBrowser {
 
   private tabInfo(tab: AgentTab) {
     const wc = tab.view.webContents
+    const allowedList = tab.authenticatedOrigins ? [...tab.authenticatedOrigins] : undefined
     return {
       tabId: tab.id,
       url: sanitizeAgentUrl(wc.getURL()),
       title: wc.getTitle() || '',
       canGoBack: wc.navigationHistory.canGoBack(),
       viewport: { ...tab.viewport },
-      ...(tab.authenticatedOrigin ? { authenticatedOrigin: tab.authenticatedOrigin } : {})
+      ...(tab.authenticatedOrigin ? { authenticatedOrigin: tab.authenticatedOrigin } : {}),
+      ...(allowedList && allowedList.length > 1 ? { authenticatedOrigins: allowedList } : {})
     }
   }
 
@@ -386,10 +393,25 @@ export class AgentBrowser {
         return this.navigateTab(op.tabId, op.url, client.id, signal)
       case 'browser.snapshot':
         return this.snapshotTab(op.tabId, client.id, signal)
+      case 'browser.query':
+        return this.queryTab(
+          op.tabId,
+          op.selector,
+          { styles: op.styles, attributes: op.attributes, includeText: op.includeText, limit: op.limit },
+          client.id,
+          signal
+        )
       case 'browser.inspect_active':
         throw new AgentError('Use the active-tab inspection path.')
       case 'browser.screenshot':
-        return this.screenshotTab(op.tabId, client.id, op.format ?? 'png', op.quality ?? 80, signal)
+        return this.screenshotTab(
+          op.tabId,
+          client.id,
+          op.format ?? 'png',
+          op.quality ?? 80,
+          { ref: op.ref, selector: op.selector, annotate: op.annotate },
+          signal
+        )
       case 'browser.console':
         return this.readConsole(op.tabId, client.id, op.level, op.limit ?? 50, op.clear ?? false)
       case 'browser.network':
@@ -422,8 +444,12 @@ export class AgentBrowser {
     authContext?: AuthenticatedTabContext
   ) {
     if (!isAllowedAgentUrl(url)) throw new AgentError('Only http:// and https:// URLs are allowed.')
-    if (authContext && originOfHttpUrl(url) !== authContext.origin) {
-      throw new AgentError(`Authenticated tab is locked to ${authContext.origin}.`)
+    const allowedOriginSet = authContext
+      ? new Set([authContext.origin, ...(authContext.allowedOrigins ?? [])])
+      : null
+    const initialOrigin = originOfHttpUrl(url)
+    if (allowedOriginSet && (!initialOrigin || !allowedOriginSet.has(initialOrigin))) {
+      throw new AgentError(`Authenticated tab is locked to ${[...allowedOriginSet].join(', ')}.`)
     }
     if (this.tabs.size >= MAX_TABS) {
       throw new AgentError(`Maximum of ${MAX_TABS} open agent tabs reached. Close an existing tab first.`)
@@ -460,6 +486,7 @@ export class AgentBrowser {
       ownerId: client.id,
       ownerName: client.name,
       authenticatedOrigin: authContext?.origin ?? null,
+      authenticatedOrigins: allowedOriginSet,
       blockedRedirectOrigin: null,
       viewport,
       defaultUserAgent,
@@ -470,9 +497,9 @@ export class AgentBrowser {
     }
     const allowNav = (nextUrl: string) => {
       if (!isAllowedAgentUrl(nextUrl)) return false
-      if (authContext) {
+      if (allowedOriginSet) {
         const nextOrigin = originOfHttpUrl(nextUrl)
-        if (nextOrigin !== authContext.origin) {
+        if (!nextOrigin || !allowedOriginSet.has(nextOrigin)) {
           tab.blockedRedirectOrigin = nextOrigin ?? nextUrl.slice(0, 80)
           return false
         }
@@ -543,8 +570,9 @@ export class AgentBrowser {
   private async navigateTab(tabId: string, url: string, clientId: string, signal: AbortSignal) {
     if (!isAllowedAgentUrl(url)) throw new AgentError('Only http:// and https:// URLs are allowed.')
     const tab = this.requireTab(tabId, clientId)
-    if (tab.authenticatedOrigin && originOfHttpUrl(url) !== tab.authenticatedOrigin) {
-      throw new AgentError(`Authenticated tab is locked to ${tab.authenticatedOrigin}.`)
+    const nextOrigin = originOfHttpUrl(url)
+    if (tab.authenticatedOrigins && (!nextOrigin || !tab.authenticatedOrigins.has(nextOrigin))) {
+      throw new AgentError(`Authenticated tab is locked to ${[...tab.authenticatedOrigins].join(', ')}.`)
     }
     const wc = tab.view.webContents
     tab.blockedRedirectOrigin = null
@@ -622,26 +650,71 @@ export class AgentBrowser {
     }
   }
 
+  private async queryTab(
+    tabId: string,
+    selector: string,
+    opts: { styles?: string[]; attributes?: string[]; includeText?: boolean; limit?: number },
+    clientId: string,
+    signal: AbortSignal
+  ) {
+    const tab = this.requireTab(tabId, clientId)
+    const data = await this.runScript<{ total: number; elements: unknown[] }>(
+      tab.view.webContents,
+      buildQueryScript(selector, opts),
+      signal
+    )
+    return {
+      ...this.tabInfo(tab),
+      selector,
+      ...data,
+      untrusted: true
+    }
+  }
+
   private async screenshotTab(
     tabId: string,
     clientId: string,
     format: 'png' | 'jpeg',
     quality: number,
+    opts: { ref?: string; selector?: string; annotate?: boolean },
     signal: AbortSignal
   ) {
     const tab = this.requireTab(tabId, clientId)
     if (signal.aborted) throw abortError()
     const wc = tab.view.webContents
+    let clip: Electron.Rectangle | undefined
+    if (opts.ref || opts.selector) {
+      clip = await this.runScript<Electron.Rectangle>(
+        wc,
+        buildMeasureTargetScript(opts.ref, opts.selector),
+        signal
+      )
+      await waitMs(30, signal)
+    }
+    let annotated = false
+    let annotationCount = 0
+    if (opts.annotate) {
+      const overlay = await this.runScript<{ count: number }>(wc, buildAnnotateOverlayScript(true), signal)
+      annotated = true
+      annotationCount = overlay.count
+      await waitMs(40, signal)
+    }
     let img: Electron.NativeImage | null = null
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        img = await wc.capturePage()
-        if (!img.isEmpty()) break
-      } catch {
-        img = null
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          img = clip ? await wc.capturePage(clip) : await wc.capturePage()
+          if (!img.isEmpty()) break
+        } catch {
+          img = null
+        }
+        if (attempt === 0 && !signal.aborted && !wc.isDestroyed()) {
+          await waitMs(250, signal)
+        }
       }
-      if (attempt === 0 && !signal.aborted && !wc.isDestroyed()) {
-        await waitMs(250, signal)
+    } finally {
+      if (annotated && !wc.isDestroyed()) {
+        await wc.executeJavaScriptInIsolatedWorld(AGENT_WORLD_ID, [{ code: buildAnnotateOverlayScript(false) }]).catch(() => {})
       }
     }
     if (signal.aborted) throw abortError()
@@ -658,6 +731,8 @@ export class AgentBrowser {
       mimeType: isJpeg ? 'image/jpeg' : 'image/png',
       width: finalSize.width,
       height: finalSize.height,
+      ...(clip ? { clipped: true } : {}),
+      ...(annotated ? { annotated: true, annotationCount } : {}),
       dataBase64: buf.toString('base64')
     }
   }

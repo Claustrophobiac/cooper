@@ -7,16 +7,23 @@ export const stepsSchema = z.array(z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('createFolder'), name, alias: id, spaceId: id.nullable() }),
   z.strictObject({ op: z.literal('rename'), id, name }),
   z.strictObject({ op: z.literal('movePath'), id, destinationId: id.nullable() }),
+  z.strictObject({ op: z.literal('movePaths'), ids: z.array(id).min(1).max(100), destinationId: id.nullable() }),
   z.strictObject({ op: z.literal('moveFolder'), id, spaceId: id.nullable() }),
   z.strictObject({ op: z.literal('reorderSpace'), id, beforeId: id.nullable() }),
+  z.strictObject({ op: z.literal('reorderFolder'), id, beforeId: id.nullable() }),
+  z.strictObject({ op: z.literal('reorderPath'), id, beforeId: id.nullable() }),
+  z.strictObject({ op: z.literal('deleteFolder'), id }),
   z.strictObject({ op: z.literal('merge'), id, intoId: id }),
   z.strictObject({ op: z.literal('archiveSpace'), id }),
   z.strictObject({ op: z.literal('closePath'), id }),
+  z.strictObject({ op: z.literal('closePaths'), ids: z.array(id).min(1).max(100) }),
   z.strictObject({ op: z.literal('closeTab'), id })
 ])).min(1).max(50)
 export type Steps = z.infer<typeof stepsSchema>
 export const planIdSchema = z.uuid()
 export const spaceIdFilterSchema = id
+export const searchQuerySchema = z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u)
+export const searchLimitSchema = z.number().int().min(1).max(100)
 
 export const clientIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/)
 export const clientNameSchema = z.string().trim().min(1).max(40).regex(/^[^\p{Cc}\p{Cf}]+$/u)
@@ -45,6 +52,19 @@ export const httpUrlSchema = z.string().min(1).max(4096).refine(raw => {
     return false
   }
 }, 'Expected an http:// or https:// URL without embedded credentials')
+export const httpOriginSchema = z.string().min(1).max(512).refine(raw => {
+  if (/[\p{Cc}\p{Cf}]/u.test(raw) || raw !== raw.trim()) return false
+  try {
+    const url = new URL(raw)
+    return (url.protocol === 'http:' || url.protocol === 'https:') &&
+      !url.username && !url.password && url.origin === raw
+  } catch {
+    return false
+  }
+}, 'Expected a normalized http:// or https:// origin (e.g. https://accounts.google.com)')
+export const cssPropertyNameSchema = z.string().trim().min(1).max(64).regex(/^(?:--)?[a-zA-Z][a-zA-Z0-9-]*$/)
+export const attributeNameSchema = z.string().trim().min(1).max(64).regex(/^[a-zA-Z][a-zA-Z0-9_.:-]*$/)
+export const queryLimitSchema = z.number().int().min(1).max(50)
 export const scrollDirectionSchema = z.enum(['up', 'down', 'top', 'bottom'])
 export const scrollAmountSchema = z.number().int().min(1).max(5000)
 export const waitTimeoutSchema = z.number().int().min(100).max(15000)
@@ -78,6 +98,11 @@ const agentRequestSchema = z.union([
     spaceId: spaceIdFilterSchema.optional(),
     summaryOnly: z.boolean().optional()
   }),
+  z.strictObject({
+    command: z.literal('workspace.search'),
+    query: searchQuerySchema,
+    limit: searchLimitSchema.optional()
+  }),
   z.strictObject({ command: z.literal('workspace.find_duplicates') }),
   z.strictObject({ command: z.literal('workspace.checkpoint') }),
   z.strictObject({ command: z.literal('workspace.checkpoints') }),
@@ -85,16 +110,36 @@ const agentRequestSchema = z.union([
   z.strictObject({ command: z.literal('workspace.preview'), steps: stepsSchema }),
   z.strictObject({ command: z.literal('workspace.apply'), planId: planIdSchema }),
   z.strictObject({ command: z.literal('browser.list') }),
-  z.strictObject({ command: z.literal('browser.open'), url: httpUrlSchema, authenticated: z.boolean().optional() }),
+  z.strictObject({
+    command: z.literal('browser.open'),
+    url: httpUrlSchema,
+    authenticated: z.boolean().optional(),
+    allowedOrigins: z.array(httpOriginSchema).max(4).optional()
+  }).refine(
+    v => !v.allowedOrigins?.length || v.authenticated === true,
+    'allowedOrigins requires authenticated: true'
+  ),
   z.strictObject({ command: z.literal('browser.navigate'), tabId: tabIdSchema, url: httpUrlSchema }),
   z.strictObject({ command: z.literal('browser.snapshot'), tabId: tabIdSchema }),
+  z.strictObject({
+    command: z.literal('browser.query'),
+    tabId: tabIdSchema,
+    selector: selectorSchema,
+    styles: z.array(cssPropertyNameSchema).max(20).optional(),
+    attributes: z.array(attributeNameSchema).max(20).optional(),
+    includeText: z.boolean().optional(),
+    limit: queryLimitSchema.optional()
+  }),
   z.strictObject({ command: z.literal('browser.inspect_active') }),
   z.strictObject({
     command: z.literal('browser.screenshot'),
     tabId: tabIdSchema,
     format: screenshotFormatSchema.optional(),
-    quality: screenshotQualitySchema.optional()
-  }),
+    quality: screenshotQualitySchema.optional(),
+    ref: elementRefSchema.optional(),
+    selector: selectorSchema.optional(),
+    annotate: z.boolean().optional()
+  }).refine(v => !(v.ref && v.selector), 'Specify at most one of ref or selector'),
   z.strictObject({
     command: z.literal('browser.console'),
     tabId: tabIdSchema,
@@ -176,6 +221,7 @@ export function isBrowserRequest(req: AgentRequest): req is BrowserRequest {
 
 export function isReadOnlyWorkspaceRequest(req: WorkspaceRequest): boolean {
   return req.command === 'workspace.inspect' ||
+    req.command === 'workspace.search' ||
     req.command === 'workspace.find_duplicates' ||
     req.command === 'workspace.find_inactive' ||
     req.command === 'workspace.checkpoints' ||
