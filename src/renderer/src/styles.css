@@ -917,19 +917,24 @@ button {
 .selection-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-shrink: 0;
+  container: selection / inline-size;
+  gap: 6px;
   margin: 0 8px 4px;
-  padding: 5px 8px 5px 10px;
-  border-radius: 8px;
-  background: color-mix(in oklch, var(--focus) 12%, var(--bg-deep));
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--focus) 24%, transparent);
+  padding: 5px 6px 5px 10px;
+  border-radius: 999px;
+  background: light-dark(var(--pin-raised), color-mix(in oklab, var(--text) 10%, var(--bg)));
+  box-shadow: 0 2px 6px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 30%));
   font-size: 12px;
   color: var(--text);
+}
+.selection-bar > svg {
   flex-shrink: 0;
+  color: color-mix(in oklab, var(--focus) 40%, var(--text));
 }
 .selection-bar-count {
-  font-weight: 600;
+  flex: 1;
+  font-weight: 550;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -937,22 +942,19 @@ button {
 .selection-bar-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex-shrink: 0;
 }
 .selection-bar-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 22px;
+  height: 24px;
   padding: 0 7px;
-  border-radius: 5px;
+  border-radius: 999px;
   border: none;
   background: transparent;
-  color: var(--muted);
+  color: color-mix(in oklab, var(--muted) 65%, var(--text));
   font: inherit;
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 550;
   cursor: pointer;
 }
 .selection-bar-btn:hover {
@@ -960,11 +962,25 @@ button {
   color: var(--text);
 }
 .selection-bar-close {
-  background: color-mix(in oklch, var(--focus) 18%, transparent);
+  position: relative;
   color: var(--text);
 }
-.selection-bar-close:hover {
-  background: color-mix(in oklch, var(--focus) 28%, transparent);
+.selection-bar-close::after {
+  content: '';
+  position: absolute;
+  right: -2px;
+  top: 6px;
+  width: 1px;
+  height: 12px;
+  background: var(--active);
+}
+@container selection (width < 218px) {
+  .selection-bar > svg {
+    display: none;
+  }
+  .selection-bar-btn {
+    padding: 0 5px;
+  }
 }
 
 .path-row {

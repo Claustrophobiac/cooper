@@ -5,6 +5,7 @@ import {
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
+  IconCopy,
   IconEye,
   IconGitBranch,
   IconLayoutSidebarSolid,
@@ -1054,6 +1055,7 @@ export function App() {
               role="region"
               aria-label="Selected tabs and folders"
             >
+              <IconCopy size={15} />
               <span className="selection-bar-count" title={selectionLabel}>
                 {selectionLabel}
               </span>
@@ -1064,7 +1066,6 @@ export function App() {
                   title="Close selected tabs and folders, including their contents (Backspace)"
                   onClick={closeSelection}
                 >
-                  <IconX size={12} aria-hidden />
                   Close
                 </button>
                 <button
