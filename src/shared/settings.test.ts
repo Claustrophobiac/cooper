@@ -11,6 +11,16 @@ describe('profile colorway', () => {
   })
 })
 
+describe('app icon', () => {
+  it('defaults to default and keeps valid alternative icons', () => {
+    expect(normalizeSettings({}).appIcon).toBe('default')
+    expect(normalizeSettings({ appIcon: 'unknown' }).appIcon).toBe('default')
+    for (const appIcon of ['default', 'chrome', 'liquid']) {
+      expect(normalizeSettings({ appIcon }).appIcon).toBe(appIcon)
+    }
+  })
+})
+
 describe('Picture-in-Picture settings', () => {
   it('starts off even for profiles with the old automatic pop-out default', () => {
     expect(normalizeSettings({}).pictureInPicture).toBe(false)

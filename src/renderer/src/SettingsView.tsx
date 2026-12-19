@@ -41,10 +41,12 @@ import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'moti
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  APP_ICON_CHOICES,
   DEFAULT_ZOOM_OPTIONS,
   MAILTO_HANDLERS,
   SEARCH_ENGINES,
   MEMORY_MODES,
+  type AppIcon,
   type MemoryMode,
   type AutoFoldMode,
   type ClearOnQuitMode,
@@ -120,6 +122,11 @@ import { CooperLogotype } from './CooperLogo'
 import protonPassIcon from './assets/ext-proton-pass.png'
 import bitwardenIcon from './assets/ext-bitwarden.png'
 import dashlaneIcon from './assets/ext-dashlane.png'
+import stableAppIcon from '../../main/assets/cooper-win.png'
+import betaAppIcon from '../../main/assets/cooper-beta-win.png'
+import devAppIcon from '../../main/assets/cooper-dev-win.png'
+import chromeAppIcon from '../../main/assets/cooper-chrome.png'
+import liquidAppIcon from '../../main/assets/cooper-liquid.png'
 import { SpaceOrb } from './SpaceOrb'
 import { COLORWAY_CHOICES, colorwayTint, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
 import { ThumbDrawing } from './ThumbDrawing'
@@ -872,6 +879,52 @@ export function SettingsView() {
                   >
                     <Toggle checked={s.forceDarkPages} onChange={(v) => update({ forceDarkPages: v })} />
                   </Row>
+                </Group>
+
+                <Group title="App icon" keywords="app icon dock taskbar chrome liquid alternative logo">
+                  <VisualRow
+                    label={isMac() ? 'Dock icon' : 'Window icon'}
+                    info={
+                      isMac()
+                        ? 'Changes Cooper’s icon in the Dock while it’s running.'
+                        : 'Changes Cooper’s window icon while it’s running.'
+                    }
+                    keywords="app icon dock taskbar chrome liquid alternative default logo"
+                  >
+                    <div className="visual-choices" role="radiogroup" aria-label="App icon">
+                      {APP_ICON_CHOICES.map((opt) => {
+                        const preview: Record<AppIcon, string> = {
+                          default:
+                            info?.channel === 'beta'
+                              ? betaAppIcon
+                              : info?.channel === 'dev'
+                                ? devAppIcon
+                                : stableAppIcon,
+                          chrome: chromeAppIcon,
+                          liquid: liquidAppIcon
+                        }
+                        return (
+                          <button
+                            key={opt.id}
+                            role="radio"
+                            aria-checked={s.appIcon === opt.id}
+                            className="visual-choice"
+                            onClick={() => update({ appIcon: opt.id })}
+                          >
+                            <span className="visual-thumb visual-thumb-icon" aria-hidden>
+                              <img
+                                className="visual-app-icon"
+                                src={preview[opt.id]}
+                                alt=""
+                                draggable={false}
+                              />
+                            </span>
+                            <span className="visual-label">{opt.label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </VisualRow>
                 </Group>
 
                 <Group title="Reader Mode" keywords="automatic articles websites reading">

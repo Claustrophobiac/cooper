@@ -22,7 +22,7 @@ export const PALETTE_COMMANDS = {
   moveProfile: 'Move to Profile', remove: 'Remove Path from Container', copyPath: 'Copy All Path Links',
   unloadPath: 'Unload Path', closePath: 'Close Entire Path', duplicates: 'Review Duplicate Pages',
   clipboard: 'Open Clipboard URL', searchClipboard: 'Search Clipboard', unloadOthers: 'Unload Other Paths',
-  theme: 'Change Appearance', colorway: 'Change Colorway', searchEngine: 'Change Search Engine',
+  theme: 'Change Appearance', colorway: 'Change Colorway', appIcon: 'Change App Icon', searchEngine: 'Change Search Engine',
   newPathPosition: 'New Path Position', autoFoldMode: 'Auto-Fold Paths', spaceSpacing: 'Space Spacing',
   pathIcons: 'Path Icons', roomierPaths: 'Roomier Paths', highContrastText: 'High Contrast Text',
   reduceMotion: 'Reduce Animations', askWhereToSave: 'Ask Where to Save Downloads',
