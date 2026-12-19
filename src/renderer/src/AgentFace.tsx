@@ -176,3 +176,14 @@ export const AgentFace = memo(function AgentFace({ state, working = false }: {
     </svg>
   )
 })
+
+/** The static Wink face, sized like the Tabler icons it sits beside. */
+export function IconAgentWink({ size = 24, ...rest }: { size?: number; className?: string; 'aria-hidden'?: boolean }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+      strokeLinecap="round" {...rest}>
+      <ellipse cx={12} cy={12} rx={9.5} ry={6.75} />
+      <path d="M9.6 10v4M13.2 12.8H16" />
+    </svg>
+  )
+}

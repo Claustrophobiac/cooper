@@ -1,4 +1,5 @@
 import { AgentManager } from './AgentManager'
+import { IconAgentWink } from './AgentFace'
 import { featuresFor } from '../../shared/features'
 import { PasswordManager } from './PasswordManager'
 import {
@@ -19,7 +20,6 @@ import {
   IconInfoCircle,
   IconKey,
   IconKeyboard,
-  IconTerminal2,
   IconLock,
   IconAppWindow,
   IconPictureInPicture,
@@ -133,7 +133,7 @@ type Page = SettingsSection
 interface NavItem {
   id: Page
   label: string
-  icon: typeof IconSettings
+  icon: typeof IconSettings | typeof IconAgentWink
   /** Draws a subtle divider above this section in the sidebar. */
   divide?: boolean
 }
@@ -148,7 +148,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'passwords', label: 'Passwords', icon: IconKey },
   { id: 'extensions', label: 'Extensions', icon: IconPuzzle },
   { id: 'shortcuts', label: 'Keyboard & Mouse', icon: IconKeyboard },
-  { id: 'developer', label: 'Developer', icon: IconTerminal2 },
+  { id: 'developer', label: 'Agent', icon: IconAgentWink },
   { id: 'whatsnew', label: 'What’s New', icon: IconGift, divide: true },
   { id: 'about', label: 'About', icon: IconInfoCircle }
 ]
@@ -1993,7 +1993,7 @@ function AgentSettings({ enabled, busy, run, notice, confirmEdits, onConfirmEdit
           {q && page ? <Crumb page={page} group="Agent Access" /> : <h2 className="settings-group-title">Agent Access</h2>}
           <Toggle label="Agent Access" checked={enabled} disabled={busy} onChange={v => void run(v ? 'enable' : 'disable')} />
         </div>
-        <p>Allow local agents to organize workspaces and browse in isolated tabs. Stays on across restarts until you turn it off.</p>
+        <p>Let local agents organize your workspace and browse in isolated tabs.</p>
         <div role="status" className="agent-status-live">{notice}</div>
         {enabled && (
           <>

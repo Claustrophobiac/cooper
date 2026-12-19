@@ -42,7 +42,7 @@ export const PALETTE_COMMANDS = {
   'settings:paths': 'Paths Settings', 'settings:browsing': 'Browsing Settings',
   'settings:profiles': 'Profiles Settings', 'settings:privacy': 'Privacy Settings',
   'settings:passwords': 'Passwords Settings', 'settings:extensions': 'Extensions Settings',
-  'settings:developer': 'Developer Settings',
+  'settings:developer': 'Agent Settings',
   'settings:shortcuts': 'Keyboard Shortcuts', 'settings:whatsnew': 'What’s New',
   'settings:about': 'About Cooper', updates: 'Check for Updates'
 } as const
