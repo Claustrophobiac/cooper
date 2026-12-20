@@ -5734,6 +5734,28 @@ h2.settings-group-title {
   font-size: 13px;
 }
 
+/* Step 1: how same-site links open. Larger drawings, sidebar lines drawn as
+   a path tree or a flat list, with the open page brighter. */
+.welcome-links .visual-thumb {
+  width: 168px;
+  height: 104px;
+}
+.welcome-links .thumb-side {
+  width: 52px;
+  gap: 5px;
+  padding: 8px 5px;
+}
+.welcome-links .thumb-side span {
+  opacity: 0.35;
+}
+.welcome-links .thumb-side span[data-current] {
+  opacity: 0.85;
+}
+.welcome-links-sub {
+  margin: 0;
+  min-height: 21px;
+}
+
 /* Step 2: Browser picker & options */
 .welcome-import .welcome-card {
   margin: 20px 0 0;

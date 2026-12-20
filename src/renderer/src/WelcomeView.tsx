@@ -25,9 +25,43 @@ import { ThumbDrawing } from './ThumbDrawing'
 const api = window.cooper
 const ease = [0.23, 1, 0.32, 1] as const
 
-type Step = 0 | 1 | 2 | 3
-/** Welcome's steps: intro & privacy, look, import, default browser. */
-const LAST_STEP = 3
+type Step = 0 | 1 | 2 | 3 | 4
+/** Welcome's steps: intro & privacy, links, look, import, default browser. */
+const LAST_STEP = 4
+const IMPORT_STEP = 3
+/** Same-site link choices on Welcome, each drawn as a sidebar: nested or flat. */
+const LINK_CHOICES: {
+  id: Settings['sameSiteLinks']
+  label: string
+  /** Each sidebar line as [indent px, width %]. */
+  lines: [number, number][]
+  /** The line drawn as the open page. */
+  current: number
+}[] = [
+  { id: 'branch', label: 'Cooper Paths', lines: [[0, 80], [6, 70], [12, 60], [6, 74], [0, 66]], current: 2 },
+  { id: 'replace', label: 'Classic', lines: [[0, 80], [0, 66], [0, 72]], current: 0 }
+]
+
+function LinksThumb({ lines, current }: { lines: [number, number][]; current: number }) {
+  return (
+    <span className="thumb-drawing thumb-scheme-current">
+      <span className="thumb-side">
+        {lines.map(([indent, width], i) => (
+          <span
+            key={i}
+            data-current={i === current || undefined}
+            style={{ marginLeft: indent, width: `${width}%` }}
+          />
+        ))}
+      </span>
+      <span className="thumb-page">
+        <span />
+        <span />
+      </span>
+    </span>
+  )
+}
+
 type ImportField = 'openTabs' | 'bookmarks' | 'pins' | 'history' | 'searchShortcuts' | 'passwords'
 
 function summarizeImport(res: ImportResult): string {
@@ -150,7 +184,7 @@ export function WelcomeView() {
       setImportFailed(false)
       setTargetSpace('active')
       setMode(c.mode)
-      setStep(c.mode === 'import' ? 2 : 0)
+      setStep(c.mode === 'import' ? IMPORT_STEP : 0)
       setResult(null)
       setUndone(false)
       setDefaultStatus(null)
@@ -300,8 +334,8 @@ export function WelcomeView() {
     [result]
   )
 
-  const currentStep: Step = mode === 'import' ? 2 : step
-  const inBrowser = currentStep === 2 && !!activeGroup
+  const currentStep: Step = mode === 'import' ? IMPORT_STEP : step
+  const inBrowser = currentStep === IMPORT_STEP && !!activeGroup
   const showImport = inBrowser && (!result || !!result.error || undone)
   const goBack = () => {
     if (inBrowser) selectBrowser('')
@@ -397,7 +431,48 @@ export function WelcomeView() {
 
                 {currentStep === 1 && settings && (
                   <m.section
-                    key="step-1"
+                    key="step-links"
+                    className="welcome-step welcome-step-center"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.2, ease }}
+                  >
+                    <h1 className="welcome-title">How should links open?</h1>
+                    <p className="welcome-lead welcome-lead-center">
+                      Keep every page you visit in a path, or browse the way you’re used to.
+                    </p>
+                    <div className="visual-choices welcome-colorways welcome-links" role="radiogroup" aria-label="Links within a website">
+                      {LINK_CHOICES.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={settings.sameSiteLinks === opt.id}
+                          className="visual-choice"
+                          onClick={() => updateSetting({ sameSiteLinks: opt.id })}
+                        >
+                          <span className="visual-thumb" aria-hidden>
+                            <LinksThumb lines={opt.lines} current={opt.current} />
+                          </span>
+                          <span className="visual-label">{opt.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="welcome-lead welcome-links-sub" aria-live="polite">
+                      {settings.sameSiteLinks === 'branch'
+                        ? 'Each link is added under the page you came from.'
+                        : 'Links open in the same page, like other browsers. Use Back to return.'}
+                    </p>
+                    <p className="welcome-footnote">
+                      Links to other sites always branch. Change this in Settings › Paths.
+                    </p>
+                  </m.section>
+                )}
+
+                {currentStep === 2 && settings && (
+                  <m.section
+                    key="step-2"
                     className="welcome-step welcome-step-center"
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -433,7 +508,7 @@ export function WelcomeView() {
                   </m.section>
                 )}
 
-                {currentStep === 2 && (
+                {currentStep === IMPORT_STEP && (
                   <m.section
                     key={selectedBrowserId || 'step-2'}
                     className="welcome-step welcome-import"
@@ -661,7 +736,7 @@ export function WelcomeView() {
                   </m.section>
                 )}
 
-                {currentStep === 3 && (
+                {currentStep === 4 && (
                   <m.section
                     key="step-3"
                     className="welcome-step welcome-step-center"
@@ -742,7 +817,7 @@ export function WelcomeView() {
             <div className="welcome-footer-inner">
               {mode === 'welcome' ? (
                 <div className="welcome-dots" role="tablist" aria-label="Welcome steps">
-                  {([0, 1, 2, 3] as Step[]).map((idx) => (
+                  {([0, 1, 2, 3, 4] as Step[]).map((idx) => (
                     <button
                       key={idx}
                       type="button"
