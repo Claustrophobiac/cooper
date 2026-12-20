@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { createWriteStream, existsSync, promises as fsp, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
-import { app, net } from 'electron'
+import { app, autoUpdater as nativeUpdater, net } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { ReleaseChannel, UpdateState } from '../shared/types'
 import {
@@ -144,6 +144,9 @@ export class Updater {
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private intervalTimer: ReturnType<typeof setInterval> | null = null
   private inFlight: Promise<UpdateState> | null = null
+  private restartVersion: string | null = null
+  private restartTimer: ReturnType<typeof setTimeout> | null = null
+  private macReady: (() => void) | null = null
   private userInitiatedCheck = false
   private hadSuccessfulCheck = false
   private manualDownloadReady: Promise<boolean> | null = null
@@ -283,7 +286,7 @@ export class Updater {
       const version = info.version
       const releaseUrl = releasePageUrl(version)
       if (!this.started || this.state.status === 'installing') return
-      const ready = this.state.status === 'ready' && this.state.version
+      const ready = this.state.status === 'ready' ? this.state.version : this.restartVersion
       if (!ready || compareSemver(version, ready) >= 0) {
         this.scheduleReminder((info as { cooperCritical?: boolean }).cooperCritical === true ? version : undefined)
       }
@@ -298,10 +301,10 @@ export class Updater {
         this.downloadedDmgVersion = null
       }
       const manualDownload = this.nativeUnavailable
-      const backgroundDownload = this.automatic && !manualDownload
+      const backgroundDownload = this.automatic && !manualDownload && !this.restartVersion
       if (!backgroundDownload) this.succeeded()
       this.setState({
-        status: backgroundDownload ? 'downloading' : 'available',
+        status: backgroundDownload || this.restartVersion ? 'downloading' : 'available',
         backgroundDownload,
         manualDownload,
         version,
@@ -315,6 +318,7 @@ export class Updater {
     autoUpdater.on('update-not-available', () => {
       if (!this.started || this.state.status === 'installing') return
       this.succeeded()
+      this.cancelRestart()
       this.scheduleReminder()
       this.manualAsset = null
       this.downloadedDmgPath = null
@@ -330,9 +334,9 @@ export class Updater {
     })
 
     autoUpdater.on('download-progress', (p) => {
-      if (this.state.backgroundDownload) return
+      if (this.state.status !== 'downloading' || this.state.backgroundDownload) return
       const pct = Math.max(0, Math.min(100, Math.round(p.percent)))
-      if (this.state.status === 'downloading' && this.state.progress === pct) return
+      if (this.state.progress === pct) return
       this.setState({
         status: 'downloading',
         progress: pct,
@@ -341,20 +345,34 @@ export class Updater {
     })
 
     autoUpdater.on('update-downloaded', (info) => {
-      this.succeeded()
-      this.setState({
-        status: 'ready',
-        version: info.version,
-        releaseUrl: releasePageUrl(info.version),
-        progress: 100,
-        checkedAt: Date.now(),
-        error: null
-      })
+      if (!this.started || this.state.status !== 'downloading' || info.version !== this.state.version) return
+      const ready = () => {
+        this.macReady = null
+        this.succeeded()
+        this.setState({
+          status: 'ready',
+          version: info.version,
+          releaseUrl: releasePageUrl(info.version),
+          progress: 100,
+          checkedAt: Date.now(),
+          error: null
+        })
+        if (this.restartVersion) this.performQuitAndInstall()
+      }
+      // MacUpdater emits before Squirrel has staged the ZIP. Its previous
+      // installer can still be active until the native event arrives.
+      if (process.platform === 'darwin' && autoUpdater.autoInstallOnAppQuit) {
+        this.macReady = ready
+        nativeUpdater.once('update-downloaded', ready)
+      } else {
+        ready()
+      }
     })
 
     autoUpdater.on('error', (err) => {
       // Check failures are handled by runCheck, including metadata fallback.
-      if (!this.inFlight || this.state.status !== 'ready') this.downloadFailed(err)
+      if (this.inFlight && ['ready', 'checking', 'installing'].includes(this.state.status)) return
+      this.downloadFailed(err)
     })
   }
 
@@ -446,7 +464,7 @@ export class Updater {
   private async runCheck(): Promise<UpdateState> {
     const manual = this.manualDownloadReady ? await this.manualDownloadReady : this.state.manualDownload
     this.configureAutoUpdater(manual)
-    const hadPending = this.state.status === 'available' || this.state.status === 'ready'
+    const hadPending = !!this.restartVersion || this.state.status === 'available' || this.state.status === 'ready'
     if (!hadPending) {
       this.setState({ status: 'checking', error: null, progress: null })
     }
@@ -466,6 +484,7 @@ export class Updater {
       const raw = err instanceof Error ? err.message : String(err ?? '')
       // Fall back to the GitHub Releases API when update yml metadata is missing or on manual-update builds.
       const isChannelMetadataMissing = /404|Cannot find (?:latest|beta)(?:-mac|-linux(?:-arm64)?)?\.yml/i.test(raw)
+      if (this.restartVersion || this.state.status === 'installing') return this.getState()
       if (this.state.status === 'ready') {
         this.scheduleOfflineRetry()
         return this.getState()
@@ -493,7 +512,30 @@ export class Updater {
     }
   }
 
+  private cancelRestart(): void {
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    this.restartTimer = null
+    this.restartVersion = null
+  }
+
+  private async restartWithLatest(version: string): Promise<void> {
+    this.restartVersion = version
+    this.setState({ status: 'checking', backgroundDownload: false, progress: null })
+    // Bound the metadata lookup only. Once a replacement starts downloading,
+    // the previous installer may no longer be available.
+    const timeout = new Promise<void>(resolve => {
+      this.restartTimer = setTimeout(resolve, 5000)
+    })
+    await Promise.race([this.checkForUpdates({ userInitiated: true }), timeout])
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    this.restartTimer = null
+    if (this.started && this.restartVersion && this.state.status === 'checking') {
+      this.performQuitAndInstall()
+    }
+  }
+
   private performQuitAndInstall(): void {
+    this.cancelRestart()
     if (this.state.status === 'installing') return
     this.setState({ status: 'installing', progress: 100, error: null })
     this.onBeforeInstall()
@@ -635,7 +677,7 @@ export class Updater {
     }
   }
 
-  installUpdate(): void {
+  async installUpdate(): Promise<void> {
     if (this.state.channel === 'dev') return
     if (this.state.status === 'downloading' || this.state.status === 'installing') return
 
@@ -646,9 +688,8 @@ export class Updater {
       return
     }
 
-    if (this.state.status === 'ready') {
-      this.performQuitAndInstall()
-      return
+    if (this.state.status === 'ready' && this.state.version) {
+      return this.restartWithLatest(this.state.version)
     }
 
     if (this.state.status === 'available' || (this.state.status === 'error' && this.state.version)) {
@@ -662,6 +703,9 @@ export class Updater {
   }
 
   private downloadFailed(err: unknown): void {
+    this.cancelRestart()
+    if (this.macReady) nativeUpdater.off('update-downloaded', this.macReady)
+    this.macReady = null
     if (!this.started || !['downloading', 'ready', 'installing'].includes(this.state.status)) return
     if (this.state.status === 'installing') {
       this.setState({ status: 'error', backgroundDownload: false, progress: null, error: friendlyUpdateError(err) })
@@ -685,6 +729,9 @@ export class Updater {
   dispose(switchingBuild = false): void {
     if (switchingBuild) autoUpdater.autoInstallOnAppQuit = false
     this.started = false
+    this.cancelRestart()
+    if (this.macReady) nativeUpdater.off('update-downloaded', this.macReady)
+    this.macReady = null
     if (this.reminderTimer) clearTimeout(this.reminderTimer)
     if (this.initialTimer) {
       clearTimeout(this.initialTimer)

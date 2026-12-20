@@ -1,7 +1,8 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, expect, it, vi } from 'vitest'
 
-vi.mock('electron', () => ({ app: { isPackaged: true }, net: {} }))
+const nativeUpdater = new EventEmitter()
+vi.mock('electron', () => ({ autoUpdater: nativeUpdater, app: { isPackaged: true }, net: {} }))
 vi.mock('electron-updater', () => ({ autoUpdater: backend }))
 
 const backend = Object.assign(new EventEmitter(), {
@@ -56,7 +57,7 @@ it('stages Windows updates quietly and only requests a silent relaunch on Restar
   expect(backend.downloadUpdate).toHaveBeenCalledOnce()
   expect(updater.getState().status).toBe('ready')
   expect(backend.quitAndInstall).not.toHaveBeenCalled()
-  updater.installUpdate()
+  await updater.installUpdate()
   expect(backend.quitAndInstall).toHaveBeenCalledWith(true, true)
 })
 
@@ -113,11 +114,11 @@ it('checks while opted out and waits for both manual actions', async () => {
   expect(backend.downloadUpdate).not.toHaveBeenCalled()
   expect(backend.autoInstallOnAppQuit).toBe(false)
   expect(updater.getState().status).toBe('available')
-  updater.installUpdate()
+  await updater.installUpdate()
   expect(backend.downloadUpdate).toHaveBeenCalledOnce()
   backend.emit('update-downloaded', release)
   expect(backend.quitAndInstall).not.toHaveBeenCalled()
-  updater.installUpdate()
+  await updater.installUpdate()
   expect(backend.quitAndInstall).toHaveBeenCalledOnce()
 })
 
@@ -176,7 +177,7 @@ it('backs off after a previously successful check and retries on reconnect', asy
   expect(backend.checkForUpdates).toHaveBeenCalledTimes(2)
 })
 
-it('stages a Developer ID signed Mac update without restarting the browser', async () => {
+it('waits for native staging of the replacement before restarting a signed Mac build', async () => {
   vi.stubGlobal('process', Object.create(process, {
     execPath: { value: '/Applications/Cooper.app/Contents/MacOS/Cooper' }
   }))
@@ -189,8 +190,17 @@ it('stages a Developer ID signed Mac update without restarting the browser', asy
     expect(backend.downloadUpdate).toHaveBeenCalledOnce()
     expect(backend.autoInstallOnAppQuit).toBe(true)
     backend.emit('update-downloaded', release)
+    expect(updater.getState().status).toBe('downloading')
+    nativeUpdater.emit('update-downloaded')
     expect(updater.getState()).toMatchObject({ status: 'ready', manualDownload: false })
     expect(backend.quitAndInstall).not.toHaveBeenCalled()
+    const newer = { version: '1.3.0' }
+    backend.checkForUpdates.mockImplementationOnce(async () => backend.emit('update-available', newer))
+    await updater.installUpdate()
+    backend.emit('update-downloaded', newer)
+    expect(backend.quitAndInstall).not.toHaveBeenCalled()
+    nativeUpdater.emit('update-downloaded')
+    expect(backend.quitAndInstall).toHaveBeenCalledWith(false, true)
   } finally {
     vi.doUnmock('node:child_process')
   }
@@ -211,5 +221,60 @@ it('surfaces persistent download errors and recovers without a forced restart', 
   await updater.checkForUpdates()
   backend.emit('update-downloaded', release)
   expect(updater.getState()).toMatchObject({ status: 'ready', error: null })
+  expect(backend.quitAndInstall).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('checks again and restarts once with the newer release (automatic %s)', async automatic => {
+  await start('win32', null, automatic)
+  if (!automatic) await updater.installUpdate()
+  backend.emit('update-downloaded', release)
+  const newer = { version: '1.3.0' }
+  backend.checkForUpdates.mockImplementationOnce(async () => backend.emit('update-available', newer))
+  await Promise.all([updater.installUpdate(), updater.installUpdate()])
+  expect(backend.checkForUpdates).toHaveBeenCalledTimes(2)
+  expect(backend.downloadUpdate).toHaveBeenCalledTimes(2)
+  expect(updater.getState()).toMatchObject({ status: 'downloading', backgroundDownload: false })
+  backend.emit('update-downloaded', release)
+  expect(backend.quitAndInstall).not.toHaveBeenCalled()
+  backend.emit('update-downloaded', newer)
+  expect(updater.getState()).toMatchObject({ status: 'installing', version: newer.version })
+  expect(backend.quitAndInstall).toHaveBeenCalledOnce()
+})
+
+it('uses the staged update when the final check fails', async () => {
+  await start('win32')
+  backend.emit('update-downloaded', release)
+  backend.checkForUpdates.mockRejectedValueOnce(new Error('offline'))
+  await updater.installUpdate()
+  expect(backend.quitAndInstall).toHaveBeenCalledOnce()
+})
+
+it('bounds the final check and ignores a late release', async () => {
+  vi.useFakeTimers()
+  await start('win32')
+  backend.emit('update-downloaded', release)
+  backend.checkForUpdates.mockImplementationOnce(() => new Promise(resolve => setTimeout(resolve, 6000)))
+  const restart = updater.installUpdate()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(backend.quitAndInstall).toHaveBeenCalledOnce()
+  await restart
+  backend.emit('update-available', { version: '1.3.0' })
+  backend.emit('error', new Error('late response'))
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(updater.getState().status).toBe('installing')
+  expect(backend.downloadUpdate).toHaveBeenCalledOnce()
+  expect(backend.quitAndInstall).toHaveBeenCalledOnce()
+})
+
+it('cancels the restart if the replacement download fails', async () => {
+  await start('win32')
+  backend.emit('update-downloaded', release)
+  const newer = { version: '1.3.0' }
+  backend.checkForUpdates.mockImplementationOnce(async () => backend.emit('update-available', newer))
+  backend.downloadUpdate.mockRejectedValueOnce(new Error('offline'))
+  await updater.installUpdate()
+  expect(updater.getState().status).toBe('error')
+  await updater.installUpdate()
+  backend.emit('update-downloaded', newer)
   expect(backend.quitAndInstall).not.toHaveBeenCalled()
 })
