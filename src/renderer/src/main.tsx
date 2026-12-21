@@ -17,7 +17,6 @@ const loaders: Record<string, () => Promise<ReactNode>> = {
   tip: () => import('./ResizeTip').then((m) => <m.ResizeTip />),
   swipe: () => import('./SwipeBubble').then((m) => <m.SwipeBubble />),
   'link-hint': () => import('./ResizeTip').then((m) => <m.LinkHint />),
-  'load-bar': () => import('./ResizeTip').then((m) => <m.LoadBar />),
   peek: () => import('./LinkPeek').then((m) => <m.LinkPeek />),
   pip: () => import('./FloatingVideo').then((m) => <m.FloatingVideoOverlay />),
   'pip-placeholder': () => import('./FloatingVideo').then((m) => <m.FloatingVideoPlaceholder />),

@@ -270,9 +270,6 @@ let tipView: WebContentsView | null = null
 let rowCardView: WebContentsView | null = null
 let swipeView: WebContentsView | null = null
 let linkHintView: WebContentsView | null = null
-let loadBarView: WebContentsView | null = null
-let loadBarOpen = false
-let loadBarHideTimer: ReturnType<typeof setTimeout> | null = null
 let winControlsView: WebContentsView | null = null
 let settingsOpen = false
 let welcomeView: WebContentsView | null = null
@@ -443,7 +440,6 @@ const muted = new Set<string>()
 function bumpProgress(nodeId: string, to: number): void {
   if (!loading.has(nodeId) || (progress.get(nodeId) ?? 0) >= to) return
   progress.set(nodeId, to)
-  if (nodeId === attached) syncLoadBar()
   changed()
 }
 
@@ -896,10 +892,6 @@ function layout(): void {
     syncLinkPeek()
   }
   if (findOpen) findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
-  if (loadBarOpen && loadBarView) {
-    const pad = pageRadius()
-    loadBarView.setBounds({ x: r.x + pad, y: r.y, width: Math.max(0, r.width - pad * 2), height: 3 })
-  }
   const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
   if (view && win.contentView.children.includes(view)) {
     if (view !== fullscreenPage) view.setBounds(r)
@@ -927,7 +919,6 @@ function viewLayer(view: WebContentsView): number {
   const authLayer = signInLayer(view)
   if (authLayer) return authLayer
   if (view === sidebar) return peekRaised ? VIEW_LAYER.sidebarPeek : VIEW_LAYER.sidebarDocked
-  if (view === loadBarView) return VIEW_LAYER.loadBar
   if (view === downloadsView) return VIEW_LAYER.downloads
   if (view === linkPeekShell) return VIEW_LAYER.linkPeekShell
   if (view === linkPeekPage) return VIEW_LAYER.linkPeekPage
@@ -949,42 +940,6 @@ function viewLayer(view: WebContentsView): number {
 function stackView(view: WebContentsView): void {
   const index = insertionIndex(win.contentView.children as WebContentsView[], view, viewLayer)
   win.contentView.addChildView(view, index)
-}
-
-function syncLoadBar(): void {
-  const activeLoading =
-    !!settings?.loadingLine && (activePinId ? pinLoading.has(activePinId) : !!attached && loading.has(attached))
-  if (loadBarHideTimer) {
-    clearTimeout(loadBarHideTimer)
-    loadBarHideTimer = null
-  }
-  if (!activeLoading && !loadBarOpen) return
-  const view = activeLoading ? ensureLoadBarView() : loadBarView
-  if (!view || view.webContents.isDestroyed()) return
-  const hue = engine?.activeSpace.hue ?? 110
-  const vivid = engine?.activeSpace.vivid ?? 1
-  if (activeLoading) {
-    if (!loadBarOpen) {
-      loadBarOpen = true
-      stackView(view)
-      layout()
-    }
-    sendOverlay(view, {
-      type: 'load-line',
-      progress: progress.get(attached!) ?? 0.12,
-      hue,
-      vivid,
-      colorway: settings.colorway
-    })
-  } else if (loadBarOpen) {
-    sendOverlay(view, { type: 'load-line', progress: null, hue, vivid, colorway: settings.colorway })
-    loadBarHideTimer = setTimeout(() => {
-      loadBarHideTimer = null
-      if (!loadBarOpen) return
-      loadBarOpen = false
-      if (loadBarView) win.contentView.removeChildView(loadBarView)
-    }, 320)
-  }
 }
 
 const FORCE_DARK_CSS = `
@@ -1160,11 +1115,6 @@ function ensureSwipeView(): WebContentsView {
 function ensureLinkHintView(): WebContentsView {
   if (!linkHintView || linkHintView.webContents.isDestroyed()) linkHintView = overlayView('link-hint')
   return linkHintView
-}
-
-function ensureLoadBarView(): WebContentsView {
-  if (!loadBarView || loadBarView.webContents.isDestroyed()) loadBarView = overlayView('load-bar')
-  return loadBarView
 }
 
 function ensureWinControlsView(): WebContentsView {
@@ -2095,7 +2045,6 @@ function activateMailbox(wc: WebContents, target: string) {
     stackView(view)
     selectExtensionTab(view.webContents)
     layout()
-    syncLoadBar()
     if (!downloadsOpen && !linkPeekOpen && !settingsOpen && !paletteOpen) view.webContents.focus()
   }
   changed()
@@ -2230,7 +2179,6 @@ function createPage(nodeId: string): WebContentsView {
     loading.add(meta.nodeId)
     progress.set(meta.nodeId, 0.12)
     darkCssKey.delete(wc)
-    if (meta.nodeId === attached) syncLoadBar()
     changed()
   })
   wc.on('did-stop-loading', () => {
@@ -2238,7 +2186,6 @@ function createPage(nodeId: string): WebContentsView {
     loading.delete(meta.nodeId)
     if (attached === meta.nodeId && pinReadyAt !== Infinity) pinReadyAt = Date.now() + 3000
     progress.delete(meta.nodeId)
-    if (meta.nodeId === attached) syncLoadBar()
     changed()
   })
   const handlePopup = pagePopups(wc)
@@ -2658,7 +2605,6 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     pinLoading.add(pinId)
     if (speculative.has(wc)) return
     darkCssKey.delete(wc)
-    if (activePinId === pinId) syncLoadBar()
     changed()
   })
   wc.on('did-stop-loading', () => {
@@ -2671,7 +2617,6 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     }
     if (activePinId === pinId) {
       if (pinReadyAt !== Infinity) pinReadyAt = Date.now() + 3000
-      syncLoadBar()
     }
     changed()
   })
@@ -2821,7 +2766,6 @@ function showPin(pinId: string): void {
   }
   layout()
   applyPendingPipRestore(nextTarget)
-  syncLoadBar()
   changed()
   focusPage()
   maybeAutoFloatTarget(leaving, 'tab-switch')
@@ -3006,7 +2950,6 @@ function showNode(nodeId: string, newRoot = false): void {
 
   cancelPrefetch()
   activity.set(node, { since: Date.now(), visits: (activity.get(node)?.visits ?? 0) + 1 })
-  syncLoadBar()
   changed()
   maybeAutoFloatTarget(leaving, 'tab-switch')
 }
@@ -3338,7 +3281,6 @@ function saveSettings(patch: Partial<Settings>, animatePageFrame = false): Setti
   const prevAppIcon = settings.appIcon
   const prevPageCard = settings.pageCard
   const prevForceDark = settings.forceDarkPages
-  const prevLoadingLine = settings.loadingLine
   const prevDefaultZoom = settings.defaultZoom
   const prevZoom = settings.zoom
   settings = normalizeSettings({ ...settings, ...patch })
@@ -3360,7 +3302,6 @@ function saveSettings(patch: Partial<Settings>, animatePageFrame = false): Setti
     syncAllDark()
   }
   if (settings.appIcon !== prevAppIcon) applyAppIcon(settings.appIcon)
-  if (settings.loadingLine !== prevLoadingLine) syncLoadBar()
   if (settings.defaultZoom !== prevDefaultZoom || settings.zoom !== prevZoom) {
     for (const [id, view] of pages) {
       const n = engine.node(id)

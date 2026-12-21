@@ -943,7 +943,7 @@ export function SettingsView() {
                   ))}
                 </Group>
 
-                <Group title="Window" keywords="card rounded corners edge to edge loading line progress bar">
+                <Group title="Window" keywords="card rounded corners edge to edge">
                   <VisualRow
                     label="Page style"
                     keywords="page as a card room rounded corners edge to edge"
@@ -970,12 +970,6 @@ export function SettingsView() {
                       ))}
                     </div>
                   </VisualRow>
-                  <Row
-                    label="Show loading bar"
-                    keywords="thin loading line along the page top progress"
-                  >
-                    <Toggle checked={s.loadingLine} onChange={(v) => update({ loadingLine: v })} />
-                  </Row>
                 </Group>
 
                 <Group title="Paths" keywords="roomier taller rows high contrast text black white letters site icons favicons">

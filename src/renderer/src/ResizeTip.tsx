@@ -78,31 +78,3 @@ export function LinkHint() {
     </Tip>
   )
 }
-
-/** Thin loading progress line along the top edge of the active page. */
-export function LoadBar() {
-  const [p, setP] = useState(0)
-  const [done, setDone] = useState(true)
-
-  useEffect(
-    () =>
-      api.onCommand((c) => {
-        if (c.type !== 'load-line') return
-        paintRoot(c.hue, c.colorway, c.vivid)
-        if (c.progress === null) {
-          setP(1)
-          setDone(true)
-        } else {
-          setDone(false)
-          setP(c.progress)
-        }
-      }),
-    []
-  )
-
-  return (
-    <div className="page-load-line" data-done={done || undefined} aria-hidden>
-      <span style={{ transform: `scaleX(${p})` }} />
-    </div>
-  )
-}

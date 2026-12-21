@@ -615,7 +615,6 @@ export type UiCommand =
   | { type: 'activate-extension'; id: string }
   | { type: 'palette-open'; commandId?: string; hue?: number; vivid?: number; colorway?: Colorway }
   | { type: 'tip-show'; kind?: 'branch' | 'peek'; hue?: number; vivid?: number; colorway?: Colorway }
-  | { type: 'load-line'; progress: number | null; hue: number; vivid: number; colorway: Colorway }
   | { type: 'link-peek'; state: LinkPeekState }
   | { type: 'pip-state'; state: FloatingVideoState }
   /** A still of the tab taken just before its video floated, shown in the tab meanwhile. */

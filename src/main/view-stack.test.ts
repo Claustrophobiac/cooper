@@ -14,7 +14,6 @@ describe('view-stack', () => {
     const layers = new Map<string, number>([
       ['pageA', VIEW_LAYER.page],
       ['pageB', VIEW_LAYER.page],
-      ['loadBar', VIEW_LAYER.loadBar],
       ['passwordBubble', VIEW_LAYER.popover],
       ['pathMenu', VIEW_LAYER.menu]
     ])
@@ -27,14 +26,10 @@ describe('view-stack', () => {
     stack = applyStack(stack, 'pageB', layerOf)
     expect(stack).toEqual(['pageB', 'passwordBubble', 'sidebar', 'pathMenu'])
 
-    // Load bar attaches above the page, still below popovers, peeking sidebar, and context menu.
-    stack = applyStack(stack, 'loadBar', layerOf)
-    expect(stack).toEqual(['pageB', 'loadBar', 'passwordBubble', 'sidebar', 'pathMenu'])
-
     // Ending peek drops sidebar back to index 0 underneath the browser page.
     peekRaised = false
     stack = applyStack(stack, 'sidebar', layerOf)
-    expect(stack).toEqual(['sidebar', 'pageB', 'loadBar', 'passwordBubble', 'pathMenu'])
+    expect(stack).toEqual(['sidebar', 'pageB', 'passwordBubble', 'pathMenu'])
   })
 
   it('keeps docked sidebar below pages while keeping overlays above pages', () => {

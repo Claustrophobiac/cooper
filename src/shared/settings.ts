@@ -214,8 +214,6 @@ export interface Settings {
   automaticUpdates: boolean
   /** Inset the page with rounded corners as a card, or run it edge to edge. */
   pageCard: boolean
-  /** Show a thin loading progress line along the top edge of the page. */
-  loadingLine: boolean
   /** Taller path rows and slightly larger titles in the sidebar. */
   roomierPaths: boolean
   /** Crisp black or white path text instead of softly tinted text. */
@@ -323,7 +321,6 @@ export const DEFAULT_SETTINGS: Settings = {
   forceDarkPages: false,
   automaticUpdates: true,
   pageCard: true,
-  loadingLine: false,
   roomierPaths: false,
   highContrastText: false,
   pathIcons: 'favicons',
@@ -365,10 +362,11 @@ export const SIDEBAR_TOGGLE_MS = 500
 /** Fills in anything missing or malformed from an older/edited settings blob. */
 export function normalizeSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings> & { autoFoldPaths?: boolean }
-  const { warmPages, keepAudibleLoaded: _legacyAudio, showNewSpaceButton: _legacyNewSpaceBtn, ...current } = r as typeof r & {
+  const { warmPages, keepAudibleLoaded: _legacyAudio, showNewSpaceButton: _legacyNewSpaceBtn, loadingLine: _legacyLoadingLine, ...current } = r as typeof r & {
     warmPages?: unknown
     keepAudibleLoaded?: unknown
     showNewSpaceButton?: unknown
+    loadingLine?: unknown
   }
   const s = { ...DEFAULT_SETTINGS, ...current }
   s.automaticUpdates = s.automaticUpdates !== false

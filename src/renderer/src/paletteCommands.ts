@@ -775,7 +775,6 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
     toggle('showSpaceCounts', 'show path count when collapsed'),
     toggle('automaticUpdates', 'automatic updates|background updates|install on quit'),
     toggle('pageCard', 'the page as a card|rounded corners'),
-    toggle('loadingLine', "loading line along the page's top|progress bar"),
     toggle('forceDarkPages', 'darken pages that stay light'),
     toggle('autoOpenDownloads', 'open downloads list automatically'),
     toggle('pictureInPicture', 'picture in picture|pip|floating video'),
