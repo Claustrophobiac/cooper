@@ -57,6 +57,28 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.34',
+    date: '2026-12-21',
+    spotlight: { headline: 'Choose how links open.', polish: true },
+    highlights: [
+      {
+        icon: 'click',
+        title: 'Choose how links open during setup',
+        body: 'The Welcome screen lets you choose whether links within a website branch into a path or open in the same tab.'
+      },
+      {
+        icon: 'pip',
+        title: 'Keep YouTube previews out of the sidebar',
+        body: 'Hovering over thumbnails on Home or Search no longer adds a media player to the sidebar. Videos you open still get controls when you switch tabs, even when muted.'
+      }
+    ],
+    fixes: [
+      'Expanding a Link Peek from a pinned tab now opens a new path.',
+      'Fixed a freeze when YouTube refreshed with ad blocking enabled.',
+      'Cooper checks for a newer release before restarting to install an update.'
+    ]
+  },
+  {
     version: '0.1.33',
     date: '2026-12-20',
     spotlight: { headline: 'New app icons. Graphite by default.', polish: true },
