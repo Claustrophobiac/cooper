@@ -450,19 +450,30 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .closing-panel { padding-bottom: 0; }
 .closing-panel .rows { padding: 0 2px 8px; }
 
-/* Extensions: jigsaw pieces around Cooper. They snap in on arrival; pull one out and it snaps home. */
-.pz { position: relative; flex-shrink: 0; width: 252px; height: 168px; user-select: none; -webkit-user-select: none; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.2)) drop-shadow(0 14px 18px rgb(0 0 0 / 0.32)); }
-.pz-piece { position: absolute; width: 84px; height: 84px; pointer-events: none; transform: translate(var(--x, 0px), var(--y, 0px)) rotate(var(--r, 0deg)) scale(var(--s, 1)); transition: transform 420ms cubic-bezier(0.3, 1.35, 0.5, 1), opacity 200ms ease-out; }
-.pz-piece svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.pz-piece path { fill: var(--page); stroke: oklch(from var(--text) l c h / 0.14); stroke-width: 1; pointer-events: all; cursor: grab; touch-action: pan-y; }
-.pz-piece[data-home] path { fill: var(--text); stroke: none; }
-.pz-piece img { position: absolute; left: 22px; top: 22px; width: 40px; height: 40px; object-fit: contain; }
-.pz-piece[data-home] img { left: 17px; top: 17px; width: 50px; height: 50px; }
-@media (hover: hover) { .pz-piece:hover:not([data-drag]) { --s: 1.04; z-index: 5; } .pz-piece:hover svg { filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.22)); } }
-.pz-piece[data-drag] { z-index: 9; --s: 1.06; transition: none; }
-.pz-piece[data-drag] path { cursor: grabbing; }
-.pz[data-apart] .pz-piece { --x: var(--ox); --y: var(--oy); --r: var(--or); opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .pz-piece { transition: none; } }
+/* Extensions: each one is a cartridge that drops into a Cooper console. */
+.ct { position: relative; flex-shrink: 0; width: 268px; height: 286px; font-size: 13px; line-height: 1.3; text-align: left; user-select: none; -webkit-user-select: none; }
+.ct-well { position: absolute; left: 0; right: 0; top: -60px; height: 236px; overflow: hidden; }
+.ct-cart { position: absolute; left: 50%; top: 74px; width: 148px; height: 176px; margin-left: -74px; border-radius: 12px 12px 4px 4px; background: linear-gradient(oklch(0.93 0.004 285), oklch(0.84 0.004 285)); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1), inset 0 1px 0 #fff; }
+.ct-cart::before { content: ''; position: absolute; left: 14px; right: 14px; top: 9px; height: 13px; background: repeating-linear-gradient(rgb(0 0 0 / 0.16) 0 1px, rgb(255 255 255 / 0.7) 1px 2px, transparent 2px 4px); }
+.ct-label { position: absolute; left: 14px; right: 14px; top: 30px; height: 112px; border-radius: 8px; background: var(--c); display: grid; place-items: center; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12); }
+.ct-label img { width: 62px; height: 62px; object-fit: contain; }
+.ct-box { position: absolute; left: 0; right: 0; bottom: 0; height: 118px; padding: 16px 16px 12px; border-radius: 12px 12px 22px 22px; background: linear-gradient(oklch(0.36 0.005 285), oklch(0.25 0.005 285)); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 20px 34px -14px rgb(0 0 0 / 0.65); }
+.ct-box::before { content: ''; position: absolute; left: 50%; top: 0; width: 160px; height: 7px; margin-left: -80px; border-radius: 0 0 6px 6px; background: rgb(0 0 0 / 0.55); }
+.ct-read { display: flex; align-items: center; gap: 10px; }
+.ct-led { width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: oklch(0.45 0.02 145); transition: background-color 80ms, box-shadow 80ms; }
+.ct[data-on] .ct-led { background: oklch(0.82 0.2 145); box-shadow: 0 0 10px oklch(0.8 0.2 145 / 0.8); }
+.ct-text { min-width: 0; opacity: 0; transition: opacity 120ms ease-out; } .ct[data-on] .ct-text { opacity: 1; }
+.ct-text b { display: block; font-weight: 600; line-height: 18px; } .ct-text small { display: block; font-size: 11.5px; line-height: 16px; color: rgb(255 255 255 / 0.62); white-space: nowrap; }
+.ct-keys { position: absolute; left: 14px; right: 14px; bottom: 13px; display: flex; gap: 6px; }
+.ct-keys button { flex: 1; height: 34px; display: grid; place-items: center; border-radius: 9px; background: rgb(255 255 255 / 0.08); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08); transition: transform 120ms ease-out, background-color 160ms ease; }
+.ct-keys button:active { transform: scale(0.95); } .ct-keys button:hover { background: rgb(255 255 255 / 0.15); } .ct-keys button[aria-pressed='true'] { background: rgb(255 255 255 / 0.92); }
+.ct-keys img { width: 19px; height: 19px; object-fit: contain; }
+.ct-cart[data-k='bitwarden'] { --c: oklch(0.86 0.06 260); }
+.ct-cart[data-k='dark-reader'] { --c: oklch(0.4 0.03 220); }
+.ct-cart[data-k='grammarly'] { --c: oklch(0.9 0.05 170); }
+.ct-cart[data-k='loom'] { --c: oklch(0.9 0.05 285); }
+.ct-cart[data-k='obsidian'] { --c: oklch(0.32 0.04 295); }
+@media (prefers-reduced-motion: reduce) { .ct, .ct * { transition: none !important; } }
 
 /* Links for later: ⌘-clicked links lift off the page and drop into the path under it. */
 .rd { position: relative; width: min(320px, 100%); height: 276px; font-size: 13px; line-height: 1.3; text-align: left; user-select: none; -webkit-user-select: none; }
@@ -900,14 +911,19 @@ footer a:hover { color: var(--text); }
           <figcaption><b>Passwords, built in</b><span>Cooper saves logins as you sign in and offers them right under the field. It unlocks with Touch ID, suggests strong passwords, and imports or exports whenever you like.</span></figcaption>
         </figure>
 <figure>
-          <div class="card" style="background-image: url(assets/bg/cards/ext.jpg)" role="img" aria-label="Bitwarden, Dark Reader, Grammarly, Loom and Obsidian Web Clipper as puzzle pieces that fit around Cooper.">
-            <div class="pz" id="ext-puzzle" aria-hidden="true">
-              <div class="pz-piece" style="left:0px;top:0px;--ox:-26px;--oy:-22px;--or:-7deg"><svg viewBox="0 0 84 84"><path d="M14 0L84.00 0.00C84.00 30.24 82.32 35.28 89.88 33.60C100.80 31.08 100.80 52.92 89.88 50.40C82.32 48.72 84.00 53.76 84.00 84.00C53.76 84.00 48.72 82.32 50.40 89.88C52.92 100.80 31.08 100.80 33.60 89.88C35.28 82.32 30.24 84.00 0.00 84.00L0.00 14.00Q0.00 0.00 14.00 0.00Z"/></svg><img src="assets/ext/bitwarden.png" alt="" draggable="false" loading="lazy" decoding="async"></div>
-              <div class="pz-piece" style="left:84px;top:0px;--ox:0px;--oy:-22px;--or:5deg"><svg viewBox="0 0 84 84"><path d="M0 0L84.00 0.00C84.00 30.24 85.68 35.28 78.12 33.60C67.20 31.08 67.20 52.92 78.12 50.40C85.68 48.72 84.00 53.76 84.00 84.00C53.76 84.00 48.72 85.68 50.40 78.12C52.92 67.20 31.08 67.20 33.60 78.12C35.28 85.68 30.24 84.00 0.00 84.00C0.00 53.76 -1.68 48.72 5.88 50.40C16.80 52.92 16.80 31.08 5.88 33.60C-1.68 35.28 0.00 30.24 0.00 0.00Z"/></svg><img src="assets/ext/dark-reader.png" alt="" draggable="false" loading="lazy" decoding="async"></div>
-              <div class="pz-piece" style="left:168px;top:0px;--ox:26px;--oy:-22px;--or:8deg"><svg viewBox="0 0 84 84"><path d="M0 0L70.00 0.00Q84.00 0.00 84.00 14.00L84.00 84.00C53.76 84.00 48.72 82.32 50.40 89.88C52.92 100.80 31.08 100.80 33.60 89.88C35.28 82.32 30.24 84.00 0.00 84.00C0.00 53.76 1.68 48.72 -5.88 50.40C-16.80 52.92 -16.80 31.08 -5.88 33.60C1.68 35.28 0.00 30.24 0.00 0.00Z"/></svg><img src="assets/ext/grammarly.png" alt="" draggable="false" loading="lazy" decoding="async"></div>
-              <div class="pz-piece" style="left:0px;top:84px;--ox:-26px;--oy:22px;--or:6deg"><svg viewBox="0 0 84 84"><path d="M0 0C30.24 0.00 35.28 -1.68 33.60 5.88C31.08 16.80 52.92 16.80 50.40 5.88C48.72 -1.68 53.76 0.00 84.00 0.00C84.00 30.24 85.68 35.28 78.12 33.60C67.20 31.08 67.20 52.92 78.12 50.40C85.68 48.72 84.00 53.76 84.00 84.00L14.00 84.00Q0.00 84.00 0.00 70.00L0.00 0.00Z"/></svg><img src="assets/ext/loom.png" alt="" draggable="false" loading="lazy" decoding="async"></div>
-              <div class="pz-piece" data-home style="left:84px;top:84px;--ox:0px;--oy:22px;--or:-4deg"><svg viewBox="0 0 84 84"><path d="M0 0C30.24 0.00 35.28 1.68 33.60 -5.88C31.08 -16.80 52.92 -16.80 50.40 -5.88C48.72 1.68 53.76 0.00 84.00 0.00C84.00 30.24 82.32 35.28 89.88 33.60C100.80 31.08 100.80 52.92 89.88 50.40C82.32 48.72 84.00 53.76 84.00 84.00L0.00 84.00C0.00 53.76 1.68 48.72 -5.88 50.40C-16.80 52.92 -16.80 31.08 -5.88 33.60C1.68 35.28 0.00 30.24 0.00 0.00Z"/></svg><img src="assets/cooper-icon.webp" alt="" draggable="false" loading="lazy" decoding="async"></div>
-              <div class="pz-piece" style="left:168px;top:84px;--ox:26px;--oy:22px;--or:-8deg"><svg viewBox="0 0 84 84"><path d="M0 0C30.24 0.00 35.28 -1.68 33.60 5.88C31.08 16.80 52.92 16.80 50.40 5.88C48.72 -1.68 53.76 0.00 84.00 0.00L84.00 70.00Q84.00 84.00 70.00 84.00L0.00 84.00C0.00 53.76 -1.68 48.72 5.88 50.40C16.80 52.92 16.80 31.08 5.88 33.60C-1.68 35.28 0.00 30.24 0.00 0.00Z"/></svg><img src="assets/ext/obsidian.png" alt="" draggable="false" loading="lazy" decoding="async"></div>
+          <div class="card" style="background-image: url(assets/bg/cards/ext.jpg)">
+            <div class="ct" id="ext-console" data-on>
+              <div class="ct-well" aria-hidden="true"><div class="ct-cart" data-k="bitwarden"><div class="ct-label"><img src="assets/ext/bitwarden.png" alt="" draggable="false" loading="lazy" decoding="async"></div></div></div>
+              <div class="ct-box">
+                <div class="ct-read"><i class="ct-led"></i><div class="ct-text"><b>Bitwarden</b><small>Your vault, filled in as you go</small></div></div>
+                <div class="ct-keys">
+                  <button type="button" data-k="bitwarden" data-note="Your vault, filled in as you go" aria-pressed="true" aria-label="Bitwarden"><img src="assets/ext/bitwarden.png" alt="" draggable="false" loading="lazy" decoding="async"></button>
+                  <button type="button" data-k="dark-reader" data-note="Dark mode for every website" aria-pressed="false" aria-label="Dark Reader"><img src="assets/ext/dark-reader.png" alt="" draggable="false" loading="lazy" decoding="async"></button>
+                  <button type="button" data-k="grammarly" data-note="Catches typos while you write" aria-pressed="false" aria-label="Grammarly"><img src="assets/ext/grammarly.png" alt="" draggable="false" loading="lazy" decoding="async"></button>
+                  <button type="button" data-k="loom" data-note="Record your screen and share it" aria-pressed="false" aria-label="Loom"><img src="assets/ext/loom.png" alt="" draggable="false" loading="lazy" decoding="async"></button>
+                  <button type="button" data-k="obsidian" data-note="Save pages to your notes" aria-pressed="false" aria-label="Obsidian Web Clipper"><img src="assets/ext/obsidian.png" alt="" draggable="false" loading="lazy" decoding="async"></button>
+                </div>
+              </div>
             </div>
           </div>
           <figcaption><b>Chrome extensions</b><span>Install from the Chrome Web Store. Most popular ones work in every profile, including password managers, readers and clippers.</span></figcaption>
@@ -1605,33 +1621,43 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
   };
   if (!reduce) typeLoop(); else { palInput.value = 'peek'; renderPal(); }
 
-  /* ── Extensions puzzle: snaps together once, the first time it is seen. Pieces can be pulled out. ── */
-  const pz = document.getElementById('ext-puzzle');
-  if (pz) {
-    const pieces = [...pz.children];
-    if (!reduce) {
-      pz.setAttribute('data-apart', '');
-      new IntersectionObserver((entries, observer) => {
-        if (!entries[0].isIntersecting) return;
-        observer.disconnect();
-        pieces.forEach((p, i) => { p.style.transitionDelay = 120 + i * 45 + 'ms'; });
-        pz.removeAttribute('data-apart');
-        setTimeout(() => pieces.forEach((p) => { p.style.transitionDelay = ''; }), 850);
-      }, { threshold: 0.6 }).observe(pz);
-    }
-    for (const p of pieces) {
-      const grip = p.querySelector('path');
-      let from = null;
-      grip.addEventListener('pointerdown', (e) => { if (e.button) return; grip.setPointerCapture(e.pointerId); from = [e.clientX, e.clientY]; p.setAttribute('data-drag', ''); });
-      grip.addEventListener('pointermove', (e) => {
-        if (!from) return;
-        const x = e.clientX - from[0], y = e.clientY - from[1], d = Math.hypot(x, y);
-        const k = d ? 110 * (1 - Math.exp(-d / 110)) / d : 0; // pulls back harder the further it goes
-        p.style.setProperty('--x', x * k + 'px'); p.style.setProperty('--y', y * k + 'px'); p.style.setProperty('--r', x * k * 0.08 + 'deg');
-      });
-      const release = () => { if (!from) return; from = null; p.removeAttribute('data-drag'); ['--x', '--y', '--r'].forEach((v) => p.style.removeProperty(v)); };
-      grip.addEventListener('pointerup', release); grip.addEventListener('pointercancel', release);
-    }
+  /* ── Extensions console: cartridges swap by themselves while on screen, or press a key to load one. ── */
+  const ct = document.getElementById('ext-console');
+  if (ct) {
+    const well = ct.querySelector('.ct-well'), box = ct.querySelector('.ct-box');
+    const [name, note] = ct.querySelector('.ct-text').children, buttons = [...ct.querySelectorAll('.ct-keys button')];
+    let ix = 0, run = 0, pointer = false, focus = false, visible = false, timer;
+    const queue = () => {
+      clearTimeout(timer);
+      if (!reduce && visible && !pointer && !focus && ct.hasAttribute('data-on')) timer = setTimeout(() => load((ix + 1) % buttons.length), 2400);
+    };
+    const load = async (i) => {
+      if (i === ix) return;
+      ix = i; clearTimeout(timer);
+      const id = ++run, b = buttons[i];
+      buttons.forEach((q, j) => q.setAttribute('aria-pressed', j === i));
+      ct.removeAttribute('data-on');
+      if (!reduce) {
+        await Promise.all([...well.children].map((old) => old.animate({ transform: [getComputedStyle(old).transform, 'translateY(-256px)'] }, { duration: 200, easing: 'cubic-bezier(0.5, 0, 0.9, 0.5)', fill: 'forwards' }).finished.catch(() => {})));
+        if (id !== run) return;
+      }
+      const cart = document.createElement('div'); cart.className = 'ct-cart'; cart.dataset.k = b.dataset.k;
+      cart.innerHTML = `<div class="ct-label"><img src="assets/ext/${b.dataset.k}.png" alt="" draggable="false"></div>`;
+      well.replaceChildren(cart);
+      if (!reduce) { // drops in, meets the contacts, then gets pushed home
+        await cart.animate([{ transform: 'translateY(-256px)', easing: 'cubic-bezier(0.23,1,0.32,1)' }, { transform: 'translateY(-22px)', offset: 0.66, easing: 'cubic-bezier(0.6,0,0.4,1)' }, { transform: 'none' }], { duration: 440 }).finished.catch(() => {});
+        if (id !== run) return;
+        box.animate({ transform: ['none', 'translateY(3px)', 'none'] }, { duration: 160, easing: 'ease-out' });
+      }
+      name.textContent = b.getAttribute('aria-label'); note.textContent = b.dataset.note;
+      ct.setAttribute('data-on', ''); queue();
+    };
+    buttons.forEach((b, i) => b.addEventListener('click', () => load(i)));
+    ct.addEventListener('pointerenter', () => { pointer = true; clearTimeout(timer); });
+    ct.addEventListener('pointerleave', () => { pointer = false; queue(); });
+    ct.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) { focus = true; clearTimeout(timer); } });
+    ct.addEventListener('focusout', () => { focus = false; queue(); });
+    watchVisibility(ct, (v) => { visible = v; queue(); });
   }
 
   /* ── Links for later: ⌘-click links while reading and they drop into the path. Your pointer takes over from the demo. ── */
@@ -2013,7 +2039,8 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     if (!gl) return; // the still Cooper icon stays
     const BG = 'assets/bg/colonies/colony-4.webp', COOPER = 'assets/cooper-icon.webp';
     // Chrome mark, built geometrically: three 120° sectors bounded by lines tangent to the inner ring.
-    const CHROME_SVG = (() => {
+    // Drawn straight onto the canvas: as an SVG image without a fixed size, some phones squashed it to half width.
+    const chromeMark = (size) => {
       const c = 50, R = 48, ri = 21, core = 17.5, k = Math.sqrt(R * R - ri * ri);
       const rot = ([x, y], a) => { const s = Math.sin(a), co = Math.cos(a); return [c + (x - c) * co - (y - c) * s, c + (x - c) * s + (y - c) * co]; };
       const T0 = [c, c - ri], E0 = [c + k, c - ri];
@@ -2023,9 +2050,13 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
         return `M${f(T)}L${f(E)}A${R} ${R} 0 0 0 ${f(E2)}L${f(T2)}A${ri} ${ri} 0 0 1 ${f(T)}Z`;
       };
       const cols = ['#DB4437', '#F4B400', '#0F9D58'];
-      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${cols.map((col, i) => `<path fill="${col}" d="${sector(i * 2 * Math.PI / 3)}"/>`).join('')}<circle cx="50" cy="50" r="${ri}" fill="#fff"/><circle cx="50" cy="50" r="${core}" fill="#4285F4"/></svg>`;
-    })();
-    const CHROME = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(CHROME_SVG);
+      const cv = document.createElement('canvas'); cv.width = cv.height = size;
+      const g = cv.getContext('2d'), m = size / 18, z = (size - 2 * m) / 100;
+      g.setTransform(z, 0, 0, z, m, m);
+      cols.forEach((col, i) => { g.fillStyle = col; g.fill(new Path2D(sector(i * 2 * Math.PI / 3))); });
+      for (const [r, col] of [[ri, '#fff'], [core, '#4285F4']]) { g.fillStyle = col; g.beginPath(); g.arc(c, c, r, 0, 2 * Math.PI); g.fill(); }
+      return cv;
+    };
     const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
     const raster = async (src, size) => { const img = await loadImg(src); const cv = document.createElement('canvas'); cv.width = cv.height = size; const m = size / 18; cv.getContext('2d').drawImage(img, m, m, size - 2 * m, size - 2 * m); return cv; };
     const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -2138,7 +2169,7 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
       }
       return u;
     };
-    Promise.all([loadImg(BG), raster(CHROME, 512), raster(COOPER, 512)]).then(([bg, a, b]) => {
+    Promise.all([loadImg(BG), chromeMark(512), raster(COOPER, 512)]).then(([bg, a, b]) => {
       const pot = document.createElement('canvas'); pot.width = pot.height = 1024; // power-of-two copy so it can mipmap
       pot.getContext('2d').drawImage(bg, 0, 0, 1024, 1024);
       tex(0, pot); tex(1, a); tex(2, b);
