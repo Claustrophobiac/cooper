@@ -2063,14 +2063,20 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     const easeInCubic = (x) => x * x * x;
     const vs = `attribute vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }`;
     const fs = `precision highp float;
-    uniform sampler2D uBg, uA, uB; uniform vec2 uRes, uBgSize;
-    uniform float uIcon, uScale, uMix, uTwist, uDrain, uHole, uFront, uBorn, uDot, uFlash, uHot;
+    uniform sampler2D uBg, uA, uB, uDots; uniform vec2 uRes, uBgSize;
+    uniform float uIcon, uScale, uMix, uTwist, uDrain, uHole, uFront, uBorn, uDot, uFlash, uHot, uWorld, uDim, uHalf, uPx;
     float sq(float x){ return x * x; }
     float gauss(float x, float w){ return exp(-sq(x / w)); }
     vec2 rot(vec2 p, float a){ float s = sin(a), c = cos(a); return mat2(c, -s, s, c) * p; }
     vec2 coverUV(vec2 q){ // q: centered, in card heights → cover-fit bg uv, mirrored past the edges
       float sc = max(uRes.x / uBgSize.x, uRes.y / uBgSize.y);
       vec2 uv = q * uRes.y / (uBgSize * sc) + 0.5; uv = abs(mod(uv + 1., 2.) - 1.); return vec2(uv.x, 1. - uv.y);
+    }
+    // The old world: a flat light page with a dot every 16px. Lives in a tiling texture, so it stays clean while it warps.
+    // As the light drains out, the page goes dark and its dots are left glowing, so they streak in like stars.
+    vec3 paper(vec2 q, float dim){
+      float m = texture2D(uDots, q / (16. * uPx)).r;
+      return mix(vec3(0.925, 0.925, 0.933) * (1. - dim), mix(vec3(0.83, 0.83, 0.845), vec3(1., 0.95, 0.88), smoothstep(0., 0.6, dim)), m * (1. + 1.2 * dim));
     }
     // One flow field for the painting and the logo: what now sits at radius r started at sqrt(r² + drain²),
     // so everything really pours into the centre, winding up tighter the closer it gets. The card edges stay put.
@@ -2080,7 +2086,7 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     }
     vec3 scene(vec2 p, float k){
       vec2 q = flow(p, k);
-      vec3 col = texture2D(uBg, coverUV(q)).rgb;
+      vec3 col = mix(paper(q, uDim), texture2D(uBg, coverUV(q)).rgb, uWorld);
       float r = length(p);
       col += uFlash * (gauss(r, 0.34) * vec3(1., 0.9, 0.75) + gauss(r, 0.8) * vec3(0.3, 0.32, 0.45)); // lights space, stays behind the logo
       vec2 iu = q * uRes.y / (uIcon * max(uScale, 0.001) * 1.125) + 0.5;       // 1.125: the textures carry a clear margin
@@ -2090,6 +2096,20 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
       ic.rgb = mix(ic.rgb, vec3(1., 0.96, 0.88) * ic.a, uHot);                 // newborn Cooper starts white-hot, then cools
       return col * (1. - ic.a) + ic.rgb;
     }
+    // Space as a print: dots on the page's own grid, shrinking until only the page's pattern is left. Sweeps out from the middle.
+    vec3 halftone(vec2 p, vec3 full){
+      vec2 c = p / (16. * uPx), id = floor(c) + 0.5; float d = length(c - id);
+      float t = clamp(uHalf * 1.7 - 0.7 * length(id * 16. * uPx) / 0.72, 0., 1.);
+      vec3 ink = scene(id * 16. * uPx, 1.);
+      float lum = dot(ink, vec3(0.3, 0.59, 0.11));
+      float big = mix(0.715, mix(0.47, 0.26, lum), smoothstep(0., 0.45, t));     // covers the cell → halftone dot, darker is bigger
+      float rad = mix(big, 1. / 16., smoothstep(0.45, 1., t));                // → the pattern's own dot
+      float aa = 0.75 / (16. * uPx * uRes.y);
+      vec3 dotc = mix(full, ink, step(rad, 0.49));
+      dotc = mix(dotc, vec3(0.83, 0.83, 0.845), smoothstep(0.6, 1., t));
+      vec3 pg = vec3(0.925, 0.925, 0.933);
+      return mix(full, mix(dotc, pg, smoothstep(rad - aa, rad + aa, d)), step(0.0001, t));
+    }
     void main(){
       vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
       float r = length(p);
@@ -2098,6 +2118,7 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
       vec2 pp = p * (1. - 0.09 * fade * gauss(r - uFront, 0.09));
       float ca = 0.007 * smoothstep(0., 0.12, uHole);                          // chromatic lensing near the hole only
       vec3 col = vec3(scene(pp, 1. + ca).r, scene(pp, 1.).g, scene(pp, 1. - ca).b);
+      if (uHalf > 0.) col = halftone(p, col);
       vec3 voidc = vec3(0.016, 0.016, 0.028);
       // the horizon is a solid disc from the first moment it opens; only its radius changes
       float on = smoothstep(0., 0.03, uHole);
@@ -2135,54 +2156,60 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
       gl.generateMipmap(gl.TEXTURE_2D);
       if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     };
-    // 9s loop, one direction only, no rewind:
-    //   hold Chrome · anticipation (lean back) · a horizon opens and drains Chrome and space into it · it swallows the card
-    //   · a point of light gathers · birth: Cooper blooms white-hot while the front uncovers space · hold · swap back to Chrome
-    const LOOP = 9200, T_ANT = 800, T_FALL = 1200, T_ENGULF = 2650, T_BLACK = 3350, T_BIRTH = 3800, T_BORN_END = 5800, T_OUT = 8200, T_SWAP = 8420;
+    // One direction only, no rewind:
+    //   hold Chrome on the old page · lean back · a horizon opens and drains the page into it · it swallows the card
+    //   · a point of light gathers · birth: Cooper blooms white-hot while the front uncovers space · hold
+    //   · space breaks into print dots that shrink into the page's pattern · Chrome pops back
+    const T_ANT = 1000, T_FALL = 1400, T_ENGULF = 2850, T_BLACK = 3550, T_BIRTH = 4000, T_BORN_END = 6000, T_OUT = 7400;
+    const LOOP = 9200;
     const smooth = (x) => x * x * x * (x * (x * 6 - 15) + 10);
     const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
     const span = (ms, a, b) => clamp01((ms - a) / (b - a));
     const sAt = (ms) => {
-      const u = { scale: 1, mix: 0, twist: 0, drain: 0, hole: 0, front: 0, born: 0, dot: 0, flash: 0, hot: 0 };
+      const u = { scale: 1, mix: 0, twist: 0, drain: 0, hole: 0, front: 0, born: 0, dot: 0, flash: 0, hot: 0, world: 0, dim: 0, half: 0 };
       if (ms < T_BIRTH) {
         const ant = smooth(span(ms, T_ANT, T_FALL)) * (1 - smooth(span(ms, T_FALL, T_FALL + 600)));
         const x = span(ms, T_FALL, T_BLACK), s = Math.pow(x, 2.2);               // gravity accelerates the fall
         u.scale = 1 + 0.05 * ant;
         u.twist = 20 * s - 0.3 * ant;
         u.drain = 0.36 * s;
+        u.dim = 0.88 * smooth(span(ms, T_FALL + 250, T_ENGULF));
         u.hole = 0.1 * smooth(span(ms, T_FALL + 500, T_BLACK)) + 0.98 * easeInCubic(span(ms, T_ENGULF, T_BLACK));
         const g = span(ms, T_BLACK - 100, T_BIRTH);
         u.dot = smooth(Math.min(1, g * 1.6)) * (0.6 + 0.6 * easeInCubic(g));
       } else if (ms < T_BORN_END) {
         const t = (ms - T_BIRTH) / 1000;
-        u.born = 1; u.mix = 1;
+        u.born = 1; u.mix = 1; u.world = 1;
         u.front = 1.15 * easeOutCubic(clamp01(t / 1.5));                         // races out, then slows
         u.dot = 1.2 * Math.exp(-t / 0.03);
         u.flash = 1.1 * Math.exp(-t / 0.2);
         u.hot = Math.exp(-t / 0.22);                                             // white-hot → Cooper's own colours
         u.scale = 1 - Math.exp(-t / 0.15) * Math.cos((2 * Math.PI * t) / 0.8);   // springs out with a small overshoot
       } else {
-        // Cooper tucks away, Chrome pops back in its place: the swap happens at zero size
-        const out = easeInCubic(span(ms, T_OUT, T_SWAP)), t = Math.max(0, ms - T_SWAP) / 1000;
-        u.mix = ms < T_SWAP ? 1 : 0;
-        u.scale = ms < T_SWAP ? 1 - out : 1 - Math.exp(-t / 0.09) * Math.cos((2 * Math.PI * t) / 0.5);
+        const o = ms - T_OUT, x = clamp01(o / 1200), t = (o - 1200) / 1000;
+        if (x < 1) { u.mix = 1; u.world = 1; u.half = x; }
+        else u.scale = 1 - Math.exp(-t / 0.1) * Math.cos((2 * Math.PI * t) / 0.55);
       }
       return u;
     };
+    // One 16px cell of the dotted page, big enough to stay crisp on 3x screens.
+    const dots = document.createElement('canvas'); dots.width = dots.height = 64;
+    { const g = dots.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 4, 0, 7); g.fill(); }
     Promise.all([loadImg(BG), chromeMark(512), raster(COOPER, 512)]).then(([bg, a, b]) => {
       const pot = document.createElement('canvas'); pot.width = pot.height = 1024; // power-of-two copy so it can mipmap
       pot.getContext('2d').drawImage(bg, 0, 0, 1024, 1024);
-      tex(0, pot); tex(1, a); tex(2, b);
-      gl.uniform1i(U('uBg'), 0); gl.uniform1i(U('uA'), 1); gl.uniform1i(U('uB'), 2);
+      tex(0, pot); tex(1, a); tex(2, b); tex(3, dots);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.uniform1i(U('uBg'), 0); gl.uniform1i(U('uA'), 1); gl.uniform1i(U('uB'), 2); gl.uniform1i(U('uDots'), 3);
       gl.uniform2f(U('uBgSize'), bg.naturalWidth, bg.naturalHeight);
       const resize = () => {
         const d = Math.min(devicePixelRatio, 2);
         canvas.width = Math.round(canvas.clientWidth * d); canvas.height = Math.round(canvas.clientHeight * d);
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.uniform2f(U('uRes'), canvas.width, canvas.height);
-        gl.uniform1f(U('uIcon'), 120 * d);
+        gl.uniform1f(U('uIcon'), 120 * d); gl.uniform1f(U('uPx'), d / canvas.height);
       };
-      const locs = ['scale', 'mix', 'twist', 'drain', 'hole', 'front', 'born', 'dot', 'flash', 'hot'].map((k) => [k, U('u' + k[0].toUpperCase() + k.slice(1))]);
+      const locs = ['scale', 'mix', 'twist', 'drain', 'hole', 'front', 'born', 'dot', 'flash', 'hot', 'world', 'dim', 'half'].map((k) => [k, U('u' + k[0].toUpperCase() + k.slice(1))]);
       let elapsed = 0, last = 0, raf = 0;
       const draw = () => {
         const u = sAt(elapsed % LOOP);
