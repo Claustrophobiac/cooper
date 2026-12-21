@@ -6,10 +6,19 @@
 <title>Cooper browser</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
 <meta name="description" content="Cooper is a browser where every click shapes your path. Each page keeps its own history, and the sidebar shows how you got there.">
-<link rel="preload" as="image" href="assets/bg/hero.jpg" fetchpriority="high">
 <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script>
 if ('IntersectionObserver' in window) document.documentElement.classList.add('defer-backgrounds');
+(() => {
+  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const wide = shuffle([2, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16]);
+  const stages = wide.slice(0, 4).map((n) => `assets/bg/colonies/colony-${n}.webp`);
+  const cards = shuffle([...wide.slice(4), 1, 3, 8]).map((n) => `assets/bg/colonies/colony-${n}.webp`);
+  window.__colonyBgs = { stages, cards };
+  const link = document.createElement('link');
+  link.rel = 'preload'; link.as = 'image'; link.fetchPriority = 'high'; link.href = stages[0];
+  document.head.appendChild(link);
+})();
 </script>
 <style>
 @font-face {
@@ -49,60 +58,6 @@ if ('IntersectionObserver' in window) document.documentElement.classList.add('de
     0 16px 44px -12px rgb(0 0 0 / 13%);
   --film-shadow: 0 0 0 1px var(--line), 0 30px 70px -30px rgb(0 0 0 / 0.35);
   color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --bg: oklch(0.255 calc(0.018 * var(--tint)) var(--h));
-    --bg-deep: oklch(0.225 calc(0.016 * var(--tint)) var(--h));
-    --text: oklch(0.93 calc(0.03 * var(--tint)) var(--h));
-    --text-2: oklch(0.8 calc(0.03 * var(--tint)) var(--h));
-    --muted: oklch(0.68 calc(0.04 * var(--tint)) var(--h));
-    --faint: oklch(0.47 calc(0.035 * var(--tint)) var(--h));
-    --icon: oklch(0.53 calc(0.025 * var(--tint)) var(--h));
-    --hover: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.05);
-    --active: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.1);
-    --line: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.08);
-    --focus: oklch(0.82 calc(0.13 * var(--tint)) var(--h));
-    --pin-raised: oklch(from var(--bg) calc(l + 0.13) c h);
-    --pin-raised-shadow: 0 1px 2px rgb(0 0 0 / 0.4), inset 0 0.5px 0 rgb(255 255 255 / 0.15);
-    --primary-button: var(--focus);
-    --on-focus: oklch(0.22 calc(0.02 * var(--tint)) var(--h));
-    --page: oklch(0.18 0.006 var(--h));
-    --skel: oklch(0.95 calc(0.03 * var(--tint)) var(--h) / 0.1);
-    --popover-shadow:
-      inset 0 0 0 1px rgb(255 255 255 / 5%),
-      0 2px 6px -2px rgb(0 0 0 / 12%),
-      0 8px 20px -6px rgb(0 0 0 / 16%),
-      0 16px 44px -12px rgb(0 0 0 / 24%);
-    --film-shadow: 0 0 0 1px var(--line), 0 30px 70px -30px rgb(0 0 0 / 0.7);
-    color-scheme: dark;
-  }
-}
-:root[data-theme='dark'] {
-  --bg: oklch(0.255 calc(0.018 * var(--tint)) var(--h));
-  --bg-deep: oklch(0.225 calc(0.016 * var(--tint)) var(--h));
-  --text: oklch(0.93 calc(0.03 * var(--tint)) var(--h));
-  --text-2: oklch(0.8 calc(0.03 * var(--tint)) var(--h));
-  --muted: oklch(0.68 calc(0.04 * var(--tint)) var(--h));
-  --faint: oklch(0.47 calc(0.035 * var(--tint)) var(--h));
-  --icon: oklch(0.53 calc(0.025 * var(--tint)) var(--h));
-  --hover: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.05);
-  --active: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.1);
-  --line: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.08);
-  --focus: oklch(0.82 calc(0.13 * var(--tint)) var(--h));
-  --pin-raised: oklch(from var(--bg) calc(l + 0.13) c h);
-  --pin-raised-shadow: 0 1px 2px rgb(0 0 0 / 0.4), inset 0 0.5px 0 rgb(255 255 255 / 0.15);
-  --primary-button: var(--focus);
-  --on-focus: oklch(0.22 calc(0.02 * var(--tint)) var(--h));
-  --page: oklch(0.18 0.006 var(--h));
-  --skel: oklch(0.95 calc(0.03 * var(--tint)) var(--h) / 0.1);
-  --popover-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 5%),
-    0 2px 6px -2px rgb(0 0 0 / 12%),
-    0 8px 20px -6px rgb(0 0 0 / 16%),
-    0 16px 44px -12px rgb(0 0 0 / 24%);
-  --film-shadow: 0 0 0 1px var(--line), 0 30px 70px -30px rgb(0 0 0 / 0.7);
-  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -196,8 +151,6 @@ section + section { padding-top: 88px; }
   isolation: isolate;
 }
 .stage::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgb(0 0 0 / 0) 40%, rgb(0 0 0 / 0.12)); }
-:root[data-theme='dark'] .stage::before { background: rgb(0 0 0 / 0.38); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .stage::before { background: rgb(0 0 0 / 0.38); } }
 .stage.hero-stage { margin-top: 64px; padding: 18px; }
 .hero-stage .window { max-width: none; aspect-ratio: 1008 / 640; }
 .hero-stage .app, .hero-stage .app * { pointer-events: none; }
@@ -213,7 +166,7 @@ section + section { padding-top: 88px; }
 .stage-note[data-hide] { opacity: 0; }
 /* Leave the normal backgrounds in place for print and browsers without JS. */
 @media screen {
-  .defer-backgrounds .feature :is(.stage, .card):not([data-near]),
+  .defer-backgrounds :is(.stage, .card):not([data-near]),
   .defer-backgrounds .card:not([data-near]) [style*="assets/bg/"] {
     background-image: none !important;
   }
@@ -399,8 +352,6 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .afdemo .af-site b { display: block; font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
 .afdemo .af-site small { font-size: 11.5px; color: var(--muted); }
 .afdemo .af-tile { flex-shrink: 0; display: grid; place-items: center; border-radius: 7px; font-weight: 600; background: oklch(0.7 0.09 var(--th) / 0.2); color: oklch(0.45 0.1 var(--th)); }
-:root[data-theme='dark'] .afdemo .af-tile { color: oklch(0.86 0.08 var(--th)); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .afdemo .af-tile { color: oklch(0.86 0.08 var(--th)); } }
 .afdemo .af-label { margin: 0 0 5px 2px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
 .afdemo .af-field { position: relative; height: 30px; margin-bottom: 10px; padding: 0 32px 0 10px; display: flex; align-items: center; border-radius: 8px; background: var(--hover); color: var(--text); font-weight: 500;
   transition: background-color 160ms ease, box-shadow 160ms ease; }
@@ -572,7 +523,10 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .closing-panel .rows { padding: 0 2px 8px; }
 
 /* Peek: Shift-click opens the link in a floating card over the dimmed page. */
-.peek-stage .window { max-width: 900px; }
+/* Size the page to the Deepgram capture so both edges stay visible. */
+.peek-stage .window { max-width: 900px; aspect-ratio: auto; }
+#peek-page .shot { flex: none; aspect-ratio: 1440 / 1239; }
+#peek-demo[data-peek="expanded"] .peek-frame { visibility: hidden; }
 .peek-stage .app, .peek-stage .app * { pointer-events: none; }
 .app .peek-shade { position: absolute; z-index: 2; background: rgb(0 0 0 / 0.28); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); opacity: 0; border-radius: 10px; transition: opacity 180ms cubic-bezier(.23,1,.32,1); }
 .app .peek-frame { position: absolute; z-index: 3; overflow: hidden; border-radius: 14px; background: #fff;
@@ -684,8 +638,6 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
   display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 28px;
 }
 .card::before { content: ''; position: absolute; inset: 0; z-index: -1; background: transparent; }
-:root[data-theme='dark'] .card::before { background: rgb(0 0 0 / 0.38); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .card::before { background: rgb(0 0 0 / 0.38); } }
 .cards figcaption { padding: 14px 4px 0; font-size: 14px; line-height: 22px; max-width: 460px; }
 .cards figcaption b { display: block; color: var(--text); font-weight: 500; }
 .cards figcaption span { color: var(--muted); }
@@ -775,9 +727,7 @@ footer {
   padding-top: 96px; font-size: 13px; line-height: 18px; color: var(--muted);
 }
 footer nav { display: flex; flex-wrap: wrap; gap: 16px; }
-footer a:hover, .theme:hover { color: var(--text); }
-.theme { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
-.theme svg { width: 14px; height: 14px; }
+footer a:hover { color: var(--text); }
 .wordmark { position: relative; margin-top: 32px; color: var(--focus); }
 .wordmark .smoke { position: absolute; inset: 0; pointer-events: none; }
 .wordmark[data-ready] svg { visibility: hidden; }
@@ -1194,10 +1144,6 @@ footer a:hover, .theme:hover { color: var(--text); }
       <a href="https://github.com/Claustrophobiac/cooper/releases">Releases</a>
       <a href="https://github.com/Claustrophobiac/cooper/blob/main/LICENSE">MIT licence</a>
     </nav>
-    <button class="theme" id="theme" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/></svg>
-      <span id="theme-label">Dark mode</span>
-    </button>
   </footer>
 
   <div class="wordmark" aria-hidden="true">
@@ -1302,23 +1248,7 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
 </script>
 <script>
 (() => {
-  /* ── Theme toggle ── */
   const root = document.documentElement;
-  const label = document.getElementById('theme-label');
-  const sysDark = matchMedia('(prefers-color-scheme: dark)');
-  const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : sysDark.matches;
-  const sync = () => {
-    label.textContent = isDark() ? 'Light mode' : 'Dark mode';
-  };
-  try { const t = localStorage.getItem('cooper-theme'); if (t) root.dataset.theme = t; } catch {}
-  sync();
-  sysDark.addEventListener('change', sync);
-  document.getElementById('theme').addEventListener('click', () => {
-    root.dataset.theme = isDark() ? 'light' : 'dark';
-    try { localStorage.setItem('cooper-theme', root.dataset.theme); } catch {}
-    sync();
-  });
-
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const reduce = motion.matches;
   // Keep the inline SVG until WebGL is ready.
@@ -1826,13 +1756,16 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
         // Keep it: Expand into the path.
         const e = rel(expandBtn); const ex = e.x + e.w * 0.5, ey = e.y + e.h * 0.6;
         await move(ex, ey); ring(ex, ey); expandBtn.classList.add('press'); await tap(); expandBtn.classList.remove('press');
-        pd.setAttribute('data-peek', 'expanding'); place(frame, p);
+        pd.setAttribute('data-peek', 'expanding'); place(frame, rel(pageCard));
         ptree.innerHTML = prow('logosystem', 'Logo Inspiration | Logosystem', 0, false) + prow('fontsinuse', 'Fonts In Use', 0, false) + prow('siteofsites', 'Site of Sites', 0, true);
         const child = document.createElement('div'); child.innerHTML = prow('deepgram', 'Deepgram | Voice AI', 1, null, true);
         const w = child.firstElementChild; w.classList.add('enter'); ptree.appendChild(w);
         requestAnimationFrame(() => requestAnimationFrame(() => w.classList.remove('enter')));
-        await sleep(260); baseImg.src = 'assets/shots/listed.jpg'; await sleep(120);
-        pd.removeAttribute('data-peek');
+        // Keep the snapshot covering the page until the replacement is ready.
+        await Promise.allSettled(frame.getAnimations().map(animation => animation.finished));
+        baseImg.src = 'assets/shots/listed.jpg';
+        await baseImg.decode().catch(() => {});
+        pd.setAttribute('data-peek', 'expanded');
         await sleep(3000); pc.classList.remove('on'); await sleep(700);
       }
     };
@@ -2006,18 +1939,19 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     const { cur, at, move, click, sleep } = demoCursor(mem);
     const rows = [...mem.querySelectorAll('.mem-list .row')], list = mem.querySelector('.mem-list');
     const val = mem.querySelector('#mem-val'), fill = mem.querySelector('#mem-fill');
-    const CAP = 2600;
+    const CAP = 2600, swapMs = 180;
     const total = () => rows.reduce((t, r) => t + (r.hasAttribute('data-unloaded') ? 0 : +r.dataset.mb), 0);
     const meter = () => { const t = total(); val.textContent = t >= 1000 ? (t / 1000).toFixed(1) + ' GB' : t + ' MB'; fill.style.transform = `scaleX(${t / CAP})`; };
-    const size = async (r, text) => { const el = r.querySelector('.mem-size'); el.classList.add('swap'); await sleep(180); el.textContent = text; el.classList.remove('swap'); };
-    const unload = (r) => { r.setAttribute('data-unloaded', ''); size(r, 'Unloaded'); meter(); };
+    const size = async (r, text) => { const el = r.querySelector('.mem-size'); el.classList.add('swap'); await sleep(swapMs); el.textContent = text; el.classList.remove('swap'); };
+    const unload = (r) => { r.setAttribute('data-unloaded', ''); meter(); return size(r, 'Unloaded'); };
     const reset = () => { rows.forEach((r, i) => { r.removeAttribute('data-unloaded'); r.toggleAttribute('data-active', i === 0); r.querySelector('.mem-size').textContent = r.dataset.mb + ' MB'; }); meter(); };
     const order = [5, 2, 3, 4]; // 3h, 2h, 1h, 45m
     const loop = async () => {
       await sleep(0);
       for (;;) {
         reset(); list.classList.remove('fade'); await sleep(1400);
-        for (const i of order) { unload(rows[i]); await sleep(900); }
+        // The label swap shares the loop's single pausable timer.
+        for (const i of order) { await unload(rows[i]); await sleep(900 - swapMs); }
         await sleep(900);
         const r = rows[3], p = at(r.querySelector('.node-title'), 0.4);
         cur.classList.add('on'); move(at(mem, 0.75, 1.05)); await sleep(60); move(p); await sleep(800); await click(p);
@@ -2027,7 +1961,13 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
         await sleep(1800); list.classList.add('fade'); await sleep(320);
       }
     };
-    if (reduce) order.forEach((i) => unload(rows[i])); else loop();
+    if (reduce) {
+      for (const i of order) {
+        rows[i].setAttribute('data-unloaded', '');
+        rows[i].querySelector('.mem-size').textContent = 'Unloaded';
+      }
+      meter();
+    } else loop();
   }
 
   /* ── Passwords card: click the field, Cooper offers a login, one click fills and signs in ── */
@@ -2105,8 +2045,9 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
   }
 
 
-  /* ── Halftone: one layer per background image; the look is set by the --ht-* variables in the CSS ── */
+  /* ── Random 1970s Space Colony Art backgrounds (local WebP) + halftone layer ── */
   const addHalftone = (el) => {
+    if (el.querySelector(':scope > .ht-layer')) return;
     const cs = getComputedStyle(el);
     if (!cs.backgroundImage.startsWith('url(')) return;
     const L = document.createElement('div'); L.className = 'ht-layer'; L.setAttribute('aria-hidden', 'true');
@@ -2114,18 +2055,34 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     for (const c of L.querySelectorAll('.ht-img, .ht-color, .ht-bloom')) { c.style.backgroundImage = cs.backgroundImage; c.style.backgroundPosition = cs.backgroundPosition; }
     el.prepend(L);
   };
+  const bgs = window.__colonyBgs;
+  const applyBackground = (el, url) => {
+    if (url) {
+      el.style.backgroundImage = `url("${url}")`;
+      el.style.backgroundPosition = 'center';
+    }
+    el.setAttribute('data-near', '');
+    addHalftone(el);
+  };
   root.dataset.ht = 'duo';
   const backgrounds = new IntersectionObserver((entries, observer) => {
     for (const { target, isIntersecting } of entries) {
       if (!isIntersecting) continue;
-      target.setAttribute('data-near', '');
-      addHalftone(target);
       observer.unobserve(target);
+      applyBackground(target, target.dataset.bgUrl);
     }
-  }, { rootMargin: '600px 0px' });
-  document.querySelectorAll('.stage, .card').forEach(el => {
-    if (el.matches('.hero-stage')) addHalftone(el);
-    else backgrounds.observe(el);
+  }, { rootMargin: '1200px 0px' });
+  let stageIx = 0, cardIx = 0;
+  document.querySelectorAll('.stage, .card').forEach((el) => {
+    const url = el.matches('.stage')
+      ? bgs?.stages[stageIx++ % bgs.stages.length]
+      : bgs?.cards[cardIx++ % bgs.cards.length];
+    if (el.matches('.hero-stage')) {
+      applyBackground(el, url);
+    } else {
+      if (url) el.dataset.bgUrl = url;
+      backgrounds.observe(el);
+    }
   });
 })();
 </script>
