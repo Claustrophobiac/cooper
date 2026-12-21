@@ -302,10 +302,6 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .app .cursor.press { transform: scale(0.84); }
 .app .click-ring { position: absolute; z-index: 4; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: oklch(0.6 calc(0.12 * var(--tint)) var(--h) / 0.35); pointer-events: none; animation: click-ring 420ms ease-out forwards; }
 @keyframes click-ring { from { transform: scale(0.3); opacity: 1; } to { transform: scale(1.3); opacity: 0; } }
-/* Extensions: logos in a grid, names in the tooltip (ExtensionsButton.tsx). */
-.app .ext-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(40px, 1fr)); gap: 4px; padding: 0 0 4px; }
-.app .ext-tile { height: 40px; padding: 0; justify-content: center; background: var(--hover); border-radius: 8px; }
-.app .ext-tile .ext-icon { width: 20px; height: 20px; display: block; object-fit: contain; }
 
 /* Playing: the sidebar's media row, and a video floated in its own window. */
 .app .media-dock { padding: 4px 6px 0; }
@@ -454,6 +450,39 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .closing-panel { padding-bottom: 0; }
 .closing-panel .rows { padding: 0 2px 8px; }
 
+/* Extensions: jigsaw pieces around Cooper. They snap in on arrival; pull one out and it snaps home. */
+.pz { position: relative; flex-shrink: 0; width: 252px; height: 168px; user-select: none; -webkit-user-select: none; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.2)) drop-shadow(0 14px 18px rgb(0 0 0 / 0.32)); }
+.pz-piece { position: absolute; width: 84px; height: 84px; pointer-events: none; transform: translate(var(--x, 0px), var(--y, 0px)) rotate(var(--r, 0deg)) scale(var(--s, 1)); transition: transform 420ms cubic-bezier(0.3, 1.35, 0.5, 1), opacity 200ms ease-out; }
+.pz-piece svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pz-piece path { fill: var(--page); stroke: oklch(from var(--text) l c h / 0.14); stroke-width: 1; pointer-events: all; cursor: grab; touch-action: pan-y; }
+.pz-piece[data-home] path { fill: var(--text); stroke: none; }
+.pz-piece img { position: absolute; left: 22px; top: 22px; width: 40px; height: 40px; object-fit: contain; }
+.pz-piece[data-home] img { left: 17px; top: 17px; width: 50px; height: 50px; }
+@media (hover: hover) { .pz-piece:hover:not([data-drag]) { --s: 1.04; z-index: 5; } .pz-piece:hover svg { filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.22)); } }
+.pz-piece[data-drag] { z-index: 9; --s: 1.06; transition: none; }
+.pz-piece[data-drag] path { cursor: grabbing; }
+.pz[data-apart] .pz-piece { --x: var(--ox); --y: var(--oy); --r: var(--or); opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .pz-piece { transition: none; } }
+
+/* Links for later: ⌘-clicked links lift off the page and drop into the path under it. */
+.rd { position: relative; width: min(320px, 100%); height: 276px; font-size: 13px; line-height: 1.3; text-align: left; user-select: none; -webkit-user-select: none; }
+.rd-page { position: relative; z-index: 1; padding: 16px 18px 17px; border-radius: 12px; background: var(--page); box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 8px 20px -10px rgb(0 0 0 / 0.35); }
+.rd-page h4 { margin: 0 0 6px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); }
+.rd-page p { font-size: 13px; line-height: 21px; color: var(--text-2); }
+.rd-link { display: inline; padding: 1px 3px; margin: 0 -3px; border-radius: 5px; font-weight: 500; color: var(--text); text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; transition: background-color 120ms ease, color 120ms ease; }
+.rd-link[data-hover], .rd-link:hover { background: var(--active); }
+.rd-link[data-saved] { color: var(--muted); text-decoration-style: dotted; background: none; cursor: default; }
+.rd-tree { margin-top: 8px; padding: 4px; }
+.rd-tree .row :is(.fvi, .node-text) { transition: opacity 160ms ease; }
+.app.rd-tree .row.landing :is(.fvi, .node-text) { opacity: 0; }
+.rd-fly { position: absolute; left: 0; top: 0; z-index: 6; width: 24px; height: 24px; margin: -12px 0 0 -12px; display: grid; place-items: center; border-radius: 7px; background: var(--page); box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 6px 14px -4px rgb(0 0 0 / 0.35); pointer-events: none; }
+.rd-cur { position: absolute; left: 0; top: 0; z-index: 7; opacity: 0; pointer-events: none; transition: opacity 180ms ease; }
+.rd-cur[data-on] { opacity: 1; }
+.rd-cur > svg { display: block; width: 20px; height: 20px; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.35)); transition: transform 120ms ease-out; }
+.rd-cur[data-press] > svg { transform: scale(0.84); }
+.rd-cur kbd { position: absolute; left: 20px; top: 14px; padding: 2px 6px; border-radius: 6px; background: var(--text); color: var(--bg); font: 600 11px/16px 'Inter', system-ui, sans-serif; opacity: 0; transform: translateY(3px); transition: opacity 140ms ease-out, transform 140ms ease-out; }
+.rd-cur[data-key] kbd { opacity: 1; transform: none; }
+
 /* Peek: Shift-click opens the link in a floating card over the dimmed page. */
 /* Size the page to the Deepgram capture so both edges stay visible. */
 .peek-stage .window { max-width: 900px; aspect-ratio: auto; }
@@ -589,17 +618,6 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .app .parked-reload:hover { background: var(--hover); }
 
 
-.app .ext-pop { width: min(264px, 100%); padding: 6px; }
-.app .downloads-head { display: flex; align-items: baseline; gap: 6px; padding: 4px 6px 6px; line-height: 16px; }
-.app .downloads-head h4 { margin: 0; font-size: 13px; font-weight: 600; }
-.app .downloads-count { font-size: 12px; font-weight: 500; color: var(--muted); }
-.app .ext-row { height: 30px; padding: 0 6px; gap: 8px; }
-.app .ext-name { flex: 1; min-width: 0; text-align: left; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.app .downloads-all { margin-top: 4px; padding: 0 6px; gap: 8px; color: var(--muted); font-weight: 500; }
-.app .downloads-all span { flex: 1; text-align: left; }
-.app .downloads-all svg { width: 14px; height: 14px; }
-.ext-stack { display: grid; justify-items: end; gap: 6px; width: min(264px, 100%); }
-.ext-stack .spacebar { width: 100%; border-radius: 12px; }
 
 /* ── FAQ: hairline rows; each answer opens in place ── */
 .faq { margin-top: 24px; list-style: none; }
@@ -770,12 +788,13 @@ footer a:hover { color: var(--text); }
 <div class="cards ">
 <figure>
           <div class="card" style="background-image: url(assets/bg/cards/links.jpg)">
-            <div class="panel surface app" aria-hidden="true" style="position:relative">
-              <div class="row"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-chev"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Site of Sites</span></span></div>
-              <div class="row" style="padding-left:20px" data-active><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-chev"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Stripe Press</span></span><span class="close-btn branch-hint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><circle cx="6.5" cy="5.5" r="2.8"/><circle cx="6.5" cy="18.5" r="2.8"/><circle cx="17.5" cy="5.5" r="2.8"/><path d="M6.5 8.3v7.4M6.5 15q1-3 5.5-3t5.5-3.7"/></g></svg></span></div>
-              <div class="row" style="padding-left:36px" data-unloaded><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Nomad Letters</span></span></div>
-              <div class="row" style="padding-left:36px" data-unloaded><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">High Growth Handbook</span></span></div>
-              <div class="row" style="padding-left:36px" data-unloaded><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Poor Charlie’s Almanack</span></span></div>
+            <div class="rd" id="reading-demo">
+              <div class="rd-page"><h4>Sites worth a slow look</h4><p>Start with the books at <button type="button" class="rd-link" data-k="stripe-press">Stripe Press</button>, then hear what <button type="button" class="rd-link" data-k="deepgram">Deepgram</button> does with sound. For marks, lose an hour in <button type="button" class="rd-link" data-k="logosystem">Logosystem</button>.</p></div>
+              <div class="rd-tree surface app" aria-hidden="true">
+                <div class="row" data-active><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-chev"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Site of Sites</span></span></div>
+                <div class="rd-kids"></div>
+              </div>
+              <div class="rd-cur" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ic-0"/></svg><kbd>⌘</kbd></div>
             </div>
           </div>
           <figcaption><b>Open links for later</b><span>⌘-click to tuck links under the page you are reading. They wait, unloaded, with their titles already filled in.</span></figcaption>
@@ -881,17 +900,14 @@ footer a:hover { color: var(--text); }
           <figcaption><b>Passwords, built in</b><span>Cooper saves logins as you sign in and offers them right under the field. It unlocks with Touch ID, suggests strong passwords, and imports or exports whenever you like.</span></figcaption>
         </figure>
 <figure>
-          <div class="card" style="background-image: url(assets/bg/cards/ext.jpg)">
-            <div class="ext-stack app" aria-hidden="true">
-              <section class="ext-pop pop">
-                <header class="downloads-head"><h4>Extensions</h4><span class="downloads-count">5</span></header>
-                <div class="ext-grid"><span class="row ext-tile" title="uBlock Origin"><img class="ext-icon" src="assets/ext/ublock-origin.png" alt="" loading="lazy" decoding="async"></span><span class="row ext-tile" title="1Password"><img class="ext-icon" src="assets/ext/1password.png" alt="" loading="lazy" decoding="async"></span><span class="row ext-tile" title="Grammarly"><img class="ext-icon" src="assets/ext/grammarly.png" alt="" loading="lazy" decoding="async"></span><span class="row ext-tile" title="Dark Reader"><img class="ext-icon" src="assets/ext/dark-reader.png" alt="" loading="lazy" decoding="async"></span><span class="row ext-tile" title="Loom"><img class="ext-icon" src="assets/ext/loom.png" alt="" loading="lazy" decoding="async"></span></div>
-                <div class="row downloads-all"><span>Manage extensions</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M9.5 6l4.6 4.6q1.4 1.4 0 2.8L9.5 18"/></g></svg></div>
-              </section>
-              <footer class="spacebar surface">
-                <div class="space-switch-anchor"><div class="space-switch"><img class="space-orb" data-orb alt=""><span class="space-switch-name" data-space-name>Reading</span></div></div>
-                <div class="spacebar-end"><span class="icon-btn" data-open><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-solid"><path fill-rule="evenodd" d="M7.5 5.375Q2.875 5.375 2.875 10L2.875 17Q2.875 21.625 7.5 21.625L16.5 21.625Q21.125 21.625 21.125 17L21.125 16.6Q21.125 15.876 20.648 15.539Q20.206 15.227 19.507 15.392C19.485 15.397 19.464 15.403 19.443 15.41Q18.455 15.758 17.6 15.152Q16.746 14.547 16.746 13.5Q16.746 12.453 17.6 11.848Q18.455 11.242 19.443 11.59C19.464 11.597 19.485 11.603 19.507 11.608Q20.206 11.773 20.648 11.461Q21.125 11.124 21.125 10.4L21.125 10Q21.125 5.375 16.5 5.375L15.5 5.375Q15.384 5.375 15.379 5.371Q15.375 5.366 15.375 5.25Q15.375 1.875 12 1.875Q8.625 1.875 8.625 5.25Q8.625 5.375 8.5 5.375L7.5 5.375Z" fill="currentColor" stroke="none"/></g></svg></span></div>
-              </footer>
+          <div class="card" style="background-image: url(assets/bg/cards/ext.jpg)" role="img" aria-label="Bitwarden, Dark Reader, Grammarly, Loom and Obsidian Web Clipper as puzzle pieces that fit around Cooper.">
+            <div class="pz" id="ext-puzzle" aria-hidden="true">
+              <div class="pz-piece" style="left:0px;top:0px;--ox:-26px;--oy:-22px;--or:-7deg"><svg viewBox="0 0 84 84"><path d="M14 0L84.00 0.00C84.00 30.24 82.32 35.28 89.88 33.60C100.80 31.08 100.80 52.92 89.88 50.40C82.32 48.72 84.00 53.76 84.00 84.00C53.76 84.00 48.72 82.32 50.40 89.88C52.92 100.80 31.08 100.80 33.60 89.88C35.28 82.32 30.24 84.00 0.00 84.00L0.00 14.00Q0.00 0.00 14.00 0.00Z"/></svg><img src="assets/ext/bitwarden.png" alt="" draggable="false" loading="lazy" decoding="async"></div>
+              <div class="pz-piece" style="left:84px;top:0px;--ox:0px;--oy:-22px;--or:5deg"><svg viewBox="0 0 84 84"><path d="M0 0L84.00 0.00C84.00 30.24 85.68 35.28 78.12 33.60C67.20 31.08 67.20 52.92 78.12 50.40C85.68 48.72 84.00 53.76 84.00 84.00C53.76 84.00 48.72 85.68 50.40 78.12C52.92 67.20 31.08 67.20 33.60 78.12C35.28 85.68 30.24 84.00 0.00 84.00C0.00 53.76 -1.68 48.72 5.88 50.40C16.80 52.92 16.80 31.08 5.88 33.60C-1.68 35.28 0.00 30.24 0.00 0.00Z"/></svg><img src="assets/ext/dark-reader.png" alt="" draggable="false" loading="lazy" decoding="async"></div>
+              <div class="pz-piece" style="left:168px;top:0px;--ox:26px;--oy:-22px;--or:8deg"><svg viewBox="0 0 84 84"><path d="M0 0L70.00 0.00Q84.00 0.00 84.00 14.00L84.00 84.00C53.76 84.00 48.72 82.32 50.40 89.88C52.92 100.80 31.08 100.80 33.60 89.88C35.28 82.32 30.24 84.00 0.00 84.00C0.00 53.76 1.68 48.72 -5.88 50.40C-16.80 52.92 -16.80 31.08 -5.88 33.60C1.68 35.28 0.00 30.24 0.00 0.00Z"/></svg><img src="assets/ext/grammarly.png" alt="" draggable="false" loading="lazy" decoding="async"></div>
+              <div class="pz-piece" style="left:0px;top:84px;--ox:-26px;--oy:22px;--or:6deg"><svg viewBox="0 0 84 84"><path d="M0 0C30.24 0.00 35.28 -1.68 33.60 5.88C31.08 16.80 52.92 16.80 50.40 5.88C48.72 -1.68 53.76 0.00 84.00 0.00C84.00 30.24 85.68 35.28 78.12 33.60C67.20 31.08 67.20 52.92 78.12 50.40C85.68 48.72 84.00 53.76 84.00 84.00L14.00 84.00Q0.00 84.00 0.00 70.00L0.00 0.00Z"/></svg><img src="assets/ext/loom.png" alt="" draggable="false" loading="lazy" decoding="async"></div>
+              <div class="pz-piece" data-home style="left:84px;top:84px;--ox:0px;--oy:22px;--or:-4deg"><svg viewBox="0 0 84 84"><path d="M0 0C30.24 0.00 35.28 1.68 33.60 -5.88C31.08 -16.80 52.92 -16.80 50.40 -5.88C48.72 1.68 53.76 0.00 84.00 0.00C84.00 30.24 82.32 35.28 89.88 33.60C100.80 31.08 100.80 52.92 89.88 50.40C82.32 48.72 84.00 53.76 84.00 84.00L0.00 84.00C0.00 53.76 1.68 48.72 -5.88 50.40C-16.80 52.92 -16.80 31.08 -5.88 33.60C1.68 35.28 0.00 30.24 0.00 0.00Z"/></svg><img src="assets/cooper-icon.webp" alt="" draggable="false" loading="lazy" decoding="async"></div>
+              <div class="pz-piece" style="left:168px;top:84px;--ox:26px;--oy:22px;--or:-8deg"><svg viewBox="0 0 84 84"><path d="M0 0C30.24 0.00 35.28 -1.68 33.60 5.88C31.08 16.80 52.92 16.80 50.40 5.88C48.72 -1.68 53.76 0.00 84.00 0.00L84.00 70.00Q84.00 84.00 70.00 84.00L0.00 84.00C0.00 53.76 -1.68 48.72 5.88 50.40C16.80 52.92 16.80 31.08 5.88 33.60C-1.68 35.28 0.00 30.24 0.00 0.00Z"/></svg><img src="assets/ext/obsidian.png" alt="" draggable="false" loading="lazy" decoding="async"></div>
             </div>
           </div>
           <figcaption><b>Chrome extensions</b><span>Install from the Chrome Web Store. Most popular ones work in every profile, including password managers, readers and clippers.</span></figcaption>
@@ -1589,6 +1605,110 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
   };
   if (!reduce) typeLoop(); else { palInput.value = 'peek'; renderPal(); }
 
+  /* ── Extensions puzzle: snaps together once, the first time it is seen. Pieces can be pulled out. ── */
+  const pz = document.getElementById('ext-puzzle');
+  if (pz) {
+    const pieces = [...pz.children];
+    if (!reduce) {
+      pz.setAttribute('data-apart', '');
+      new IntersectionObserver((entries, observer) => {
+        if (!entries[0].isIntersecting) return;
+        observer.disconnect();
+        pieces.forEach((p, i) => { p.style.transitionDelay = 120 + i * 45 + 'ms'; });
+        pz.removeAttribute('data-apart');
+        setTimeout(() => pieces.forEach((p) => { p.style.transitionDelay = ''; }), 850);
+      }, { threshold: 0.6 }).observe(pz);
+    }
+    for (const p of pieces) {
+      const grip = p.querySelector('path');
+      let from = null;
+      grip.addEventListener('pointerdown', (e) => { if (e.button) return; grip.setPointerCapture(e.pointerId); from = [e.clientX, e.clientY]; p.setAttribute('data-drag', ''); });
+      grip.addEventListener('pointermove', (e) => {
+        if (!from) return;
+        const x = e.clientX - from[0], y = e.clientY - from[1], d = Math.hypot(x, y);
+        const k = d ? 110 * (1 - Math.exp(-d / 110)) / d : 0; // pulls back harder the further it goes
+        p.style.setProperty('--x', x * k + 'px'); p.style.setProperty('--y', y * k + 'px'); p.style.setProperty('--r', x * k * 0.08 + 'deg');
+      });
+      const release = () => { if (!from) return; from = null; p.removeAttribute('data-drag'); ['--x', '--y', '--r'].forEach((v) => p.style.removeProperty(v)); };
+      grip.addEventListener('pointerup', release); grip.addEventListener('pointercancel', release);
+    }
+  }
+
+  /* ── Links for later: ⌘-click links while reading and they drop into the path. Your pointer takes over from the demo. ── */
+  const rd = document.getElementById('reading-demo');
+  if (rd) {
+    const sleep = demoDelay(rd), kids = rd.querySelector('.rd-kids'), cur = rd.querySelector('.rd-cur');
+    const links = [...rd.querySelectorAll('.rd-link')];
+    const titles = { 'stripe-press': 'Stripe Press', deepgram: 'Deepgram | Voice AI', logosystem: 'Logo Inspiration | Logosystem' };
+    const icon = (k) => FAV(k).replace(' loading="lazy" decoding="async"', '');
+    const at = (n) => { const a = n.getBoundingClientRect(), b = rd.getBoundingClientRect(); return [a.left - b.left + a.width / 2, a.top - b.top + a.height / 2]; };
+    const save = (link) => {
+      if (link.hasAttribute('data-saved')) return;
+      link.setAttribute('data-saved', ''); link.removeAttribute('data-hover');
+      const k = link.dataset.k, g = document.createElement('div');
+      g.className = 'grow-in';
+      g.innerHTML = `<div class="row" style="padding-left:20px" data-unloaded><span class="chevron"><span class="dot"></span></span><span class="favicon-btn">${icon(k)}</span><span class="node-text"><span class="node-title">${titles[k]}</span></span></div>`;
+      const ix = kids.querySelectorAll('.grow-in:not(.enter)').length;
+      kids.append(g);
+      if (reduce) return;
+      const row = g.firstChild; row.classList.add('landing'); g.classList.add('enter');
+      const [x0, y0] = at(link), x1 = 54, y1 = at(kids)[1] - kids.offsetHeight / 2 + ix * 30 + 15;
+      void g.offsetHeight; g.classList.remove('enter');
+      const fly = document.createElement('div'); fly.className = 'rd-fly'; fly.setAttribute('aria-hidden', 'true'); fly.innerHTML = icon(k); rd.append(fly);
+      const pt = (x, y, z) => `translate(${x}px, ${y}px) scale(${z})`;
+      // lifts off the word, then drops into its row
+      fly.animate([
+        { transform: pt(x0, y0, 0.6), opacity: 0, easing: 'cubic-bezier(0.23,1,0.32,1)' },
+        { transform: pt(x0, y0 - 14, 1), opacity: 1, offset: 0.3, easing: 'cubic-bezier(0.65,0,0.25,1)' },
+        { transform: pt(x1, y1, 0.72), opacity: 1 },
+      ], { duration: 560 }).onfinish = () => { fly.remove(); row.classList.remove('landing'); };
+    };
+    const clear = () => {
+      const old = [...kids.children];
+      old.forEach((g) => g.classList.add('enter'));
+      links.forEach((l) => l.removeAttribute('data-saved'));
+      setTimeout(() => old.forEach((g) => g.remove()), 280);
+    };
+    links.forEach((l) => l.addEventListener('click', () => save(l)));
+    if (reduce) links.forEach(save);
+    else {
+      let pointer = false, focus = false, pos = [270, 140];
+      const hide = () => { ['data-on', 'data-key', 'data-press'].forEach((a) => cur.removeAttribute(a)); links.forEach((l) => l.removeAttribute('data-hover')); };
+      const takeOver = () => { hide(); if (links.every((l) => l.hasAttribute('data-saved'))) clear(); };
+      const card = rd.closest('.card');
+      card.addEventListener('pointerenter', () => { pointer = true; takeOver(); });
+      card.addEventListener('pointerleave', () => { pointer = false; });
+      rd.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) { focus = true; hide(); } });
+      rd.addEventListener('focusout', () => { focus = false; });
+      const user = () => pointer || focus;
+      const step = async (ms) => { await sleep(ms); if (user()) throw 'user'; };
+      const moveTo = (p, ms) => {
+        cur.animate([{ transform: `translate(${pos[0]}px, ${pos[1]}px)` }, { transform: `translate(${p[0]}px, ${p[1]}px)` }], { duration: ms, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
+        pos = p; return step(ms);
+      };
+      (async () => {
+        for (;;) {
+          try {
+            await moveTo([270, 140], 1); await step(700); cur.setAttribute('data-on', '');
+            for (const l of links) {
+              const [x, y] = at(l);
+              await moveTo([x - 2, y], 620); l.setAttribute('data-hover', ''); cur.setAttribute('data-key', '');
+              await step(260); cur.setAttribute('data-press', '');
+              await step(110); save(l); cur.removeAttribute('data-press');
+              await step(420); cur.removeAttribute('data-key');
+            }
+            await step(300); cur.removeAttribute('data-on');
+            await step(3400);
+          } catch (e) {
+            if (e !== 'user') throw e;
+            do { while (user()) await sleep(300); await sleep(1500); } while (user());
+          }
+          clear(); await sleep(300);
+        }
+      })();
+    }
+  }
+
   /* ── Peek: Shift-click a link, skim it in a card, then Expand it into the path ── */
   {
     const pd = document.getElementById('peek-demo');
@@ -1907,59 +2027,63 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     })();
     const CHROME = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(CHROME_SVG);
     const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
-    const raster = async (src, size) => { const img = await loadImg(src); const cv = document.createElement('canvas'); cv.width = cv.height = size; cv.getContext('2d').drawImage(img, 0, 0, size, size); return cv; };
+    const raster = async (src, size) => { const img = await loadImg(src); const cv = document.createElement('canvas'); cv.width = cv.height = size; const m = size / 18; cv.getContext('2d').drawImage(img, m, m, size - 2 * m, size - 2 * m); return cv; };
     const clamp01 = (x) => Math.min(1, Math.max(0, x));
     const easeInCubic = (x) => x * x * x;
     const vs = `attribute vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }`;
-  const fs = `precision highp float;
-  uniform sampler2D uBg, uA, uB; uniform vec2 uRes, uBgSize; uniform float uS, uMix, uTwist, uScale, uIconA, uIcon, uEngulf, uBirth, uBorn, uDot, uHot;
-  vec2 rot(vec2 p, float a){ float s = sin(a), c = cos(a); return mat2(c, -s, s, c) * p; }
-  vec2 coverUV(vec2 q){ // q: centered px coords → cover-fit bg uv, mirrored past the edges
-    float sc = max(uRes.x / uBgSize.x, uRes.y / uBgSize.y);
-    vec2 uv = q / (uBgSize * sc) + 0.5; uv = abs(mod(uv + 1., 2.) - 1.); return vec2(uv.x, 1. - uv.y);
-  }
-  vec3 scene(vec2 p, float k){
-    float r = length(p) / uRes.y;
-    float f = exp(-r * r / 0.09);
-    float ang = k * f * (6. * uS + uTwist);
-    vec2 q = rot(p, ang) * (1. + uS * 2. * f);
-    vec3 col = texture2D(uBg, coverUV(q)).rgb;
-    // the logos ride the same spacetime as the painting, plus a tighter local vortex so they twist
-    // and smear into the spiral (spaghettification) instead of just shrinking
-    float sz = uIcon * uScale * (1. - smoothstep(0.55, 1., uS)) + 0.5;
-    float local = exp(-pow(length(p) / (uIcon * 0.32), 2.));     // narrower than the icon → centre twists, rim lags
-    float w = smoothstep(0., 0.45, uS);                            // logos start warping early in the fall
-    vec2 qi = rot(q, k * w * 7. * local) * (1. + w * 0.5 * local);
-    vec2 iu = clamp(qi / sz + 0.5, 0., 1.);
-    vec2 tu = vec2(iu.x, 1. - iu.y);
-    vec4 ic = mix(texture2D(uA, tu), texture2D(uB, tu), uMix);   // A/B swap happens while the card is black
-    ic.rgb = mix(ic.rgb, vec3(1., 0.96, 0.88), uHot);              // newborn Cooper starts white-hot, then cools
-    return mix(col, ic.rgb, ic.a * uIconA);
-  }
-  void main(){
-    vec2 p = gl_FragCoord.xy - 0.5 * uRes;
-    float r = length(p) / uRes.y;
-    // birth: a shockwave expands from the singularity; just behind its front, space is refracted outward
-    float R = uBirth * 1.15;
-    float front = uBorn * exp(-pow((r - R) / 0.045, 2.)) * (1. - 0.7 * uBirth);
-    vec2 pp = p * (1. - 0.16 * front);
-    // slight per-channel offset = chromatic lensing
-    vec3 col = vec3(scene(pp, 1.01).r, scene(pp, 1.0).g, scene(pp, 0.99).b);
-    // fall: the horizon opens at the centre, then swallows the whole card
-    float e = uS * uS * (3. - 2. * uS);
-    float hr = mix(0.12 * e, 1.4, uEngulf);
-    col *= 1. - 0.5 * e * smoothstep(0.6, 0.0, r);          // gravity darkens the neighbourhood
-    float ring = exp(-pow((r - hr * 1.15) / (0.02 + 0.02 * e), 2.)) * e * (1. - uEngulf * 0.6);
-    col += ring * vec3(1., 0.86, 0.55) * 0.75;             // photon ring, swept outward as it engulfs
-    vec3 voidc = vec3(0.016, 0.016, 0.028);
-    col = mix(col, voidc, e * (1. - smoothstep(hr * 0.55, hr * 1.02, r)));
-    // born: everything outside the shock front is still void
-    col = mix(col, voidc, uBorn * smoothstep(R - 0.025, R + 0.01, r));
-    col += front * vec3(1., 0.9, 0.76) * 1.1;
-    // the singularity: a pinpoint of light with a cool halo
-    col += uDot * (exp(-r * r / 0.0004) * vec3(1., 0.95, 0.85) * 1.4 + exp(-r * r / 0.012) * vec3(0.55, 0.65, 1.) * 0.3);
-    gl_FragColor = vec4(col, 1.);
-  }`;
+    const fs = `precision highp float;
+    uniform sampler2D uBg, uA, uB; uniform vec2 uRes, uBgSize;
+    uniform float uIcon, uScale, uMix, uTwist, uDrain, uHole, uFront, uBorn, uDot, uFlash, uHot;
+    float sq(float x){ return x * x; }
+    float gauss(float x, float w){ return exp(-sq(x / w)); }
+    vec2 rot(vec2 p, float a){ float s = sin(a), c = cos(a); return mat2(c, -s, s, c) * p; }
+    vec2 coverUV(vec2 q){ // q: centered, in card heights → cover-fit bg uv, mirrored past the edges
+      float sc = max(uRes.x / uBgSize.x, uRes.y / uBgSize.y);
+      vec2 uv = q * uRes.y / (uBgSize * sc) + 0.5; uv = abs(mod(uv + 1., 2.) - 1.); return vec2(uv.x, 1. - uv.y);
+    }
+    // One flow field for the painting and the logo: what now sits at radius r started at sqrt(r² + drain²),
+    // so everything really pours into the centre, winding up tighter the closer it gets. The card edges stay put.
+    vec2 flow(vec2 p, float k){
+      float r = length(p);
+      return rot(p, k * uTwist * exp(-r / 0.13)) * sqrt(1. + sq(uDrain * k) * gauss(r, 0.4) / max(r * r, 1e-5));
+    }
+    vec3 scene(vec2 p, float k){
+      vec2 q = flow(p, k);
+      vec3 col = texture2D(uBg, coverUV(q)).rgb;
+      float r = length(p);
+      col += uFlash * (gauss(r, 0.34) * vec3(1., 0.9, 0.75) + gauss(r, 0.8) * vec3(0.3, 0.32, 0.45)); // lights space, stays behind the logo
+      vec2 iu = q * uRes.y / (uIcon * max(uScale, 0.001) * 1.125) + 0.5;       // 1.125: the textures carry a clear margin
+      vec2 tu = clamp(vec2(iu.x, 1. - iu.y), 0., 1.);
+      vec2 inb = step(vec2(0.), iu) * step(iu, vec2(1.));
+      vec4 ic = mix(texture2D(uA, tu), texture2D(uB, tu), uMix) * inb.x * inb.y; // premultiplied
+      ic.rgb = mix(ic.rgb, vec3(1., 0.96, 0.88) * ic.a, uHot);                 // newborn Cooper starts white-hot, then cools
+      return col * (1. - ic.a) + ic.rgb;
+    }
+    void main(){
+      vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+      float r = length(p);
+      // birth: a gentle lens rides the expanding front (kept shallow enough that it never folds the picture)
+      float fade = uBorn * (1. - smoothstep(0.35, 1., uFront));
+      vec2 pp = p * (1. - 0.09 * fade * gauss(r - uFront, 0.09));
+      float ca = 0.007 * smoothstep(0., 0.12, uHole);                          // chromatic lensing near the hole only
+      vec3 col = vec3(scene(pp, 1. + ca).r, scene(pp, 1.).g, scene(pp, 1. - ca).b);
+      vec3 voidc = vec3(0.016, 0.016, 0.028);
+      // the horizon is a solid disc from the first moment it opens; only its radius changes
+      float on = smoothstep(0., 0.03, uHole);
+      col *= 1. - 0.55 * on * (1. - smoothstep(uHole, uHole * 2.4 + 0.02, r));  // light dims as it falls in
+      col = mix(col, voidc, on * (1. - smoothstep(uHole, uHole + 0.008 + uHole * 0.06, r)));
+      // photon ring hugging the edge, brighter on the side turning toward us
+      float lit = on * (1. - smoothstep(0.2, 0.75, uHole)) * (1. + 0.45 * dot(p / max(r, 1e-4), vec2(-0.8, 0.6)));
+      float d = r - uHole * 1.07;
+      col += lit * (gauss(d, 0.005 + uHole * 0.05) * vec3(1., 0.9, 0.7) * 0.95 + gauss(d, 0.02 + uHole * 0.3) * vec3(1., 0.55, 0.25) * 0.28);
+      // born: outside the front is still void; the edge is soft and carries a thin bright rim
+      col = mix(col, voidc, uBorn * smoothstep(uFront - 0.09, uFront + 0.02, r));
+      col += fade * (gauss(r - uFront + 0.02, 0.022) * vec3(1., 0.92, 0.8) * 0.8 + gauss(r - uFront, 0.09) * vec3(0.5, 0.55, 1.) * 0.3);
+      // the singularity: a pinpoint of light with a cool halo
+      col += uDot * (gauss(r, 0.016) * vec3(1., 0.95, 0.85) * 1.4 + gauss(r, 0.1) * vec3(0.5, 0.6, 1.) * 0.32);
+      col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.; // dither: no banding in the glows
+      gl_FragColor = vec4(col, 1.);
+    }`;
     const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); return o; };
     const prog = gl.createProgram();
     gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(prog);
@@ -1969,6 +2093,8 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     const U = (n) => gl.getUniformLocation(prog, n);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); // clean logo edges, no dark fringe
+    const aniso = gl.getExtension('EXT_texture_filter_anisotropic'); // keeps the stretched spiral arms sharp
     // Mipmapped textures keep the painting from shimmering when the swirl shrinks it.
     const tex = (unit, src) => {
       gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
@@ -1976,44 +2102,40 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
       gl.generateMipmap(gl.TEXTURE_2D);
+      if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     };
-    // 8.6s loop — one direction only, no rewind:
-    //   hold Chrome · anticipation (lean back) · fall in, ease-in · horizon swallows the card
-    //   · singularity: black, one point of light gathering · birth: flash + shockwave reveals space, Cooper born white-hot
-    //   · hold Cooper · exit ease-in / Chrome re-enters ease-out
-    const LOOP = 8600, T_ANT = 900, T_FALL = 1300, T_ENGULF = 2500, T_BLACK = 3100, T_BIRTH = 3800, T_BORN_END = 5000;
-    const T_OUT = 7800, T_SWAP = 8000, T_IN_END = 8300;
+    // 9s loop, one direction only, no rewind:
+    //   hold Chrome · anticipation (lean back) · a horizon opens and drains Chrome and space into it · it swallows the card
+    //   · a point of light gathers · birth: Cooper blooms white-hot while the front uncovers space · hold · swap back to Chrome
+    const LOOP = 9200, T_ANT = 800, T_FALL = 1200, T_ENGULF = 2650, T_BLACK = 3350, T_BIRTH = 3800, T_BORN_END = 5800, T_OUT = 8200, T_SWAP = 8420;
     const smooth = (x) => x * x * x * (x * (x * 6 - 15) + 10);
     const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+    const span = (ms, a, b) => clamp01((ms - a) / (b - a));
     const sAt = (ms) => {
-      const u = { s: 0, mix: 0, twist: 0, scale: 1, alpha: 1, engulf: 0, birth: 0, born: 0, dot: 0, hot: 0 };
-      let ant = 0;
-      // anticipation: icon swells 4% and space counter-twists, then releases into the fall
-      if (ms >= T_ANT && ms < T_FALL) ant = easeOutCubic((ms - T_ANT) / (T_FALL - T_ANT));
-      else if (ms >= T_FALL && ms < T_FALL + 500) ant = 1 - smooth((ms - T_FALL) / 500);
-      if (ms >= T_FALL && ms < T_BIRTH) {
-        u.s = easeInCubic(clamp01((ms - T_FALL) / (T_BLACK - T_FALL)));     // gravity accelerates the fall
-        u.engulf = easeInCubic(clamp01((ms - T_ENGULF) / (T_BLACK - T_ENGULF)));
-      }
-      // singularity: the point gathers light (anticipation for the birth), then bursts
-      if (ms >= T_BLACK - 150 && ms < T_BIRTH) {
-        const x = clamp01((ms - (T_BLACK - 150)) / (T_BIRTH - T_BLACK + 150));
-        u.dot = smooth(Math.min(1, x * 3)) * (0.7 + 0.5 * easeInCubic(x));
-      }
-      if (ms >= T_BIRTH && ms < T_BORN_END) {
+      const u = { scale: 1, mix: 0, twist: 0, drain: 0, hole: 0, front: 0, born: 0, dot: 0, flash: 0, hot: 0 };
+      if (ms < T_BIRTH) {
+        const ant = smooth(span(ms, T_ANT, T_FALL)) * (1 - smooth(span(ms, T_FALL, T_FALL + 600)));
+        const x = span(ms, T_FALL, T_BLACK), s = Math.pow(x, 2.2);               // gravity accelerates the fall
+        u.scale = 1 + 0.05 * ant;
+        u.twist = 20 * s - 0.3 * ant;
+        u.drain = 0.36 * s;
+        u.hole = 0.1 * smooth(span(ms, T_FALL + 500, T_BLACK)) + 0.98 * easeInCubic(span(ms, T_ENGULF, T_BLACK));
+        const g = span(ms, T_BLACK - 100, T_BIRTH);
+        u.dot = smooth(Math.min(1, g * 1.6)) * (0.6 + 0.6 * easeInCubic(g));
+      } else if (ms < T_BORN_END) {
         const t = (ms - T_BIRTH) / 1000;
-        u.born = 1;
-        u.birth = easeOutCubic(clamp01(t / 1.2));                             // shock front races out, then slows
-        u.dot = 1.2 * Math.exp(-t / 0.12);                                    // the flash
-        u.hot = Math.exp(-t / 0.18);                                          // white-hot → Cooper's own colours
-        u.scale = Math.max(0, 1 - Math.exp(-t / 0.11) * Math.cos((2 * Math.PI * t) / 0.55)); // springs out, ~6% overshoot
+        u.born = 1; u.mix = 1;
+        u.front = 1.15 * easeOutCubic(clamp01(t / 1.5));                         // races out, then slows
+        u.dot = 1.2 * Math.exp(-t / 0.03);
+        u.flash = 1.1 * Math.exp(-t / 0.2);
+        u.hot = Math.exp(-t / 0.22);                                             // white-hot → Cooper's own colours
+        u.scale = 1 - Math.exp(-t / 0.15) * Math.cos((2 * Math.PI * t) / 0.8);   // springs out with a small overshoot
+      } else {
+        // Cooper tucks away, Chrome pops back in its place: the swap happens at zero size
+        const out = easeInCubic(span(ms, T_OUT, T_SWAP)), t = Math.max(0, ms - T_SWAP) / 1000;
+        u.mix = ms < T_SWAP ? 1 : 0;
+        u.scale = ms < T_SWAP ? 1 - out : 1 - Math.exp(-t / 0.09) * Math.cos((2 * Math.PI * t) / 0.5);
       }
-      u.mix = ms >= T_BLACK && ms < T_SWAP ? 1 : 0;                           // swap only while the card is black
-      if (ms >= T_BORN_END && ms < T_SWAP) u.mix = 1;
-      if (ms >= T_OUT && ms < T_SWAP) { const x = (ms - T_OUT) / (T_SWAP - T_OUT); u.alpha = 1 - easeInCubic(x); u.scale = 1 - 0.04 * easeInCubic(x); }
-      else if (ms >= T_SWAP && ms < T_IN_END) { const x = (ms - T_SWAP) / (T_IN_END - T_SWAP); u.alpha = easeOutCubic(x); u.scale = 0.96 + 0.04 * easeOutCubic(x); }
-      if (ms < T_BIRTH) u.scale *= 1 + 0.04 * ant;
-      u.twist = 2.2 * u.s - 0.35 * ant;
       return u;
     };
     Promise.all([loadImg(BG), raster(CHROME, 512), raster(COOPER, 512)]).then(([bg, a, b]) => {
@@ -2029,13 +2151,11 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
         gl.uniform2f(U('uRes'), canvas.width, canvas.height);
         gl.uniform1f(U('uIcon'), 120 * d);
       };
+      const locs = ['scale', 'mix', 'twist', 'drain', 'hole', 'front', 'born', 'dot', 'flash', 'hot'].map((k) => [k, U('u' + k[0].toUpperCase() + k.slice(1))]);
       let elapsed = 0, last = 0, raf = 0;
       const draw = () => {
         const u = sAt(elapsed % LOOP);
-        gl.uniform1f(U('uS'), u.s); gl.uniform1f(U('uMix'), u.mix); gl.uniform1f(U('uTwist'), u.twist);
-        gl.uniform1f(U('uScale'), u.scale); gl.uniform1f(U('uIconA'), u.alpha);
-        gl.uniform1f(U('uEngulf'), u.engulf); gl.uniform1f(U('uBirth'), u.birth); gl.uniform1f(U('uBorn'), u.born);
-        gl.uniform1f(U('uDot'), u.dot); gl.uniform1f(U('uHot'), u.hot);
+        for (const [k, l] of locs) gl.uniform1f(l, u[k]);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       };
       const frame = (now) => { elapsed += Math.min(now - last, 50); last = now; draw(); raf = requestAnimationFrame(frame); };
