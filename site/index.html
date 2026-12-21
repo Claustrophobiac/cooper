@@ -894,7 +894,7 @@ footer a:hover { color: var(--text); }
 <figure>
           <div class="card wh-card" role="img" aria-label="The Chrome icon falls into a wormhole, and the Cooper icon is born on the other side." style="background-image: url(assets/bg/colonies/colony-4.webp)">
             <canvas aria-hidden="true"></canvas>
-            <div class="wh-still" aria-hidden="true"><img src="assets/cooper-icon.webp" alt="" width="120" height="120" loading="lazy" decoding="async"></div>
+            <div class="wh-still" aria-hidden="true"><img src="assets/cooper-chrome.webp" alt="" width="120" height="120" loading="lazy" decoding="async"></div>
           </div>
           <figcaption><b>Move in, in a minute</b><span>Bring open tabs and groups, bookmarks, history, shortcuts and passwords from Chrome, Arc, Safari, Firefox, Brave, Edge and more. Nothing changes in the old browser.</span></figcaption>
         </figure>
@@ -2037,7 +2037,7 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     const canvas = card.querySelector('canvas');
     const gl = canvas.getContext('webgl', { antialias: false });
     if (!gl) return; // the still Cooper icon stays
-    const BG = 'assets/bg/colonies/colony-4.webp', COOPER = 'assets/cooper-icon.webp';
+    const BG = 'assets/bg/colonies/colony-4.webp', COOPER = 'assets/cooper-chrome.webp';
     // Chrome mark, built geometrically: three 120° sectors bounded by lines tangent to the inner ring.
     // Drawn straight onto the canvas: as an SVG image without a fixed size, some phones squashed it to half width.
     const chromeMark = (size) => {
