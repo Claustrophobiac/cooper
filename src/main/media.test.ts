@@ -370,6 +370,20 @@ describe('YouTube preview detection', () => {
     expect(await probe('/', [])).toBeFalsy()
   })
 
+  it.each(['/results?search_query=music', '/feed/subscriptions', '/playlist?list=abc', '/hashtag/music'])(
+    'ignores generic previews and leftover playback metadata on %s',
+    async (path) => {
+      expect(await probe(path, [video('#movie_player', false)], true)).toBeFalsy()
+      expect(await probe(path, [])).toBeFalsy()
+      expect(await probe(path, [video('ytd-miniplayer')])).toMatchObject({ playing: true })
+    }
+  )
+
+  it('does not start a session for a paused miniplayer when a preview publishes playing metadata', async () => {
+    const paused = { ...video('ytd-miniplayer'), paused: true }
+    expect(await probe('/', [paused, video('#inline-preview-player')], true)).toBeFalsy()
+  })
+
   it('ignores a generic player left on Home', async () => {
     expect(await probe('/', [video('#movie_player')])).toBeFalsy()
   })
@@ -389,14 +403,14 @@ describe('YouTube preview detection', () => {
     }
   })
 
-  it('clears the watch session on return to Home despite lingering audio and iframe playback', async () => {
+  it.each(['/', '/results?search_query=test'])('clears the watch session on %s despite lingering audio and iframe playback', async (path) => {
     const tracker = new MediaTracker(() => {})
     const wc = youtubePage('/watch?v=12345678901', [video('#movie_player')], true)
     const iframe = mockWebContents(baseProbe({ hasMedia: true, playing: true })).mainFrame
     try {
       await tracker.probe('node', 'yt', wc)
       expect(tracker.getSession('node', 'yt')).toBeTruthy()
-      vi.spyOn(wc, 'getURL').mockReturnValue('https://www.youtube.com/')
+      vi.spyOn(wc, 'getURL').mockReturnValue('https://www.youtube.com' + path)
       wc.mainFrame.framesInSubtree.push(iframe)
       await tracker.probe('node', 'yt', wc)
       expect(tracker.getSession('node', 'yt')).toBeFalsy()

@@ -266,10 +266,14 @@ export class AdBlock {
     if (styles.length > 0 && !event.sender.isDestroyed()) {
       void event.sender.insertCSS(styles.join('\n'), { cssOrigin: 'user' }).catch(() => {})
     }
-    if (scripts.length > 0 && !event.sender.isDestroyed()) {
+    // WebContents queues execution until loading finishes. A redirect (e.g.
+    // YouTube's theme refresh) can then install both documents' JSON hooks
+    // in the new page. Target only the document that requested the filters.
+    const frame = event.senderFrame
+    if (scripts.length > 0 && frame && !frame.detached) {
       const bundled = bundleInjectedScripts(scripts)
       if (bundled) {
-        void event.sender.executeJavaScript(bundled, true).catch((err) => {
+        void frame.executeJavaScript(bundled, true).catch((err) => {
           console.error('[adblock] cosmetic scriptlet batch failed', err)
         })
       }
