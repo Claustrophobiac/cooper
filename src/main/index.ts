@@ -5777,11 +5777,7 @@ const actions = {
     return saveSettings({ sitePermissions: next })
   },
   forgetSitePermissions(origin?: string): Settings {
-    if (!origin) {
-      const updated = saveSettings({ sitePermissions: {} })
-      command({ type: 'toast', label: 'Forgot all site permissions' }, false)
-      return updated
-    }
+    if (!origin) return saveSettings({ sitePermissions: {} })
     const next = { ...settings.sitePermissions }
     delete next[origin]
     return saveSettings({ sitePermissions: next })
@@ -6243,24 +6239,18 @@ const actions = {
     engine.ungroupSection(sectionId)
     changed()
   },
-  async deleteSection(sectionId: string) {
-    const sec = engine.sections.get(sectionId)
-    if (!sec) return
-    const paths = engine.allPathsInSection(sectionId)
-    if (paths.length > 0) {
-      const { response } = await dialog.showMessageBox(win, {
-        type: 'warning',
-        message: `Delete “${sec.name}” and its ${paths.length === 1 ? '1 path' : `${paths.length} paths`}?`,
-        detail: 'You can undo this with ⇧⌘T, or use Ungroup to keep its paths.',
-        buttons: ['Delete Space', 'Cancel'],
-        defaultId: 1,
-        cancelId: 1
-      })
-      if (response !== 0) return
-    }
-    const gone = engine.closeSection(sectionId)
-    gone.forEach(destroyView)
+  deleteSection(sectionId: string) {
+    if (!engine.sections.has(sectionId)) return
+    engine.closeSection(sectionId).forEach(destroyView)
     refreshCurrent()
+  },
+  /** Reverses the last delete, ungroup or move of a Space (Undo in Settings). */
+  undoSection(sectionId: string): boolean {
+    const showing = engine.currentPathId
+    if (!engine.undoSection(sectionId)) return false
+    if (engine.currentPathId !== showing) refreshCurrent()
+    else changed()
+    return true
   },
 
   // ── pinned tabs ──

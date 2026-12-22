@@ -19,7 +19,7 @@ import type {
   WelcomeMode
 } from '../../shared/types'
 import { CooperLogotype, CooperMarkBadge } from './CooperLogo'
-import { COLORWAY_CHOICES, paintRoot } from './tint'
+import { COLORWAY_CHOICES, GRAPHITE_HUE, colorwayTint, paintRoot } from './tint'
 import { ThumbDrawing } from './ThumbDrawing'
 
 const api = window.cooper
@@ -353,6 +353,9 @@ export function WelcomeView() {
     return step === LAST_STEP ? 'Start browsing' : 'Continue'
   }
 
+  // The profile whose color the tint previews are drawn in.
+  const shownSpace = spaces.find((x) => x.id === activeSpaceId) ?? spaces[0]
+
   return (
     <LazyMotion features={domAnimation}>
       <MotionConfig reducedMotion="user">
@@ -492,13 +495,15 @@ export function WelcomeView() {
                           aria-checked={settings.colorway === opt.id}
                           className="visual-choice"
                           onClick={() => {
-                            const sp = spaces.find((x) => x.id === activeSpaceId) ?? spaces[0]
-                            if (sp) paintRoot(sp.hue, opt.id, sp.vivid)
+                            if (shownSpace) paintRoot(shownSpace.hue, opt.id, shownSpace.vivid)
                             updateSetting({ colorway: opt.id })
                           }}
                         >
                           <span className="visual-thumb" aria-hidden>
-                            <ThumbDrawing scheme="current" tint={opt.tint} hue={opt.hue} />
+                            <ThumbDrawing
+                              scheme="current"
+                              {...colorwayTint(shownSpace?.hue ?? GRAPHITE_HUE, opt.id, shownSpace?.vivid)}
+                            />
                           </span>
                           <span className="visual-label">{opt.label}</span>
                         </button>

@@ -20,6 +20,17 @@ export function colorwayTint(hue: number, colorway: Colorway = DEFAULT_SETTINGS.
     : { hue, tint: COLORWAY_TINT[colorway] * vivid }
 }
 
+const HUE_NAMES: readonly [below: number, name: string][] = [
+  [22, 'Rose'], [55, 'Coral'], [92, 'Amber'], [127, 'Olive'], [168, 'Green'],
+  [220, 'Teal'], [272, 'Blue'], [322, 'Violet'], [345, 'Pink'], [360, 'Rose']
+]
+
+/** A plain name for a hue, by where it falls on the OKLCH wheel. */
+export function hueName(hue: number): string {
+  const h = ((hue % 360) + 360) % 360
+  return HUE_NAMES.find(([below]) => h < below)![1]
+}
+
 /**
  * Tints this window: the profile's hue, at its own vividness times the
  * colorway's. Only chroma scales, so text contrast holds in every case.

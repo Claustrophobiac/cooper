@@ -769,6 +769,8 @@ export interface CooperApi {
   moveSection(sectionId: string, spaceId: string): Promise<void>
   ungroupSection(sectionId: string): Promise<void>
   deleteSection(sectionId: string): Promise<void>
+  /** Reverses the last delete, ungroup or move of a sidebar Space; false when it no longer can. */
+  undoSection(sectionId: string): Promise<boolean>
   /** Opens the native right-click menu for a sidebar Space. */
   sectionMenu(sectionId: string): Promise<void>
   /** Pinned favorite tabs at the top of the sidebar. */

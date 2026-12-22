@@ -55,6 +55,7 @@ const api: CooperApi = {
   moveSection: call('moveSection'),
   ungroupSection: call('ungroupSection'),
   deleteSection: call('deleteSection'),
+  undoSection: call('undoSection') as CooperApi['undoSection'],
   sectionMenu: call('sectionMenu'),
   pinNode: call('pinNode'),
   pinUrl: call('pinUrl'),

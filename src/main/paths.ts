@@ -75,6 +75,8 @@ export class PathEngine {
   activeSpaceId: string | null = null
 
   private undoStack: ClosedRecord[] = []
+  /** How to reverse the last close, ungroup or move of a Space, by its id. In memory only. */
+  private sectionUndos = new Map<string, () => boolean>()
   /** Nodes inside a sign-in/payment flow → the page they started on. */
   private detours = new Map<string, Pick<PathNode, 'url' | 'title' | 'favicon'>>()
   /** Secondary indexes to avoid O(N) full-table scans on snapshot() and tree queries. */
@@ -993,6 +995,7 @@ export class PathEngine {
     const from = sec.spaceId
     const folders = this.foldersInSection(sectionId)
     const paths = this.allPathsInSection(sectionId)
+    this.rememberMove(sec, folders, spaceId)
     sec.order = this.topOrder(spaceId)
     this.indexDel(this.sectionsBySpace, from, sec)
     sec.spaceId = spaceId
@@ -1042,6 +1045,76 @@ export class PathEngine {
     this.dirtySections.delete(sectionId)
     this.deletedSections.add(sectionId)
     this.renumberItems(nextTop)
+    this.rememberSection(sectionId, () => this.regroup(sec, children, idx))
+  }
+
+  /** Reverses the last close, ungroup or move of this Space. False when it can no longer be done. */
+  undoSection(sectionId: string): boolean {
+    const undo = this.sectionUndos.get(sectionId)
+    this.sectionUndos.delete(sectionId)
+    return undo?.() ?? false
+  }
+
+  private rememberSection(sectionId: string, undo: () => boolean): void {
+    this.sectionUndos.delete(sectionId)
+    this.sectionUndos.set(sectionId, undo)
+    if (this.sectionUndos.size > UNDO_LIMIT) this.sectionUndos.delete(this.sectionUndos.keys().next().value!)
+  }
+
+  /** Puts an ungrouped Space back around whatever is still at the top level, where it now stands. */
+  private regroup(sec: Section, children: ReturnType<PathEngine['sectionItems']>, wasAt: number): boolean {
+    if (this.sections.has(sec.id) || !this.spaces.has(sec.spaceId)) return false
+    const top = this.topItems(sec.spaceId)
+    const inside = children.filter((c) => top.some((x) => x.item === c.item))
+    const first = top.findIndex((x) => inside.some((c) => c.item === x.item))
+    const nextTop = top.filter((x) => !inside.some((c) => c.item === x.item))
+    this.sections.set(sec.id, sec)
+    this.indexAdd(this.sectionsBySpace, sec.spaceId, sec)
+    this.deletedSections.delete(sec.id)
+    this.markSection(sec)
+    nextTop.splice(first >= 0 ? first : Math.max(0, wasAt), 0, { kind: 'section', item: sec })
+    for (const child of inside) {
+      child.item.sectionId = sec.id
+      if (child.kind === 'folder') this.markFolder(child.item)
+      else this.markPath(child.item)
+    }
+    this.renumberItems(nextTop)
+    this.renumberItems(inside)
+    return true
+  }
+
+  /** Moving drops filing rules the other profile already has, so undo keeps a copy of them. */
+  private rememberMove(sec: Section, folders: Folder[], to: string): void {
+    const from = sec.spaceId
+    const wasAt = this.topItems(from).findIndex((x) => x.item === sec)
+    const rules = folders.map((f) => ({ id: f.id, domains: f.domains && [...f.domains] }))
+    const currents = [from, to].map((id) => ({ id, pathId: this.spaces.get(id)?.currentPathId ?? null }))
+    const current = this.allPathsInSection(sec.id).some((t) => t.id === this.currentPathId) ? this.currentPathId : null
+    this.rememberSection(sec.id, () => {
+      if (this.sections.get(sec.id) !== sec || sec.spaceId !== to || !this.spaces.has(from)) return false
+      const showing = this.currentPathId
+      this.moveSection(sec.id, from)
+      this.sectionUndos.delete(sec.id)
+      for (const rule of rules) {
+        const f = this.folders.get(rule.id)
+        if (!f || f.sectionId !== sec.id || !rule.domains) continue
+        const taken = new Set(this.foldersInSpace(from).flatMap((x) => (x === f ? [] : x.domains ?? [])))
+        f.domains = rule.domains.filter((d) => !taken.has(d))
+        this.markFolder(f)
+      }
+      const top = this.topItems(from).filter((x) => x.item !== sec)
+      top.splice(Math.max(0, wasAt), 0, { kind: 'section', item: sec })
+      this.renumberItems(top)
+      for (const { id, pathId } of currents) {
+        const space = this.spaces.get(id)
+        if (!space) continue
+        space.currentPathId = pathId && this.paths.get(pathId)?.spaceId === id ? pathId : null
+        this.dirtySpaces.add(id)
+      }
+      const back = current ?? showing
+      if (back && this.paths.has(back)) this.setCurrentPath(back)
+      return true
+    })
   }
 
   /** Closes a Space and all folders/paths inside it (undoable in one step if it had pages). Returns removed node ids. */
@@ -1091,6 +1164,20 @@ export class PathEngine {
       this.setCurrentPath(this.recentPath(sec.spaceId)?.id ?? null, sec.spaceId)
     }
     if (record.nodes.length) this.pushRecord(record)
+    const fellTo = this.currentPathId
+    this.rememberSection(sectionId, () => {
+      if (this.sections.has(sectionId) || !this.spaces.has(sec.spaceId)) return false
+      if (record.nodes.length) {
+        // Already reopened with ⇧⌘T, or pushed out by newer closes.
+        const at = this.undoStack.indexOf(record)
+        if (at < 0) return false
+        this.undoStack.splice(at, 1)
+      }
+      // Only go back to the closed page if nothing else was opened since.
+      if (!closedCurrent || this.currentPathId !== fellTo) record.prevPathId = this.currentPathId
+      this.restoreRecord(record)
+      return true
+    })
     return removedNodes
   }
 
@@ -1808,7 +1895,10 @@ export class PathEngine {
   /** Reverses the most recent close. Returns the restored current node id. */
   undoClose(): string | null {
     const r = this.undoStack.pop()
-    if (!r) return null
+    return r ? this.restoreRecord(r) : null
+  }
+
+  private restoreRecord(r: ClosedRecord): string | null {
     if (r.section) {
       this.sections.set(r.section.id, r.section)
       this.indexAdd(this.sectionsBySpace, r.section.spaceId, r.section)

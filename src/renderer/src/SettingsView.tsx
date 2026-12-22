@@ -5,6 +5,9 @@ import { PasswordManager } from './PasswordManager'
 import {
   IconAlertCircle,
   IconArrowRight,
+  IconPencil,
+  IconRemoveFromSpace,
+  IconStack,
   IconPath,
   IconChevronDown,
   IconChevronRight,
@@ -40,7 +43,7 @@ import {
   IconX
 } from './icons'
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
-import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   APP_ICON_CHOICES,
@@ -130,7 +133,7 @@ import devAppIcon from '../../main/assets/cooper-dev-win.png'
 import chromeAppIcon from '../../main/assets/cooper-chrome.png'
 import liquidAppIcon from '../../main/assets/cooper-liquid.png'
 import { SpaceOrb } from './SpaceOrb'
-import { COLORWAY_CHOICES, colorwayTint, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
+import { COLORWAY_CHOICES, COLORWAY_TINT, GRAPHITE_HUE, colorwayTint, hueName, oklchToHex, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
 import { ThumbDrawing } from './ThumbDrawing'
 
 const api = window.cooper
@@ -425,6 +428,9 @@ export function SettingsView() {
       }),
     []
   )
+
+  // State only carries the active profile's Spaces, so edits made here ask for the full list again.
+  const refreshSections = useCallback(async () => setSections(await api.listSections()), [])
 
   // Tinted like the sidebar: the active space's hue, in the chosen colorway.
   const activeSpace = spaces.find((x) => x.id === activeSpaceId)
@@ -967,27 +973,13 @@ export function SettingsView() {
                       ))}
                     </div>
                   </VisualRow>
-                  <VisualRow
-                    label="Profile tint"
-                    keywords="colorway strength profile color tint cool gray"
-                  >
-                    <div className="visual-choices" role="radiogroup" aria-label="Profile tint">
-                      {COLORWAY_CHOICES.map((opt) => (
-                        <button
-                          key={opt.id}
-                          role="radio"
-                          aria-checked={s.colorway === opt.id}
-                          className="visual-choice"
-                          onClick={() => update({ colorway: opt.id })}
-                        >
-                          <span className="visual-thumb" aria-hidden>
-                            <ThumbDrawing scheme="current" tint={opt.tint} hue={opt.hue} />
-                          </span>
-                          <span className="visual-label">{opt.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </VisualRow>
+                  <ProfileTint
+                    key={activeSpaceId}
+                    space={activeSpace}
+                    shared={spaces.length > 1}
+                    colorway={s.colorway}
+                    onColorway={(colorway) => void update({ colorway })}
+                  />
                   <Row
                     label="Darken light pages in dark mode"
                     keywords="darken pages that stay light without a dark look"
@@ -1488,6 +1480,7 @@ export function SettingsView() {
                       sections={sections.filter((sec) => sec.spaceId === sp.id)}
                       canDelete={spaces.length > 1}
                       colorway={s.colorway}
+                      onSectionsChanged={refreshSections}
                     />
                   ))}
                 <NewProfile />
@@ -1862,7 +1855,8 @@ function Profile({
   allSpaces,
   sections,
   canDelete,
-  colorway
+  colorway,
+  onSectionsChanged
 }: {
   space: Space
   active: boolean
@@ -1870,9 +1864,17 @@ function Profile({
   sections: SectionSummary[]
   canDelete: boolean
   colorway: Colorway
+  onSectionsChanged: () => Promise<void>
 }) {
   // Its name (or "profile" / one of its space names) keeps the whole profile card visible.
   const spaceNames = sections.map((sec) => sec.name).join(' ')
+  const undo = useUndoRows()
+  // Spaces listed when New space was pressed; the one that isn't among them gets its name selected.
+  const known = useRef<Set<string> | null>(null)
+  const added = known.current && sections.find((sec) => !known.current?.has(sec.id))
+  useEffect(() => {
+    if (added) known.current = null
+  }, [added])
   const m = useMatch(space.name, `profile delete rename space section ${spaceNames}`)
   const rows = !m.q || m.hit || matches(m.q, 'Color') || matches(m.q, 'Separate cookies and logins') || matches(m.q, 'Spaces')
   const [name, setName] = useState(space.name)
@@ -1917,61 +1919,100 @@ function Profile({
         <Row label="Separate cookies and logins">
           <Toggle checked={space.isolated} onChange={(v) => api.setSpaceIsolated(space.id, v)} />
         </Row>
-        <div className="settings-row settings-row-visual profile-spaces-row">
-          <div className="shortcut-head">
-            <div className="settings-row-text">
-              <span className="settings-row-label">
-                Spaces
-                <span className="settings-badge">{sections.length}</span>
-              </span>
-            </div>
-            <button
-              className="settings-btn"
-              onClick={() => void api.createSection({ spaceId: space.id, stay: true })}
-            >
-              New space
-            </button>
-          </div>
-          {sections.length > 0 && (
-            <div className="profile-spaces-list">
-              {sections.map((sec) => (
-                <ProfileSpaceItem
-                  key={sec.id}
-                  section={sec}
-                  allSpaces={allSpaces}
-                />
-              ))}
-            </div>
-          )}
-        </div>
+        <Row
+          label="Spaces"
+          badge={sections.length ? String(sections.length) : undefined}
+          keywords={`section new space ungroup move ${spaceNames}`}
+        >
+          <button
+            className="settings-btn"
+            onClick={async () => {
+              known.current = new Set(sections.map((sec) => sec.id))
+              await api.createSection({ spaceId: space.id, stay: true })
+              await onSectionsChanged()
+            }}
+          >
+            New space
+          </button>
+        </Row>
+        {undo.merge(
+          sections,
+          (sec) => sec.id,
+          (sec) => (
+            <ProfileSpaceItem
+              key={sec.id}
+              section={sec}
+              allSpaces={allSpaces}
+              isNew={sec === added}
+              onRemove={(message, run, focus) => {
+                undo.add(sections.map((x) => x.id), {
+                  id: sec.id,
+                  message,
+                  focus,
+                  search: `Spaces ${sec.name}`,
+                  undo: async () => {
+                    const done = await api.undoSection(sec.id)
+                    await onSectionsChanged()
+                    return done
+                  }
+                })
+                void run().then(onSectionsChanged)
+              }}
+            />
+          )
+        )}
+        {sections.length === 0 && undo.empty && (
+          <ListRow label="No spaces" search="Spaces" sub>
+            <span className="settings-list-note">No spaces. Paths in this profile sit at the top level.</span>
+          </ListRow>
+        )}
       </div>
     </Search.Provider>
   )
 }
 
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+
 function ProfileSpaceItem({
   section,
-  allSpaces
+  allSpaces,
+  isNew,
+  onRemove
 }: {
   section: SectionSummary
   allSpaces: Space[]
+  /** Just made here: start by naming it. */
+  isNew: boolean
+  /** Runs an action that takes this row away, leaving `message` and Undo in its place. */
+  onRemove: (message: string, run: () => Promise<void>, focus: boolean) => void
 }) {
+  const input = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(section.name)
   useEffect(() => setName(section.name), [section.name])
+  useEffect(() => {
+    if (isNew) input.current?.select()
+  }, [isNew])
   const commit = () => {
     const trimmed = name.trim()
     if (trimmed && trimmed !== section.name) void api.renameSection(section.id, trimmed)
     else setName(section.name)
   }
-  const counts: string[] = []
-  if (section.folderCount > 0) counts.push(`${section.folderCount} ${section.folderCount === 1 ? 'folder' : 'folders'}`)
-  if (section.pathCount > 0) counts.push(`${section.pathCount} ${section.pathCount === 1 ? 'path' : 'paths'}`)
-  const hasItems = section.folderCount > 0 || section.pathCount > 0
+  const counts = [
+    section.folderCount > 0 && plural(section.folderCount, 'folder'),
+    section.pathCount > 0 && plural(section.pathCount, 'path')
+  ].filter((x) => x !== false)
+  const others = allSpaces.filter((sp) => sp.id !== section.spaceId).sort((a, b) => a.order - b.order)
 
   return (
-    <div className="profile-space-item">
+    <ListRow label={section.name} search="Spaces" sub>
+      <span className="settings-list-lead" aria-hidden>
+        <IconStack size={15} />
+      </span>
       <input
-        className="profile-space-name"
+        ref={input}
+        className="settings-list-name"
         value={name}
         spellCheck={false}
         aria-label={`Space name: ${section.name}`}
@@ -1986,45 +2027,74 @@ function ProfileSpaceItem({
           }
         }}
       />
-      <span className="profile-space-meta">{counts.length ? counts.join(' · ') : 'Empty'}</span>
-      {allSpaces.length > 1 && (
-        <select
-          className="profile-space-move"
-          aria-label={`Profile for ${section.name}`}
-          title="Move space to another profile"
-          value={section.spaceId}
-          onChange={(e) => {
-            if (e.target.value !== section.spaceId) void api.moveSection(section.id, e.target.value)
-          }}
-        >
-          <button type="button">{createElement('selectedcontent')}</button>
-          {[...allSpaces]
-            .sort((a, b) => a.order - b.order)
-            .map((sp) => (
-              <option key={sp.id} value={sp.id}>
-                {sp.name}
-              </option>
+      <span className="settings-list-meta">{counts.join(', ') || 'Empty'}</span>
+      <RowMenu label={`Options for ${section.name}`}>
+        {(close) => (
+          <>
+            <button
+              role="menuitem"
+              className="settings-menu-item"
+              onClick={() => {
+                close()
+                requestAnimationFrame(() => input.current?.select())
+              }}
+            >
+              <IconPencil size={14} aria-hidden />
+              Rename
+            </button>
+            {others.map((sp) => (
+              <button
+                key={sp.id}
+                role="menuitem"
+                className="settings-menu-item"
+                onClick={(e) => {
+                  close()
+                  onRemove(`${section.name} moved to ${sp.name}`, () => api.moveSection(section.id, sp.id), e.detail === 0)
+                }}
+              >
+                <IconArrowRight size={14} aria-hidden />
+                <span className="settings-menu-text">Move to {sp.name}</span>
+              </button>
             ))}
-        </select>
-      )}
-      {hasItems && (
-        <button
-          className="settings-btn profile-space-ungroup"
-          title="Remove space wrapper and keep all folders and paths"
-          onClick={() => void api.ungroupSection(section.id)}
-        >
-          Ungroup
-        </button>
-      )}
-      <button
-        className="icon-btn shortcut-reset-btn"
-        aria-label={`Delete ${section.name} space`}
-        title={hasItems ? 'Delete space and its paths' : 'Delete empty space'}
-        onClick={() => void api.deleteSection(section.id)}
-      >
-        <IconTrash size={13} aria-hidden />
-      </button>
-    </div>
+            {counts.length > 0 && (
+              <button
+                role="menuitem"
+                className="settings-menu-item"
+                onClick={(e) => {
+                  close()
+                  const one = section.folderCount + section.pathCount === 1
+                  onRemove(
+                    `${section.name} ungrouped. Its ${counts.join(' and ')} ${one ? 'stays' : 'stay'}.`,
+                    () => api.ungroupSection(section.id),
+                    e.detail === 0
+                  )
+                }}
+              >
+                <IconRemoveFromSpace size={14} aria-hidden />
+                Ungroup, keep paths
+              </button>
+            )}
+            <div className="settings-menu-sep" />
+            <button
+              role="menuitem"
+              className="settings-menu-item"
+              data-danger
+              onClick={(e) => {
+                close()
+                onRemove(
+                  `${section.name} deleted${section.pathCount ? ` with its ${plural(section.pathCount, 'path')}` : ''}`,
+                  () => api.deleteSection(section.id),
+                  e.detail === 0
+                )
+              }}
+            >
+              <IconTrash size={14} aria-hidden />
+              Delete space
+            </button>
+          </>
+        )}
+      </RowMenu>
+    </ListRow>
   )
 }
 
@@ -2597,6 +2667,209 @@ function ColorField({
   )
 }
 
+/**
+ * How strongly profiles tint Cooper, and, where the tint shows, the active
+ * profile's own color. Graphite ignores that color, so the sliders fold away.
+ */
+function ProfileTint({
+  space,
+  shared,
+  colorway,
+  onColorway
+}: {
+  space: Space | undefined
+  /** There are other profiles, so say whose color this is. */
+  shared: boolean
+  colorway: Colorway
+  onColorway: (colorway: Colorway) => void
+}) {
+  const [hue, setHue] = useState(Math.round(space?.hue ?? GRAPHITE_HUE))
+  const [vivid, setVivid] = useState(space?.vivid ?? 1)
+  const pending = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void } | null>(null)
+  const dragging = useRef(false)
+  // The tracks keep their strength while they fold away for Graphite.
+  const strength = useRef(COLORWAY_TINT.soft)
+  if (colorway !== 'graphite') strength.current = COLORWAY_TINT[colorway]
+
+  const flush = () => {
+    if (!pending.current) return
+    clearTimeout(pending.current.timer)
+    pending.current.save()
+    pending.current = null
+  }
+  // This window follows every move; re-tinting all the others waits for a pause.
+  const change = (h: number, v: number) => {
+    if (!space) return
+    setHue(h)
+    setVivid(v)
+    paintRoot(h, colorway, v)
+    if (pending.current) clearTimeout(pending.current.timer)
+    pending.current = { timer: setTimeout(flush, 40), save: () => void api.setSpaceColor(space.id, h, v) }
+  }
+  const flushRef = useRef(flush)
+  flushRef.current = flush
+  useEffect(() => () => flushRef.current(), [])
+  // Changed somewhere else, like Profiles & Spaces.
+  useEffect(() => {
+    if (!space || dragging.current || pending.current) return
+    setHue(Math.round(space.hue))
+    setVivid(space.vivid)
+  }, [space?.hue, space?.vivid])
+
+  // Paler on Soft, but never so pale the hues can't be told apart.
+  const chroma = 0.13 * (0.45 + 0.55 * strength.current)
+  const thumb = oklchToHex(0.72, chroma * vivid, hue)
+  const hold = (held: boolean) => {
+    dragging.current = held
+    if (!held) flush()
+  }
+
+  return (
+    <VisualRow
+      label="Profile tint"
+      keywords={`colorway strength profile color tint cool gray hue vividness ${space?.name ?? ''}`}
+    >
+      <div className="visual-choices" role="radiogroup" aria-label="Profile tint">
+        {COLORWAY_CHOICES.map((opt) => (
+          <button
+            key={opt.id}
+            role="radio"
+            aria-checked={colorway === opt.id}
+            className="visual-choice"
+            onClick={() => {
+              flush()
+              onColorway(opt.id)
+            }}
+          >
+            <span className="visual-thumb" aria-hidden>
+              <ThumbDrawing scheme="current" {...colorwayTint(hue, opt.id, vivid)} />
+            </span>
+            <span className="visual-label">{opt.label}</span>
+          </button>
+        ))}
+      </div>
+      <Reveal show={!!space && colorway !== 'graphite'} gap={12}>
+        <div className="tint-sliders">
+          <span className="tint-label">Color</span>
+          <TintTrack
+            label="Color"
+            at={hue / 359}
+            ticks={SPACE_HUES.map((h) => h / 359)}
+            color={(x) => oklchToHex(0.72, chroma, x * 359)}
+            thumb={thumb}
+            value={{ now: hue, min: 0, max: 359, text: hueName(hue) }}
+            onMove={(x) => change(snapHue(x * 359), vivid)}
+            onStep={(by) => change((hue + by + 360) % 360, vivid)}
+            onHold={hold}
+          />
+          <span className="tint-value">{hueName(hue)}</span>
+          <span className="tint-label">Strength</span>
+          <TintTrack
+            label="Strength"
+            at={(vivid - SPACE_VIVID_MIN) / (SPACE_VIVID_MAX - SPACE_VIVID_MIN)}
+            ticks={[(1 - SPACE_VIVID_MIN) / (SPACE_VIVID_MAX - SPACE_VIVID_MIN)]}
+            color={(x) => oklchToHex(0.72, chroma * (SPACE_VIVID_MIN + x * (SPACE_VIVID_MAX - SPACE_VIVID_MIN)), hue)}
+            thumb={thumb}
+            value={{
+              now: Math.round(vivid * 100),
+              min: SPACE_VIVID_MIN * 100,
+              max: SPACE_VIVID_MAX * 100,
+              text: `${Math.round(vivid * 100)}%`
+            }}
+            onMove={(x) => {
+              const v = clampVivid(SPACE_VIVID_MIN + x * (SPACE_VIVID_MAX - SPACE_VIVID_MIN))
+              change(hue, Math.abs(v - 1) < 0.025 ? 1 : v)
+            }}
+            onStep={(by) => change(hue, clampVivid(vivid + by * 0.01))}
+            onHold={hold}
+          />
+          <span className="tint-value">{Math.round(vivid * 100)}%</span>
+          <div className="tint-foot">
+            {shared && space && (
+              <span className="tint-note">
+                Only for <b>{space.name}</b>. Each profile keeps its own.
+              </span>
+            )}
+            <button className="color-pop-link" disabled={vivid === 1} onClick={() => change(hue, 1)}>
+              Reset strength
+            </button>
+          </div>
+        </div>
+      </Reveal>
+    </VisualRow>
+  )
+}
+
+const clampVivid = (v: number) => +Math.min(SPACE_VIVID_MAX, Math.max(SPACE_VIVID_MIN, v)).toFixed(2)
+
+/** A slider drawn in the colors it picks. Positions run 0 to 1. */
+function TintTrack({
+  label,
+  at,
+  ticks,
+  color,
+  thumb,
+  value,
+  onMove,
+  onStep,
+  onHold
+}: {
+  label: string
+  at: number
+  /** Where it catches. */
+  ticks: number[]
+  color: (x: number) => string
+  thumb: string
+  value: { now: number; min: number; max: number; text: string }
+  onMove: (x: number) => void
+  onStep: (by: number) => void
+  onHold: (held: boolean) => void
+}) {
+  const run = useRef<HTMLDivElement>(null)
+  const move = (e: React.PointerEvent) => {
+    const r = run.current!.getBoundingClientRect()
+    onMove(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)))
+  }
+  // Stops line up with the thumb's run, which is inset by half the track's height.
+  const stops = Array.from({ length: 37 }, (_, i) => `${color(i / 36)} calc(11px + (100% - 22px) * ${i / 36})`)
+  return (
+    <div
+      className="tint-track"
+      style={{ background: `linear-gradient(90deg, ${stops.join(', ')})` }}
+      tabIndex={0}
+      role="slider"
+      aria-label={label}
+      aria-valuemin={value.min}
+      aria-valuemax={value.max}
+      aria-valuenow={value.now}
+      aria-valuetext={value.text}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        onHold(true)
+        move(e)
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) move(e)
+      }}
+      onLostPointerCapture={() => onHold(false)}
+      onKeyDown={(e) => {
+        const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]
+        if (!by) return
+        e.preventDefault()
+        onStep(by * (e.shiftKey ? 10 : 1))
+      }}
+    >
+      <div ref={run} className="tint-run">
+        {ticks.map((x) => (
+          <i key={x} className="tint-tick" style={{ left: `${x * 100}%` }} />
+        ))}
+        <span className="tint-thumb" style={{ left: `${at * 100}%`, background: thumb }} />
+      </div>
+    </div>
+  )
+}
+
 let cachedColorField: HTMLCanvasElement | null = null
 function getCachedColorField(): HTMLCanvasElement | null {
   if (cachedColorField) return cachedColorField
@@ -2664,104 +2937,186 @@ function ZoomStepper({ value, onChange }: { value: number; onChange: (pct: numbe
   )
 }
 
-/** Site shortcuts row + inline list and add form ("yt cats" → YouTube). */
+/** Site shortcuts ("yt cats" → YouTube): a row each, added and edited in place. */
 function SiteShortcutsEditor({
   shortcuts,
   onChange
 }: {
   shortcuts: SiteShortcut[]
-  onChange: (next: SiteShortcut[]) => void
+  onChange: (next: SiteShortcut[]) => Promise<unknown>
 }) {
-  const [adding, setAdding] = useState(false)
-  const [kw, setKw] = useState('')
-  const [name, setName] = useState('')
-  const [url, setUrl] = useState('')
-  const m = useMatch(
-    'Site shortcuts',
-    'A word before your search sends it to that site: "yt cats"',
-    shortcuts.map((s) => `${s.keyword} ${s.name}`).join(' ')
-  )
-  if (!m.show) return null
+  /** The keyword being edited, '' for a new shortcut, null for neither. */
+  const [draft, setDraft] = useState<string | null>(null)
+  const undo = useUndoRows()
+  const latest = useRef(shortcuts)
+  latest.current = shortcuts
 
-  const submit = () => {
-    const keyword = kw.trim().toLowerCase().replace(/\s+/g, '')
-    const cleanUrl = url.trim()
-    if (!keyword || !cleanUrl) return
-    const nextUrl = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`
-    const next: SiteShortcut = { keyword, name: name.trim() || keyword, url: nextUrl }
-    onChange([...shortcuts.filter((x) => x.keyword !== keyword), next])
-    setKw('')
-    setName('')
-    setUrl('')
-    setAdding(false)
+  const save = (was: string, next: SiteShortcut) => {
+    void onChange(was ? shortcuts.map((x) => (x.keyword === was ? next : x)) : [...shortcuts, next])
+    setDraft(null)
   }
+  const form = (sc?: SiteShortcut) => (
+    <ShortcutForm
+      key={sc?.keyword ?? ''}
+      initial={sc}
+      others={shortcuts.filter((x) => x !== sc)}
+      onSave={(next) => save(sc?.keyword ?? '', next)}
+      onCancel={() => setDraft(null)}
+    />
+  )
 
   return (
-    <div className="settings-row settings-row-visual">
-      <div className="shortcut-head">
-        <div className="settings-row-text">
-          <span className="settings-row-label">
-            Site shortcuts
-            <InfoTip label="Site shortcuts" text="Type a shortcut before a search, like “yt cats” for YouTube." />
-          </span>
-        </div>
-        <button className="settings-btn" onClick={() => setAdding((a) => !a)}>
-          {adding ? 'Done' : 'Add'}
+    <>
+      <Row
+        label="Site shortcuts"
+        badge={shortcuts.length ? String(shortcuts.length) : undefined}
+        keywords={`keyword search ${shortcuts.map((x) => `${x.keyword} ${x.name}`).join(' ')}`}
+        info="Type a shortcut before a search, like “yt cats” for YouTube."
+      >
+        <button className="settings-btn" disabled={draft === ''} onClick={() => setDraft('')}>
+          Add
         </button>
-      </div>
-      <Reveal show={adding} gap={12}>
-        <div className="shortcut-form">
-          <input
-            className="shortcut-input shortcut-kw"
-            placeholder="Keyword (yt)"
-            value={kw}
-            spellCheck={false}
-            aria-label="Shortcut keyword"
-            onChange={(e) => setKw(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && submit()}
-          />
-          <input
-            className="shortcut-input shortcut-name"
-            placeholder="Name (YouTube)"
-            value={name}
-            spellCheck={false}
-            aria-label="Site name"
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && submit()}
-          />
-          <input
-            className="shortcut-input shortcut-url"
-            placeholder="URL with %s (https://youtube.com/results?search_query=%s)"
-            value={url}
-            spellCheck={false}
-            aria-label="Search URL"
-            onChange={(e) => setUrl(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && submit()}
-          />
-          <button className="settings-btn" disabled={!kw.trim() || !url.trim()} onClick={submit}>
-            Save
-          </button>
-        </div>
-      </Reveal>
-      {shortcuts.length > 0 && (
-        <div className="shortcut-list">
-          {shortcuts.map((sc) => (
-            <div key={sc.keyword} className="shortcut-item">
-              <kbd className="settings-kbd">{sc.keyword}</kbd>
-              <span className="shortcut-item-name">{sc.name}</span>
-              <span className="shortcut-item-url">{sc.url}</span>
-              <button
-                className="icon-btn"
-                aria-label={`Remove ${sc.name} shortcut`}
-                onClick={() => onChange(shortcuts.filter((x) => x.keyword !== sc.keyword))}
-              >
-                <IconX size={12} aria-hidden />
-              </button>
-            </div>
-          ))}
-        </div>
+      </Row>
+      {undo.merge(
+        shortcuts,
+        (sc) => sc.keyword,
+        (sc) =>
+          draft === sc.keyword ? (
+            form(sc)
+          ) : (
+            <ListRow key={sc.keyword} label={sc.name} search={`Site shortcuts ${sc.keyword}`} sub>
+              <span className="settings-list-key">
+                <kbd className="settings-kbd">{sc.keyword}</kbd>
+              </span>
+              <span className="settings-list-title">{sc.name}</span>
+              <span className="settings-list-meta" title={sc.url}>
+                {displayOrigin(sc.url).replace(/^www\./, '')}
+              </span>
+              <RowMenu label={`Options for ${sc.name}`}>
+                {(close) => (
+                  <>
+                    <button
+                      role="menuitem"
+                      className="settings-menu-item"
+                      onClick={() => {
+                        close()
+                        setDraft(sc.keyword)
+                      }}
+                    >
+                      <IconPencil size={14} aria-hidden />
+                      Edit
+                    </button>
+                    <div className="settings-menu-sep" />
+                    <button
+                      role="menuitem"
+                      className="settings-menu-item"
+                      data-danger
+                      onClick={(e) => {
+                        close()
+                        const at = shortcuts.indexOf(sc)
+                        undo.add(shortcuts.map((x) => x.keyword), {
+                          id: sc.keyword,
+                          message: `${sc.name} removed`,
+                          focus: e.detail === 0,
+                          search: `Site shortcuts ${sc.keyword} ${sc.name}`,
+                          undo: async () => {
+                            const now = latest.current
+                            if (now.some((x) => x.keyword === sc.keyword)) return false
+                            await onChange([...now.slice(0, at), sc, ...now.slice(at)])
+                            return true
+                          }
+                        })
+                        void onChange(shortcuts.filter((x) => x !== sc))
+                      }}
+                    >
+                      <IconTrash size={14} aria-hidden />
+                      Remove
+                    </button>
+                  </>
+                )}
+              </RowMenu>
+            </ListRow>
+          )
       )}
-    </div>
+      {draft === '' && form()}
+    </>
+  )
+}
+
+function ShortcutForm({
+  initial,
+  others,
+  onSave,
+  onCancel
+}: {
+  initial?: SiteShortcut
+  others: SiteShortcut[]
+  onSave: (next: SiteShortcut) => void
+  onCancel: () => void
+}) {
+  const [kw, setKw] = useState(initial?.keyword ?? '')
+  const [name, setName] = useState(initial?.name ?? '')
+  const [url, setUrl] = useState(initial?.url ?? '')
+  const keyword = kw.trim().toLowerCase().replace(/\s+/g, '')
+  const cleanUrl = url.trim()
+  const taken = others.find((x) => x.keyword === keyword)
+  const ready = !!keyword && !!cleanUrl && !taken
+
+  return (
+    <form
+      className="settings-row settings-list-row settings-list-form"
+      data-sub
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!ready) return
+        const nextUrl = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`
+        onSave({ keyword, name: name.trim() || keyword, url: nextUrl })
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return
+        e.preventDefault()
+        e.stopPropagation()
+        onCancel()
+      }}
+    >
+      <input
+        className="shortcut-input shortcut-kw"
+        autoFocus
+        placeholder="yt"
+        value={kw}
+        spellCheck={false}
+        aria-label="Shortcut keyword"
+        aria-invalid={!!taken}
+        onChange={(e) => setKw(e.target.value)}
+      />
+      <input
+        className="shortcut-input shortcut-name"
+        placeholder="YouTube"
+        value={name}
+        spellCheck={false}
+        aria-label="Site name"
+        onChange={(e) => setName(e.target.value)}
+      />
+      <input
+        className="shortcut-input shortcut-url"
+        placeholder="Search URL, with %s for the search"
+        value={url}
+        spellCheck={false}
+        aria-label="Search URL"
+        onChange={(e) => setUrl(e.target.value)}
+      />
+      <button type="submit" className="settings-btn" disabled={!ready}>
+        Save
+      </button>
+      <button type="button" className="icon-btn" aria-label="Cancel" onClick={onCancel}>
+        <IconX size={13} aria-hidden />
+      </button>
+      {taken && (
+        <span className="settings-row-hint" data-error role="status">
+          “{keyword}” already searches {taken.name}
+        </span>
+      )}
+    </form>
   )
 }
 
@@ -3003,6 +3358,13 @@ function PrivacySection({
           onForgetAll={async () => {
             const next = await api.forgetSitePermissions()
             onSettingsReplaced(next)
+          }}
+          onRestore={async (gone) => {
+            // A choice made since then wins over the forgotten one.
+            const now = (await api.getSettings()).sitePermissions
+            const sitePermissions = { ...now }
+            for (const [origin, kinds] of Object.entries(gone)) sitePermissions[origin] = { ...kinds, ...now[origin] }
+            await onUpdate({ sitePermissions })
           }}
         />
       </Group>
@@ -3267,18 +3629,106 @@ function ListRow({
   label,
   search,
   tall,
+  sub,
   children
 }: {
   label: string
   search?: string
   tall?: boolean
+  /** Sits under a heading row, one tone back from it. */
+  sub?: boolean
   children: React.ReactNode
 }) {
   if (!useMatch(label, search).show) return null
   return (
-    <div className="settings-row settings-list-row" data-tall={tall || undefined}>
+    <div className="settings-row settings-list-row" data-tall={tall || undefined} data-sub={sub || undefined}>
       {children}
     </div>
+  )
+}
+
+interface UndoEntry {
+  /** The removed item's own id: its row comes back as soon as the list has it again. */
+  id: string
+  message: string
+  search: string
+  /** Removed from the keyboard, so Undo takes the focus the row had. */
+  focus: boolean
+  /** Resolves false when it can't be brought back any more. */
+  undo: () => Promise<boolean>
+}
+
+/** Rows that stand in for removed list items for a few seconds, each offering Undo. */
+function useUndoRows() {
+  const [gone, setGone] = useState<(UndoEntry & { at: number })[]>([])
+  const drop = (entry: UndoEntry) => setGone((g) => g.filter((x) => x !== entry))
+  const place = (ids: string[], entries: (UndoEntry & { at: number })[]) => {
+    const order: (string | UndoEntry)[] = [...ids]
+    for (const x of [...entries].sort((a, b) => a.at - b.at)) order.splice(x.at, 0, x)
+    return order
+  }
+  return {
+    empty: gone.length === 0,
+    /** `ids` is the list as it is now, still holding the item about to go. */
+    add(ids: string[], entry: UndoEntry) {
+      setGone((g) => {
+        const rest = g.filter((x) => x.id !== entry.id && !ids.includes(x.id))
+        const at = place(ids, rest).indexOf(entry.id)
+        return [...rest, { ...entry, at: Math.max(0, at) }]
+      })
+    },
+    /** The list's rows with the undo rows in the places they left. */
+    merge<T>(items: T[], idOf: (item: T) => string, row: (item: T) => React.ReactNode): React.ReactNode[] {
+      const byId = new Map(items.map((item) => [idOf(item), item]))
+      return place([...byId.keys()], gone.filter((x) => !byId.has(x.id))).map((x) =>
+        typeof x === 'string' ? row(byId.get(x)!) : <UndoRow key={`undo-${x.id}`} entry={x} onDone={() => drop(x)} />
+      )
+    }
+  }
+}
+
+function UndoRow({ entry, onDone }: { entry: UndoEntry; onDone: () => void }) {
+  const { show: matches } = useMatch(entry.search, entry.message)
+  const row = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const [leaving, setLeaving] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const done = useRef(onDone)
+  done.current = onDone
+
+  useEffect(() => {
+    if (entry.focus) button.current?.focus()
+    // It holds its place while pointed at or focused, so nothing slides under the cursor.
+    let timer = setTimeout(function expire() {
+      const el = row.current
+      if (el && (el.matches(':hover') || el.contains(document.activeElement))) timer = setTimeout(expire, 800)
+      else {
+        setLeaving(true)
+        timer = setTimeout(() => done.current(), 220)
+      }
+    }, 6000)
+    return () => clearTimeout(timer)
+  }, [])
+
+  if (!matches) return null
+  return (
+    <Reveal show={!leaving} gap={2}>
+      <div ref={row} className="settings-row settings-list-row settings-undo-row" data-sub role="status">
+        <span className="settings-list-label">{failed ? 'That can’t be undone any more' : entry.message}</span>
+        {!failed && (
+          <button
+            ref={button}
+            className="settings-undo-btn"
+            onClick={async () => {
+              if (await entry.undo()) done.current()
+              else setFailed(true)
+            }}
+          >
+            Undo
+          </button>
+        )}
+      </div>
+    </Reveal>
   )
 }
 
@@ -3375,6 +3825,13 @@ function RowMenu({
         e.stopPropagation()
         close()
         btn.current?.focus()
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])]
+        if (!items.length) return
+        e.preventDefault()
+        const from = items.indexOf(document.activeElement as HTMLElement)
+        const next = e.key === 'ArrowDown' ? from + 1 : from < 0 ? items.length - 1 : from - 1
+        items[(next + items.length) % items.length].focus()
       }
     }
     const onScroll = () => close()
@@ -3426,80 +3883,119 @@ function RowMenu({
   )
 }
 
-/** Saved per-site permissions with granular Allow/Block toggle and Forget all. */
+/** "Camera and microphone allowed, notifications blocked" */
+function permissionSummary(kinds: [SitePermissionKind, 'allow' | 'deny'][]): string {
+  const list = (decision: 'allow' | 'deny', word: string) => {
+    const names = kinds.filter(([, d]) => d === decision).map(([k]) => PERMISSION_KIND_LABELS[k].toLowerCase())
+    if (!names.length) return ''
+    const last = names.pop()
+    return `${names.length ? `${names.join(', ')} and ` : ''}${last} ${word}`
+  }
+  const text = [list('allow', 'allowed'), list('deny', 'blocked')].filter(Boolean).join(', ')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/** What each site was allowed or refused: a row per site, changed or forgotten from its menu. */
 function SitePermissionsRow({
   permissions,
   onToggle,
   onForgetSite,
-  onForgetAll
+  onForgetAll,
+  onRestore
 }: {
   permissions: Settings['sitePermissions']
   onToggle: (origin: string, kind: SitePermissionKind, current: 'allow' | 'deny') => Promise<void>
   onForgetSite: (origin: string) => Promise<void>
   onForgetAll: () => Promise<void>
+  onRestore: (gone: Settings['sitePermissions']) => Promise<void>
 }) {
   const origins = Object.keys(permissions).sort()
-  const m = useMatch(
-    'Camera, microphone, location and notifications',
-    'What each site was allowed or refused',
-    'saved permissions forget choices reset',
-    origins.join(' ')
-  )
-  if (!m.show) return null
+  const undo = useUndoRows()
+  const forget = (id: string, message: string, gone: Settings['sitePermissions'], focus: boolean) =>
+    undo.add(origins, {
+      id,
+      message,
+      focus,
+      search: `Saved permissions ${Object.keys(gone).join(' ')}`,
+      undo: async () => {
+        await onRestore(gone)
+        return true
+      }
+    })
 
   return (
-    <div className="settings-row settings-row-visual">
-      <div className="shortcut-head">
-        <div className="settings-row-text">
-          <span className="settings-row-label">
-            Saved permissions
-            <span className="settings-badge">{origins.length}</span>
-          </span>
-        </div>
-        <button
-          className="settings-btn"
-          disabled={origins.length === 0}
-          onClick={() => void onForgetAll()}
-        >
-          Forget choices
-        </button>
-      </div>
-      {origins.length > 0 && (
-        <div className="privacy-perms-list">
-          {origins.map((origin) => {
-            const entries = Object.entries(permissions[origin] ?? {}) as [
-              SitePermissionKind,
-              'allow' | 'deny'
-            ][]
-            return (
-              <div key={origin} className="privacy-perm-site">
-                <span className="privacy-perm-origin">{displayOrigin(origin)}</span>
-                <div className="privacy-perm-pills">
-                  {entries.map(([kind, decision]) => (
+    <>
+      <Row
+        label="Saved permissions"
+        badge={origins.length ? String(origins.length) : undefined}
+        keywords={`camera microphone location clipboard notifications allowed blocked refused forget choices reset ${origins.join(' ')}`}
+      >
+        {origins.length > 0 && (
+          <button
+            className="settings-btn"
+            onClick={(e) => {
+              const n = origins.length
+              forget('all', `Forgot ${plural(n, 'site')}. ${n === 1 ? 'It' : 'They'} will ask again.`, permissions, e.detail === 0)
+              void onForgetAll()
+            }}
+          >
+            Forget all
+          </button>
+        )}
+      </Row>
+      {undo.merge(
+        origins,
+        (origin) => origin,
+        (origin) => {
+          const host = displayOrigin(origin)
+          const entries = Object.entries(permissions[origin] ?? {}) as [SitePermissionKind, 'allow' | 'deny'][]
+          return (
+            <ListRow key={origin} label={host} search="Saved permissions" sub>
+              <SiteLetter host={host} />
+              <span className="settings-list-title">{host}</span>
+              <span className="settings-list-meta">{permissionSummary(entries)}</span>
+              <RowMenu label={`Permissions for ${host}`}>
+                {(close) => (
+                  <>
+                    {entries.map(([kind, decision]) => (
+                      <button
+                        key={kind}
+                        role="menuitem"
+                        className="settings-menu-item"
+                        title={`Click to ${decision === 'allow' ? 'block' : 'allow'}`}
+                        onClick={() => void onToggle(origin, kind, decision)}
+                      >
+                        {PERMISSION_KIND_LABELS[kind]}
+                        <span className="settings-menu-state">{decision === 'allow' ? 'Allowed' : 'Blocked'}</span>
+                      </button>
+                    ))}
+                    <div className="settings-menu-sep" />
                     <button
-                      key={kind}
-                      className="privacy-perm-pill"
-                      data-decision={decision}
-                      title={`Click to ${decision === 'allow' ? 'block' : 'allow'} ${PERMISSION_KIND_LABELS[kind].toLowerCase()}`}
-                      onClick={() => void onToggle(origin, kind, decision)}
+                      role="menuitem"
+                      className="settings-menu-item"
+                      data-danger
+                      onClick={(e) => {
+                        close()
+                        forget(origin, `${host} forgotten. It will ask again.`, { [origin]: permissions[origin] ?? {} }, e.detail === 0)
+                        void onForgetSite(origin)
+                      }}
                     >
-                      {PERMISSION_KIND_LABELS[kind]} · {decision === 'allow' ? 'Allowed' : 'Blocked'}
+                      <IconTrash size={14} aria-hidden />
+                      Forget site
                     </button>
-                  ))}
-                </div>
-                <button
-                  className="icon-btn"
-                  aria-label={`Forget permissions for ${displayOrigin(origin)}`}
-                  onClick={() => void onForgetSite(origin)}
-                >
-                  <IconX size={12} aria-hidden />
-                </button>
-              </div>
-            )
-          })}
-        </div>
+                  </>
+                )}
+              </RowMenu>
+            </ListRow>
+          )
+        }
       )}
-    </div>
+      {origins.length === 0 && undo.empty && (
+        <ListRow label="No saved permissions" search="Saved permissions" sub>
+          <span className="settings-list-note">Sites you allow or block will show up here.</span>
+        </ListRow>
+      )}
+    </>
   )
 }
 

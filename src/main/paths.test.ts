@@ -731,6 +731,68 @@ describe('sections (sidebar spaces) & before/after placement', () => {
     expect(topIds()).toEqual([`path:${c.id}`, `folder:${f.id}`, `path:${b.id}`])
   })
 
+  it('undoSection puts an ungrouped Space back where it stood, leaving out what moved on', () => {
+    const { e, space, a, b, c, topIds, secIds } = sample()
+    const sec = e.createSectionWith({ pathId: b.id }, 'Group')!
+    const f = e.createFolder(space.id, 'Nested', sec.id)
+    e.placePath(a.id, { folderId: null, sectionId: sec.id, ref: null })
+    const before = topIds()
+    const inside = secIds(sec.id)
+    e.ungroupSection(sec.id)
+    expect(e.undoSection(sec.id)).toBe(true)
+    expect(topIds()).toEqual(before)
+    expect(secIds(sec.id)).toEqual(inside)
+    expect(e.undoSection(sec.id)).toBe(false)
+
+    e.ungroupSection(sec.id)
+    e.placePath(b.id, { folderId: f.id, sectionId: null, ref: null })
+    expect(e.undoSection(sec.id)).toBe(true)
+    expect(secIds(sec.id)).toEqual([`folder:${f.id}`, `path:${a.id}`])
+    expect(e.paths.get(b.id)?.folderId).toBe(f.id)
+    expect(topIds()).toContain(`path:${c.id}`)
+  })
+
+  it('undoSection moves a Space back with its place, filing rules and current path', () => {
+    const { e, space, b, bRoot, topIds } = sample()
+    const sec = e.createSectionWith({ pathId: b.id }, 'Group')!
+    const f = e.createFolder(space.id, 'Docs', sec.id)
+    f.domains = ['a.com', 'b.com']
+    const work = e.createSpace('Work')
+    e.createFolder(work.id, 'Taken').domains = ['a.com']
+    e.select(bRoot.id)
+    const before = topIds()
+    e.moveSection(sec.id, work.id)
+    expect(f.domains).toEqual(['b.com'])
+    expect(e.undoSection(sec.id)).toBe(true)
+    expect(topIds()).toEqual(before)
+    expect(f.spaceId).toBe(space.id)
+    expect(f.domains).toEqual(['a.com', 'b.com'])
+    expect(e.currentPathId).toBe(b.id)
+    expect(e.sectionsInSpace(work.id)).toEqual([])
+  })
+
+  it('undoSection restores a closed Space even after a later close, and an empty one', () => {
+    const { e, space, a, b, c } = sample()
+    const sec = e.createSectionWith({ pathId: b.id }, 'Launch')!
+    e.closeSection(sec.id)
+    e.closePath(a.id)
+    expect(e.undoSection(sec.id)).toBe(true)
+    expect(e.paths.get(b.id)?.sectionId).toBe(sec.id)
+    expect(e.currentPathId).toBe(c.id)
+    // The later close is still the next thing ⇧⌘T brings back.
+    e.undoClose()
+    expect(e.paths.has(a.id)).toBe(true)
+
+    const empty = e.createSection(space.id, 'Empty')
+    e.closeSection(empty.id)
+    expect(e.undoSection(empty.id)).toBe(true)
+    expect(e.sections.get(empty.id)?.name).toBe('Empty')
+
+    e.closeSection(sec.id)
+    e.undoClose()
+    expect(e.undoSection(sec.id)).toBe(false)
+  })
+
   it('closeSection and undoClose remove and restore the section, its folders, and all paths', () => {
     const { e, space, a, b, c, aRoot } = sample()
     const sec = e.createSectionWith({ pathId: b.id }, 'Launch')!
