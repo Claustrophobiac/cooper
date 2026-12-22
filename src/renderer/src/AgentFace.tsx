@@ -164,9 +164,17 @@ export const AgentFace = memo(function AgentFace({ state, working = false, size 
     return () => { clearTimeout(timer); clearTimeout(open) }
   }, [state, working])
 
-  useEffect(() => () => cancelAnimationFrame(sim.current!.frame), [])
+  // Clear the frame too: effects can run again on the same face (Strict Mode, hot reload), and a
+  // stale one would keep the springs from ever restarting.
+  useEffect(() => () => {
+    cancelAnimationFrame(sim.current!.frame)
+    sim.current!.frame = 0
+  }, [])
 
-  const [a, b] = EYES[state]
+  // React only draws the first pose. After that the springs own these attributes, so a new state
+  // never jumps to its final pose before moving there.
+  const first = useRef(state)
+  const [a, b] = EYES[first.current]
   const d = (e: Eye) => `M${e[0]} ${e[1]}Q${e[2]} ${e[3]} ${e[4]} ${e[5]}`
   return (
     <svg className="agent-face" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
