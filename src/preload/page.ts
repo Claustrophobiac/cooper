@@ -165,6 +165,20 @@ window.addEventListener(
   true
 )
 
+// Lets Cooper drop a ⌘/⇧ it still thinks is held because the key-up went elsewhere.
+let lastModifiersAt = 0
+window.addEventListener(
+  'mousemove',
+  (e) => {
+    if (!e.isTrusted || ((e.metaKey || e.ctrlKey) && e.shiftKey)) return
+    const now = performance.now()
+    if (now - lastModifiersAt < 200) return
+    lastModifiersAt = now
+    ipcRenderer.send('cooper:modifiers', { meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey })
+  },
+  { capture: true, passive: true }
+)
+
 window.addEventListener('pointerdown', ping, { capture: true, passive: true })
 window.addEventListener('submit', ping, { capture: true, passive: true })
 window.addEventListener(

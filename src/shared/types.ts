@@ -296,6 +296,9 @@ export interface UpdateState {
   error: string | null
 }
 
+/** What the label by the cursor says a modified link click will do. */
+export type LinkHintKind = 'branch' | 'new-path' | 'peek'
+
 /** Fixed destinations for the credits in Settings → About. */
 export type AboutLink = 'license' | 'chromium' | 'electron' | 'credits'
 
@@ -457,6 +460,7 @@ export interface Snapshot {
     | 'pictureInPicture'
     | 'autoFoldMode'
     | 'defaultCloseMode'
+    | 'cmdClickLink'
     | 'middleClickRow'
     | 'autoOpenDownloads'
     | 'alwaysShowDownloadsButton'
@@ -616,7 +620,7 @@ export type UiCommand =
   | { type: 'reveal-row'; id: string; parents: string[] }
   | { type: 'activate-extension'; id: string }
   | { type: 'palette-open'; commandId?: string; hue?: number; vivid?: number; colorway?: Colorway }
-  | { type: 'tip-show'; kind?: 'branch' | 'peek'; hue?: number; vivid?: number; colorway?: Colorway }
+  | { type: 'tip-show'; kind?: LinkHintKind; hue?: number; vivid?: number; colorway?: Colorway }
   | { type: 'link-peek'; state: LinkPeekState }
   | { type: 'pip-state'; state: FloatingVideoState }
   /** A still of the tab taken just before its video floated, shown in the tab meanwhile. */

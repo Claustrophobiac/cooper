@@ -10,6 +10,7 @@ import {
   IconGitBranch,
   IconLayoutSidebarSolid,
   IconMenu2,
+  IconPath,
   IconPlus,
   IconReload,
   IconSearch,
@@ -2916,9 +2917,14 @@ function NodeRow({
         )}
         {active && (ctx.cmdHeld || ctx.shiftHeld) && !editingThis && !renaming ? (
           ctx.cmdHeld ? (
-            // ⌘/Ctrl held: a link clicked now opens under this page.
-            <span className="close-btn branch-hint" title={`${modClickLabel()}ed links open under this page`}>
-              <IconGitBranch size={12} aria-hidden />
+            // ⌘/Ctrl held: a link clicked now opens under this page, or in a new path.
+            <span
+              className="close-btn branch-hint"
+              title={`${modClickLabel()}ed links open ${s.prefs.cmdClickLink === 'new-path' ? 'in a new path' : 'under this page'}`}
+            >
+              {s.prefs.cmdClickLink === 'new-path'
+                ? <IconPath size={12} aria-hidden />
+                : <IconGitBranch size={12} aria-hidden />}
             </span>
           ) : (
             // ⇧ held: a link clicked now opens in Peek.

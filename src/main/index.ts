@@ -14,6 +14,7 @@ import {
   screen,
   session,
   systemPreferences,
+  webContents,
   WebContentsView,
   type WebContents
 } from 'electron'
@@ -75,6 +76,7 @@ import type {
   ImportRequest,
   ImportResult,
   ItemRef,
+  LinkHintKind,
   LinkPeekState,
   LinkPeekStep,
   MediaControlAction,
@@ -701,6 +703,7 @@ function snapshot(): Snapshot {
       pictureInPicture: settings.pictureInPicture,
       autoFoldMode: settings.autoFoldMode,
       defaultCloseMode: settings.defaultCloseMode,
+      cmdClickLink: settings.cmdClickLink,
       middleClickRow: settings.middleClickRow,
       autoOpenDownloads: settings.autoOpenDownloads,
       alwaysShowDownloadsButton: settings.alwaysShowDownloadsButton,
@@ -2094,8 +2097,10 @@ function createPage(nodeId: string): WebContentsView {
   wc.on('update-target-url', (_e, url) => {
     if (pages.get(meta.nodeId) !== view) return
     if (meta.nodeId !== attached) return
-    hoveredLink = url
-    syncLinkHint()
+    setHoveredLink(url)
+  })
+  wc.on('did-navigate', () => {
+    if (pages.get(meta.nodeId) === view && meta.nodeId === attached) setHoveredLink('')
   })
   extensions.addTab(wc)
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
@@ -2373,6 +2378,7 @@ function destroyView(nodeId: string): void {
     if (win.contentView.children.includes(view)) win.contentView.removeChildView(view)
     removePipPlaceholder()
     attached = null
+    setHoveredLink('')
   }
   if (wc && !wc.isDestroyed()) wc.close()
 }
@@ -2387,6 +2393,7 @@ function detach(): void {
   const pview = activePinId ? pinViews.get(activePinId) : undefined
   if (pview && win.contentView.children.includes(pview)) win.contentView.removeChildView(pview)
   activePinId = null
+  setHoveredLink('')
   layoutSignIns(undefined, pageRect())
 }
 
@@ -2506,6 +2513,7 @@ function destroyPinView(pinId: string): void {
     if (win.contentView.children.includes(view)) win.contentView.removeChildView(view)
     removePipPlaceholder()
     activePinId = null
+    setHoveredLink('')
   }
   if (!view.webContents.isDestroyed()) view.webContents.close()
 }
@@ -2574,8 +2582,10 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
   wc.on('update-target-url', (_e, url) => {
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (activePinId !== pinId) return
-    hoveredLink = url
-    syncLinkHint()
+    setHoveredLink(url)
+  })
+  wc.on('did-navigate', () => {
+    if (pinViews.get(pinId) === view && activePinId === pinId) setHoveredLink('')
   })
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
   wc.on('will-navigate', (e, url) => {
@@ -2947,6 +2957,9 @@ function showNode(nodeId: string, newRoot = false): void {
     selectExtensionTab(view.webContents)
   }
   layout()
+  // Taking the old page away leaves nothing focused, so letting go of ⌘ after
+  // a ⌘-click would go unseen. Focus in the sidebar or an overlay stays put.
+  if (win.isFocused() && !webContents.getFocusedWebContents()) focusPage()
   applyPendingPipRestore(nextTarget)
 
   cancelPrefetch()
@@ -2998,6 +3011,7 @@ function showCurrent(): void {
     const leaving = activeTabTarget()
     handleTabTransitionBeforeAttach(null)
     detach()
+    clearHeldModifiers() // no page to focus, so a key-up may never arrive
     changed()
     maybeAutoFloatTarget(leaving, 'tab-switch')
   } else if (node) showNode(node.id)
@@ -3005,6 +3019,7 @@ function showCurrent(): void {
     const leaving = activeTabTarget()
     handleTabTransitionBeforeAttach(null)
     detach()
+    clearHeldModifiers() // no page to focus, so a key-up may never arrive
     changed()
     maybeAutoFloatTarget(leaving, 'tab-switch')
   }
@@ -7168,10 +7183,23 @@ app.on('web-contents-created', (_e, wc) => {
     }
   })
 })
+// The mouse moving over a page also says which of them are down, which clears a
+// key-up nobody saw. A report can be older than a press that just happened.
+let modifierPressedAt = 0
+ipcMain.on('cooper:modifiers', (e, held: { meta: boolean; ctrl: boolean; shift: boolean }) => {
+  if (e.sender !== activeWebContents() || Date.now() - modifierPressedAt < 500) return
+  if (!(IS_MAC ? held.meta : held.ctrl)) setCmdHeld(false)
+  if (!held.shift) setShiftHeld(false)
+})
+function clearHeldModifiers(): void {
+  setCmdHeld(false)
+  setShiftHeld(false)
+}
 function setCmdHeld(held: boolean): void {
   const next = held && settings.showCmdHint
   if (next === cmdHeld) return
   cmdHeld = next
+  if (next) modifierPressedAt = Date.now()
   sidebar.webContents.send('command', { type: 'cmd-held', held: next } satisfies UiCommand)
   syncLinkHint()
 }
@@ -7180,6 +7208,7 @@ function setShiftHeld(held: boolean): void {
   const next = held && settings.shiftClickPeek && !linkPeekOpen
   if (next === shiftHeld) return
   shiftHeld = next
+  if (next) modifierPressedAt = Date.now()
   sidebar.webContents.send('command', { type: 'shift-held', held: next } satisfies UiCommand)
   syncLinkHint()
 }
@@ -7190,10 +7219,15 @@ function setShiftHeld(held: boolean): void {
 const LINK_HINT = { width: 180, height: 44, dx: 12, dy: 16 } // room for the shadow
 let hoveredLink = ''
 let linkHintFollow: ReturnType<typeof setInterval> | null = null
-let linkHintKind: 'branch' | 'peek' | null = null
+let linkHintKind: LinkHintKind | null = null
+function setHoveredLink(url: string): void {
+  hoveredLink = url
+  syncLinkHint()
+}
 function syncLinkHint(): void {
-  const kind: 'branch' | 'peek' | null =
-    !hoveredLink || !win.isFocused() || linkPeekOpen ? null : cmdHeld ? 'branch' : shiftHeld ? 'peek' : null
+  const cmdKind = settings.cmdClickLink === 'new-path' ? 'new-path' : 'branch'
+  const kind: LinkHintKind | null =
+    !hoveredLink || !win.isFocused() || linkPeekOpen ? null : cmdHeld ? cmdKind : shiftHeld ? 'peek' : null
   if (kind === linkHintKind) return
   linkHintKind = kind
   if (!kind) {
@@ -8233,8 +8267,7 @@ app.whenReady().then(() => {
     finishCycle(false)
     dismissPathMenu()
     hideRowCard(true)
-    setCmdHeld(false)
-    setShiftHeld(false)
+    clearHeldModifiers()
     setRecordingShortcut(false)
     if (pipBlurTimer) clearTimeout(pipBlurTimer)
     pipBlurTimer = setTimeout(() => {
