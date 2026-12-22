@@ -651,6 +651,16 @@ if (!process.versions.electron) {
       assert.equal(settingsUp(), false)
       await sidebar("cooper.openSettings()")
       await until(async () => settingsUp() && !await watchedNow(), 'settings over the watched tab')
+      // The agent keeps working in the covered tab
+      await call('browser_navigate', { tabId: brief, url: fixture.baseUrl + '/' })
+      const coveredSnap = await call('browser_snapshot', { tabId: brief })
+      const coveredName = coveredSnap.elements.find(e => e.name === 'Your Name')
+      await call('browser_fill', { tabId: brief, ref: coveredName.ref, value: 'Covered' })
+      await call('browser_click', { tabId: brief, ref: coveredSnap.elements.find(e => e.name === 'Trigger Late').ref })
+      assert.equal((await call('browser_snapshot', { tabId: brief })).elements.find(e => e.name === 'Your Name').value, 'Covered')
+      const coveredShot = await client.callTool({ name: 'browser_screenshot', arguments: { tabId: brief } })
+      assert.ok(!coveredShot.isError && coveredShot.content.some(part => part.type === 'image'), coveredShot.content[0].text)
+      assert.equal(settingsUp(), true)
       await sidebar(`cooper.watchAgentTab(${JSON.stringify(brief)})`)
       await until(async () => !settingsUp() && await watchedNow(), 'back to the watched tab')
       // An agent closing the tab leaves you in Settings

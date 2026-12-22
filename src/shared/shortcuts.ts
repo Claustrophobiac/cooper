@@ -94,8 +94,8 @@ export type ShortcutId =
 export const SHORTCUT_GROUPS_META: { id: ShortcutGroupId; title: string }[] = [
   { id: 'paths', title: 'Paths, folders & spaces' },
   { id: 'navigation', title: 'Navigation' },
-  { id: 'palette', title: 'Command palette' },
-  { id: 'view', title: 'View & profiles' }
+  { id: 'view', title: 'View & profiles' },
+  { id: 'palette', title: 'Command palette' }
 ]
 
 export const SHORTCUT_DEFS: ShortcutDef[] = [

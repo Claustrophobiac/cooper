@@ -2625,6 +2625,15 @@ h2.settings-group-title {
 .settings-row-block {
   padding: 0;
 }
+/* A text box with its label above it. */
+.settings-row-block[data-labelled] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+.settings-row-block[data-labelled] > .settings-row-text {
+  padding: 10px 12px 0;
+}
 /* The text box is the row itself: no box inside a box. */
 .settings .settings-row-block textarea {
   background: transparent;
@@ -2732,6 +2741,10 @@ h2.settings-group-title {
   font-size: 12px;
   color: var(--muted);
   line-height: 1.4;
+}
+.settings-intro {
+  margin: -10px 0 -4px;
+  padding: 0;
 }
 .settings select,
 .settings textarea {
@@ -3357,12 +3370,6 @@ h2.settings-group-title {
     animation-duration: 1.6s;
   }
 }
-.settings-foot {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-}
 .settings-toggle {
   flex-shrink: 0;
   width: 32px;
@@ -3824,6 +3831,10 @@ h2.settings-group-title {
   right: 4px;
   bottom: 4px;
   border-radius: 10px;
+}
+/* Behind Settings and Downloads: their colour, in case one drops out for a frame. */
+.page-well[data-overlay] {
+  background: var(--bg);
 }
 :root:is([data-platform='win32'], [data-platform='linux']) .page-well[data-card] {
   border-radius: 4px;
@@ -5013,11 +5024,6 @@ h2.settings-group-title {
   gap: 8px;
 }
 /* Lists: one thing per row (a site, an extension), adding is the last row. */
-.settings-reveal-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-}
 .settings-list-row {
   min-height: 36px;
   padding-block: 5px;

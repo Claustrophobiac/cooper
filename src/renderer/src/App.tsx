@@ -810,6 +810,7 @@ export function App() {
           ref={pageWellRef}
           className="page-well"
           data-card={s.prefs.pageCard || undefined}
+          data-overlay={s.settingsOpen || s.downloadsOpen || undefined}
           style={{ left: s.sidebarVisible ? s.sidebarWidth : s.prefs.pageCard ? 4 : 0 }}
           aria-hidden
         />
