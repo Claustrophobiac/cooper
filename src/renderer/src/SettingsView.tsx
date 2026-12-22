@@ -24,6 +24,7 @@ import {
   IconKey,
   IconKeyboard,
   IconLock,
+  IconMail,
   IconAppWindow,
   IconPictureInPicture,
   IconSparkles,
@@ -100,6 +101,7 @@ import {
   type ShortcutId,
   type ShortcutOverrides
 } from '../../shared/shortcuts'
+import { resolveMailto } from '../../shared/url'
 import {
   SPACE_HUES,
   SPACE_VIVID_MAX,
@@ -1834,6 +1836,7 @@ export function SettingsView() {
                     </button>
                   </Row>
                 </Group>
+                <AboutFeedback info={info} mailtoHandler={s.mailtoHandler} />
                 <AboutCredits />
               </SettingsPage>
             )}
@@ -4734,6 +4737,43 @@ function AboutMasthead({ info, updateState }: { info: AppInfo | null; updateStat
             </span>
           </div>
           {action}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const FEEDBACK_EMAIL = 'info@markalp.design'
+
+/** Starts an email to Cooper's maker, with the build line at the foot of the draft. */
+function AboutFeedback({ info, mailtoHandler }: { info: AppInfo | null; mailtoHandler: MailtoHandlerId }) {
+  if (!useMatch('Found something wrong?', 'send feedback report bug problem issue contact support email help').show) return null
+  const body = info ? `\r\n\r\n\r\n${buildLine(info)}, ${systemName()}` : ''
+  const mailto = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent('Cooper feedback')}&body=${encodeURIComponent(body)}`
+  // Null for the system mail app, which opens the link itself.
+  const webmail = resolveMailto(mailto, mailtoHandler)
+  return (
+    <div className="settings-group">
+      <div className="settings-group-rows">
+        <div className="settings-row about-feedback">
+          <span className="about-feedback-icon" aria-hidden>
+            <IconMail size={17} />
+          </span>
+          <div className="settings-row-text">
+            <span className="settings-row-label">Found something wrong?</span>
+            <span className="settings-row-hint">Opens a draft with the version already in it</span>
+          </div>
+          <a
+            className="settings-btn"
+            href={mailto}
+            onClick={(e) => {
+              if (!webmail) return
+              e.preventDefault()
+              void api.openInput(webmail)
+            }}
+          >
+            Send feedback
+          </a>
         </div>
       </div>
     </div>
