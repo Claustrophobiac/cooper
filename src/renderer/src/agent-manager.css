@@ -1,13 +1,7 @@
-.agent-title { margin-bottom: -8px; }
-.settings-row.agent-manager {
-  background: transparent;
-  padding: 0;
-  align-items: stretch;
-  flex-direction: column;
-  gap: 13px;
-  container-type: inline-size;
-}
-.agent-manager p, .agent-heading span, .agent-manual > span, .agent-manager .agent-seen {
+.agent-manager { container-type: inline-size; }
+.agent-details { display: flex; flex-direction: column; gap: 22px; padding-top: 22px; }
+.agent-manager .settings-row-hint { color: color-mix(in oklch, var(--text) 55%, var(--muted)); }
+.agent-manager p, .agent-heading span, .agent-manual-links span, .agent-manager .agent-seen {
   margin: 0;
   color: color-mix(in oklch, var(--text) 55%, var(--muted));
   font-size: 12px;
@@ -17,8 +11,6 @@
 .agent-heading span, .agent-session {
   font-variant-numeric: tabular-nums;
 }
-.agent-manager strong { font-weight: 600; }
-.agent-manager strong + p { margin-top: 4px; }
 .agent-status-live {
   font-size: 12px;
   line-height: 17px;
@@ -42,16 +34,14 @@
   gap: 10px;
   justify-content: space-between;
 }
-.agent-heading { margin: 4px 0 -6px; }
 .agent-list {
   border-radius: 10px;
   background: oklch(from var(--bg) calc(l + 0.03) c h);
   padding: 4px 12px;
-  outline: none;
 }
-.agent-list > div + div { border-top: 1px solid var(--active); }
-.agent-list .agent-line { min-height: 42px; }
-.agent-list strong { margin-inline-end: auto; }
+.agent-apps { outline: none; }
+.agent-apps > div { background: oklch(from var(--bg) calc(l + 0.03) c h); }
+.agent-apps .settings-row { min-height: 50px; gap: 10px; }
 .agent-manager img { width: 22px; height: 22px; object-fit: contain; }
 .agent-manager .agent-dark, .agent-manager .agent-light { padding: 1px 3px; }
 .agent-manager .agent-dark { display: none; }
@@ -65,14 +55,14 @@
 .agent-other { flex-shrink: 0; margin-inline: 2px; color: color-mix(in oklch, var(--text) 55%, var(--muted)); }
 .agent-sessions {
   position: relative;
-  margin: 0 0 8px;
-  padding: 0 0 0 32px;
+  margin: 0;
+  padding: 0 12px 8px 44px;
   list-style: none;
 }
 .agent-sessions::before {
   content: '';
   position: absolute;
-  inset: 2px auto 6px 10.5px;
+  inset: 2px auto 14px 22.5px;
   width: 1px;
   background: var(--active);
 }
@@ -90,7 +80,6 @@
   background: transparent;
   color: color-mix(in oklch, var(--text) 55%, var(--muted));
 }
-.agent-note { margin-top: -4px; }
 .agent-activity { margin: 0; list-style: none; }
 .agent-activity li {
   display: flex;
@@ -110,16 +99,6 @@
 }
 .agent-activity-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-activity time { flex: none; font-variant-numeric: tabular-nums; }
-.agent-pref {
-  padding-top: 4px;
-  gap: 14px;
-}
-.agent-manual-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-start;
-}
 .agent-disclosure {
   padding: 2px 0;
   border: 0;
@@ -131,23 +110,14 @@
   cursor: pointer;
 }
 .agent-disclosure:hover { color: var(--text); }
-.agent-manual-body {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 .agent-manual-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-.agent-manual-actions .settings-btn {
-  flex: 1 0 auto;
-  justify-content: center;
-}
 .agent-manual-links {
   display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
   gap: 6px 12px;
 }
@@ -161,11 +131,9 @@
   cursor: pointer;
 }
 .agent-link-btn:hover { color: var(--text); text-decoration: underline; }
-@container (max-width: 390px) {
-  .agent-line { flex-wrap: wrap; }
-  .agent-line .agent-seen { order: 1; width: 100%; padding-block: 0 6px; padding-inline-start: 32px; }
-  .agent-manual-actions { width: 100%; }
-  .agent-list .agent-line { padding-block: 6px; }
+@container (max-width: 480px) {
+  .agent-manual { flex-wrap: wrap; }
+  .agent-manual .settings-row-text { flex-basis: 100%; }
 }
 
 .agent-copy { position: relative; }
@@ -211,5 +179,7 @@
   user-select: text;
   cursor: text;
 }
+.agent-setup strong { font-weight: 600; }
+.agent-setup strong + p { margin-top: 4px; }
 .agent-setup .agent-line { flex-wrap: nowrap; }
 .agent-setup-copy { width: 126px; justify-content: center; }

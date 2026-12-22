@@ -26,6 +26,15 @@ const reduceMotion = () => document.documentElement.hasAttribute('data-reduce-mo
 
 const tabLabel = (count: number) => count === 0 ? 'No tabs open' : count === 1 ? '1 tab' : `${count} tabs`
 
+/** What turning Agent Access off just ended, such as "Stopped Codex and closed 2 tabs." */
+export function stoppedNote(sessions: Session[]): string {
+  if (!sessions.length) return ''
+  // MCP names are self-reported, so they are only ever shown.
+  const names = [...new Set(sessions.map(({ name }) => providers.find(p => p.match.test(name))?.name ?? name))]
+  const tabs = sessions.reduce((sum, session) => sum + session.tabCount, 0)
+  return `Stopped ${new Intl.ListFormat('en').format(names)}${tabs ? ` and closed ${tabLabel(tabs)}` : ''}.`
+}
+
 const siteLabel = (origin: string) => {
   try { return new URL(origin).host || origin } catch { return origin }
 }
@@ -96,7 +105,7 @@ function AgentActivity({ items }: { items: Activity[] }) {
   }
   return <>
     <div className="agent-line agent-heading">
-      <strong>Recent activity</strong>
+      <h2 className="settings-group-title">Recent activity</h2>
       {rows.length > 5 && (
         <button type="button" className="agent-disclosure" aria-expanded={all} onClick={() => setAll(v => !v)}>
           {all ? 'Show less' : 'Show all'}
@@ -190,12 +199,11 @@ function AgentSetup({ provider, onClose }: { provider: Provider; onClose: () => 
   )
 }
 
-export function AgentManager({ busy }: { busy: boolean; shortcut: string }) {
+export function AgentManager({ busy }: { busy: boolean }) {
   const [setup, setSetup] = useState<Provider | null>(null)
   const [copied, setCopied] = useState<Action | null>(null)
   const [liveStatus, setLiveStatus] = useState('')
   const [connectNote, setConnectNote] = useState('')
-  const [showManual, setShowManual] = useState(false)
   const [workingId, setWorkingId] = useState<AgentProviderId | null>(null)
   const [providerStates, setProviderStates] = useState<Partial<Record<AgentProviderId, AgentProviderStatus>>>({})
   const [sessions, setSessions] = useState<Session[]>([])
@@ -265,17 +273,15 @@ export function AgentManager({ busy }: { busy: boolean; shortcut: string }) {
       setProviderStates(prev => ({ ...prev, [provider.id]: updated }))
       if (connect) {
         const where = updated.setups > 1 ? ` in all ${updated.setups} of your setups` : ''
-        const msg = `Connected ${provider.name}${where}. Start a new session to use Cooper.`
-        setConnectNote(msg)
-        setLiveStatus(msg)
+        setConnectNote(where && `Connected ${provider.name}${where}.`)
+        setLiveStatus(`Connected ${provider.name}${where}. Start a new session to use Cooper.`)
       } else {
         setConnectNote('')
         setLiveStatus(`Disconnected ${provider.name}.`)
       }
     } catch (err) {
       const detail = err instanceof Error && err.message ? err.message : ''
-      setError(detail ? `${detail} Use Manual setup instead.` : `Unable to update ${provider.name}. Use Manual setup instead.`)
-      setShowManual(true)
+      setError(detail ? `${detail} Use manual setup below instead.` : `Unable to update ${provider.name}. Use manual setup below instead.`)
     } finally {
       setWorkingId(null)
     }
@@ -355,74 +361,80 @@ export function AgentManager({ busy }: { busy: boolean; shortcut: string }) {
     )
   }
 
+  const appHint = (connected: boolean, items: Session[]) => {
+    const tabs = items.reduce((sum, session) => sum + session.tabCount, 0)
+    if (tabs) return `Working in ${tabLabel(tabs)}`
+    if (items.length) return items.length === 1 ? '1 active session' : `${items.length} active sessions`
+    return connected ? 'Connected. Start a new session to use Cooper.' : 'Not connected'
+  }
+
   return <>
-    <div className="agent-line agent-heading">
-      <strong>Connected apps</strong>
-      {historyUnavailable
-        ? <span>Status unavailable</span>
-        : sessions.length > 0
-          ? <span>{sessions.length} active {sessions.length === 1 ? 'session' : 'sessions'}</span>
-          : <span>One-click setup</span>}
-    </div>
-    <div className="agent-list" ref={list} tabIndex={-1}>
-      {groups.map(provider => {
-        const { id, name, logo, status, sessions: items } = provider
-        const connected = !!status?.connected
-        const pending = busy || workingId === id
-        return (
-          <div key={id} data-slide>
-            <div className="agent-line">
-              <AgentLogo logo={logo} />
-              <strong>{name}</strong>
-              {connected ? <>
-                <span className="agent-seen">Connected</span>
-                <button type="button" className="settings-btn" disabled={pending} aria-label={'Disconnect ' + name}
-                  onClick={() => void toggleConnect(provider, false)}>Disconnect</button>
-              </> : (
-                <button type="button" className="settings-btn" disabled={pending} aria-label={'Connect ' + name}
-                  onClick={() => void toggleConnect(provider, true)}>Connect</button>
-              )}
+    <div className="settings-group">
+      <div className="agent-line agent-heading">
+        <h2 className="settings-group-title">Apps</h2>
+        {historyUnavailable && <span>Status unavailable</span>}
+      </div>
+      <div className="settings-group-rows agent-apps" ref={list} tabIndex={-1}>
+        {groups.map(provider => {
+          const { id, name, logo, status, sessions: items } = provider
+          const connected = !!status?.connected
+          return (
+            <div key={id} data-slide>
+              <div className="settings-row">
+                <AgentLogo logo={logo} />
+                <div className="settings-row-text">
+                  <span className="settings-row-label">{name}</span>
+                  <span className="settings-row-hint">{appHint(connected, items)}</span>
+                </div>
+                <button type="button" className="settings-btn" disabled={busy || workingId === id}
+                  aria-label={(connected ? 'Disconnect ' : 'Connect ') + name}
+                  onClick={() => void toggleConnect(provider, !connected)}>{connected ? 'Disconnect' : 'Connect'}</button>
+              </div>
+              {items.length > 0 && renderSessions(items, false)}
             </div>
-            {items.length > 0 && renderSessions(items, false)}
+          )
+        })}
+        {other.length > 0 && (
+          <div data-slide>
+            <div className="settings-row">
+              <IconTerminal2 className="agent-other" size={18} aria-hidden />
+              <div className="settings-row-text">
+                <span className="settings-row-label">Other tools</span>
+                <span className="settings-row-hint">{appHint(true, other)}</span>
+              </div>
+            </div>
+            {renderSessions(other, true)}
           </div>
-        )
-      })}
-      {other.length > 0 && (
-        <div data-slide>
-          <div className="agent-line">
-            <IconTerminal2 className="agent-other" size={18} aria-hidden />
-            <strong>Other tools</strong>
-          </div>
-          {renderSessions(other, true)}
-        </div>
-      )}
+        )}
+      </div>
+      {connectNote && <p>{connectNote}</p>}
+      <div role="alert" className="agent-status-live">{error}</div>
+      <div role="status" className="agent-sr-only">{liveStatus}</div>
     </div>
-    {connectNote && <p className="agent-note">{connectNote}</p>}
-    <AgentActivity items={activity} />
-    {setup && <AgentSetup provider={setup} onClose={() => setSetup(null)} />}
-    <div role="alert" className="agent-status-live">{error}</div>
-    <div role="status" className="agent-sr-only">{liveStatus}</div>
-    <div className="agent-manual-block">
-      <button type="button" className="agent-disclosure" aria-expanded={showManual}
-        onClick={() => setShowManual(v => !v)}>
-        {showManual ? 'Hide manual setup' : 'Manual setup for other clients'}
-      </button>
-      {showManual && (
-        <div className="agent-manual-body">
+    <div className="settings-group">
+      <div className="settings-group-rows">
+        <div className="settings-row agent-manual">
+          <div className="settings-row-text">
+            <span className="settings-row-label">Set up another tool</span>
+            <span className="settings-row-hint">For tools that use MCP or a terminal.</span>
+          </div>
           <div className="agent-manual-actions">
             {copy('mcp', 'Copy MCP config', 'MCP config')}
             {copy('cli', 'Copy CLI command', 'CLI command')}
           </div>
-          <div className="agent-manual-links">
-            {providers.map(provider => (
-              <button key={provider.id} type="button" className="agent-link-btn"
-                aria-haspopup="dialog" onClick={() => setSetup(provider)}>
-                {provider.name}
-              </button>
-            ))}
-          </div>
         </div>
-      )}
+      </div>
+      <div className="agent-manual-links">
+        <span>Manual setup:</span>
+        {providers.map(provider => (
+          <button key={provider.id} type="button" className="agent-link-btn"
+            aria-haspopup="dialog" onClick={() => setSetup(provider)}>
+            {provider.name}
+          </button>
+        ))}
+      </div>
     </div>
+    <div className="settings-group"><AgentActivity items={activity} /></div>
+    {setup && <AgentSetup provider={setup} onClose={() => setSetup(null)} />}
   </>
 }

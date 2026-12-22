@@ -1,4 +1,4 @@
-import { AgentManager } from './AgentManager'
+import { AgentManager, stoppedNote } from './AgentManager'
 import { IconAgentWink } from './AgentFace'
 import { featuresFor } from '../../shared/features'
 import { PasswordManager } from './PasswordManager'
@@ -2193,29 +2193,48 @@ function AgentSettings({ enabled, busy, run, notice, confirmEdits, onConfirmEdit
 }) {
   const { show, q } = useMatch('agent access mcp cli codex claude code opencode antigravity terminal automation browser connect disconnect confirm undo emergency stop manual setup')
   const page = useContext(PageOf)
+  const [stopped, setStopped] = useState('')
+  // Only a click unfolds the details. Settings opening with access already on shows them at once.
+  const [clicked, setClicked] = useState(false)
   if (!show) return null
+  async function toggle(on: boolean) {
+    setClicked(true)
+    setStopped('')
+    const sessions = on ? [] : await api.agentSessions().catch(() => [])
+    await run(on ? 'enable' : 'disable')
+    setStopped(stoppedNote(sessions))
+  }
   return (
     <div className="settings-group" data-title="Agent Access">
-      <div className="settings-row agent-manager">
-        <div className="agent-line agent-title">
-          {q && page ? <Crumb page={page} group="Agent Access" /> : <h2 className="settings-group-title">Agent Access</h2>}
-          <Toggle label="Agent Access" checked={enabled} disabled={busy} onChange={v => void run(v ? 'enable' : 'disable')} />
-        </div>
-        <p>Let local agents organize your workspace and browse in isolated tabs.</p>
-        <div role="status" className="agent-status-live">{notice}</div>
-        {enabled && (
-          <>
-            <AgentManager busy={busy} shortcut={shortcut} />
-            <div className="agent-line agent-pref">
-              <div>
-                <strong>Ask before applying workspace edits</strong>
-                <p>When off, edits apply right away with one-click Undo.</p>
+      {q && page && <Crumb page={page} group="Agent Access" />}
+      <div className="agent-manager">
+        <div className="settings-group">
+          <div className="settings-group-rows">
+            <div className="settings-row">
+              <div className="settings-row-text">
+                <span className="settings-row-label">Agent Access</span>
+                <span className="settings-row-hint">Let local agents organize your workspace and browse in isolated tabs.</span>
               </div>
-              <Toggle label="Ask before applying workspace edits" checked={confirmEdits} onChange={onConfirmEdits} />
+              <Toggle label="Agent Access" checked={enabled} disabled={busy} onChange={v => void toggle(v)} />
             </div>
-            <p>Press {shortcut} anytime to stop all agents and close isolated tabs.</p>
-          </>
-        )}
+          </div>
+          <div role="status" className="agent-status-live">{notice || (!enabled && stopped)}</div>
+        </div>
+        <Reveal show={enabled} instant={!clicked}>
+          <div className="agent-details">
+            <AgentManager busy={busy} />
+            <div className="settings-group-rows">
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-row-label">Ask before applying workspace edits</span>
+                  <span className="settings-row-hint">When off, edits apply right away with one-click Undo.</span>
+                </div>
+                <Toggle label="Ask before applying workspace edits" checked={confirmEdits} onChange={onConfirmEdits} />
+              </div>
+            </div>
+            <p>Press {shortcut} anytime to stop all agents and turn this off.</p>
+          </div>
+        </Reveal>
       </div>
     </div>
   )

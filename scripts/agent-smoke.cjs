@@ -171,7 +171,7 @@ if (!process.versions.electron) {
       const toggle = "document.querySelector('.agent-manager [role=switch]')"
       assert.equal(await settings(toggle + ".getAttribute('aria-checked')"), 'false')
       await settings(toggle + '.click()')
-      await until(() => settings("document.body.innerText.includes('Connected apps')"), 'enabled')
+      await until(() => settings("!!document.querySelector('.agent-apps')"), 'enabled')
       assert.equal((await settings('cooper.getSettings()')).agentAccessEnabled, true)
       await settings("cooper.agentAccess('cli')")
       const command = copied
