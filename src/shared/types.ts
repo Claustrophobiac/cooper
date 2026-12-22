@@ -535,7 +535,6 @@ export interface AgentSessionSummary {
   name: string
   lastSeenAt: number
   tabCount: number
-  workspaceReadApproved: boolean
   approvedOrigins: string[]
 }
 

@@ -80,7 +80,7 @@ describe('Phase 10 developer tool protocol and filters', () => {
     coord.approveOrigin('c1', 'p1', 'https://github.com')
     expect(coord.isOriginApproved('c1', 'p1', 'https://github.com')).toBe(true)
     expect(coord.hasAnyOriginApproved('c1')).toBe(true)
-    expect(coord.isBrowserApproved('c1')).toBe(false)
+    expect(coord.isProfileApproved('c1', 'p1')).toBe(false)
     expect(coord.isOriginApproved('c1', 'p1', 'https://mail.google.com')).toBe(false)
     expect(coord.isOriginApproved('c1', 'p2', 'https://github.com')).toBe(false)
     coord.revokeClient('c1')

@@ -40,7 +40,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import cooperAgentSkill from '../../docs/skills/cooper/SKILL.md?raw'
 
 const [file, ...args] = process.argv.slice(2)
-const unavailable = 'Open Cooper and enable Agent Access in Developer settings.'
+const unavailable = 'Open Cooper and turn on Agent Access in Settings → Agent.'
 
 function sanitizeClientName(raw: string | undefined): string | undefined {
   if (!raw) return undefined

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -92,6 +92,28 @@ describe('agent launcher & 1-click connect', () => {
       const codexAfter = readFileSync(codexFile, 'utf8')
       expect(codexAfter).toContain('[mcp_servers.other]')
       expect(codexAfter).not.toContain('[mcp_servers.cooper]')
+    })
+  })
+
+  it.skipIf(process.platform === 'win32')('keeps config permissions and symlinked dotfiles, and creates private files', () => {
+    withTempDir(dir => {
+      const env = { homeDir: dir, xdgConfigHome: join(dir, '.config'), platform: 'darwin' as const }
+      const mode = (file: string) => (statSync(file).mode & 0o777).toString(8)
+      mkdirSync(join(dir, 'dotfiles'))
+      mkdirSync(join(dir, '.codex'))
+      const real = join(dir, 'dotfiles', 'claude.json')
+      writeFileSync(real, '{}', { mode: 0o600 })
+      symlinkSync(real, join(dir, '.claude.json'))
+      const codex = join(dir, '.codex', 'config.toml')
+      writeFileSync(codex, 'model = "x"\n', { mode: 0o640 })
+      for (const id of ['claude', 'codex', 'opencode'] as const) connectProvider(id, '/bin/cooper-mcp', env)
+      expect(lstatSync(join(dir, '.claude.json')).isSymbolicLink()).toBe(true)
+      expect(JSON.parse(readFileSync(real, 'utf8')).mcpServers.cooper.command).toBe('/bin/cooper-mcp')
+      expect(mode(real)).toBe('600')
+      expect(mode(codex)).toBe('640')
+      expect(mode(join(dir, '.config', 'opencode', 'opencode.json'))).toBe('600')
+      disconnectProvider('claude', env)
+      expect(mode(real)).toBe('600')
     })
   })
 

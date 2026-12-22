@@ -377,13 +377,13 @@ export class Store {
   }
 
   consumeCheckpointUndo(profile: string, id: string) {
-    this.db.prepare("UPDATE workspace_checkpoints SET payload = json_remove(payload, '$.afterRevision', '$.archiveIds') WHERE profile = ? AND id = ?")
+    this.db.prepare("UPDATE workspace_checkpoints SET payload = json_remove(payload, '$.undo', '$.archiveIds') WHERE profile = ? AND id = ?")
       .run(profile, id)
   }
 
   checkpoints(profile?: string): CheckpointSummary[] {
     return this.db.prepare(`SELECT id, created_at, tabs, json_extract(payload, '$.archiveName') AS archive,
-      json_extract(payload, '$.afterRevision') IS NOT NULL AS undoable FROM workspace_checkpoints
+      json_type(payload, '$.undo') IS NOT NULL AS undoable FROM workspace_checkpoints
       WHERE (? IS NULL OR profile = ?) ORDER BY created_at DESC, rowid DESC`)
       .all(profile ?? null, profile ?? null).map(row => ({ id: String(row.id), createdAt: Number(row.created_at), tabs: Number(row.tabs),
         ...(row.archive ? { archiveName: String(row.archive) } : {}),

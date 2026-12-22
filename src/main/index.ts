@@ -158,7 +158,7 @@ import { PasswordVault } from './passwords'
 import { browserIdentity } from './ua'
 import { siteOrigin, type Exception } from './compatibility'
 import { PrivacyManager } from './privacy'
-import { formatHistoryHtml, formatHistoryJson } from './privacy-rules'
+import { buildProxyConfig, formatHistoryHtml, formatHistoryJson } from './privacy-rules'
 import { PageFrame } from './page-frame'
 import { cubicBezier, easeOut, tween, type Tween } from './tween'
 import {
@@ -4724,7 +4724,7 @@ ipcMain.handle('cooper:workspace-history', async (event, profileId, action, id) 
     const { response } = await dialog.showMessageBox(win, {
       type: restoring ? 'question' : 'warning',
       message: undo ? 'Undo this workspace change?' : archive ? 'Restore this Space to the active profile?' : restoring ? 'Restore into a new isolated profile?' : 'Delete this checkpoint?',
-      detail: undo ? 'Revert this batch only if the workspace still matches the approved result.'
+      detail: undo ? 'Only what the agent changed is reversed. Pages you opened or closed since stay as they are.'
         : archive ? 'The Space and its saved tabs will return to this profile.'
         : restoring ? 'Your current profile stays unchanged. The recovered copy has separate cookies and logins.'
         : 'This permanently removes the saved copy. Your current tabs stay open.',
@@ -4767,6 +4767,14 @@ function restoreAfterAgentWatch(resume: { kind: 'node' | 'pin'; id: string } | n
 }
 
 const agentBrowser = new AgentBrowser(
+  {
+    // Fail closed: no agent page loads until the user's proxy is in place.
+    session: async ses => {
+      privacy.hookSession(ses)
+      await ses.setProxy(buildProxyConfig(settings.proxy))
+    },
+    page: wc => privacy.attachWebContents(wc)
+  },
   () => {
     if (!appQuitting && win && !win.isDestroyed()) changed()
   },
@@ -4861,12 +4869,11 @@ ipcMain.handle('cooper:agent-sessions', event => {
   if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
     throw new Error('Only Cooper settings can list agent sessions')
   }
-  return agentCoordinator.listSessions().map(({ id, name, lastSeenAt, workspaceReadApproved, approvedOrigins }) => ({
+  return agentCoordinator.listSessions().map(({ id, name, lastSeenAt, approvedOrigins }) => ({
     id,
     name,
     lastSeenAt,
     tabCount: agentBrowser.countTabsForClient(id),
-    workspaceReadApproved,
     approvedOrigins
   }))
 })
@@ -4939,19 +4946,27 @@ async function startAgentServer(persistOn = false): Promise<void> {
         ? client.name.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()
         : ''
       const reported = clientLabel ? ' Reported client: “' + clientLabel + '”.' : ''
-      const ensureSessionApproved = async (): Promise<void> => {
-        if (agentCoordinator.isSessionApproved(client.id)) return
+      // One prompt per profile. Switching profiles never carries access along.
+      const askToConnect = async (): Promise<void> => {
+        const profile = engine.activeSpace
+        const profileName = profile.name.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()
         const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
           signal,
           type: 'question',
-          message: clientLabel ? `Allow “${clientLabel}” to use Cooper?` : 'Allow a local tool to use Cooper?',
-          detail: 'The caller is unverified. Allow only if you just asked an agent to work with Cooper. It can organize workspaces (with one-click Undo) and browse in isolated, logged-out tabs until you stop it.',
+          message: `Allow ${clientLabel ? `“${clientLabel}”` : 'a local tool'} to use your “${profileName}” profile?`,
+          detail: 'Cooper can’t verify who is asking. Allow only if you just asked an agent to work with Cooper.\n\n' +
+            'Until you stop it or quit Cooper, it can:\n' +
+            '• Read the titles and addresses of every tab and pin in this profile, and share them with its AI provider\n' +
+            (settings.agentConfirmEdits
+              ? '• Suggest moving, renaming or closing tabs, and ask you before each change\n'
+              : '• Move, rename and close tabs without asking again. You can undo each change\n') +
+            '• Browse the web in separate, signed-out tabs',
           buttons: ['Deny', 'Allow for this session'],
           defaultId: 0,
           cancelId: 0
         }))
         if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
-        agentCoordinator.approveSession(client.id)
+        agentCoordinator.approveProfile(client.id, profile.id)
       }
       const runWithLog = async <T>(detail: string | undefined, fn: () => Promise<T>): Promise<T> => {
         try {
@@ -5005,7 +5020,7 @@ async function startAgentServer(persistOn = false): Promise<void> {
                   signal,
                   type: 'question',
                   message: `Allow a local tool to open ${originList} using your “${profile.name}” session?`,
-                  detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. This tab will use your signed-in session only for ' + origins.join(', ') + ' and cannot navigate to other sites. Cooper blocks saved password autofill, direct cookie access, downloads, device permissions and file uploads. Stop Agent revokes access immediately.',
+                  detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this.\n\nThe agent will be signed in as you. It can read these pages, click, type and submit forms, including sending messages, changing settings or buying things.\n\nThe tab can’t leave ' + origins.join(', ') + '. Saved passwords, cookies, downloads, device permissions and file uploads stay blocked. Stop Agent ends access immediately.',
                   buttons: ['Deny', origins.length === 1 ? 'Allow for this site' : 'Allow for these sites'],
                   defaultId: 0,
                   cancelId: 0
@@ -5030,9 +5045,7 @@ async function startAgentServer(persistOn = false): Promise<void> {
             ? originOfHttpUrl(operation.url) ?? undefined
             : 'tabId' in operation ? operation.tabId : undefined
           return runWithLog(detail, async () => {
-            if (!agentCoordinator.isSessionApproved(client.id) && !agentCoordinator.hasAnyOriginApproved(client.id)) {
-              await ensureSessionApproved()
-            }
+            if (!agentCoordinator.isBrowserApproved(client.id)) await askToConnect()
             return await agentBrowser.execute(signal, operation, client)
           })
         })
@@ -5041,7 +5054,7 @@ async function startAgentServer(persistOn = false): Promise<void> {
         const profile = engine.activeSpace
         const response = await runWithLog(profile.name, async () => {
           const plan = operation.command === 'workspace.apply' ? workspacePlans.get(engine, operation.planId) : null
-          await ensureSessionApproved()
+          if (!agentCoordinator.isProfileApproved(client.id, profile.id)) await askToConnect()
           if (plan && operation.command === 'workspace.apply' && settings.agentConfirmEdits) {
             const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
               signal,
@@ -6974,7 +6987,7 @@ const actions = {
       command({ type: 'toast', label: 'Undid workspace changes' }, false)
       return true
     } catch {
-      command({ type: 'toast', label: 'Could not undo — workspace already changed' }, false)
+      command({ type: 'toast', label: 'Could not undo. Those items changed again' }, false)
       return false
     }
   },

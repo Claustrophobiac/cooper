@@ -121,6 +121,23 @@ function __roleFor(el) {
   if (el.isContentEditable) return 'textbox';
   return tag;
 }
+function __hitAt(x, y) {
+  let hit = document.elementFromPoint(x, y);
+  while (hit && hit.shadowRoot) {
+    const inner = hit.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === hit) break;
+    hit = inner;
+  }
+  return hit;
+}
+function __reaches(hit, el) {
+  for (let node = hit; node; node = node.assignedSlot || node.parentNode || node.host) {
+    if (node === el) return true;
+    // Styled checkboxes and radios are often covered by their own label.
+    if (node.tagName === 'LABEL' && node.control === el) return true;
+  }
+  return false;
+}
 function __resolveTarget(ref, selector) {
   if (ref) {
     const el = __store.map.get(ref);
@@ -244,11 +261,28 @@ export function buildPreparePointerScript(ref?: string, selector?: string, allow
     if (rect.width <= 0 || rect.height <= 0) {
       return { error: 'Target element is not visible.' };
     }
-    const x = Math.max(1, Math.min(window.innerWidth - 1, Math.round(rect.left + rect.width / 2)));
-    const y = Math.max(1, Math.min(window.innerHeight - 1, Math.round(rect.top + rect.height / 2)));
+    // Aim only where the pointer would really reach the target. Wrapped links can miss at
+    // their centre, and banners or dialogs can sit on top.
+    const boxes = [rect, ...Array.from(el.getClientRects()).slice(0, 8)].filter(r => r.width > 0 && r.height > 0);
+    let point = null;
+    let cover = null;
+    for (const r of boxes) {
+      for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]]) {
+        const px = Math.max(1, Math.min(window.innerWidth - 1, Math.round(r.left + r.width * fx)));
+        const py = Math.max(1, Math.min(window.innerHeight - 1, Math.round(r.top + r.height * fy)));
+        const hit = __hitAt(px, py);
+        if (__reaches(hit, el)) { point = { x: px, y: py }; break; }
+        cover = cover || hit;
+      }
+      if (point) break;
+    }
+    if (!point) {
+      const what = cover ? '<' + cover.tagName.toLowerCase() + '>' + (__labelFor(cover) ? ' “' + __clean(__labelFor(cover), 60) + '”' : '') : 'something else';
+      return { error: 'Target is covered by ' + what + '. Close it or scroll, then try again.' };
+    }
     return {
-      x,
-      y,
+      x: point.x,
+      y: point.y,
       tag: el.tagName.toLowerCase(),
       role: __roleFor(el),
       name: __labelFor(el)

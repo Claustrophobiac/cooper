@@ -1,12 +1,12 @@
 # Cooper Agent Access
 
-Agent Access runs locally while Cooper is open. Workspace commands operate on the active profile and ask for permission on every request. Browser automation commands open isolated, logged-out background tabs and ask once per session. Enabling access lasts until you stop it, disable it or quit.
+Agent Access runs locally while Cooper is open. Workspace commands operate on the active profile. Cooper asks once per agent session and profile, so switching profiles asks again. That approval also covers isolated, logged-out background tabs. Signed-in tabs and reading your current page always need their own approval. The setting stays on across restarts until you turn it off or choose **Stop**. Approvals end when you quit.
 
 ## Try it
 
-1. Open **Settings → Developer** and enable **Allow local agents to inspect, organize and browse**.
-2. Choose **Claude Code** or **Codex** to copy a ready-to-run `mcp add` command, **Copy MCP config** for Cursor or other `mcpServers` JSON clients, or **Copy command** for terminal CLI usage.
-3. Optionally choose **Copy agent skill** (also available at [docs/skills/cooper/SKILL.md](skills/cooper/SKILL.md)) to teach your agent Cooper’s Spaces, Paths, preview-and-apply workflow and untrusted content boundaries. Cooper never modifies another agent’s configuration automatically.
+1. Open **Settings → Agent** and turn on **Agent Access**.
+2. Choose **Connect** beside Claude Code, Codex, OpenCode or Antigravity. This adds a `cooper` entry to that app's user configuration, keeps the file's permissions and saves a `.cooper.bak` copy of the original beside it. **Disconnect** removes the entry. Start a new session in that app afterwards.
+3. For other clients, or an app using a custom config folder, open **Manual setup** and copy the MCP config or command. Cooper edits another app's configuration only when you choose Connect or Disconnect. MCP clients receive the [Cooper skill](skills/cooper/SKILL.md) automatically.
 4. Ask the client to call `workspace_inspect` or `browser_open`. Approve the native prompt only if you just requested it. Denying a request leaves the feature available for future requests.
 5. Turn the switch off, click **Stop** in the sidebar, click **Revoke all access**, or press **Stop Agent** (`⇧⌘.` on macOS, `Ctrl+Shift+.` on Windows/Linux, customizable in **Settings → Keyboard Shortcuts**) to immediately close all isolated tabs, clear their temporary session data and shut down the local endpoint.
 
@@ -19,16 +19,18 @@ Replace the trailing `workspace inspect --json` in the copied command with any C
 | CLI | MCP | Result |
 | --- | --- | --- |
 | `workspace inspect [--space ID] [--summary]` | `workspace_inspect` | Profile structure, Space activity counts and tab metadata (optionally filtered or summary-only) |
+| `workspace search TEXT [--limit N]` | `workspace_search` | Find Spaces, folders, pins, paths and tabs by title or address |
 | `workspace find-duplicates` | `workspace_find_duplicates` | Exact duplicate web addresses, grouped before redaction |
 | `workspace find-inactive --days 30` | `workspace_find_inactive` with integer `days` | Candidate Spaces, folders, paths and tabs |
 | `workspace checkpoint` | `workspace_checkpoint` | Create a local checkpoint and return its ID, time and tab count |
 | `workspace checkpoints` | `workspace_checkpoints` | List summaries and archived Space names, newest first |
 | `workspace preview --steps JSON` | `workspace_preview` | Validate a proposed batch and return a short-lived plan ID |
-| `workspace apply --plan ID` | `workspace_apply` | Confirm and apply one previewed batch |
+| `workspace apply --plan ID` | `workspace_apply` | Apply one previewed batch, with a confirmation if you turned that on |
 | `browser list` | `browser_list` | List open isolated agent tabs |
 | `browser open URL [--authenticated]` | `browser_open` | Open an `http://` or `https://` URL in a background tab (isolated by default; `--authenticated` prompts per site and locks to that origin) |
 | `browser navigate TAB_ID URL` | `browser_navigate` | Navigate an agent-owned tab to a new `http://` or `https://` URL |
 | `browser snapshot TAB_ID` | `browser_snapshot` | Inspect visible interactive elements (`e1`, `e2`, …) across page & open Shadow DOM and readable text |
+| `browser query TAB_ID --selector CSS [--styles a,b] [--attrs a,b] [--text] [--limit N]` | `browser_query` | Read matching elements, their positions, attributes and computed styles |
 | `browser inspect-active` | `browser_inspect_active` | One-time read-only snapshot of your currently focused personal tab (always prompts) |
 | `browser screenshot TAB_ID [--format png\|jpeg] [--quality N] [--out FILE]` | `browser_screenshot` | Capture a PNG or compact JPEG screenshot (returned as an image in MCP, or saved with `--out`) |
 | `browser console TAB_ID [--level debug\|info\|warning\|error] [--limit N] [--clear]` | `browser_console` | Read buffered console logs from an agent-owned tab |
@@ -51,7 +53,7 @@ Inactivity uses a rolling cutoff of 1–36,500 days. A new or recently used chil
 
 1. Inspect the active profile to get IDs. Use `workspace_preview` with a `steps` array, or pass that array as JSON to `workspace preview --steps`.
 2. Review the ordered steps, summary and plan ID in your agent. To change or skip a step, request another preview. A preview writes nothing.
-3. After approval, call `workspace_apply` with the returned `planId`, or use `workspace apply --plan ID`. Check the ID prefix and summary in Cooper before confirming. Cooper cannot verify a conversation inside an external harness, so its native confirmation is required.
+3. After approval, call `workspace_apply` with the returned `planId`, or use `workspace apply --plan ID`. By default Cooper applies the batch and offers Undo. Turn on **Ask Before Applying Workspace Edits** to confirm each batch in Cooper first. Cooper cannot verify a conversation inside an external harness.
 4. Cooper saves the checkpoint, archives and layout in one transaction. The result contains `checkpointId`, `archiveIds` and a map of aliases to newly created IDs.
 
 Example MCP preview arguments, replacing the example path ID with one from inspection:
@@ -66,7 +68,7 @@ Example MCP preview arguments, replacing the example path ID with one from inspe
 }
 ```
 
-A plan accepts 1–50 steps. Aliases can stand in for IDs later in the same batch. Plans expire after five minutes. Denial, application, disabling access or exiting Cooper invalidates the plan. Changes to the profile layout, URLs or recorded visits can require a fresh preview.
+A plan accepts 1–50 steps. Aliases can stand in for IDs later in the same batch. Plans expire after 15 minutes. Denial, application, disabling access or exiting Cooper invalidates the plan. Changes to the profile layout, URLs or recorded visits can require a fresh preview.
 
 | Operation | Arguments and behavior |
 | --- | --- |
@@ -74,8 +76,11 @@ A plan accepts 1–50 steps. Aliases can stand in for IDs later in the same batc
 | `createFolder` | `alias`, `name`, `spaceId` or null for top level |
 | `rename` | `id` of a Space, folder or path and a new `name` |
 | `movePath` | `id`, `destinationId` of a Space or folder, or null for top level. Keeps the whole tab tree together. |
+| `movePaths`, `closePaths` | The same for up to 100 `ids` in one step |
 | `moveFolder` | `id`, `spaceId` or null for top level |
 | `reorderSpace` | `id`, `beforeId` of another Space or null for the end |
+| `reorderFolder`, `reorderPath` | `id`, `beforeId` in the same container, or null for the end |
+| `deleteFolder` | `id` of an empty folder without automatic filing rules |
 | `merge` | Move the contents of `id` into `intoId` and remove the empty source. Both must be Spaces or both folders. |
 | `archiveSpace` | `id` of a dormant Space. Cooper refuses active paths, loaded pages, protected tabs and temporary sign-in flows. |
 | `closePath` | `id` of a dormant path. Refuses active, loaded, protected or sign-in pages. Fully recoverable via Undo. |
@@ -85,13 +90,16 @@ Merging away or archiving folders with automatic filing rules is blocked. All op
 
 ## Isolated browser automation and multi-agent sessions
 
-When a tool first calls any `browser` command, Cooper prompts once for that client’s session before opening isolated tabs.
+When a tool first calls any `browser` command, Cooper prompts for that client’s session unless you already approved it.
 
 - Multiple agents (such as Claude Code and Codex) can connect simultaneously. Each agent receives its own ephemeral, in-memory session and tab ownership — separate from your profiles, cookies, extensions, downloads, saved passwords and **other agents’ tabs**.
 - Conflicting workspace operations are serialized automatically, and at most one native approval prompt can be open at a time.
 - CLI `browser` commands default to a shared `cli` session and accept `--session ID` to isolate separate terminal workflows.
+- Agent tabs use Cooper's proxy, ad blocking, HTTPS upgrades and other privacy settings. If the proxy can't be applied, the tab doesn't open.
+- A page still loading after 15 seconds is stopped and used as it is, so one stuck resource can't block the agent.
+- Clicks go only where the pointer would really reach the target. If a banner or dialog covers it, the command fails and names what is in the way.
 - Only `http://` and `https://` addresses are allowed. Popups, downloads, device permissions and file uploads are blocked, and password input values are redacted from snapshots.
-- **Site-scoped authenticated tabs (`authenticated: true`):** Requires a separate native confirmation for each origin on the active profile. The tab uses your profile’s signed-in session for that exact origin only and blocks navigations or redirects to any other origin. Closing or stopping the tab revokes agent access without clearing your profile’s own cookies or storage.
+- **Site-scoped authenticated tabs (`authenticated: true`):** Requires a separate native confirmation for each origin on the active profile. The tab uses your profile’s signed-in session for that exact origin only and blocks the page from navigating or redirecting to any other origin. Embedded frames can still load other sites. The agent can click, type and submit as you. Closing or stopping the tab revokes agent access without clearing your profile’s own cookies or storage.
 - **Developer inspection:** `browser_console`, `browser_network` and `browser_viewport` help coding agents debug console errors, HTTP failures and responsive layouts without exposing raw DevTools, arbitrary JavaScript evaluation, cookies, authorization headers or response bodies.
 - Agent tabs share a face button beside Back. Open it to watch a tab or **Stop all**. The face closes its eyes at rest, glances while an agent reads, sweeps its eyes while it edits, opens round eyes while an approval prompt waits, smiles when a batch lands and looks back at you while you watch its tab. With reduced motion it switches faces without animating. Tab titles shimmer. Each background tab has a ring in the list. Choose the same tab to return. A lock indicates signed-in access. Hover a row for its owner and approved origin.
 - Approved reads shimmer across the affected title. Edits pair the shimmer with a rotating ring of eight dots, then briefly mark the updated item in place. The profile icon carries profile-wide activity. A collapsed parent stays closed.
@@ -99,7 +107,7 @@ When a tool first calls any `browser` command, Cooper prompts once for that clie
 
 ## Recovery
 
-**Undo** reverts an approved batch in place while its resulting layout still matches. If the layout has changed, use **Restore copy** to preserve later edits. **Restore Space** brings one archived Space back into its original profile, including folders and tab trees. Clearing history or deleting the profile removes archived Spaces as well as checkpoints.
+**Undo** reverses only what the batch changed. Pages and paths you opened since stay, and anything you closed since stays closed. If you renamed, moved or reordered the same items after the batch, Undo refuses so it can't overwrite your edit. Use **Restore copy** then. **Restore Space** brings one archived Space back into its original profile, including folders and tab trees. Clearing history or deleting the profile removes archived Spaces as well as checkpoints.
 
 Open **Settings → Profiles & Spaces → Workspace History** to save, restore or delete checkpoints, even with Agent Access disabled. A checkpoint stores the active profile's organization and full navigation addresses locally in Cooper's database. It records pin home addresses and the original pages behind temporary sign-in flows. It does not save cookies, live forms or website state.
 

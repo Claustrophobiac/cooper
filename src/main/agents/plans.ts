@@ -4,6 +4,7 @@ import { PathEngine, type Changes } from '../paths'
 import type { Store } from '../store'
 import { capture } from './checkpoints'
 import { PlanError } from './server'
+import { layoutRows, undoChanges, type UndoRecord } from './undo'
 
 type Snapshot = ReturnType<typeof capture>
 type Plan = { profileId: string; revision: string; steps: Steps; expiresAt: number; summary: string[] }
@@ -295,13 +296,14 @@ function simulate(engine: PathEngine, steps: Steps, loaded: (id: string) => bool
       }
     }
   }
-  const afterRevision = revision(capture(draft))
-  requirePlan(afterRevision !== revision(before), 'Plan makes no changes')
+  const after = capture(draft)
+  requirePlan(revision(after) !== revision(before), 'Plan makes no changes')
   const changes = draft.drainChanges()
   // Newly created items consumed later in this same batch never existed in the live engine.
   changes.deletedFolderIds = changes.deletedFolderIds.filter(id => engine.folders.has(id))
   changes.deletedSectionIds = changes.deletedSectionIds.filter(id => engine.sections.has(id))
-  return { before, changes, archives, afterRevision, summary, created: Object.fromEntries([...aliases].filter(([, id]) => draft.sections.has(id) || draft.folders.has(id))) }
+  const undo: UndoRecord = { after: layoutRows(after), closedNodeIds: changes.deletedNodeIds }
+  return { before, changes, archives, undo, summary, created: Object.fromEntries([...aliases].filter(([, id]) => draft.sections.has(id) || draft.folders.has(id))) }
 }
 
 export class WorkspacePlans {
@@ -330,13 +332,13 @@ export class WorkspacePlans {
   apply(engine: PathEngine, store: Store, id: string) {
     const plan = this.get(engine, id)
     this.plans.delete(id)
-    const { before, changes, archives, afterRevision, created } = simulate(engine, plan.steps, this.loaded)
+    const { before, changes, archives, undo, created } = simulate(engine, plan.steps, this.loaded)
     const profile = before.profile.id
     const checkpointId = randomUUID()
     const archiveIds = archives.map(() => randomUUID())
     store.save(changes, engine.currentPathId, profile, () => {
       store.saveCheckpoint(profile, { id: checkpointId, createdAt: Date.now(), tabs: before.nodes.length },
-        JSON.stringify({ ...before, afterRevision, archiveIds }))
+        JSON.stringify({ ...before, undo, archiveIds }))
       archives.forEach((data, i) => store.saveCheckpoint(profile,
         { id: archiveIds[i], createdAt: Date.now(), tabs: data.nodes.length },
         JSON.stringify({ ...data, archiveName: data.sections[0].name })))
@@ -346,31 +348,26 @@ export class WorkspacePlans {
   }
 }
 
+/** Reverses one batch, or returns one archived Space to its profile. */
 export function recoverLayout(engine: PathEngine, store: Store, id: string, undo: boolean) {
   const current = capture(engine)
   const profile = current.profile.id
-  const data: Snapshot & { afterRevision?: string; archiveName?: string; archiveIds?: string[] } =
+  const data: Snapshot & { undo?: UndoRecord; archiveName?: string; archiveIds?: string[] } =
     JSON.parse(store.readCheckpoint(profile, id))
   requirePlan(data.version === 1 && data.profile.id === profile)
-  if (undo) requirePlan(data.afterRevision === revision(current), 'Workspace changed. Restore a copy instead.')
-  else requirePlan(data.archiveName && data.sections.length === 1)
-  const missing = <T extends { id: string }>(rows: T[], saved: T[]) => {
-    const ids = new Set(saved.map(row => row.id))
-    return undo ? rows.filter(row => !ids.has(row.id)).map(row => row.id) : []
-  }
-  if (!undo) {
+  let changes: Changes
+  if (undo) {
+    requirePlan(data.undo, 'This change can no longer be undone. Restore a copy instead.')
+    changes = undoChanges(current, data, data.undo)
+  } else {
+    requirePlan(data.archiveName && data.sections.length === 1)
     requirePlan(!data.sections.some(s => engine.sections.has(s.id)) && !data.folders.some(f => engine.folders.has(f.id)) &&
       !data.paths.some(p => engine.paths.has(p.id)) && !data.nodes.some(n => engine.nodes.has(n.id)))
-  }
-  const changes: Changes = {
-    spaces: [], pins: [], deletedSpaceIds: [], deletedPinIds: [],
-    sections: data.sections, folders: data.folders, deletedSectionIds: missing(current.sections, data.sections),
-    deletedFolderIds: missing(current.folders, data.folders), deletedPathIds: [], deletedNodeIds: [],
-    nodes: data.nodes.filter(n => !engine.nodes.has(n.id) || engine.nodes.get(n.id)?.parentId !== n.parentId),
-    paths: data.paths.map(p => {
-      const live = engine.paths.get(p.id)
-      return live ? { ...p, manualPlacement: !!p.manualPlacement, currentNodeId: live.currentNodeId, lastUsedAt: live.lastUsedAt } : p
-    })
+    changes = {
+      spaces: [], pins: [], deletedSpaceIds: [], deletedPinIds: [], deletedSectionIds: [],
+      deletedFolderIds: [], deletedPathIds: [], deletedNodeIds: [],
+      sections: data.sections, folders: data.folders, paths: data.paths, nodes: data.nodes
+    }
   }
   store.save(changes, engine.currentPathId, profile, () => {
     if (undo) {

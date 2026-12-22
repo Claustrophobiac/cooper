@@ -34,12 +34,20 @@ import {
 const MAX_TABS = 8
 const MAX_LOGS = 200
 const LOAD_TIMEOUT_MS = 15000
+const SCRIPT_TIMEOUT_MS = 10000
 const SCREENSHOT_MAX_WIDTH = 1280
 
 export interface AuthenticatedTabContext {
   session: Session
   origin: string
   allowedOrigins?: string[]
+}
+
+/** Applies Cooper's own privacy setup to agent sessions and pages. */
+export interface AgentPrivacy {
+  /** Resolves once the session is safe to browse with. A rejection keeps the tab closed. */
+  session: (ses: Session) => Promise<void>
+  page: (wc: WebContents) => void
 }
 
 interface AgentTab {
@@ -94,7 +102,29 @@ function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-async function waitForLoad(wc: WebContents, signal: AbortSignal, timeoutMs = LOAD_TIMEOUT_MS): Promise<void> {
+/** Settles any promise early when the agent stops or time runs out. */
+function within<T>(work: Promise<T>, signal: AbortSignal, timeoutMs: number, onTimeout: () => T): Promise<T> {
+  if (signal.aborted) return Promise.reject(abortError())
+  return new Promise((resolve, reject) => {
+    const finish = (settle: () => void) => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', onAbort)
+      settle()
+    }
+    const onAbort = () => finish(() => reject(abortError()))
+    const timer = setTimeout(() => finish(() => {
+      try { resolve(onTimeout()) } catch (error) { reject(error) }
+    }), timeoutMs)
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(value => finish(() => resolve(value)), error => finish(() => reject(error)))
+  })
+}
+
+/**
+ * Waits for the main frame. A page that is still fetching at the deadline is stopped and used as is,
+ * because Electron queues scripts until loading ends.
+ */
+async function waitForLoad(wc: WebContents, signal: AbortSignal, timeoutMs = LOAD_TIMEOUT_MS, stopAtDeadline = true): Promise<void> {
   if (signal.aborted) throw abortError()
   if (wc.isDestroyed()) throw new AgentError('Agent tab was closed.')
   if (!wc.isLoadingMainFrame()) return
@@ -120,7 +150,10 @@ async function waitForLoad(wc: WebContents, signal: AbortSignal, timeoutMs = LOA
     }
     const onDestroyed = () => done(new AgentError('Agent tab was closed.'))
     const onAbort = () => done(abortError())
-    const timer = setTimeout(() => done(), timeoutMs)
+    const timer = setTimeout(() => {
+      done()
+      if (stopAtDeadline && !wc.isDestroyed()) wc.stop()
+    }, timeoutMs)
     wc.on('did-stop-loading', onStop)
     wc.on('did-fail-load', onFail)
     wc.once('destroyed', onDestroyed)
@@ -144,6 +177,16 @@ async function settleAfterInteraction(wc: WebContents, signal: AbortSignal): Pro
   }
 }
 
+/** Upgrading an approved site to HTTPS stays on the same site. */
+function allowsOrigin(allowed: Set<string>, origin: string | null): boolean {
+  return !!origin && (allowed.has(origin) || (origin.startsWith('https://') && allowed.has(origin.replace('https://', 'http://'))))
+}
+
+function pointAt(wc: WebContents, target: { x: number; y: number }): { x: number; y: number } {
+  const zoom = wc.getZoomFactor()
+  return { x: Math.round(target.x * zoom), y: Math.round(target.y * zoom) }
+}
+
 function pushRing<T>(arr: T[], entry: T): void {
   arr.push(entry)
   if (arr.length > MAX_LOGS) arr.splice(0, arr.length - MAX_LOGS)
@@ -157,6 +200,7 @@ export class AgentBrowser {
   private watchedTabId: string | null = null
 
   constructor(
+    private privacy: AgentPrivacy,
     private onChange: () => void,
     private onTabClosed?: (tabId: string, view: WebContentsView) => void
   ) {}
@@ -251,20 +295,26 @@ export class AgentBrowser {
     tab.view.setBounds({ x: 0, y: 0, width: tab.viewport.width, height: tab.viewport.height })
   }
 
-  private ensureSession(clientId: string): { partition: string; ses: Session } {
+  private async ensureSession(clientId: string): Promise<{ partition: string; ses: Session }> {
     const existing = this.clientSessions.get(clientId)
     if (existing) return existing
     // No "persist:" prefix: strictly ephemeral in-memory partition isolated per agent and from all user profiles.
     const partition = 'cooper-agent-' + randomBytes(8).toString('hex')
     const ses = session.fromPartition(partition)
+    const created = { partition, ses }
+    this.clientSessions.set(clientId, created)
+    try {
+      await this.privacy.session(ses)
+    } catch {
+      if (this.clientSessions.get(clientId) === created) this.clientSessions.delete(clientId)
+      throw new AgentError('Could not apply Cooper’s network settings to this tab.')
+    }
+    // Stopped while waiting.
+    if (this.clientSessions.get(clientId) !== created) throw abortError()
+    // Set after the shared privacy hooks, which would otherwise ask the user.
     ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
     ses.setPermissionCheckHandler(() => false)
     ses.on('will-download', (_event, item) => item.cancel())
-    const httpUrls = ['http://*/*', 'https://*/*']
-    ses.webRequest.onCompleted({ urls: httpUrls }, details => this.recordNetworkEvent(details))
-    ses.webRequest.onErrorOccurred({ urls: httpUrls }, details => this.recordNetworkEvent(details))
-    const created = { partition, ses }
-    this.clientSessions.set(clientId, created)
     return created
   }
 
@@ -337,12 +387,52 @@ export class AgentBrowser {
   private async runScript<T>(wc: WebContents, code: string, signal: AbortSignal): Promise<T> {
     if (signal.aborted) throw abortError()
     if (wc.isDestroyed()) throw new AgentError('Agent tab was closed.')
-    const result = await wc.executeJavaScriptInIsolatedWorld(AGENT_WORLD_ID, [{ code }])
-    if (signal.aborted) throw abortError()
+    await waitForLoad(wc, signal)
+    if (wc.isDestroyed()) throw new AgentError('Agent tab was closed.')
+    const result = await within(wc.executeJavaScriptInIsolatedWorld(AGENT_WORLD_ID, [{ code }]), signal, SCRIPT_TIMEOUT_MS, () => {
+      throw new AgentError('The page is not responding.')
+    })
     if (result && typeof result === 'object' && 'error' in result && typeof result.error === 'string') {
       throw new AgentError(result.error)
     }
     return result as T
+  }
+
+  /** Loads a URL without letting one slow resource hold up the agent. */
+  private async loadPage(tab: AgentTab, url: string, signal: AbortSignal): Promise<void> {
+    const wc = tab.view.webContents
+    tab.blockedRedirectOrigin = null
+    let ready = false
+    const onReady = () => { ready = true }
+    wc.once('dom-ready', onReady)
+    const requireAllowed = () => {
+      if (tab.blockedRedirectOrigin && tab.authenticatedOrigins) {
+        throw new AgentError(`Authenticated tab blocked redirect to ${tab.blockedRedirectOrigin}; locked to ${[...tab.authenticatedOrigins].join(', ')}.`)
+      }
+    }
+    try {
+      await within(wc.loadURL(url), signal, LOAD_TIMEOUT_MS, () => {
+        if (!wc.isDestroyed()) wc.stop()
+        if (!ready) throw new AgentError('The page took too long to respond.')
+      }).catch(err => {
+        if (err instanceof AgentError) throw err
+        if (wc.isDestroyed()) throw new AgentError('Agent tab was closed.')
+        requireAllowed()
+        if (err && typeof err === 'object' && 'code' in err && err.code === 'ERR_ABORTED') return
+        // A failed HTTPS upgrade is already reloading over HTTP.
+        if (wc.isLoadingMainFrame()) return
+        throw new AgentError(`Could not load URL (${err instanceof Error ? err.message : 'navigation failed'}).`)
+      })
+      requireAllowed()
+      if (wc.isDestroyed()) throw new AgentError('Agent tab was closed.')
+      await waitForLoad(wc, signal)
+      requireAllowed()
+    } catch (error) {
+      if (!wc.isDestroyed()) wc.stop()
+      throw error
+    } finally {
+      if (!wc.isDestroyed()) wc.removeListener('dom-ready', onReady)
+    }
   }
 
   countTabsForClient(clientId: string): number {
@@ -451,6 +541,8 @@ export class AgentBrowser {
     if (allowedOriginSet && (!initialOrigin || !allowedOriginSet.has(initialOrigin))) {
       throw new AgentError(`Authenticated tab is locked to ${[...allowedOriginSet].join(', ')}.`)
     }
+    const partition = authContext ? null : (await this.ensureSession(client.id)).partition
+    if (signal.aborted) throw abortError()
     if (this.tabs.size >= MAX_TABS) {
       throw new AgentError(`Maximum of ${MAX_TABS} open agent tabs reached. Close an existing tab first.`)
     }
@@ -472,7 +564,7 @@ export class AgentBrowser {
           nodeIntegration: false,
           webSecurity: true,
           backgroundThrottling: false,
-          partition: this.ensureSession(client.id).partition
+          partition: partition!
         }
     const view = new WebContentsView({ webPreferences })
     view.setBackgroundColor('#ffffff')
@@ -499,7 +591,7 @@ export class AgentBrowser {
       if (!isAllowedAgentUrl(nextUrl)) return false
       if (allowedOriginSet) {
         const nextOrigin = originOfHttpUrl(nextUrl)
-        if (!nextOrigin || !allowedOriginSet.has(nextOrigin)) {
+        if (!allowsOrigin(allowedOriginSet, nextOrigin)) {
           tab.blockedRedirectOrigin = nextOrigin ?? nextUrl.slice(0, 80)
           return false
         }
@@ -509,8 +601,10 @@ export class AgentBrowser {
     wc.on('will-navigate', (e, nextUrl) => {
       if (!allowNav(nextUrl)) e.preventDefault()
     })
-    wc.on('will-redirect', (e, nextUrl) => {
-      if (!allowNav(nextUrl)) e.preventDefault()
+    // Only the page itself is locked. Embedded frames redirect across sites all the time,
+    // and agent scripts never read them.
+    wc.on('will-redirect', details => {
+      if (details.isMainFrame && !allowNav(details.url)) details.preventDefault()
     })
     wc.on('will-prevent-unload', e => e.preventDefault())
     wc.on('login', e => e.preventDefault())
@@ -518,6 +612,7 @@ export class AgentBrowser {
 
     this.tabs.set(id, tab)
     this.webContentsToTab.set(wcId, tab)
+    this.privacy.page(wc)
     host.contentView.addChildView(view)
     view.setBounds({ x: 0, y: 0, width: viewport.width, height: viewport.height })
 
@@ -544,22 +639,7 @@ export class AgentBrowser {
     notify()
 
     try {
-      tab.blockedRedirectOrigin = null
-      await wc.loadURL(url).catch(err => {
-        if (tab.blockedRedirectOrigin && authContext) {
-          throw new AgentError(`Authenticated tab blocked redirect to ${tab.blockedRedirectOrigin}; locked to ${authContext.origin}.`)
-        }
-        if (err && typeof err === 'object' && 'code' in err && err.code === 'ERR_ABORTED') return
-        throw new AgentError(`Could not load URL (${err instanceof Error ? err.message : 'navigation failed'}).`)
-      })
-      if (tab.blockedRedirectOrigin && authContext) {
-        throw new AgentError(`Authenticated tab blocked redirect to ${tab.blockedRedirectOrigin}; locked to ${authContext.origin}.`)
-      }
-      await waitForLoad(wc, signal)
-      if (tab.blockedRedirectOrigin && authContext) {
-        throw new AgentError(`Authenticated tab blocked redirect to ${tab.blockedRedirectOrigin}; locked to ${authContext.origin}.`)
-      }
-      if (signal.aborted) throw abortError()
+      await this.loadPage(tab, url, signal)
       return this.tabInfo(tab)
     } catch (error) {
       this.destroyTab(id)
@@ -571,22 +651,10 @@ export class AgentBrowser {
     if (!isAllowedAgentUrl(url)) throw new AgentError('Only http:// and https:// URLs are allowed.')
     const tab = this.requireTab(tabId, clientId)
     const nextOrigin = originOfHttpUrl(url)
-    if (tab.authenticatedOrigins && (!nextOrigin || !tab.authenticatedOrigins.has(nextOrigin))) {
+    if (tab.authenticatedOrigins && !allowsOrigin(tab.authenticatedOrigins, nextOrigin)) {
       throw new AgentError(`Authenticated tab is locked to ${[...tab.authenticatedOrigins].join(', ')}.`)
     }
-    const wc = tab.view.webContents
-    tab.blockedRedirectOrigin = null
-    await wc.loadURL(url).catch(err => {
-      if (tab.blockedRedirectOrigin && tab.authenticatedOrigin) {
-        throw new AgentError(`Authenticated tab blocked redirect to ${tab.blockedRedirectOrigin}; locked to ${tab.authenticatedOrigin}.`)
-      }
-      if (err && typeof err === 'object' && 'code' in err && err.code === 'ERR_ABORTED') return
-      throw new AgentError(`Could not load URL (${err instanceof Error ? err.message : 'navigation failed'}).`)
-    })
-    if (tab.blockedRedirectOrigin && tab.authenticatedOrigin) {
-      throw new AgentError(`Authenticated tab blocked redirect to ${tab.blockedRedirectOrigin}; locked to ${tab.authenticatedOrigin}.`)
-    }
-    await waitForLoad(wc, signal)
+    await this.loadPage(tab, url, signal)
     return this.tabInfo(tab)
   }
 
@@ -689,6 +757,12 @@ export class AgentBrowser {
         buildMeasureTargetScript(opts.ref, opts.selector),
         signal
       )
+      // Page scripts measure in CSS pixels. Capture and input work in window pixels.
+      const zoom = wc.getZoomFactor()
+      clip = {
+        x: Math.floor(clip.x * zoom), y: Math.floor(clip.y * zoom),
+        width: Math.ceil(clip.width * zoom), height: Math.ceil(clip.height * zoom)
+      }
       await waitMs(30, signal)
     }
     let annotated = false
@@ -745,7 +819,7 @@ export class AgentBrowser {
       buildPreparePointerScript(ref, selector, true),
       signal
     )
-    wc.sendInputEvent({ type: 'mouseMove', x: target.x, y: target.y })
+    wc.sendInputEvent({ type: 'mouseMove', ...pointAt(wc, target) })
     await waitMs(60, signal)
     return {
       ...this.tabInfo(tab),
@@ -788,9 +862,10 @@ export class AgentBrowser {
       buildPrepareClickScript(ref, selector),
       signal
     )
-    wc.sendInputEvent({ type: 'mouseMove', x: target.x, y: target.y })
-    wc.sendInputEvent({ type: 'mouseDown', x: target.x, y: target.y, button: 'left', clickCount: 1 })
-    wc.sendInputEvent({ type: 'mouseUp', x: target.x, y: target.y, button: 'left', clickCount: 1 })
+    const point = pointAt(wc, target)
+    wc.sendInputEvent({ type: 'mouseMove', ...point })
+    wc.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
+    wc.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
     await settleAfterInteraction(wc, signal)
     return {
       ...this.tabInfo(tab),
@@ -855,7 +930,7 @@ export class AgentBrowser {
     const tab = this.requireTab(tabId, clientId)
     const wc = tab.view.webContents
     if (!selector && !text) {
-      if (wc.isLoadingMainFrame()) await waitForLoad(wc, signal, timeoutMs)
+      if (wc.isLoadingMainFrame()) await waitForLoad(wc, signal, timeoutMs, false)
       else await waitMs(timeoutMs, signal)
       return { ...this.tabInfo(tab), matched: true }
     }

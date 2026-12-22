@@ -242,13 +242,15 @@ it('supports bulk movePaths/closePaths, deleteFolder, and reorderFolder/reorderP
   expect(engine.folders.has(folder.id)).toBe(true)
   expect(engine.paths.get(path.id)?.folderId).toBe(folder.id)
 
+  expect(engine.foldersInSection(a.id).map(f => f.id)).toEqual([f2.id, folder.id])
+
   // Reorder folders within the same Space and reject cross-Space reorder
   const bFolder = engine.createFolder(profile.id, 'Other', b.id)
   store.save(engine.drainChanges(), engine.currentPathId, profile.id)
   expect(() => plans.preview(engine, [{ op: 'reorderFolder', id: f2.id, beforeId: bFolder.id }])).toThrow(/different Space/)
-  const reorderPlan = plans.preview(engine, [{ op: 'reorderFolder', id: f2.id, beforeId: folder.id }])
+  const reorderPlan = plans.preview(engine, [{ op: 'reorderFolder', id: folder.id, beforeId: f2.id }])
   plans.apply(engine, store, reorderPlan.planId)
-  expect(engine.foldersInSection(a.id).map(f => f.id)).toEqual([f2.id, folder.id])
+  expect(engine.foldersInSection(a.id).map(f => f.id)).toEqual([folder.id, f2.id])
 
   // Bulk closePaths protects active paths, then closes dormant paths and undoes cleanly
   expect(() => plans.preview(engine, [{ op: 'closePaths', ids: [path.id, p2.id] }])).toThrow(/active/)
@@ -301,4 +303,72 @@ it('deduplicates bulk path IDs, moves into aliases and top level, and validates 
   plans.apply(engine, store, topPlan.planId)
   expect(engine.paths.get(path.id)?.folderId).toBeNull()
   expect(engine.paths.get(path.id)?.sectionId).toBeNull()
+})
+
+it('undoes a batch after ordinary browsing and keeps everything opened since', () => {
+  const { engine, store, plans, profile, a, b, folder, path, root, child } = fixture()
+  const p2 = engine.createPath(profile.id, folder.id)
+  engine.addNode(p2.id, null, 'https://two.example/', { focus: true })
+  const elsewhere = engine.createPath(profile.id)
+  const original = engine.pathsInFolder(folder.id).map(p => p.id)
+  store.save(engine.drainChanges(), engine.currentPathId, profile.id)
+  const { checkpointId, created } = plans.apply(engine, store, plans.preview(engine, [
+    { op: 'createSpace', alias: 'new', name: 'New' },
+    { op: 'movePaths', ids: [path.id, p2.id], destinationId: 'new' },
+    { op: 'rename', id: b.id, name: 'Work' },
+    { op: 'closeTab', id: child.id }
+  ]).planId)
+
+  // Browse on: new pages, a new path inside the agent's Space, a collapsed row, a changed address.
+  const visited = engine.addNode(path.id, root.id, 'https://example.com/later', { focus: true })
+  const page = engine.addNode(elsewhere.id, null, 'https://later.example/', { focus: true })
+  const added = engine.createPath(profile.id)
+  engine.placePath(added.id, { folderId: null, sectionId: created.new })
+  root.url = 'https://example.com/redirected'
+  a.collapsed = true
+  store.save(engine.drainChanges(), engine.currentPathId, profile.id)
+
+  recoverLayout(engine, store, checkpointId, true)
+  for (const e of [engine, new PathEngine(store.load())]) {
+    expect(e.pathsInFolder(folder.id).map(p => p.id)).toEqual(original)
+    expect(e.sections.get(b.id)?.name).toBe('B')
+    expect(e.nodes.get(child.id)?.parentId).toBe(root.id)
+    expect(e.nodes.has(visited.id) && e.nodes.has(page.id)).toBe(true)
+    // Still holds the user's own path, so it stays.
+    expect(e.directPathsInSection(created.new).map(p => p.id)).toEqual([added.id])
+  }
+  expect(() => recoverLayout(engine, store, checkpointId, true)).toThrow(/no longer/)
+})
+
+it('leaves paths closed since the batch closed, and refuses once the same items moved or were reordered', () => {
+  const { engine, store, plans, profile, a, b, folder, path, child } = fixture()
+  const p2 = engine.createPath(profile.id, folder.id)
+  engine.addNode(p2.id, null, 'https://two.example/', { focus: true })
+  engine.createPath(profile.id)
+  const apply = (steps: Parameters<typeof plans.preview>[1]) => {
+    store.save(engine.drainChanges(), engine.currentPathId, profile.id)
+    return plans.apply(engine, store, plans.preview(engine, steps).planId).checkpointId
+  }
+  // The user closes one moved path. The other still goes home.
+  const moved = apply([{ op: 'closeTab', id: child.id }, { op: 'movePaths', ids: [path.id, p2.id], destinationId: b.id }])
+  engine.closePath(path.id)
+  store.save(engine.drainChanges(), engine.currentPathId, profile.id)
+  recoverLayout(engine, store, moved, true)
+  expect(engine.paths.has(path.id)).toBe(false)
+  expect(engine.nodes.has(child.id)).toBe(false)
+  expect(p2.folderId).toBe(folder.id)
+
+  // The original folder is gone, so its path returns to the Space that held it.
+  const orphan = apply([{ op: 'movePath', id: p2.id, destinationId: b.id }])
+  engine.ungroupFolder(folder.id)
+  store.save(engine.drainChanges(), engine.currentPathId, profile.id)
+  recoverLayout(engine, store, orphan, true)
+  expect([p2.folderId, p2.sectionId]).toEqual([null, a.id])
+
+  const again = apply([{ op: 'movePath', id: p2.id, destinationId: b.id }])
+  engine.placePath(p2.id, { folderId: null, sectionId: null })
+  expect(() => recoverLayout(engine, store, again, true)).toThrow(/changed/)
+  const order = apply([{ op: 'reorderSpace', id: a.id, beforeId: b.id }])
+  engine.placeSection(a.id, null)
+  expect(() => recoverLayout(engine, store, order, true)).toThrow(/changed/)
 })

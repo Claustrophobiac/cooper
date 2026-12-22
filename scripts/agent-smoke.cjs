@@ -13,7 +13,7 @@ if (!process.versions.electron) {
   delete env.ELECTRON_RUN_AS_NODE
   try {
     const child = spawnSync(require('electron'), ['--user-data-dir=' + dir, __filename],
-      { env, stdio: 'inherit', timeout: 45000 })
+      { env, stdio: 'inherit', timeout: 120000 })
     process.exitCode = child.status ?? 1
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -47,6 +47,24 @@ if (!process.versions.electron) {
         const cookie = req.headers.cookie || 'none'
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
         res.end(`<!doctype html><html><head><title>Cookies</title></head><body><h1>Cookies: ${cookie}</h1></body></html>`)
+        return
+      }
+      if (req.url === '/never.png') return // Holds the load event open forever.
+      const extra = {
+        '/slow': '<h1>Slow page ready</h1><img src="/never.png">',
+        '/framed': '<h1>Framed page</h1><iframe src="/redirect-other"></iframe>',
+        '/target': `<div style="height:300px"></div><button id="go" style="margin-left:500px;width:60px;height:24px"
+          onclick="document.title='HIT'">Go</button>`,
+        '/covered': `<button id="go" onclick="document.title='HIT'">Buy</button>
+          <div id="banner" style="position:fixed;inset:0;background:#0008">Accept cookies</div>`,
+        '/label': `<label style="position:relative;display:block;width:200px;height:40px"><input id="go" type="checkbox"
+          onchange="document.title='HIT'" style="position:absolute;inset:0"><span style="position:absolute;inset:0;background:#eee">Agree</span></label>`,
+        '/wrapped': `<p style="width:120px;margin:0;font:16px/40px monospace">aaaaaaa <a id="go" href="#x"
+          onclick="document.title='HIT'">bb cccccccccccc</a></p>`
+      }[req.url]
+      if (extra) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+        res.end('<!doctype html><title>Extra</title><body style="margin:0">' + extra + '</body>')
         return
       }
       if (req.url === '/redirect-other') {
@@ -171,8 +189,8 @@ if (!process.versions.electron) {
       // MCP server automatically delivers Cooper's skill instructions on handshake
       assert.match(client.getInstructions() || '', /# Cooper Agent Skill/)
       assert.deepEqual((await client.listTools()).tools.map(t => t.name), [
-        'workspace_inspect', 'workspace_find_duplicates', 'workspace_checkpoint', 'workspace_checkpoints', 'workspace_find_inactive', 'workspace_preview', 'workspace_apply',
-        'browser_list', 'browser_open', 'browser_navigate', 'browser_snapshot', 'browser_inspect_active', 'browser_screenshot', 'browser_console', 'browser_network', 'browser_viewport', 'browser_click', 'browser_hover', 'browser_press_key', 'browser_fill', 'browser_scroll', 'browser_wait', 'browser_back', 'browser_close'
+        'workspace_inspect', 'workspace_search', 'workspace_find_duplicates', 'workspace_checkpoint', 'workspace_checkpoints', 'workspace_find_inactive', 'workspace_preview', 'workspace_apply',
+        'browser_list', 'browser_open', 'browser_navigate', 'browser_snapshot', 'browser_query', 'browser_inspect_active', 'browser_screenshot', 'browser_console', 'browser_network', 'browser_viewport', 'browser_click', 'browser_hover', 'browser_press_key', 'browser_fill', 'browser_scroll', 'browser_wait', 'browser_back', 'browser_close'
       ])
       const inspect = () => client.callTool({ name: 'workspace_inspect', arguments: {} })
       const result = await inspect()
@@ -256,8 +274,7 @@ if (!process.versions.electron) {
 
       // Background tabs share one toolbar button and leave path space unchanged
       await until(() => sidebar("document.querySelector('.agent-trigger')?.title.startsWith('1 agent tab')"), 'agent toolbar indicator')
-      assert.equal(await sidebar(`getComputedStyle(document.querySelector('.agent-trigger')).color ===
-        getComputedStyle(document.querySelector('.topbar > .icon-btn:last-child')).color`), true)
+      assert.equal(await sidebar("!!document.querySelector('.agent-trigger[data-face] .agent-face')"), true)
 
       // Subsequent browser commands reuse session approval without additional prompts
       const listed = await call('browser_list')
@@ -448,6 +465,67 @@ if (!process.versions.electron) {
       assert.equal(crossRedirect.isError, true)
       assert.match(crossRedirect.content[0].text, /blocked redirect/)
 
+      // Embedded frames may redirect elsewhere without closing a signed-in tab
+      const framed = await call('browser_navigate', { tabId: authTab.tabId, url: fixture.baseUrl + '/framed' })
+      assert.ok(framed.url.endsWith('/framed'))
+
+      // Clicks land at any zoom, on wrapped links and through labels, and never hit whatever covers the target
+      const { hostname } = new URL(fixture.baseUrl)
+      const zoom = Math.log(1.5) / Math.log(1.2)
+      const personal = webContents.getAllWebContents().find(w => w.getURL().endsWith('/page2'))
+      personal.setZoomLevel(zoom)
+      for (const path of ['/target', '/label', '/wrapped']) {
+        await call('browser_navigate', { tabId: authTab.tabId, url: fixture.baseUrl + path })
+        const live = webContents.getAllWebContents().find(w => w.getURL().endsWith(path))
+        assert.equal(Math.round(live.getZoomFactor() * 100), 150, 'signed-in tab shares zoom for ' + hostname)
+        await call('browser_click', { tabId: authTab.tabId, selector: '#go' })
+        await until(() => live.getTitle() === 'HIT', 'zoomed click on ' + path)
+      }
+      personal.setZoomLevel(0)
+      await call('browser_navigate', { tabId: authTab.tabId, url: fixture.baseUrl + '/covered' })
+      const covered = await client.callTool({ name: 'browser_click', arguments: { tabId: authTab.tabId, selector: '#go' } })
+      assert.equal(covered.isError, true)
+      assert.match(covered.content[0].text, /covered by <div> “Accept cookies”/)
+      await call('browser_navigate', { tabId: authTab.tabId, url: fixture.baseUrl + '/cookies' })
+
+      // One stuck resource cannot block the page or the commands behind it
+      const slowStart = Date.now()
+      const slow = await call('browser_open', { url: fixture.baseUrl + '/slow' })
+      assert.ok(Date.now() - slowStart < 20000)
+      assert.ok((await call('browser_snapshot', { tabId: slow.tabId })).text.includes('Slow page ready'))
+
+      // Isolated tabs follow the user's proxy, including one set while they are open
+      const agentSession = webContents.getAllWebContents().find(w => w.getURL().endsWith('/slow')).session
+      const setProxy = proxy => settings(`cooper.getSettings().then(s => cooper.updateSettings({ proxy: { ...s.proxy, ...${JSON.stringify(proxy)} } }))`)
+      await setProxy({ mode: 'manual', host: '10.9.9.9', port: '3128' })
+      await until(async () => await agentSession.resolveProxy('https://example.com') === 'PROXY 10.9.9.9:3128', 'agent proxy')
+      const proxied = await clientB.callTool({ name: 'browser_open', arguments: { url: fixture.baseUrl + '/target' } })
+      assert.ok(!proxied.isError)
+      await setProxy({ mode: 'system' })
+      await call('browser_close', { tabId: slow.tabId })
+
+      // Undo reverses the agent's batch after the user keeps browsing
+      const [renamed] = (await call('workspace_inspect')).spaces
+      const batch = await call('workspace_preview', { steps: [{ op: 'rename', id: renamed.id, name: 'Agent Name' }] })
+      const batchDone = await call('workspace_apply', { planId: batch.planId })
+      await sidebar(`cooper.openInput(${JSON.stringify(fixture.baseUrl + '/target')})`)
+      await until(async () => (await call('workspace_inspect')).tabs.some(t => t.url?.endsWith('/target')), 'later browsing')
+      assert.equal(await sidebar(`cooper.undoAgentBatch(${JSON.stringify(batchDone.checkpointId)})`), true)
+      const afterUndo = await call('workspace_inspect')
+      assert.equal(afterUndo.spaces.find(s => s.id === renamed.id).name, renamed.name)
+      assert.ok(afterUndo.tabs.some(t => t.url?.endsWith('/target')))
+
+      await settings(`cooper.workspaceHistory(${JSON.stringify(workspace.profile.id)}, 'delete', ${JSON.stringify(batchDone.checkpointId)})`)
+
+      // Approval stays with the profile it was given for
+      const promptsBeforeProfile = prompts
+      await sidebar("cooper.createSpace('Second')")
+      await until(async () => (await call('workspace_inspect', { summaryOnly: true })).profile.id !== workspace.profile.id, 'second profile')
+      assert.equal(prompts, promptsBeforeProfile + 1)
+      await sidebar(`cooper.switchSpace(${JSON.stringify(workspace.profile.id)})`)
+      await until(async () => (await call('workspace_inspect', { summaryOnly: true })).profile.id === workspace.profile.id, 'first profile')
+      assert.equal(prompts, promptsBeforeProfile + 1)
+
       // Verify Settings sees enriched session metadata & recent activity log
       const sessionsList = await settings('cooper.agentSessions()')
       assert.ok(sessionsList.some(s => s.tabCount >= 1 && s.approvedOrigins.includes(fixture.baseUrl)))
@@ -455,7 +533,7 @@ if (!process.versions.electron) {
       assert.ok(activityLog.length > 0 && activityLog.some(e => e.command === 'browser.open'))
 
       // Watch agent tab from sidebar, then click Stop in sidebar to terminate all agents
-      assert.equal(await sidebar("!!document.querySelector('[data-agent]')"), false)
+      await until(() => sidebar("!document.querySelector('[data-agent]')"), 'activity marks cleared')
       await sidebar("document.querySelector('.agent-trigger').click()")
       await until(() => sidebar("!!document.querySelector('.agent-tab-row')"), 'tab picker')
       const checkTabShimmer = async (watching = false) => {
@@ -464,7 +542,7 @@ if (!process.versions.electron) {
         const [skipMotion, normal, quiet] = await sidebar(`(() => {
           const root = document.documentElement
           const reduced = root.hasAttribute('data-reduce-motion')
-          const targets = ['.agent-trigger > svg:first-child', '.agent-tab-row .space-option-name']
+          const targets = ['.agent-tab-row .space-option-name']
           if (document.querySelector('.agent-tab-row:first-of-type .agent-ring')) {
             targets.push('.agent-tab-row:first-of-type .agent-ring')
           }
@@ -476,7 +554,7 @@ if (!process.versions.electron) {
           root.toggleAttribute('data-reduce-motion', reduced)
           return [skipMotion, normal, quiet]
         })()`)
-        const expected = ['agent-icon-sweep', 'agent-sweep']
+        const expected = ['agent-sweep']
         if (!watching) expected.push('agent-spin')
         const still = expected.map(() => 'none')
         assert.deepEqual(normal, skipMotion ? still : expected)

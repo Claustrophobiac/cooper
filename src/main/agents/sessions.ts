@@ -4,9 +4,7 @@ import { AgentError } from './server'
 export interface AgentSessionInfo {
   id: string
   name: string
-  sessionApproved: boolean
-  browserApproved: boolean
-  workspaceReadApproved: boolean
+  approvedProfiles: string[]
   approvedOrigins: string[]
   lastSeenAt: number
 }
@@ -44,9 +42,7 @@ export class AgentCoordinator {
     const created = {
       id: client.id,
       name: client.name || 'Local tool',
-      sessionApproved: false,
-      browserApproved: false,
-      workspaceReadApproved: false,
+      approvedProfiles: [],
       lastSeenAt: Date.now()
     }
     this.sessions.set(client.id, created)
@@ -56,38 +52,22 @@ export class AgentCoordinator {
   private snapshotSession(s: Omit<AgentSessionInfo, 'approvedOrigins'>): AgentSessionInfo {
     const origins = [...(this.approvedOrigins.get(s.id) ?? [])]
       .map(key => key.slice(key.indexOf('::') + 2))
-    return { ...s, approvedOrigins: [...new Set(origins)] }
+    return { ...s, approvedProfiles: [...s.approvedProfiles], approvedOrigins: [...new Set(origins)] }
   }
 
-  isSessionApproved(clientId: string): boolean {
-    return this.sessions.get(clientId)?.sessionApproved ?? false
+  /** Workspace access is granted one profile at a time. */
+  isProfileApproved(clientId: string, profileId: string): boolean {
+    return this.sessions.get(clientId)?.approvedProfiles.includes(profileId) ?? false
   }
 
-  approveSession(clientId: string): void {
-    const s = this.sessions.get(clientId)
-    if (s) {
-      s.sessionApproved = true
-      s.browserApproved = true
-      s.workspaceReadApproved = true
-    }
-  }
-
+  /** Isolated tabs never touch a profile, so approval in any profile covers them. */
   isBrowserApproved(clientId: string): boolean {
-    return this.sessions.get(clientId)?.browserApproved ?? false
+    return (this.sessions.get(clientId)?.approvedProfiles.length ?? 0) > 0 || this.hasAnyOriginApproved(clientId)
   }
 
-  approveBrowser(clientId: string): void {
+  approveProfile(clientId: string, profileId: string): void {
     const s = this.sessions.get(clientId)
-    if (s) s.browserApproved = true
-  }
-
-  isWorkspaceReadApproved(clientId: string): boolean {
-    return this.sessions.get(clientId)?.workspaceReadApproved ?? false
-  }
-
-  approveWorkspaceRead(clientId: string): void {
-    const s = this.sessions.get(clientId)
-    if (s) s.workspaceReadApproved = true
+    if (s && !s.approvedProfiles.includes(profileId)) s.approvedProfiles.push(profileId)
   }
 
   isOriginApproved(clientId: string, profileId: string, origin: string): boolean {

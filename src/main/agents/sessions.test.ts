@@ -26,12 +26,13 @@ describe('agent client parsing and coordinator', () => {
     expect(coord.isBrowserApproved('a')).toBe(false)
     expect(coord.isBrowserApproved('b')).toBe(false)
 
-    coord.approveBrowser('a')
-    coord.approveWorkspaceRead('a')
+    // Approval covers one profile's workspace. Isolated tabs belong to no profile.
+    coord.approveProfile('a', 'personal')
+    expect(coord.isProfileApproved('a', 'personal')).toBe(true)
+    expect(coord.isProfileApproved('a', 'work')).toBe(false)
     expect(coord.isBrowserApproved('a')).toBe(true)
-    expect(coord.isWorkspaceReadApproved('a')).toBe(true)
+    expect(coord.isProfileApproved('b', 'personal')).toBe(false)
     expect(coord.isBrowserApproved('b')).toBe(false)
-    expect(coord.isWorkspaceReadApproved('b')).toBe(false)
 
     // Records bounded activity entries, newest first
     for (let i = 0; i < 35; i++) {
@@ -52,7 +53,7 @@ describe('agent client parsing and coordinator', () => {
     expect(await coord.withApprovalPrompt(async () => 'after')).toBe('after')
 
     coord.revokeClient('a')
-    expect(coord.isBrowserApproved('a')).toBe(false)
+    expect(coord.isProfileApproved('a', 'personal')).toBe(false)
     expect(coord.listSessions().map(s => s.id)).toEqual(['b'])
     coord.clear()
     expect(coord.listSessions()).toEqual([])

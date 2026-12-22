@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -32,11 +32,16 @@ function tomlString(value: string): string {
   return JSON.stringify(value)
 }
 
+// These files can hold keys. Keep their permissions, write through symlinked dotfiles,
+// and make new ones private.
 function atomicWrite(filePath: string, content: string, mode?: number): void {
   mkdirSync(dirname(filePath), { recursive: true })
-  const tmp = `${filePath}.cooper-${process.pid}-${Date.now()}.tmp`
-  writeFileSync(tmp, content, mode !== undefined ? { mode, encoding: 'utf8' } : 'utf8')
-  renameSync(tmp, filePath)
+  const target = existsSync(filePath) ? realpathSync(filePath) : filePath
+  const finalMode = mode ?? (existsSync(target) ? statSync(target).mode & 0o777 : 0o600)
+  const tmp = `${target}.cooper-${process.pid}-${Date.now()}.tmp`
+  writeFileSync(tmp, content, { mode: 0o600, encoding: 'utf8' })
+  chmodSync(tmp, finalMode)
+  renameSync(tmp, target)
 }
 
 function backupOnce(filePath: string): void {
