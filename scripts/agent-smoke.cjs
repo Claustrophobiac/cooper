@@ -53,6 +53,11 @@ if (!process.versions.electron) {
       const extra = {
         '/slow': '<h1>Slow page ready</h1><img src="/never.png">',
         '/framed': '<h1>Framed page</h1><iframe src="/redirect-other"></iframe>',
+        '/embed': `<h1>Outer page</h1><div style="height:120px"></div><iframe src="${otherBaseUrl}/pay" style="margin-left:60px;border:7px solid;padding:5px;width:320px;height:200px"></iframe>
+          <iframe src="/inner" style="width:300px;height:120px"></iframe><iframe src="${otherBaseUrl}/pay" style="display:none"></iframe>`,
+        '/inner': '<p>Same-site words</p><button>Inner button</button>',
+        '/private': `<label>Card <input name="cardnumber" value="4242 4242 4242 4242"></label><input id="user_cvv" value="987"><input aria-label="City" value="Istanbul">
+          <p>Paid with 4111 1111 1111 1111</p><a href="/x?token=LINKTOKEN">Reset</a><iframe srcdoc="<p>Framed words</p>"></iframe>`,
         '/target': `<div style="height:300px"></div><button id="go" style="margin-left:500px;width:60px;height:24px"
           onclick="document.title='HIT'">Go</button>`,
         '/covered': `<button id="go" onclick="document.title='HIT'">Buy</button>
@@ -61,7 +66,7 @@ if (!process.versions.electron) {
           onchange="document.title='HIT'" style="position:absolute;inset:0"><span style="position:absolute;inset:0;background:#eee">Agree</span></label>`,
         '/wrapped': `<p style="width:120px;margin:0;font:16px/40px monospace">aaaaaaa <a id="go" href="#x"
           onclick="document.title='HIT'">bb cccccccccccc</a></p>`
-      }[req.url]
+      }[req.url.split('?')[0]]
       if (extra) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
         res.end('<!doctype html><title>Extra</title><body style="margin:0">' + extra + '</body>')
@@ -137,12 +142,17 @@ if (!process.versions.electron) {
   }
   async function run() {
     let copied, prompts = 0, allow = false, allowMode = 1
-    const otherOriginServer = http.createServer((_req, res) => {
+    const otherOriginServer = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      if (req.url === '/pay') {
+        return res.end(`<!doctype html><body style="margin:0"><p>Payment form</p><div style="height:400px"></div>
+          <form onsubmit="event.preventDefault();document.getElementById('done').textContent='Paid by '+holder.value">
+          <input id="holder" aria-label="Card holder"><button>Pay now</button></form><p id="done"></p></body>`)
+      }
       res.end('<!doctype html><html><head><title>Other Origin</title></head><body><h1>Other Origin</h1></body></html>')
     })
     await new Promise(resolve => otherOriginServer.listen(0, '127.0.0.1', resolve))
-    const otherBaseUrl = `http://127.0.0.1:${otherOriginServer.address().port}`
+    const otherBaseUrl = `http://localhost:${otherOriginServer.address().port}`
     const fixture = await startFixtureServer(() => otherBaseUrl)
     const shotFile = join(tmpdir(), `cooper-shot-${Date.now()}.png`)
     clipboard.writeText = value => { copied = value }
@@ -488,6 +498,39 @@ if (!process.versions.electron) {
       assert.match(covered.content[0].text, /covered by <div> “Accept cookies”/)
       await call('browser_navigate', { tabId: authTab.tabId, url: fixture.baseUrl + '/cookies' })
 
+      // Embedded frames: readable and clickable across sites in isolated tabs, at any scroll position
+      const embedTab = await call('browser_open', { url: fixture.baseUrl + '/embed' })
+      const embedSnap = await call('browser_snapshot', { tabId: embedTab.tabId })
+      assert.equal(embedSnap.frames.length, 2, 'hidden frame skipped')
+      const pay = embedSnap.frames.find(f => f.text.includes('Payment form'))
+      assert.ok(embedSnap.frames.some(f => f.text.includes('Same-site words')))
+      const holder = pay.elements.find(e => e.name === 'Card holder').ref
+      assert.match(holder, /^f\d+e\d+$/)
+      await call('browser_fill', { tabId: embedTab.tabId, ref: holder, value: 'Ada' })
+      await call('browser_click', { tabId: embedTab.tabId, ref: pay.elements.find(e => e.name === 'Pay now').ref })
+      await call('browser_wait', { tabId: embedTab.tabId, text: 'Paid by Ada', timeoutMs: 3000 })
+      await call('browser_fill', { tabId: embedTab.tabId, ref: holder, value: 'Grace', submit: true })
+      await call('browser_wait', { tabId: embedTab.tabId, text: 'Paid by Grace', timeoutMs: 3000 })
+      await call('browser_close', { tabId: embedTab.tabId })
+
+      // Signed-in tabs expose only frames on the approved site
+      await call('browser_navigate', { tabId: authTab.tabId, url: fixture.baseUrl + '/embed' })
+      const authEmbed = await call('browser_snapshot', { tabId: authTab.tabId })
+      assert.equal(authEmbed.frames.length, 1)
+      assert.ok(!JSON.stringify(authEmbed).includes('Payment form'))
+      const intoFrame = await client.callTool({ name: 'browser_click', arguments: { tabId: authTab.tabId, selector: 'iframe' } })
+      assert.match(intoFrame.content[0].text, /Embedded frames in a signed-in tab/)
+      await call('browser_navigate', { tabId: authTab.tabId, url: fixture.baseUrl + '/cookies' })
+
+      // Reading the personal page hides tokens, card details and codes, and keeps the rest
+      await sidebar(`cooper.openInput(${JSON.stringify(fixture.baseUrl + '/private?token=URLTOKEN')})`)
+      await until(() => webContents.getAllWebContents().some(w => w.getURL().includes('/private') && !w.isLoading()), 'private page')
+      const personalRead = await call('browser_inspect_active')
+      assert.equal(personalRead.url, fixture.baseUrl + '/private')
+      for (const secret of ['URLTOKEN', 'LINKTOKEN', '4242', '4111', '987']) assert.ok(!JSON.stringify(personalRead).includes(secret), secret)
+      assert.ok(personalRead.elements.some(e => e.value === 'Istanbul'))
+      assert.ok(personalRead.text.includes('Framed words'))
+
       // One stuck resource cannot block the page or the commands behind it
       const slowStart = Date.now()
       const slow = await call('browser_open', { url: fixture.baseUrl + '/slow' })
@@ -531,6 +574,17 @@ if (!process.versions.electron) {
       assert.ok(sessionsList.some(s => s.tabCount >= 1 && s.approvedOrigins.includes(fixture.baseUrl)))
       const activityLog = await settings('cooper.agentActivity()')
       assert.ok(activityLog.length > 0 && activityLog.some(e => e.command === 'browser.open'))
+
+      await until(() => settings("document.querySelectorAll('.agent-activity li').length > 0"), 'activity list')
+      if (process.env.COOPER_SHOT) {
+        for (const theme of ['light', 'dark']) {
+          await settings(`cooper.updateSettings({ theme: '${theme}' })`)
+          await settings("document.querySelector('.agent-activity').scrollIntoView({ block: 'center' })")
+          await new Promise(resolve => setTimeout(resolve, 700))
+          const image = await view('#settings').capturePage()
+          require('node:fs').writeFileSync(join(process.env.COOPER_SHOT, `activity-${theme}.png`), image.toPNG())
+        }
+      }
 
       // Watch agent tab from sidebar, then click Stop in sidebar to terminate all agents
       await until(() => sidebar("!document.querySelector('[data-agent]')"), 'activity marks cleared')

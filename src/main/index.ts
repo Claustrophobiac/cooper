@@ -5043,7 +5043,7 @@ async function startAgentServer(persistOn = false): Promise<void> {
           }
           const detail = operation.command === 'browser.open' || operation.command === 'browser.navigate'
             ? originOfHttpUrl(operation.url) ?? undefined
-            : 'tabId' in operation ? operation.tabId : undefined
+            : 'tabId' in operation ? agentBrowser.tabOrigin(operation.tabId, client.id) : undefined
           return runWithLog(detail, async () => {
             if (!agentCoordinator.isBrowserApproved(client.id)) await askToConnect()
             return await agentBrowser.execute(signal, operation, client)
@@ -5102,7 +5102,7 @@ async function startAgentServer(persistOn = false): Promise<void> {
             case 'workspace.find_inactive': return findInactive(engine, profile.id, operation.days)
             case 'workspace.checkpoints': return store.checkpoints(profile.id)
             case 'workspace.checkpoint': {
-              const summary = checkpoint(engine, store)
+              const summary = checkpoint(engine, store, true)
               refreshHistory()
               return summary
             }

@@ -2002,7 +2002,7 @@ function WorkspaceHistory({ profileId }: { profileId: string }) {
   }, [run])
   return (
     <Group title="Workspace History" keywords="restore recover checkpoint backup archive undo">
-      <Row label="Save a checkpoint" hint="Keep a local copy of this profile’s organization and full page addresses. Clearing history removes checkpoints and archived Spaces.">
+      <Row label="Save a checkpoint" hint="Keep a local copy of this profile’s organization and full page addresses. Cooper keeps the latest 30 made by agents. Clearing history removes checkpoints and archived Spaces.">
         <button className="settings-btn" disabled={busy} onClick={() => void run('save')}>Save</button>
       </Row>
       {items.map(item => (

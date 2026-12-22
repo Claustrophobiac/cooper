@@ -1,14 +1,16 @@
 import { randomBytes } from 'node:crypto'
-import { BaseWindow, WebContentsView, screen, session, type Session, type WebContents } from 'electron'
+import { BaseWindow, WebContentsView, screen, session, type Session, type WebContents, type WebFrameMain } from 'electron'
 import type { AgentClient, BrowserRequest } from '../../shared/agent-protocol'
 import type { AgentTabSummary } from '../../shared/types'
 import { AgentError } from './server'
+import { pageAddress, redactPage, redactUrl } from './redact'
 import {
   AGENT_WORLD_ID,
+  FRAME_INDEX_SCRIPT,
   buildAnnotateOverlayScript,
   buildFillScript,
+  buildFramePointScript,
   buildMeasureTargetScript,
-  buildPrepareClickScript,
   buildPreparePointerScript,
   buildQueryScript,
   buildScrollScript,
@@ -35,6 +37,11 @@ const MAX_TABS = 8
 const MAX_LOGS = 200
 const LOAD_TIMEOUT_MS = 15000
 const SCRIPT_TIMEOUT_MS = 10000
+/** Embedded frames are extra detail, so a stuck one is skipped quickly. */
+const FRAME_TIMEOUT_MS = 2000
+const MAX_FRAMES = 12
+const MAX_FRAME_ELEMENTS = 60
+const MAX_FRAME_TEXT = 4000
 const SCREENSHOT_MAX_WIDTH = 1280
 
 export interface AuthenticatedTabContext {
@@ -63,6 +70,8 @@ interface AgentTab {
   networkLogs: NetworkLogEntry[]
   view: WebContentsView
   loading: boolean
+  /** Frames named f1, f2, … by the last snapshot. */
+  frames: WebFrameMain[]
 }
 
 const ELECTRON_KEY_MAP: Record<string, string> = {
@@ -81,6 +90,28 @@ const ELECTRON_KEY_MAP: Record<string, string> = {
   End: 'End',
   PageUp: 'PageUp',
   PageDown: 'PageDown'
+}
+
+const KEY_CODES: Record<string, number> = {
+  Enter: 13, Return: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, Space: 32,
+  ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, End: 35, Home: 36, PageUp: 33, PageDown: 34
+}
+const MODIFIER_BITS = { alt: 1, control: 2, meta: 4, shift: 8 }
+
+type KeyModifier = keyof typeof MODIFIER_BITS
+
+/**
+ * Electron's input events never reach frames in another process. The DevTools protocol routes them,
+ * so attach it only while acting inside a frame.
+ */
+async function withFrameInput(wc: WebContents, act: (send: (method: string, params: object) => Promise<unknown>) => Promise<void>): Promise<void> {
+  const attached = wc.debugger.isAttached()
+  if (!attached) wc.debugger.attach('1.3')
+  try {
+    await act((method, params) => wc.debugger.sendCommand(method, params))
+  } finally {
+    if (!attached && !wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach()
+  }
 }
 
 function abortError() {
@@ -185,6 +216,21 @@ function allowsOrigin(allowed: Set<string>, origin: string | null): boolean {
 function pointAt(wc: WebContents, target: { x: number; y: number }): { x: number; y: number } {
   const zoom = wc.getZoomFactor()
   return { x: Math.round(target.x * zoom), y: Math.round(target.y * zoom) }
+}
+
+function unwrap<T>(result: unknown): T {
+  if (result && typeof result === 'object' && 'error' in result && typeof result.error === 'string') {
+    throw new AgentError(result.error.slice(0, 300))
+  }
+  return result as T
+}
+
+type PointerTarget = { x: number; y: number; tag: string; role: string; name: string }
+type PageSnapshot = {
+  viewport: { width: number; height: number; scrollX: number; scrollY: number; scrollHeight: number }
+  elements: unknown[]
+  text: string
+  truncated: boolean
 }
 
 function pushRing<T>(arr: T[], entry: T): void {
@@ -362,6 +408,13 @@ export class AgentBrowser {
     this.host = null
   }
 
+  /** The site a client's tab is on, for the activity list. */
+  tabOrigin(tabId: string, clientId: string): string | undefined {
+    const tab = this.tabs.get(tabId)
+    if (!tab || tab.ownerId !== clientId || tab.view.webContents.isDestroyed()) return undefined
+    return originOfHttpUrl(tab.view.webContents.getURL()) ?? undefined
+  }
+
   private requireTab(tabId: string, clientId: string): AgentTab {
     const tab = this.tabs.get(tabId)
     if (!tab || tab.ownerId !== clientId || tab.view.webContents.isDestroyed()) {
@@ -375,7 +428,7 @@ export class AgentBrowser {
     const allowedList = tab.authenticatedOrigins ? [...tab.authenticatedOrigins] : undefined
     return {
       tabId: tab.id,
-      url: sanitizeAgentUrl(wc.getURL()),
+      url: tab.authenticatedOrigins ? redactUrl(sanitizeAgentUrl(wc.getURL())) : sanitizeAgentUrl(wc.getURL()),
       title: wc.getTitle() || '',
       canGoBack: wc.navigationHistory.canGoBack(),
       viewport: { ...tab.viewport },
@@ -392,10 +445,134 @@ export class AgentBrowser {
     const result = await within(wc.executeJavaScriptInIsolatedWorld(AGENT_WORLD_ID, [{ code }]), signal, SCRIPT_TIMEOUT_MS, () => {
       throw new AgentError('The page is not responding.')
     })
-    if (result && typeof result === 'object' && 'error' in result && typeof result.error === 'string') {
-      throw new AgentError(result.error)
+    return unwrap<T>(result)
+  }
+
+  /** Frame scripts share the frame's own context, so callers must treat results as untrusted. */
+  private async runInFrame<T>(frame: WebFrameMain, code: string, signal: AbortSignal, timeoutMs = SCRIPT_TIMEOUT_MS): Promise<T> {
+    if (frame.isDestroyed()) throw new AgentError('Embedded frame is no longer available. Run browser.snapshot again.')
+    const result = await within<unknown>(frame.executeJavaScript(code), signal, timeoutMs, () => {
+      throw new AgentError('The embedded frame is not responding.')
+    })
+    return unwrap<T>(result)
+  }
+
+  /** Signed-in tabs expose only frames on approved sites. Others may hold the user's other accounts. */
+  private canReadFrame(tab: AgentTab, frame: WebFrameMain): boolean {
+    if (frame.isDestroyed() || !frame.parent) return false
+    const origin = originOfHttpUrl(frame.origin)
+    return tab.authenticatedOrigins ? allowsOrigin(tab.authenticatedOrigins, origin) : origin !== null
+  }
+
+  private readableFrames(tab: AgentTab): WebFrameMain[] {
+    return tab.view.webContents.mainFrame.framesInSubtree.filter(frame => this.canReadFrame(tab, frame)).slice(0, MAX_FRAMES)
+  }
+
+  /** Splits `f2e4` into its frame and the ref inside it. */
+  private resolveRef(tab: AgentTab, ref: string | undefined): { frame?: WebFrameMain; ref?: string } {
+    const match = ref && /^f(\d+)(e\d+)$/.exec(ref)
+    if (!match) return { ref }
+    const frame = tab.frames[Number(match[1]) - 1]
+    if (!frame || !this.canReadFrame(tab, frame)) throw new AgentError('Element ref not found or stale. Run browser.snapshot again.')
+    return { frame, ref: match[2] }
+  }
+
+  /** Reports a frame's size, or converts a point inside it, by asking its parent page. */
+  private async askParent<T>(tab: AgentTab, frame: WebFrameMain, signal: AbortSignal, point?: { x: number; y: number }): Promise<T> {
+    const parent = frame.parent
+    if (!parent) throw new AgentError('Embedded frame is no longer available. Run browser.snapshot again.')
+    const { index } = await this.runInFrame<{ index: number }>(frame, FRAME_INDEX_SCRIPT, signal, FRAME_TIMEOUT_MS)
+    if (!Number.isInteger(index) || index < 0) throw new AgentError('Embedded frame is no longer available.')
+    const code = buildFramePointScript(index, point)
+    return parent.parent
+      ? this.runInFrame<T>(parent, code, signal, FRAME_TIMEOUT_MS)
+      : this.runScript<T>(tab.view.webContents, code, signal)
+  }
+
+  /** Scrolls a target into view and returns where to point, in the tab's own coordinates. */
+  private async prepareTarget(tab: AgentTab, rawRef: string | undefined, selector: string | undefined, allowDisabled: boolean, signal: AbortSignal) {
+    const { frame, ref } = this.resolveRef(tab, rawRef)
+    const code = buildPreparePointerScript(ref, selector, allowDisabled)
+    // `inFrame` tells callers how to deliver input.
+    if (!frame) {
+      const target = await this.runScript<PointerTarget>(tab.view.webContents, code, signal)
+      // Clicking the frame element itself would reach into a site the user never approved.
+      if (tab.authenticatedOrigins && ['iframe', 'frame', 'object', 'embed'].includes(target.tag)) {
+        throw new AgentError('Embedded frames in a signed-in tab can only be used through refs from browser.snapshot.')
+      }
+      return { ...target, inFrame: false }
     }
-    return result as T
+    const target = await this.runInFrame<PointerTarget>(frame, code, signal)
+    let point = { x: Number(target.x), y: Number(target.y) }
+    for (let inner = frame; inner.parent; inner = inner.parent) {
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) throw new AgentError('Target position is unavailable.')
+      point = await this.askParent<{ x: number; y: number }>(tab, inner, signal, point)
+    }
+    return { x: point.x, y: point.y, tag: String(target.tag), role: String(target.role), name: String(target.name).slice(0, 120), inFrame: true }
+  }
+
+  private async movePointer(wc: WebContents, target: { x: number; y: number; inFrame: boolean }, click: boolean, signal: AbortSignal): Promise<void> {
+    const point = pointAt(wc, target)
+    const press = { button: 'left' as const, clickCount: 1 }
+    if (!target.inFrame) {
+      wc.sendInputEvent({ type: 'mouseMove', ...point })
+      if (!click) return
+      wc.sendInputEvent({ type: 'mouseDown', ...point, ...press })
+      wc.sendInputEvent({ type: 'mouseUp', ...point, ...press })
+      return
+    }
+    await within(withFrameInput(wc, async send => {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+      if (!click) return
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, ...press })
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, ...press })
+    }), signal, SCRIPT_TIMEOUT_MS, () => { throw new AgentError('The embedded frame is not responding.') })
+  }
+
+  private async sendKey(tab: AgentTab, key: string, modifiers: KeyModifier[], signal: AbortSignal): Promise<void> {
+    const wc = tab.view.webContents
+    const typed = modifiers.some(m => m !== 'shift') ? '' : key === 'Enter' || key === 'Return' ? '\r' : key === 'Space' ? ' ' : key.length === 1 ? key : ''
+    const focused = wc.focusedFrame
+    if (focused && this.canReadFrame(tab, focused)) {
+      const base = {
+        key: key === 'Space' ? ' ' : key === 'Return' ? 'Enter' : key,
+        windowsVirtualKeyCode: KEY_CODES[key] ?? key.toUpperCase().charCodeAt(0),
+        modifiers: modifiers.reduce((bits, m) => bits | MODIFIER_BITS[m], 0)
+      }
+      await within(withFrameInput(wc, async send => {
+        await send('Input.dispatchKeyEvent', { type: typed ? 'keyDown' : 'rawKeyDown', ...base, ...(typed ? { text: typed } : {}) })
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+      }), signal, SCRIPT_TIMEOUT_MS, () => { throw new AgentError('The embedded frame is not responding.') })
+      return
+    }
+    const keyCode = ELECTRON_KEY_MAP[key] ?? key
+    const mods = modifiers.length ? { modifiers } : {}
+    wc.sendInputEvent({ type: 'keyDown', keyCode, ...mods })
+    if (typed) wc.sendInputEvent({ type: 'char', keyCode: typed, ...mods })
+    wc.sendInputEvent({ type: 'keyUp', keyCode, ...mods })
+  }
+
+  private async snapshotFrames(tab: AgentTab, signal: AbortSignal) {
+    const found = await Promise.all(this.readableFrames(tab).map(async frame => {
+      try {
+        const size = await this.askParent<{ width: number; height: number }>(tab, frame, signal)
+        if (size.width < 20 || size.height < 20) return null
+        const data = await this.runInFrame<PageSnapshot>(frame, buildSnapshotScript(), signal, FRAME_TIMEOUT_MS)
+        return { frame, data }
+      } catch (error) {
+        if (signal.aborted) throw error
+        return null // Hidden, busy or gone.
+      }
+    }))
+    const visible = found.filter(item => item !== null)
+    tab.frames = visible.map(item => item.frame)
+    return visible.map(({ frame, data }, i) => ({
+      frame: `f${i + 1}`,
+      url: frame.isDestroyed() ? '' : sanitizeAgentUrl(frame.url) || frame.origin,
+      elements: (Array.isArray(data?.elements) ? data.elements : []).slice(0, MAX_FRAME_ELEMENTS)
+        .map(el => ({ ...(el as object), ref: `f${i + 1}${String((el as { ref?: unknown } | null)?.ref)}` })),
+      text: String(data?.text ?? '').slice(0, MAX_FRAME_TEXT)
+    }))
   }
 
   /** Loads a URL without letting one slow resource hold up the agent. */
@@ -446,19 +623,14 @@ export class AgentBrowser {
   async inspectReadOnlyWebContents(wc: WebContents, signal: AbortSignal) {
     if (signal.aborted) throw abortError()
     if (wc.isDestroyed()) throw new AgentError('Active tab is no longer available.')
-    const url = sanitizeAgentUrl(wc.getURL())
+    const url = pageAddress(wc.getURL())
     if (!url) throw new AgentError('Active tab is not an http:// or https:// page.')
-    const data = await this.runScript<{
-      viewport: { width: number; height: number; scrollX: number; scrollY: number; scrollHeight: number }
-      elements: unknown[]
-      text: string
-      truncated: boolean
-    }>(wc, buildSnapshotScript(true), signal)
+    const data = await this.runScript<PageSnapshot>(wc, buildSnapshotScript(true), signal)
     return {
       url,
       title: wc.getTitle() || '',
       readOnly: true,
-      ...data,
+      ...redactPage(data, true),
       untrusted: true
     }
   }
@@ -585,7 +757,8 @@ export class AgentBrowser {
       consoleLogs: [],
       networkLogs: [],
       view,
-      loading: true
+      loading: true,
+      frames: []
     }
     const allowNav = (nextUrl: string) => {
       if (!isAllowedAgentUrl(nextUrl)) return false
@@ -705,15 +878,11 @@ export class AgentBrowser {
 
   private async snapshotTab(tabId: string, clientId: string, signal: AbortSignal) {
     const tab = this.requireTab(tabId, clientId)
-    const data = await this.runScript<{
-      viewport: { width: number; height: number; scrollX: number; scrollY: number; scrollHeight: number }
-      elements: unknown[]
-      text: string
-      truncated: boolean
-    }>(tab.view.webContents, buildSnapshotScript(), signal)
+    const data = await this.runScript<PageSnapshot>(tab.view.webContents, buildSnapshotScript(), signal)
+    const frames = await this.snapshotFrames(tab, signal)
     return {
       ...this.tabInfo(tab),
-      ...data,
+      ...redactPage({ ...data, ...(frames.length ? { frames } : {}) }, !!tab.authenticatedOrigins),
       untrusted: true
     }
   }
@@ -734,7 +903,7 @@ export class AgentBrowser {
     return {
       ...this.tabInfo(tab),
       selector,
-      ...data,
+      ...redactPage(data, !!tab.authenticatedOrigins),
       untrusted: true
     }
   }
@@ -751,6 +920,7 @@ export class AgentBrowser {
     if (signal.aborted) throw abortError()
     const wc = tab.view.webContents
     let clip: Electron.Rectangle | undefined
+    if (this.resolveRef(tab, opts.ref).frame) throw new AgentError('Screenshots can crop only to elements on the main page.')
     if (opts.ref || opts.selector) {
       clip = await this.runScript<Electron.Rectangle>(
         wc,
@@ -775,14 +945,14 @@ export class AgentBrowser {
     }
     let img: Electron.NativeImage | null = null
     try {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 4; attempt++) {
         try {
           img = clip ? await wc.capturePage(clip) : await wc.capturePage()
           if (!img.isEmpty()) break
         } catch {
           img = null
         }
-        if (attempt === 0 && !signal.aborted && !wc.isDestroyed()) {
+        if (attempt < 3 && !signal.aborted && !wc.isDestroyed()) {
           await waitMs(250, signal)
         }
       }
@@ -814,12 +984,8 @@ export class AgentBrowser {
   private async hoverInTab(tabId: string, ref: string | undefined, selector: string | undefined, clientId: string, signal: AbortSignal) {
     const tab = this.requireTab(tabId, clientId)
     const wc = tab.view.webContents
-    const target = await this.runScript<{ x: number; y: number; tag: string; role: string; name: string }>(
-      wc,
-      buildPreparePointerScript(ref, selector, true),
-      signal
-    )
-    wc.sendInputEvent({ type: 'mouseMove', ...pointAt(wc, target) })
+    const target = await this.prepareTarget(tab, ref, selector, true, signal)
+    await this.movePointer(wc, target, false, signal)
     await waitMs(60, signal)
     return {
       ...this.tabInfo(tab),
@@ -830,23 +996,13 @@ export class AgentBrowser {
   private async pressKeyInTab(
     tabId: string,
     key: string,
-    modifiers: Array<'shift' | 'control' | 'alt' | 'meta'>,
+    modifiers: KeyModifier[],
     clientId: string,
     signal: AbortSignal
   ) {
     const tab = this.requireTab(tabId, clientId)
     const wc = tab.view.webContents
-    const keyCode = ELECTRON_KEY_MAP[key] ?? key
-    const mods = modifiers.length ? modifiers : undefined
-    wc.sendInputEvent({ type: 'keyDown', keyCode, ...(mods ? { modifiers: mods } : {}) })
-    if (key === 'Enter' || key === 'Return') {
-      wc.sendInputEvent({ type: 'char', keyCode: '\r', ...(mods ? { modifiers: mods } : {}) })
-    } else if (key === 'Space') {
-      wc.sendInputEvent({ type: 'char', keyCode: ' ', ...(mods ? { modifiers: mods } : {}) })
-    } else if (key.length === 1 && !modifiers.some(m => m === 'control' || m === 'meta' || m === 'alt')) {
-      wc.sendInputEvent({ type: 'char', keyCode: key, ...(mods ? { modifiers: mods } : {}) })
-    }
-    wc.sendInputEvent({ type: 'keyUp', keyCode, ...(mods ? { modifiers: mods } : {}) })
+    await this.sendKey(tab, key, modifiers, signal)
     await settleAfterInteraction(wc, signal)
     return {
       ...this.tabInfo(tab),
@@ -857,15 +1013,8 @@ export class AgentBrowser {
   private async clickInTab(tabId: string, ref: string | undefined, selector: string | undefined, clientId: string, signal: AbortSignal) {
     const tab = this.requireTab(tabId, clientId)
     const wc = tab.view.webContents
-    const target = await this.runScript<{ x: number; y: number; tag: string; role: string; name: string }>(
-      wc,
-      buildPrepareClickScript(ref, selector),
-      signal
-    )
-    const point = pointAt(wc, target)
-    wc.sendInputEvent({ type: 'mouseMove', ...point })
-    wc.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
-    wc.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
+    const target = await this.prepareTarget(tab, ref, selector, false, signal)
+    await this.movePointer(wc, target, true, signal)
     await settleAfterInteraction(wc, signal)
     return {
       ...this.tabInfo(tab),
@@ -884,15 +1033,13 @@ export class AgentBrowser {
   ) {
     const tab = this.requireTab(tabId, clientId)
     const wc = tab.view.webContents
-    const filled = await this.runScript<{ tag: string; role: string; name: string }>(
-      wc,
-      buildFillScript(value, ref, selector),
-      signal
-    )
+    const target = this.resolveRef(tab, ref)
+    const code = buildFillScript(value, target.ref, selector)
+    const filled = target.frame
+      ? await this.runInFrame<{ tag: string; role: string; name: string }>(target.frame, code, signal)
+      : await this.runScript<{ tag: string; role: string; name: string }>(wc, code, signal)
     if (submit) {
-      wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' })
-      wc.sendInputEvent({ type: 'char', keyCode: '\r' })
-      wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' })
+      await this.sendKey(tab, 'Enter', [], signal)
       await settleAfterInteraction(wc, signal)
     }
     return {
@@ -910,12 +1057,12 @@ export class AgentBrowser {
     signal: AbortSignal
   ) {
     const tab = this.requireTab(tabId, clientId)
-    const result = await this.runScript<{
-      scrollX: number
-      scrollY: number
-      scrollHeight: number
-      viewportHeight: number
-    }>(tab.view.webContents, buildScrollScript(direction, amount ?? 500, ref), signal)
+    const target = this.resolveRef(tab, ref)
+    const code = buildScrollScript(direction, amount ?? 500, target.ref)
+    type Scrolled = { scrollX: number; scrollY: number; scrollHeight: number; viewportHeight: number }
+    const result = target.frame
+      ? await this.runInFrame<Scrolled>(target.frame, code, signal)
+      : await this.runScript<Scrolled>(tab.view.webContents, code, signal)
     return { tabId, ...result }
   }
 
@@ -939,6 +1086,10 @@ export class AgentBrowser {
     while (true) {
       const probe = await this.runScript<{ matched: boolean }>(wc, script, signal)
       if (probe.matched) return { ...this.tabInfo(tab), matched: true }
+      const inFrames = await Promise.all(this.readableFrames(tab).map(frame =>
+        this.runInFrame<{ matched: boolean }>(frame, script, signal, FRAME_TIMEOUT_MS).then(result => result?.matched === true, () => false)))
+      if (signal.aborted) throw abortError()
+      if (inFrames.includes(true)) return { ...this.tabInfo(tab), matched: true }
       const remaining = deadline - Date.now()
       if (remaining <= 0) {
         throw new AgentError(selector ? `Timed out waiting for selector "${selector}".` : 'Timed out waiting for text.')

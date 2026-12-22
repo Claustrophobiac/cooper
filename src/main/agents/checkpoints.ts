@@ -16,10 +16,14 @@ export function capture(engine: PathEngine) {
   }
 }
 
-export function checkpoint(engine: PathEngine, store: Store) {
+/** How many checkpoints agents may leave in each profile. */
+export const AGENT_CHECKPOINTS = 30
+
+export function checkpoint(engine: PathEngine, store: Store, byAgent = false) {
   const data = capture(engine)
   const summary = { id: randomUUID(), createdAt: Date.now(), tabs: data.nodes.length }
-  store.saveCheckpoint(data.profile.id, summary, JSON.stringify(data))
+  store.saveCheckpoint(data.profile.id, summary, JSON.stringify(byAgent ? { ...data, auto: true } : data))
+  if (byAgent) store.trimAgentCheckpoints(data.profile.id, AGENT_CHECKPOINTS)
   return summary
 }
 

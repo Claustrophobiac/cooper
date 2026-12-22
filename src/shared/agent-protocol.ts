@@ -41,7 +41,8 @@ export function parseAgentClient(raw: unknown): AgentClient | null {
 }
 
 export const tabIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/)
-export const elementRefSchema = z.string().min(2).max(16).regex(/^e[1-9]\d*$/)
+/** `e4` on the page, or `f2e4` inside its second readable embedded frame. */
+export const elementRefSchema = z.string().min(2).max(16).regex(/^(?:f[1-9]\d*)?e[1-9]\d*$/)
 export const selectorSchema = z.string().trim().min(1).max(500).regex(/^[^\p{Cc}\p{Cf}]+$/u)
 export const httpUrlSchema = z.string().min(1).max(4096).refine(raw => {
   if (/[\p{Cc}\p{Cf}]/u.test(raw) || raw !== raw.trim()) return false

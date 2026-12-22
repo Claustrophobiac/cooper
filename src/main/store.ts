@@ -376,6 +376,14 @@ export class Store {
       .run(summary.id, profile, summary.createdAt, summary.tabs, payload)
   }
 
+  /** Drops the oldest checkpoints agents made. Ones the user saved and archived Spaces always stay. */
+  trimAgentCheckpoints(profile: string, keep: number) {
+    const byAgent = `profile = ? AND (json_extract(payload, '$.auto') = 1 OR json_type(payload, '$.afterRevision') IS NOT NULL)`
+    this.db.prepare(`DELETE FROM workspace_checkpoints WHERE ${byAgent} AND id NOT IN
+      (SELECT id FROM workspace_checkpoints WHERE ${byAgent} ORDER BY created_at DESC, rowid DESC LIMIT ?)`)
+      .run(profile, profile, keep)
+  }
+
   consumeCheckpointUndo(profile: string, id: string) {
     this.db.prepare("UPDATE workspace_checkpoints SET payload = json_remove(payload, '$.undo', '$.archiveIds') WHERE profile = ? AND id = ?")
       .run(profile, id)

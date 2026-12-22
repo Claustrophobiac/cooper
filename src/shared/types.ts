@@ -526,6 +526,7 @@ export type AgentProviderId = 'claude' | 'codex' | 'opencode' | 'antigravity'
 export interface AgentProviderStatus {
   id: AgentProviderId
   configPath: string
+  setups: number
   detected: boolean
   connected: boolean
 }

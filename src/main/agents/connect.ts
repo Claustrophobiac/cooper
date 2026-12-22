@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -7,12 +7,15 @@ export type AgentProviderId = 'claude' | 'codex' | 'opencode' | 'antigravity'
 export interface AgentProviderStatus {
   id: AgentProviderId
   configPath: string
+  /** How many setups of this app Connect covers. */
+  setups: number
   detected: boolean
   connected: boolean
 }
 
 export interface ConnectEnv {
   homeDir?: string
+  claudeConfigDir?: string
   xdgConfigHome?: string
   appData?: string
   platform?: NodeJS.Platform
@@ -126,6 +129,19 @@ export function providerConfigPath(id: AgentProviderId, env: ConnectEnv = {}): s
   }
 }
 
+/** Claude Code can keep separate setups in folders such as `~/.claude-work`, each with its own config. */
+function providerConfigPaths(id: AgentProviderId, env: ConnectEnv): string[] {
+  const main = providerConfigPath(id, env)
+  if (id !== 'claude') return [main]
+  const home = env.homeDir ?? homedir()
+  const custom = env.claudeConfigDir ?? (env.homeDir ? undefined : process.env.CLAUDE_CONFIG_DIR)
+  let folders: string[] = []
+  try { folders = readdirSync(home).filter(name => name.startsWith('.claude')).map(name => join(home, name)) } catch { /* unreadable home */ }
+  const found = [main, ...[...(custom ? [custom] : []), ...folders].map(dir => join(dir, '.claude.json'))].filter(file => existsSync(file))
+  const unique = new Map(found.map(file => [realpathSync(file), file]))
+  return unique.size ? [...unique.values()] : [main]
+}
+
 function readJsonObject(filePath: string): Record<string, unknown> {
   if (!existsSync(filePath)) return {}
   const raw = readFileSync(filePath, 'utf8').trim()
@@ -169,25 +185,23 @@ function hasCodexCooperBlock(toml: string): boolean {
   return toml.split(/\r?\n/).some(line => CODEX_COOPER_HEADER.test(line))
 }
 
-export function getProviderStatus(id: AgentProviderId, env: ConnectEnv = {}): AgentProviderStatus {
-  const configPath = providerConfigPath(id, env)
-  const exists = existsSync(configPath)
-  const detected = exists || (id !== 'claude' && existsSync(dirname(configPath)))
-  let connected = false
-  if (exists) {
-    try {
-      if (id === 'codex') {
-        connected = hasCodexCooperBlock(readFileSync(configPath, 'utf8'))
-      } else {
-        const obj = readJsonObject(configPath)
-        const map = id === 'opencode' ? obj.mcp : obj.mcpServers
-        connected = !!(map && typeof map === 'object' && !Array.isArray(map) && Object.hasOwn(map, 'cooper'))
-      }
-    } catch {
-      connected = false
-    }
+function isConnected(id: AgentProviderId, configPath: string): boolean {
+  if (!existsSync(configPath)) return false
+  try {
+    if (id === 'codex') return hasCodexCooperBlock(readFileSync(configPath, 'utf8'))
+    const obj = readJsonObject(configPath)
+    const map = id === 'opencode' ? obj.mcp : obj.mcpServers
+    return !!(map && typeof map === 'object' && !Array.isArray(map) && Object.hasOwn(map, 'cooper'))
+  } catch {
+    return false
   }
-  return { id, configPath, detected, connected }
+}
+
+export function getProviderStatus(id: AgentProviderId, env: ConnectEnv = {}): AgentProviderStatus {
+  const paths = providerConfigPaths(id, env)
+  const [configPath] = paths
+  const detected = existsSync(configPath) || (id !== 'claude' && existsSync(dirname(configPath)))
+  return { id, configPath, setups: paths.length, detected, connected: paths.every(path => isConnected(id, path)) }
 }
 
 export function listProviderStatuses(env: ConnectEnv = {}): AgentProviderStatus[] {
@@ -195,7 +209,14 @@ export function listProviderStatuses(env: ConnectEnv = {}): AgentProviderStatus[
 }
 
 export function connectProvider(id: AgentProviderId, launcherPath: string, env: ConnectEnv = {}): AgentProviderStatus {
-  const configPath = providerConfigPath(id, env)
+  const paths = providerConfigPaths(id, env)
+  // Check every file first so one broken config never leaves the rest half done.
+  if (id !== 'codex') paths.forEach(readJsonObject)
+  for (const path of paths) connectConfig(id, launcherPath, path)
+  return getProviderStatus(id, env)
+}
+
+function connectConfig(id: AgentProviderId, launcherPath: string, configPath: string): void {
   backupOnce(configPath)
   if (id === 'codex') {
     const existing = existsSync(configPath) ? readFileSync(configPath, 'utf8') : ''
@@ -203,7 +224,7 @@ export function connectProvider(id: AgentProviderId, launcherPath: string, env: 
     const block = `[mcp_servers.cooper]\ncommand = ${tomlString(launcherPath)}\nargs = ["mcp"]\n`
     const next = content ? `${content.trimEnd()}\n\n${block}` : block
     atomicWrite(configPath, next)
-    return getProviderStatus(id, env)
+    return
   }
   const obj = readJsonObject(configPath)
   if (id === 'opencode') {
@@ -223,18 +244,23 @@ export function connectProvider(id: AgentProviderId, launcherPath: string, env: 
     obj.mcpServers = { ...prev, cooper: { command: launcherPath, args: ['mcp'] } }
   }
   atomicWrite(configPath, JSON.stringify(obj, null, 2) + '\n')
-  return getProviderStatus(id, env)
 }
 
 export function disconnectProvider(id: AgentProviderId, env: ConnectEnv = {}): AgentProviderStatus {
-  const configPath = providerConfigPath(id, env)
-  if (!existsSync(configPath)) return getProviderStatus(id, env)
+  const paths = providerConfigPaths(id, env)
+  if (id !== 'codex') paths.forEach(readJsonObject)
+  for (const path of paths) disconnectConfig(id, path)
+  return getProviderStatus(id, env)
+}
+
+function disconnectConfig(id: AgentProviderId, configPath: string): void {
+  if (!existsSync(configPath)) return
   backupOnce(configPath)
   if (id === 'codex') {
     const existing = readFileSync(configPath, 'utf8')
     const { content, found } = stripCodexCooperBlock(existing)
     if (found) atomicWrite(configPath, content)
-    return getProviderStatus(id, env)
+    return
   }
   const obj = readJsonObject(configPath)
   const key = id === 'opencode' ? 'mcp' : 'mcpServers'
@@ -245,7 +271,6 @@ export function disconnectProvider(id: AgentProviderId, env: ConnectEnv = {}): A
     obj[key] = next
     atomicWrite(configPath, JSON.stringify(obj, null, 2) + '\n')
   }
-  return getProviderStatus(id, env)
 }
 
 export function formatManualSetup(

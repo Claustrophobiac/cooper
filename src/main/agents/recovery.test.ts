@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { PathEngine } from '../paths'
 import { Store } from '../store'
-import { checkpoint, restoreCopy } from './checkpoints'
+import { AGENT_CHECKPOINTS, checkpoint, restoreCopy } from './checkpoints'
+import { WorkspacePlans } from './plans'
 import { findDuplicates, findInactive } from './workspace'
 
 const day = 86400000
@@ -125,4 +126,22 @@ it('keeps checkpoints across a database restart and clears only the requested sc
     store.close()
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+it('limits what agents leave behind without touching saved checkpoints or archived Spaces', () => {
+  const { engine, profile, space, path } = fixture()
+  const store = new Store(':memory:')
+  try {
+    const mine = checkpoint(engine, store)
+    engine.createPath(profile.id)
+    store.save(engine.drainChanges(), engine.currentPathId, profile.id)
+    const plans = new WorkspacePlans(() => false)
+    path.lastUsedAt = 1
+    const { archiveIds } = plans.apply(engine, store, plans.preview(engine, [{ op: 'archiveSpace', id: space.id }]).planId)
+    let last = ''
+    for (let i = 0; i < AGENT_CHECKPOINTS + 5; i++) last = checkpoint(engine, store, true).id
+    const ids = store.checkpoints(profile.id).map(c => c.id)
+    expect(ids).toHaveLength(AGENT_CHECKPOINTS + 2)
+    expect(ids).toEqual(expect.arrayContaining([mine.id, archiveIds[0], last]))
+  } finally { store.close() }
 })

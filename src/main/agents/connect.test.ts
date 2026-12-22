@@ -117,6 +117,25 @@ describe('agent launcher & 1-click connect', () => {
     })
   })
 
+  it('covers every Claude Code setup, and changes none if one is broken', () => {
+    withTempDir(dir => {
+      const env = { homeDir: dir, platform: 'darwin' as const }
+      const files = [join(dir, '.claude.json'), join(dir, '.claude-work', '.claude.json')]
+      mkdirSync(join(dir, '.claude-work'))
+      mkdirSync(join(dir, '.claude-empty'))
+      for (const file of files) writeFileSync(file, '{"theme":"dark"}')
+      const has = (file: string) => 'cooper' in (JSON.parse(readFileSync(file, 'utf8')).mcpServers ?? {})
+      expect(connectProvider('claude', '/bin/cooper-mcp', env)).toMatchObject({ connected: true, setups: 2 })
+      expect(files.map(has)).toEqual([true, true])
+      expect(existsSync(join(dir, '.claude-empty', '.claude.json'))).toBe(false)
+      expect(disconnectProvider('claude', env).connected).toBe(false)
+      expect(files.map(has)).toEqual([false, false])
+      writeFileSync(files[1], '{ broken')
+      expect(() => connectProvider('claude', '/bin/cooper-mcp', env)).toThrow(/not valid JSON/)
+      expect(has(files[0])).toBe(false)
+    })
+  })
+
   it('refuses to overwrite malformed JSON configs', () => {
     withTempDir(dir => {
       const env = { homeDir: dir, xdgConfigHome: join(dir, '.config'), platform: 'darwin' as const }

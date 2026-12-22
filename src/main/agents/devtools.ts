@@ -63,10 +63,12 @@ const SENSITIVE_QUERY_KEYS = new Set([
   'signature',
   'jwt',
   'credential',
-  'private_key'
+  'private_key',
+  'otp',
+  'ticket'
 ])
 
-function isSensitiveParam(key: string): boolean {
+export function isSensitiveParam(key: string): boolean {
   const lower = key.toLowerCase()
   if (SENSITIVE_QUERY_KEYS.has(lower)) return true
   return lower.endsWith('_token') || lower.endsWith('_secret') || lower.endsWith('_key') || lower.includes('password')

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { IconCheck, IconCopy, IconX } from './icons'
+import { IconCheck, IconCopy, IconTerminal2, IconX } from './icons'
 import type { AgentProviderId, AgentProviderStatus } from '../../shared/types'
 import claude from './assets/agents/claude.svg'
 import codex from './assets/agents/codex.png'
@@ -19,10 +19,108 @@ type Session = Awaited<ReturnType<typeof window.cooper.agentSessions>>[number]
 type Action = Parameters<typeof window.cooper.agentAccess>[0]
 type Provider = typeof providers[number]
 
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)'
+
+const reduceMotion = () => document.documentElement.hasAttribute('data-reduce-motion')
+  || matchMedia('(prefers-reduced-motion: reduce)').matches
+
+const tabLabel = (count: number) => count === 0 ? 'No tabs open' : count === 1 ? '1 tab' : `${count} tabs`
+
+const siteLabel = (origin: string) => {
+  try { return new URL(origin).host || origin } catch { return origin }
+}
+
+function lastActive(at: number): string {
+  const minutes = Math.floor((Date.now() - at) / 60_000)
+  if (minutes < 1) return 'Active now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} hr ago`
+  const days = Math.floor(hours / 24)
+  return days === 1 ? '1 day ago' : `${days} days ago`
+}
+
 function AgentLogo({ logo }: Pick<Provider, 'logo'>) {
   return <>
     <img src={logo} className={logo === opencode ? 'agent-dark' : undefined} alt="" />
     {logo === opencode && <img src={opencodeLight} className="agent-light" alt="" />}
+  </>
+}
+
+type Activity = Awaited<ReturnType<typeof window.cooper.agentActivity>>[number]
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  'workspace.inspect': 'Read workspace',
+  'workspace.search': 'Searched workspace',
+  'workspace.find_duplicates': 'Looked for duplicates',
+  'workspace.find_inactive': 'Looked for inactive tabs',
+  'workspace.checkpoint': 'Saved a checkpoint',
+  'workspace.checkpoints': 'Listed checkpoints',
+  'workspace.preview': 'Planned changes',
+  'workspace.apply': 'Changed workspace',
+  'browser.list': 'Listed its tabs',
+  'browser.open': 'Opened a page',
+  'browser.navigate': 'Went to a page',
+  'browser.snapshot': 'Read a page',
+  'browser.query': 'Read a page',
+  'browser.inspect_active': 'Read your current page',
+  'browser.screenshot': 'Took a screenshot',
+  'browser.console': 'Read page logs',
+  'browser.network': 'Read network log',
+  'browser.viewport': 'Resized a page',
+  'browser.click': 'Clicked',
+  'browser.hover': 'Pointed at an item',
+  'browser.press_key': 'Pressed a key',
+  'browser.fill': 'Filled a field',
+  'browser.scroll': 'Scrolled',
+  'browser.wait': 'Waited for a page',
+  'browser.back': 'Went back',
+  'browser.close': 'Closed a tab'
+}
+
+function siteName(detail?: string) {
+  if (!detail) return ''
+  return detail.split(', ').map(part => {
+    try { return new URL(part).host } catch { return part }
+  }).join(', ')
+}
+
+function AgentActivity({ items }: { items: Activity[] }) {
+  const [all, setAll] = useState(false)
+  // Agents repeat themselves. Fold runs of the same action into one row.
+  const rows: (Activity & { count: number })[] = []
+  for (const item of items) {
+    const last = rows.at(-1)
+    if (last && last.command === item.command && last.clientId === item.clientId && last.outcome === item.outcome && last.detail === item.detail) last.count++
+    else rows.push({ ...item, count: 1 })
+  }
+  return <>
+    <div className="agent-line agent-heading">
+      <strong>Recent activity</strong>
+      {rows.length > 5 && (
+        <button type="button" className="agent-disclosure" aria-expanded={all} onClick={() => setAll(v => !v)}>
+          {all ? 'Show less' : 'Show all'}
+        </button>
+      )}
+    </div>
+    {rows.length === 0 ? <p>Nothing yet. What agents do in Cooper shows up here until you stop them or quit.</p> : (
+      <ul className="agent-list agent-activity">
+        {(all ? rows : rows.slice(0, 5)).map(row => (
+          <li key={row.id}>
+            <div>
+              <span className="agent-activity-what">
+                {ACTIVITY_LABELS[row.command] ?? row.command}{row.count > 1 && ` ×${row.count}`}
+                {row.outcome !== 'allowed' && <em>{row.outcome === 'denied' ? 'Denied' : 'Failed'}</em>}
+              </span>
+              <span className="agent-activity-who">{[row.clientName, siteName(row.detail)].filter(Boolean).join(' · ')}</span>
+            </div>
+            <time dateTime={new Date(row.timestamp).toISOString()}>
+              {new Date(row.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+            </time>
+          </li>
+        ))}
+      </ul>
+    )}
   </>
 }
 
@@ -101,8 +199,28 @@ export function AgentManager({ busy }: { busy: boolean; shortcut: string }) {
   const [workingId, setWorkingId] = useState<AgentProviderId | null>(null)
   const [providerStates, setProviderStates] = useState<Partial<Record<AgentProviderId, AgentProviderStatus>>>({})
   const [sessions, setSessions] = useState<Session[]>([])
+  const [activity, setActivity] = useState<Activity[]>([])
   const [historyUnavailable, setHistoryUnavailable] = useState(false)
   const [error, setError] = useState('')
+  const list = useRef<HTMLDivElement>(null)
+  /** Where rows sat before a session was removed, so the rest can slide up from there. */
+  const before = useRef<Map<HTMLElement, number> | null>(null)
+
+  useLayoutEffect(() => {
+    const tops = before.current
+    before.current = null
+    if (!tops || reduceMotion()) return
+    const shift = (el: HTMLElement | null | undefined) => {
+      const top = el && tops.get(el)
+      return top == null ? 0 : top - el!.getBoundingClientRect().top
+    }
+    // Measure every row before animating any: a moving group would skew its own sessions.
+    const moves = [...tops.keys()].filter(el => el.isConnected).map(el =>
+      [el, shift(el) - shift(el.parentElement?.closest<HTMLElement>('[data-slide]'))] as const)
+    for (const [el, y] of moves) {
+      if (y) el.animate([{ transform: `translateY(${y}px)` }, { transform: 'none' }], { duration: 200, easing: EASE_OUT })
+    }
+  }, [sessions])
 
   useEffect(() => {
     if (!copied) return
@@ -117,13 +235,15 @@ export function AgentManager({ busy }: { busy: boolean; shortcut: string }) {
     let active = true
     async function refresh() {
       try {
-        const [nextSessions, nextProviders] = await Promise.all([
+        const [nextSessions, nextProviders, nextActivity] = await Promise.all([
           window.cooper.agentSessions(),
-          window.cooper.agentProviders()
+          window.cooper.agentProviders(),
+          window.cooper.agentActivity()
         ])
         if (active) {
           setHistoryUnavailable(false)
           setSessions(nextSessions)
+          setActivity(nextActivity)
           const map: Partial<Record<AgentProviderId, AgentProviderStatus>> = {}
           for (const item of nextProviders) map[item.id] = item
           setProviderStates(map)
@@ -144,7 +264,8 @@ export function AgentManager({ busy }: { busy: boolean; shortcut: string }) {
       const updated = await window.cooper.agentConnect(provider.id, connect)
       setProviderStates(prev => ({ ...prev, [provider.id]: updated }))
       if (connect) {
-        const msg = `Connected ${provider.name}. Start a new session to use Cooper.`
+        const where = updated.setups > 1 ? ` in all ${updated.setups} of your setups` : ''
+        const msg = `Connected ${provider.name}${where}. Start a new session to use Cooper.`
         setConnectNote(msg)
         setLiveStatus(msg)
       } else {
@@ -160,11 +281,22 @@ export function AgentManager({ busy }: { busy: boolean; shortcut: string }) {
     }
   }
 
-  async function revoke(id: string) {
+  async function revoke(id: string, row: HTMLElement | null) {
     try {
       await window.cooper.stopAgent(id)
-      setSessions(current => current.filter(session => session.id !== id))
       setError('')
+      await row?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: 'ease-out', fill: 'forwards' }).finished
+      const root = list.current
+      if (!root) return
+      if (row?.contains(document.activeElement)) {
+        const rows = [...root.querySelectorAll<HTMLElement>('.agent-session')]
+        const index = rows.indexOf(row)
+        const next = rows[index + 1] ?? rows[index - 1]
+        ;(next?.querySelector('button') ?? root).focus({ preventScroll: true })
+      }
+      before.current = new Map([...root.querySelectorAll<HTMLElement>('[data-slide]')]
+        .map(el => [el, el.getBoundingClientRect().top]))
+      setSessions(current => current.filter(session => session.id !== id))
     } catch {
       setError('Unable to stop this session. Turn off Agent Access to disconnect all tools.')
     }
@@ -200,26 +332,27 @@ export function AgentManager({ busy }: { busy: boolean; shortcut: string }) {
   )
 
   function renderSessions(items: Session[], includeName: boolean) {
-    return items.map(session => {
-      const capabilities = [
-        session.tabCount > 0 ? `${session.tabCount} ${session.tabCount === 1 ? 'tab' : 'tabs'}` : null,
-        session.approvedOrigins.length > 0
-          ? 'Signed in: ' + session.approvedOrigins.map(o => {
-              try { return new URL(o).host } catch { return o }
-            }).join(', ')
-          : null
-      ].filter(Boolean)
-      const parts = [
-        includeName ? session.name : null,
-        ...(capabilities.length ? capabilities : ['Active session'])
-      ].filter(Boolean)
-      return (
-        <div className="agent-line agent-session" key={session.id}>
-          <span>{parts.join(' · ')}</span>
-          <button type="button" className="settings-btn" aria-label={`Stop ${session.name}`} onClick={() => void revoke(session.id)}>Stop</button>
-        </div>
-      )
-    })
+    return (
+      <ul className="agent-sessions">
+        {items.map(session => {
+          const tabs = tabLabel(session.tabCount)
+          const signedIn = session.approvedOrigins.length > 0
+            && 'Signed in to ' + session.approvedOrigins.map(siteLabel).join(', ')
+          const detail = [includeName && tabs, signedIn].filter(Boolean).join(' · ')
+          return (
+            <li className="agent-session" key={session.id} data-slide>
+              <div>
+                <span>{includeName ? session.name : tabs}</span>
+                {detail && <p>{detail}</p>}
+              </div>
+              <span className="agent-seen">{lastActive(session.lastSeenAt)}</span>
+              <button type="button" className="settings-btn agent-session-stop" aria-label={`Stop ${session.name}`}
+                onClick={event => void revoke(session.id, event.currentTarget.closest('li'))}>Stop</button>
+            </li>
+          )
+        })}
+      </ul>
+    )
   }
 
   return <>
@@ -231,13 +364,13 @@ export function AgentManager({ busy }: { busy: boolean; shortcut: string }) {
           ? <span>{sessions.length} active {sessions.length === 1 ? 'session' : 'sessions'}</span>
           : <span>One-click setup</span>}
     </div>
-    <div className="agent-list">
+    <div className="agent-list" ref={list} tabIndex={-1}>
       {groups.map(provider => {
         const { id, name, logo, status, sessions: items } = provider
         const connected = !!status?.connected
         const pending = busy || workingId === id
         return (
-          <div key={id}>
+          <div key={id} data-slide>
             <div className="agent-line">
               <AgentLogo logo={logo} />
               <strong>{name}</strong>
@@ -254,9 +387,18 @@ export function AgentManager({ busy }: { busy: boolean; shortcut: string }) {
           </div>
         )
       })}
-      {other.length > 0 && <div>{renderSessions(other, true)}</div>}
+      {other.length > 0 && (
+        <div data-slide>
+          <div className="agent-line">
+            <IconTerminal2 className="agent-other" size={18} aria-hidden />
+            <strong>Other tools</strong>
+          </div>
+          {renderSessions(other, true)}
+        </div>
+      )}
     </div>
     {connectNote && <p className="agent-note">{connectNote}</p>}
+    <AgentActivity items={activity} />
     {setup && <AgentSetup provider={setup} onClose={() => setSetup(null)} />}
     <div role="alert" className="agent-status-live">{error}</div>
     <div role="status" className="agent-sr-only">{liveStatus}</div>

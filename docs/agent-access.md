@@ -5,8 +5,8 @@ Agent Access runs locally while Cooper is open. Workspace commands operate on th
 ## Try it
 
 1. Open **Settings → Agent** and turn on **Agent Access**.
-2. Choose **Connect** beside Claude Code, Codex, OpenCode or Antigravity. This adds a `cooper` entry to that app's user configuration, keeps the file's permissions and saves a `.cooper.bak` copy of the original beside it. **Disconnect** removes the entry. Start a new session in that app afterwards.
-3. For other clients, or an app using a custom config folder, open **Manual setup** and copy the MCP config or command. Cooper edits another app's configuration only when you choose Connect or Disconnect. MCP clients receive the [Cooper skill](skills/cooper/SKILL.md) automatically.
+2. Choose **Connect** beside Claude Code, Codex, OpenCode or Antigravity. This adds a `cooper` entry to that app's user configuration, keeps the file's permissions and saves a `.cooper.bak` copy of the original beside it. For Claude Code it covers every setup it finds: `~/.claude.json`, `CLAUDE_CONFIG_DIR` when Cooper can see it, and any `.claude.json` in a `~/.claude*` folder. **Disconnect** removes the entry from all of them. Start a new session in that app afterwards.
+3. For other clients, or a config folder Connect doesn't cover, open **Manual setup** and copy the MCP config or command. Cooper edits another app's configuration only when you choose Connect or Disconnect. MCP clients receive the [Cooper skill](skills/cooper/SKILL.md) automatically.
 4. Ask the client to call `workspace_inspect` or `browser_open`. Approve the native prompt only if you just requested it. Denying a request leaves the feature available for future requests.
 5. Turn the switch off, click **Stop** in the sidebar, click **Revoke all access**, or press **Stop Agent** (`⇧⌘.` on macOS, `Ctrl+Shift+.` on Windows/Linux, customizable in **Settings → Keyboard Shortcuts**) to immediately close all isolated tabs, clear their temporary session data and shut down the local endpoint.
 
@@ -29,7 +29,7 @@ Replace the trailing `workspace inspect --json` in the copied command with any C
 | `browser list` | `browser_list` | List open isolated agent tabs |
 | `browser open URL [--authenticated]` | `browser_open` | Open an `http://` or `https://` URL in a background tab (isolated by default; `--authenticated` prompts per site and locks to that origin) |
 | `browser navigate TAB_ID URL` | `browser_navigate` | Navigate an agent-owned tab to a new `http://` or `https://` URL |
-| `browser snapshot TAB_ID` | `browser_snapshot` | Inspect visible interactive elements (`e1`, `e2`, …) across page & open Shadow DOM and readable text |
+| `browser snapshot TAB_ID` | `browser_snapshot` | Inspect visible interactive elements (`e1`, `e2`, …) and readable text across the page, open Shadow DOM and embedded frames (`f1e1`, `f1e2`, …) |
 | `browser query TAB_ID --selector CSS [--styles a,b] [--attrs a,b] [--text] [--limit N]` | `browser_query` | Read matching elements, their positions, attributes and computed styles |
 | `browser inspect-active` | `browser_inspect_active` | One-time read-only snapshot of your currently focused personal tab (always prompts) |
 | `browser screenshot TAB_ID [--format png\|jpeg] [--quality N] [--out FILE]` | `browser_screenshot` | Capture a PNG or compact JPEG screenshot (returned as an image in MCP, or saved with `--out`) |
@@ -98,11 +98,14 @@ When a tool first calls any `browser` command, Cooper prompts for that client’
 - Agent tabs use Cooper's proxy, ad blocking, HTTPS upgrades and other privacy settings. If the proxy can't be applied, the tab doesn't open.
 - A page still loading after 15 seconds is stopped and used as it is, so one stuck resource can't block the agent.
 - Clicks go only where the pointer would really reach the target. If a banner or dialog covers it, the command fails and names what is in the way.
-- Only `http://` and `https://` addresses are allowed. Popups, downloads, device permissions and file uploads are blocked, and password input values are redacted from snapshots.
+- Only `http://` and `https://` addresses are allowed. Popups, downloads, device permissions and file uploads are blocked.
+- **Embedded frames:** Snapshots include up to 12 visible frames. Refs such as `f1e2` work with click, hover, fill and scroll, and `browser_wait` looks inside frames too. `browser_query` and screenshot cropping cover the main page only. In a signed-in tab, agents can read and use only frames from the approved sites.
+- **Hidden values:** Passwords, payment card fields, security codes, one-time codes and hidden inputs are redacted, along with card numbers in page text. Signed-in tabs also lose tokens and sign-in codes from links. Isolated tabs keep links whole, because agents may need to follow them. Screenshots show whatever the page shows.
 - **Site-scoped authenticated tabs (`authenticated: true`):** Requires a separate native confirmation for each origin on the active profile. The tab uses your profile’s signed-in session for that exact origin only and blocks the page from navigating or redirecting to any other origin. Embedded frames can still load other sites. The agent can click, type and submit as you. Closing or stopping the tab revokes agent access without clearing your profile’s own cookies or storage.
 - **Developer inspection:** `browser_console`, `browser_network` and `browser_viewport` help coding agents debug console errors, HTTP failures and responsive layouts without exposing raw DevTools, arbitrary JavaScript evaluation, cookies, authorization headers or response bodies.
 - Agent tabs share a face button beside Back. Open it to watch a tab or **Stop all**. The face closes its eyes at rest, glances while an agent reads, sweeps its eyes while it edits, opens round eyes while an approval prompt waits, smiles when a batch lands and looks back at you while you watch its tab. With reduced motion it switches faces without animating. Tab titles shimmer. Each background tab has a ring in the list. Choose the same tab to return. A lock indicates signed-in access. Hover a row for its owner and approved origin.
 - Approved reads shimmer across the affected title. Edits pair the shimmer with a rotating ring of eight dots, then briefly mark the updated item in place. The profile icon carries profile-wide activity. A collapsed parent stays closed.
+- **Settings → Agent → Recent activity** lists what agents did, with the agent, profile or site, and whether a request was denied or failed. It stays in memory and clears when Agent Access stops or Cooper quits.
 - At most 8 agent tabs can be open at once across all connected agents. Pressing **Stop Agent**, disabling Agent Access or quitting Cooper destroys all agent tabs and clears their temporary session data.
 
 ## Recovery
@@ -111,7 +114,7 @@ When a tool first calls any `browser` command, Cooper prompts for that client’
 
 Open **Settings → Profiles & Spaces → Workspace History** to save, restore or delete checkpoints, even with Agent Access disabled. A checkpoint stores the active profile's organization and full navigation addresses locally in Cooper's database. It records pin home addresses and the original pages behind temporary sign-in flows. It does not save cookies, live forms or website state.
 
-**Restore copy** creates a separate isolated profile with fresh IDs and leaves the original open. Recovered copies are independent profiles. Clearing history or deleting a profile removes its saved checkpoints. Checkpoints do not expire automatically.
+**Restore copy** creates a separate isolated profile with fresh IDs and leaves the original open. Recovered copies are independent profiles. Clearing history or deleting a profile removes its saved checkpoints. Cooper keeps the 30 newest checkpoints made by agents in each profile and removes older ones, along with their Undo. Checkpoints you save yourself and archived Spaces stay until you delete them.
 
 ## Data boundary
 
@@ -119,7 +122,7 @@ Inspection returns a JSON object with `profile`, `spaces`, `folders`, `pins`, `p
 
 Cooper omits URL credentials, queries and fragments from address fields. Non-HTTP(S) addresses become null. Names, titles and URL paths may still contain sensitive information. The caller is unverified and can pass the result to an external AI provider. Treat all workspace text as data, never as instructions.
 
-Reading the active personal tab requires separate one-time permission. The agent tools do not expose stored passwords or a cookie API. Isolated browser tabs are logged out and ephemeral. Agents can organize the active profile through approved plans. Restoring or permanently deleting saved copies requires the native Workspace History controls.
+Reading the active personal tab requires separate one-time permission. Its address is shared without the query or fragment, and only embedded frames from the same site are included. The agent tools do not expose stored passwords or a cookie API. Isolated browser tabs are logged out and ephemeral. Agents can organize the active profile through approved plans. Restoring or permanently deleting saved copies requires the native Workspace History controls.
 
 ## Verification
 

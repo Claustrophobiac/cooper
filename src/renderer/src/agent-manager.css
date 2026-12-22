@@ -7,14 +7,14 @@
   gap: 13px;
   container-type: inline-size;
 }
-.agent-manager p, .agent-heading span, .agent-session span, .agent-manual > span, .agent-seen {
+.agent-manager p, .agent-heading span, .agent-manual > span, .agent-manager .agent-seen {
   margin: 0;
   color: color-mix(in oklch, var(--text) 55%, var(--muted));
   font-size: 12px;
   line-height: 17px;
   overflow-wrap: anywhere;
 }
-.agent-heading span, .agent-session span {
+.agent-heading span, .agent-session {
   font-variant-numeric: tabular-nums;
 }
 .agent-manager strong { font-weight: 600; }
@@ -47,6 +47,7 @@
   border-radius: 10px;
   background: oklch(from var(--bg) calc(l + 0.03) c h);
   padding: 4px 12px;
+  outline: none;
 }
 .agent-list > div + div { border-top: 1px solid var(--active); }
 .agent-list .agent-line { min-height: 42px; }
@@ -60,8 +61,55 @@
 }
 :root[data-theme='dark'] .agent-manager .agent-dark { display: block; }
 :root[data-theme='dark'] .agent-manager .agent-light { display: none; }
-.agent-session { padding: 4px 0 8px 32px; }
+/* Icons are 22px with a 10px gap: the rail runs down their centre, the text lines up with the app names. */
+.agent-other { flex-shrink: 0; margin-inline: 2px; color: color-mix(in oklch, var(--text) 55%, var(--muted)); }
+.agent-sessions {
+  position: relative;
+  margin: 0 0 8px;
+  padding: 0 0 0 32px;
+  list-style: none;
+}
+.agent-sessions::before {
+  content: '';
+  position: absolute;
+  inset: 2px auto 6px 10.5px;
+  width: 1px;
+  background: var(--active);
+}
+.agent-session {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding-block: 4px;
+}
+.agent-session > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agent-session .agent-seen { flex-shrink: 0; }
+/* Stopping one session is a smaller act than disconnecting an app: no fill at rest. */
+.agent-session-stop:not(:hover) {
+  background: transparent;
+  color: color-mix(in oklch, var(--text) 55%, var(--muted));
+}
 .agent-note { margin-top: -4px; }
+.agent-activity { margin: 0; list-style: none; }
+.agent-activity li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 8px;
+}
+.agent-activity li + li { border-top: 1px solid var(--active); }
+.agent-activity li > div { display: grid; gap: 1px; min-width: 0; }
+.agent-activity-what { color: var(--text); font-variant-numeric: tabular-nums; }
+.agent-activity-what em { margin-inline-start: 8px; font-style: normal; font-size: 12px; font-weight: 600; }
+.agent-activity-who, .agent-activity time {
+  color: color-mix(in oklch, var(--text) 55%, var(--muted));
+  font-size: 12px;
+  line-height: 17px;
+}
+.agent-activity-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-activity time { flex: none; font-variant-numeric: tabular-nums; }
 .agent-pref {
   padding-top: 4px;
   gap: 14px;
@@ -115,8 +163,7 @@
 .agent-link-btn:hover { color: var(--text); text-decoration: underline; }
 @container (max-width: 390px) {
   .agent-line { flex-wrap: wrap; }
-  .agent-seen { order: 1; width: 100%; padding-block: 0 6px; padding-inline-start: 32px; }
-  .agent-session { padding-inline-start: 0; }
+  .agent-line .agent-seen { order: 1; width: 100%; padding-block: 0 6px; padding-inline-start: 32px; }
   .agent-manual-actions { width: 100%; }
   .agent-list .agent-line { padding-block: 6px; }
 }

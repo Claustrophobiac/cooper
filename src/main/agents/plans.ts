@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Steps } from '../../shared/agent-protocol'
 import { PathEngine, type Changes } from '../paths'
 import type { Store } from '../store'
-import { capture } from './checkpoints'
+import { AGENT_CHECKPOINTS, capture } from './checkpoints'
 import { PlanError } from './server'
 import { layoutRows, undoChanges, type UndoRecord } from './undo'
 
@@ -338,10 +338,11 @@ export class WorkspacePlans {
     const archiveIds = archives.map(() => randomUUID())
     store.save(changes, engine.currentPathId, profile, () => {
       store.saveCheckpoint(profile, { id: checkpointId, createdAt: Date.now(), tabs: before.nodes.length },
-        JSON.stringify({ ...before, undo, archiveIds }))
+        JSON.stringify({ ...before, undo, archiveIds, auto: true }))
       archives.forEach((data, i) => store.saveCheckpoint(profile,
         { id: archiveIds[i], createdAt: Date.now(), tabs: data.nodes.length },
         JSON.stringify({ ...data, archiveName: data.sections[0].name })))
+      store.trimAgentCheckpoints(profile, AGENT_CHECKPOINTS)
     })
     engine.publishLayout(changes)
     return { checkpointId, archiveIds, created }
