@@ -6,20 +6,19 @@
 export const VIEW_LAYER = {
   sidebarDocked: 0,
   page: 1,
-  loadBar: 2,
-  downloads: 3,
-  linkPeekShell: 4,
-  linkPeekPage: 5,
-  find: 6,
-  swipe: 7,
-  tip: 8,
-  popover: 9,
-  sidebarPeek: 10,
-  palette: 11,
-  modal: 12,
-  cycle: 13,
-  menu: 14,
-  winControls: 15
+  downloads: 2,
+  linkPeekShell: 3,
+  linkPeekPage: 4,
+  find: 5,
+  swipe: 6,
+  tip: 7,
+  popover: 8,
+  sidebarPeek: 9,
+  palette: 10,
+  modal: 11,
+  cycle: 12,
+  menu: 13,
+  winControls: 14
 } as const
 
 /**

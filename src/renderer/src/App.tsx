@@ -8,10 +8,12 @@ import {
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
+  IconCopy,
   IconEye,
   IconGitBranch,
   IconLayoutSidebarSolid,
   IconMenu2,
+  IconPath,
   IconPlus,
   IconReload,
   IconSearch,
@@ -37,7 +39,8 @@ import type {
   UpdateState
 } from '../../shared/types'
 import { applySidebarUpdate } from '../../shared/sidebar-state'
-import { SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_TOGGLE_MS, type SearchEngineId } from '../../shared/settings'
+import { DEFAULT_SETTINGS, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_TOGGLE_MS, type SearchEngineId } from '../../shared/settings'
+import { LoadLayer } from './LoadLayer'
 import { colorwayTint, oklchToHex, paintRoot } from './tint'
 import { altClickLabel, isMac, modClickLabel } from '../../shared/platform'
 import { shortcutHint } from '../../shared/shortcuts'
@@ -382,7 +385,7 @@ export function App() {
   // sidebar's color, for this space and the current light/dark theme.
   useEffect(() => {
     if (!activeSpace) return
-    const colorway = s?.prefs.colorway ?? 'soft'
+    const colorway = s?.prefs.colorway ?? DEFAULT_SETTINGS.colorway
     const { hue, tint } = colorwayTint(activeSpace.hue, colorway, activeSpace.vivid)
     const dark = matchMedia('(prefers-color-scheme: dark)')
     // Matches `color-mix(in oklab, var(--bg), var(--bg-deep))` in styles.css without DOM/canvas probes.
@@ -1071,6 +1074,7 @@ export function App() {
               role="region"
               aria-label="Selected tabs and folders"
             >
+              <IconCopy size={15} />
               <span className="selection-bar-count" title={selectionLabel}>
                 {selectionLabel}
               </span>
@@ -1081,7 +1085,6 @@ export function App() {
                   title="Close selected tabs and folders, including their contents (Backspace)"
                   onClick={closeSelection}
                 >
-                  <IconX size={12} aria-hidden />
                   Close
                 </button>
                 <button
@@ -3040,9 +3043,14 @@ function NodeRow({
         )}
         {active && (ctx.cmdHeld || ctx.shiftHeld) && !editingThis && !renaming ? (
           ctx.cmdHeld ? (
-            // ⌘/Ctrl held: a link clicked now opens under this page.
-            <span className="close-btn branch-hint" title={`${modClickLabel()}ed links open under this page`}>
-              <IconGitBranch size={12} aria-hidden />
+            // ⌘/Ctrl held: a link clicked now opens under this page, or in a new path.
+            <span
+              className="close-btn branch-hint"
+              title={`${modClickLabel()}ed links open ${s.prefs.cmdClickLink === 'new-path' ? 'in a new path' : 'under this page'}`}
+            >
+              {s.prefs.cmdClickLink === 'new-path'
+                ? <IconPath size={12} aria-hidden />
+                : <IconGitBranch size={12} aria-hidden />}
             </span>
           ) : (
             // ⇧ held: a link clicked now opens in Peek.
@@ -3168,42 +3176,6 @@ function InlineInput({
         if (commitOnBlur) onSubmit(e.currentTarget.value)
         else if (initial) onCancel()
       }}
-    />
-  )
-}
-
-/**
- * Loading: a second highlight layer fills across the row as the page loads,
- * then fades once it's in. The row's own highlight shows at once.
- */
-function LoadLayer({ loading, progress }: { loading: boolean; progress: number | undefined }) {
-  const [shown, setShown] = useState(loading)
-  const [done, setDone] = useState(false)
-  const [p, setP] = useState(progress ?? 0.12)
-  useEffect(() => {
-    if (loading) {
-      setShown(true)
-      setDone(false)
-      setP(progress ?? 0.12)
-      return
-    }
-    if (!shown) return
-    // Finished: run to the end, hold a beat, fade, then go.
-    setP(1)
-    const fade = setTimeout(() => setDone(true), 250)
-    const gone = setTimeout(() => setShown(false), 550)
-    return () => {
-      clearTimeout(fade)
-      clearTimeout(gone)
-    }
-  }, [loading, progress])
-  if (!shown) return null
-  return (
-    <span
-      className="load-layer"
-      data-done={done || undefined}
-      style={{ clipPath: `inset(0 ${((1 - p) * 100).toFixed(2)}% 0 0)` }}
-      aria-hidden
     />
   )
 }

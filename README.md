@@ -19,7 +19,7 @@ Open the [latest stable release](https://github.com/Claustrophobiac/cooper/relea
 
 On a Mac, check **Apple menu → About This Mac** for the chip or processor. You can skip the ZIP, `.blockmap`, and `.yml` files.
 
-**First launch** — The v0.1.32 Mac builds are ad hoc signed and lack Apple notarization. The Windows installer is unsigned. Your system may warn you or block the app.
+**First launch** — The v0.1.33 Mac builds are ad hoc signed and lack Apple notarization. The Windows installer is unsigned. Your system may warn you or block the app.
 
 ## How Cooper works
 
@@ -91,10 +91,16 @@ npm run dist:beta:win   # Cooper Beta: Windows x64 NSIS installer
 npm run dist:beta:linux # Cooper Beta: Linux x64 & arm64 AppImage, .deb, .rpm
 ```
 
-Pushing a version tag triggers `.github/workflows/release.yml` to build and publish
-all three platforms automatically (`v0.2.0` → **Cooper** stable release; `v0.2.0-beta.1` →
-**Cooper Beta** pre-release). Local stable builds land in `release/` and beta builds
-land in `release-beta/`.
+Use the [Cooper Release skill](.agents/skills/cooper-release/SKILL.md) to prepare a candidate.
+Local builds write to `release/` or `release-beta/`. For a CI preview, run Release
+with **Publish** off and a matching package version.
+
+A pushed tag must match the package version. A tag such as `v0.2.0-beta.1` publishes
+a prerelease. A stable tag such as `v0.2.0` must point to a commit on `origin/main`.
+After the builds pass, approve the **stable** deployment in GitHub Actions.
+Keep required reviewers enabled under Settings → Environments → stable.
+Manual publishing follows the same checks and creates a missing tag at the built commit.
+Use a new version for each release. Never reuse a published version.
 
 ## How paths behave
 

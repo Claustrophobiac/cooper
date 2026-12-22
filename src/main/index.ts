@@ -23,6 +23,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   nativeTheme,
   powerMonitor,
   net,
@@ -30,6 +31,7 @@ import {
   screen,
   session,
   systemPreferences,
+  webContents,
   WebContentsView,
   type WebContents
 } from 'electron'
@@ -63,12 +65,14 @@ import {
   type DefaultBrowserDeps
 } from './default-browser'
 import {
+  DEFAULT_SETTINGS,
   linkHost,
   normalizeSettings,
   SEARCH_ENGINES,
   SIDEBAR_MAX,
   SIDEBAR_MIN,
   SIDEBAR_TOGGLE_MS,
+  type AppIcon,
   type Colorway,
   type PermissionDecision,
   type SearchEngineId,
@@ -89,6 +93,7 @@ import type {
   ImportRequest,
   ImportResult,
   ItemRef,
+  LinkHintKind,
   LinkPeekState,
   LinkPeekStep,
   MediaControlAction,
@@ -178,6 +183,10 @@ import devDockIcon from './assets/cooper-dev-dock.png?asset'
 import stableWinIcon from './assets/cooper-win.png?asset'
 import betaWinIcon from './assets/cooper-beta-win.png?asset'
 import devWinIcon from './assets/cooper-dev-win.png?asset'
+import chromeIcon from './assets/cooper-chrome.png?asset'
+import chromeDockIcon from './assets/cooper-chrome-dock.png?asset'
+import liquidIcon from './assets/cooper-liquid.png?asset'
+import liquidDockIcon from './assets/cooper-liquid-dock.png?asset'
 import { profileName, requestProfile, switchReply, switchTarget } from './profile-switch'
 import { detectReleaseChannel, Updater } from './updater'
 import { compareSemver } from './updater-logic'
@@ -198,6 +207,27 @@ const cooperWindowIcon =
         ? betaMacIcon
         : devMacIcon
 const cooperDevDockIcon = devDockIcon
+
+function resolveWindowIcon(icon: AppIcon): string {
+  if (icon === 'chrome') return chromeIcon
+  if (icon === 'liquid') return liquidIcon
+  return cooperWindowIcon
+}
+
+function applyAppIcon(icon: AppIcon, initial = false): void {
+  if (IS_MAC) {
+    if (icon === 'chrome') app.dock?.setIcon(chromeDockIcon)
+    else if (icon === 'liquid') app.dock?.setIcon(liquidDockIcon)
+    else if (!app.isPackaged) app.dock?.setIcon(cooperDevDockIcon)
+    else if (!initial) app.dock?.setIcon(nativeImage.createEmpty())
+    return
+  }
+  const next = resolveWindowIcon(icon)
+  if (win && !win.isDestroyed()) win.setIcon(next)
+  for (const bw of BrowserWindow.getAllWindows()) {
+    if (!bw.isDestroyed()) bw.setIcon(next)
+  }
+}
 const displayName = RELEASE_CHANNEL === 'beta' ? 'Cooper Beta' : profileName(RELEASE_CHANNEL)
 // Electron also uses this name for Keychain and Linux secret storage.
 app.setName(profileName(RELEASE_CHANNEL))
@@ -259,9 +289,6 @@ let tipView: WebContentsView | null = null
 let rowCardView: WebContentsView | null = null
 let swipeView: WebContentsView | null = null
 let linkHintView: WebContentsView | null = null
-let loadBarView: WebContentsView | null = null
-let loadBarOpen = false
-let loadBarHideTimer: ReturnType<typeof setTimeout> | null = null
 let winControlsView: WebContentsView | null = null
 let settingsOpen = false
 let welcomeView: WebContentsView | null = null
@@ -360,6 +387,7 @@ let linkPeekUrl = ''
 let linkPeekTitle = ''
 let linkPeekFavicon: string | null = null
 let linkPeekLoading = false
+let linkPeekProgress = 0
 let linkPeekParentNodeId: string | null = null
 let shiftHeld = false
 /** Floating video (Picture-in-Picture): always-on-top window hosting the live video tab + hover controls. */
@@ -432,7 +460,6 @@ const muted = new Set<string>()
 function bumpProgress(nodeId: string, to: number): void {
   if (!loading.has(nodeId) || (progress.get(nodeId) ?? 0) >= to) return
   progress.set(nodeId, to)
-  if (nodeId === attached) syncLoadBar()
   changed()
 }
 
@@ -583,7 +610,7 @@ function activeTint(): { hue: number; vivid: number; colorway: Colorway } {
   return {
     hue: sp?.hue ?? 110,
     vivid: sp?.vivid ?? 1,
-    colorway: settings?.colorway ?? 'soft'
+    colorway: settings?.colorway ?? DEFAULT_SETTINGS.colorway
   }
 }
 
@@ -722,6 +749,7 @@ function snapshot(): Snapshot {
       pictureInPicture: settings.pictureInPicture,
       autoFoldMode: settings.autoFoldMode,
       defaultCloseMode: settings.defaultCloseMode,
+      cmdClickLink: settings.cmdClickLink,
       middleClickRow: settings.middleClickRow,
       autoOpenDownloads: settings.autoOpenDownloads,
       alwaysShowDownloadsButton: settings.alwaysShowDownloadsButton,
@@ -919,10 +947,6 @@ function layout(): void {
     syncLinkPeek()
   }
   if (findOpen) findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
-  if (loadBarOpen && loadBarView) {
-    const pad = pageRadius()
-    loadBarView.setBounds({ x: r.x + pad, y: r.y, width: Math.max(0, r.width - pad * 2), height: 3 })
-  }
   const view = watchingAgentTabId
     ? agentBrowser.getView(watchingAgentTabId)
     : activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
@@ -952,7 +976,6 @@ function viewLayer(view: WebContentsView): number {
   const authLayer = signInLayer(view)
   if (authLayer) return authLayer
   if (view === sidebar) return peekRaised ? VIEW_LAYER.sidebarPeek : VIEW_LAYER.sidebarDocked
-  if (view === loadBarView) return VIEW_LAYER.loadBar
   if (view === downloadsView) return VIEW_LAYER.downloads
   if (view === linkPeekShell) return VIEW_LAYER.linkPeekShell
   if (view === linkPeekPage) return VIEW_LAYER.linkPeekPage
@@ -974,42 +997,6 @@ function viewLayer(view: WebContentsView): number {
 function stackView(view: WebContentsView): void {
   const index = insertionIndex(win.contentView.children as WebContentsView[], view, viewLayer)
   win.contentView.addChildView(view, index)
-}
-
-function syncLoadBar(): void {
-  const activeLoading =
-    !!settings?.loadingLine && (activePinId ? pinLoading.has(activePinId) : !!attached && loading.has(attached))
-  if (loadBarHideTimer) {
-    clearTimeout(loadBarHideTimer)
-    loadBarHideTimer = null
-  }
-  if (!activeLoading && !loadBarOpen) return
-  const view = activeLoading ? ensureLoadBarView() : loadBarView
-  if (!view || view.webContents.isDestroyed()) return
-  const hue = engine?.activeSpace.hue ?? 110
-  const vivid = engine?.activeSpace.vivid ?? 1
-  if (activeLoading) {
-    if (!loadBarOpen) {
-      loadBarOpen = true
-      stackView(view)
-      layout()
-    }
-    sendOverlay(view, {
-      type: 'load-line',
-      progress: progress.get(attached!) ?? 0.12,
-      hue,
-      vivid,
-      colorway: settings.colorway
-    })
-  } else if (loadBarOpen) {
-    sendOverlay(view, { type: 'load-line', progress: null, hue, vivid, colorway: settings.colorway })
-    loadBarHideTimer = setTimeout(() => {
-      loadBarHideTimer = null
-      if (!loadBarOpen) return
-      loadBarOpen = false
-      if (loadBarView) win.contentView.removeChildView(loadBarView)
-    }, 320)
-  }
 }
 
 const FORCE_DARK_CSS = `
@@ -1185,11 +1172,6 @@ function ensureSwipeView(): WebContentsView {
 function ensureLinkHintView(): WebContentsView {
   if (!linkHintView || linkHintView.webContents.isDestroyed()) linkHintView = overlayView('link-hint')
   return linkHintView
-}
-
-function ensureLoadBarView(): WebContentsView {
-  if (!loadBarView || loadBarView.webContents.isDestroyed()) loadBarView = overlayView('load-bar')
-  return loadBarView
 }
 
 function ensureWinControlsView(): WebContentsView {
@@ -1404,6 +1386,33 @@ function rememberPipPosition(): void {
   }
 }
 
+type MacPipPanelAddon = { setPreventsActivation: (handle: Buffer, prevents?: boolean) => boolean }
+let macPipPanelAddon: MacPipPanelAddon | null | undefined
+
+function preventMacPipActivation(window: BaseWindow): void {
+  if (!IS_MAC) return
+  if (macPipPanelAddon === undefined) {
+    macPipPanelAddon = null
+    const addonPath = join(app.isPackaged ? process.resourcesPath : __dirname, 'pip-panel.node')
+    if (existsSync(addonPath)) {
+      try {
+        const mod = { exports: {} as Partial<MacPipPanelAddon> }
+        process.dlopen(mod, addonPath)
+        if (typeof mod.exports.setPreventsActivation === 'function') {
+          macPipPanelAddon = mod.exports as MacPipPanelAddon
+        }
+      } catch {
+        // Optional native helper; falls back to Electron's type: 'panel'.
+      }
+    }
+  }
+  try {
+    macPipPanelAddon?.setPreventsActivation(window.getNativeWindowHandle(), true)
+  } catch {
+    /* ignore */
+  }
+}
+
 function ensurePipWindow(): BaseWindow {
   if (pipWin && !pipWin.isDestroyed()) return pipWin
   const wa = screen.getDisplayMatching(win.getBounds()).workArea
@@ -1434,6 +1443,7 @@ function ensurePipWindow(): BaseWindow {
   pipWin.setAlwaysOnTop(true, 'floating')
   if (IS_MAC) {
     pipWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+    preventMacPipActivation(pipWin)
   }
   pipOverlay = overlayView('pip', () => syncPipUi(true))
   pipOverlay.setBorderRadius(12)
@@ -2090,9 +2100,8 @@ function activateMailbox(wc: WebContents, target: string) {
   const view = pin ? ensurePinView(id) : ensureView(id)
   if (view && visible) {
     stackView(view)
-    extensions.selectTab(view.webContents)
+    selectExtensionTab(view.webContents)
     layout()
-    syncLoadBar()
     if (!downloadsOpen && !linkPeekOpen && !settingsOpen && !paletteOpen) view.webContents.focus()
   }
   changed()
@@ -2104,7 +2113,7 @@ function pagePopups(wc: WebContents) {
     paint: (view, state) => sendOverlay(view, { type: 'link-peek', state }),
     theme: () => ({ ...activeTint(), reduceMotion: reducedMotion(), pageRadius: pageRadius() }),
     snapshot: capturePeekSnapshot, backdrop: capturePeekBackdrop,
-    parent: win, attach: stackView, hosts: () => settings.signInHosts, native: () => settings.nativeSignIn,
+    parent: win, extensions, attach: stackView, hosts: () => settings.signInHosts, native: () => settings.nativeSignIn,
     changed() { if (!appQuitting && !win.isDestroyed()) { layout(); changed() } },
     account: url => activateMailbox(wc, url),
     path(url) {
@@ -2141,8 +2150,10 @@ function createPage(nodeId: string): WebContentsView {
   wc.on('update-target-url', (_e, url) => {
     if (pages.get(meta.nodeId) !== view) return
     if (meta.nodeId !== attached) return
-    hoveredLink = url
-    syncLinkHint()
+    setHoveredLink(url)
+  })
+  wc.on('did-navigate', () => {
+    if (pages.get(meta.nodeId) === view && meta.nodeId === attached) setHoveredLink('')
   })
   extensions.addTab(wc)
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
@@ -2227,7 +2238,6 @@ function createPage(nodeId: string): WebContentsView {
     loading.add(meta.nodeId)
     progress.set(meta.nodeId, 0.12)
     darkCssKey.delete(wc)
-    if (meta.nodeId === attached) syncLoadBar()
     changed()
   })
   wc.on('did-stop-loading', () => {
@@ -2235,7 +2245,6 @@ function createPage(nodeId: string): WebContentsView {
     loading.delete(meta.nodeId)
     if (attached === meta.nodeId && pinReadyAt !== Infinity) pinReadyAt = Date.now() + 3000
     progress.delete(meta.nodeId)
-    if (meta.nodeId === attached) syncLoadBar()
     changed()
   })
   const handlePopup = pagePopups(wc)
@@ -2422,6 +2431,7 @@ function destroyView(nodeId: string): void {
     if (win.contentView.children.includes(view)) win.contentView.removeChildView(view)
     removePipPlaceholder()
     attached = null
+    setHoveredLink('')
   }
   if (wc && !wc.isDestroyed()) wc.close()
 }
@@ -2443,6 +2453,7 @@ function detach(): void {
   const pview = activePinId ? pinViews.get(activePinId) : undefined
   if (pview && win.contentView.children.includes(pview)) win.contentView.removeChildView(pview)
   activePinId = null
+  setHoveredLink('')
   layoutSignIns(undefined, pageRect())
 }
 
@@ -2562,6 +2573,7 @@ function destroyPinView(pinId: string): void {
     if (win.contentView.children.includes(view)) win.contentView.removeChildView(view)
     removePipPlaceholder()
     activePinId = null
+    setHoveredLink('')
   }
   if (!view.webContents.isDestroyed()) view.webContents.close()
 }
@@ -2630,8 +2642,10 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
   wc.on('update-target-url', (_e, url) => {
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (activePinId !== pinId) return
-    hoveredLink = url
-    syncLinkHint()
+    setHoveredLink(url)
+  })
+  wc.on('did-navigate', () => {
+    if (pinViews.get(pinId) === view && activePinId === pinId) setHoveredLink('')
   })
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
   wc.on('will-navigate', (e, url) => {
@@ -2662,7 +2676,6 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     pinLoading.add(pinId)
     if (speculative.has(wc)) return
     darkCssKey.delete(wc)
-    if (activePinId === pinId) syncLoadBar()
     changed()
   })
   wc.on('did-stop-loading', () => {
@@ -2675,7 +2688,6 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     }
     if (activePinId === pinId) {
       if (pinReadyAt !== Infinity) pinReadyAt = Date.now() + 3000
-      syncLoadBar()
     }
     changed()
   })
@@ -2821,11 +2833,10 @@ function showPin(pinId: string): void {
     detach()
     stackView(view)
     activePinId = pinId
-    extensions.selectTab(view.webContents)
+    selectExtensionTab(view.webContents)
   }
   layout()
   applyPendingPipRestore(nextTarget)
-  syncLoadBar()
   changed()
   focusPage()
   maybeAutoFloatTarget(leaving, 'tab-switch')
@@ -3003,14 +3014,16 @@ function showNode(nodeId: string, newRoot = false): void {
     detach()
     stackView(view)
     attached = nodeId
-    extensions.selectTab(view.webContents)
+    selectExtensionTab(view.webContents)
   }
   layout()
+  // Taking the old page away leaves nothing focused, so letting go of ⌘ after
+  // a ⌘-click would go unseen. Focus in the sidebar or an overlay stays put.
+  if (win.isFocused() && !webContents.getFocusedWebContents()) focusPage()
   applyPendingPipRestore(nextTarget)
 
   cancelPrefetch()
   activity.set(node, { since: Date.now(), visits: (activity.get(node)?.visits ?? 0) + 1 })
-  syncLoadBar()
   changed()
   maybeAutoFloatTarget(leaving, 'tab-switch')
 }
@@ -3058,6 +3071,7 @@ function showCurrent(): void {
     const leaving = activeTabTarget()
     handleTabTransitionBeforeAttach(null)
     detach()
+    clearHeldModifiers() // no page to focus, so a key-up may never arrive
     changed()
     maybeAutoFloatTarget(leaving, 'tab-switch')
   } else if (node) showNode(node.id)
@@ -3065,6 +3079,7 @@ function showCurrent(): void {
     const leaving = activeTabTarget()
     handleTabTransitionBeforeAttach(null)
     detach()
+    clearHeldModifiers() // no page to focus, so a key-up may never arrive
     changed()
     maybeAutoFloatTarget(leaving, 'tab-switch')
   }
@@ -3339,9 +3354,9 @@ function saveSettings(patch: Partial<Settings>, animatePageFrame = false): Setti
   const prevPip = settings.pictureInPicture
   const prevWidth = settings.sidebarWidth
   const prevTheme = settings.theme
+  const prevAppIcon = settings.appIcon
   const prevPageCard = settings.pageCard
   const prevForceDark = settings.forceDarkPages
-  const prevLoadingLine = settings.loadingLine
   const prevDefaultZoom = settings.defaultZoom
   const prevZoom = settings.zoom
   settings = normalizeSettings({ ...settings, ...patch })
@@ -3362,7 +3377,7 @@ function saveSettings(patch: Partial<Settings>, animatePageFrame = false): Setti
   } else if (settings.forceDarkPages !== prevForceDark) {
     syncAllDark()
   }
-  if (settings.loadingLine !== prevLoadingLine) syncLoadBar()
+  if (settings.appIcon !== prevAppIcon) applyAppIcon(settings.appIcon)
   if (settings.defaultZoom !== prevDefaultZoom || settings.zoom !== prevZoom) {
     for (const [id, view] of pages) {
       const n = engine.node(id)
@@ -3754,8 +3769,10 @@ function linkPeekState(): LinkPeekState {
     backdrop: linkPeekBackdrop,
     snapshot: linkPeekSnapshot,
     loading: linkPeekLoading,
+    progress: linkPeekProgress,
     canGoBack: !!hist?.canGoBack(),
     canGoForward: !!hist?.canGoForward(),
+    canBranch: !!(linkPeekParentNodeId && engine.node(linkPeekParentNodeId)),
     hue: engine.activeSpace.hue,
     vivid: engine.activeSpace.vivid,
     colorway: settings.colorway,
@@ -3769,19 +3786,23 @@ function syncLinkPeek(): void {
   sendOverlay(linkPeekShell, { type: 'link-peek', state: linkPeekState() })
 }
 
+function selectExtensionTab(page: WebContents): void {
+  extensions.selectTab(signInPage(page) ?? page)
+}
+
 function syncActiveExtensionTab(): void {
   if (linkPeekOpen && linkPeekPage && !linkPeekPage.webContents.isDestroyed()) {
-    extensions.selectTab(linkPeekPage.webContents)
+    selectExtensionTab(linkPeekPage.webContents)
     return
   }
   if (activePinId) {
     const pview = pinViews.get(activePinId)
-    if (pview && !pview.webContents.isDestroyed()) extensions.selectTab(pview.webContents)
+    if (pview && !pview.webContents.isDestroyed()) selectExtensionTab(pview.webContents)
     return
   }
   if (attached) {
     const view = pages.get(attached)
-    if (view && !view.webContents.isDestroyed()) extensions.selectTab(view.webContents)
+    if (view && !view.webContents.isDestroyed()) selectExtensionTab(view.webContents)
   }
 }
 
@@ -3797,6 +3818,7 @@ function detachPeekShell(): void {
   linkPeekShellAttached = false
   linkPeekBackdrop = null
   linkPeekSnapshot = null
+  linkPeekParentNodeId = null
   syncLinkPeek()
   if (linkPeekShell) win.contentView.removeChildView(linkPeekShell)
 }
@@ -3812,6 +3834,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   if (linkPeekOpen && linkPeekPage && !linkPeekPage.webContents.isDestroyed()) {
     linkPeekUrl = url
     linkPeekLoading = true
+    linkPeekProgress = 0.12
     syncLinkPeek()
     void linkPeekPage.webContents.loadURL(url)
     if (linkPeekPhase === 'open') linkPeekPage.webContents.focus()
@@ -3835,7 +3858,8 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   linkPeekTitle = ''
   linkPeekFavicon = null
   linkPeekLoading = true
-  linkPeekParentNodeId = fromNodeId ?? engine.currentNode?.id ?? null
+  linkPeekProgress = 0.12
+  linkPeekParentNodeId = fromNodeId ?? null
 
   const space = engine.activeSpace
   let partition: string | undefined
@@ -3879,6 +3903,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
   wc.on('did-start-loading', () => {
     linkPeekLoading = true
+    linkPeekProgress = 0.12
     darkCssKey.delete(wc)
     syncLinkPeek()
   })
@@ -3889,6 +3914,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   wc.on('did-navigate', (_e, u) => {
     linkPeekUrl = u
     applyZoom(wc, u)
+    linkPeekProgress = Math.max(linkPeekProgress, 0.45)
     syncLinkPeek()
   })
   wc.on('did-navigate-in-page', (_e, u, isMainFrame) => {
@@ -3906,8 +3932,17 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
       syncLinkPeek()
     }
   })
-  wc.on('dom-ready', () => syncPageDark(wc))
+  const bump = (to: number) => {
+    if (linkPeekPage !== view || !linkPeekLoading || linkPeekProgress >= to) return
+    linkPeekProgress = to
+    syncLinkPeek()
+  }
+  wc.on('dom-ready', () => {
+    bump(0.75)
+    syncPageDark(wc)
+  })
   wc.on('did-finish-load', () => syncPageDark(wc))
+  wc.on('did-frame-finish-load', (_e, isMainFrame) => isMainFrame && bump(0.9))
   const handlePopup = pagePopups(wc)
   wc.setWindowOpenHandler(details => {
     const decision = handlePopup(details)
@@ -4027,7 +4062,7 @@ async function expandLinkPeek(asNewPath = false): Promise<void> {
   const url = linkPeekUrl
   const title = linkPeekTitle
   const favicon = linkPeekFavicon
-  const parentId = linkPeekParentNodeId ?? engine.currentNode?.id ?? null
+  const parentId = linkPeekParentNodeId
   const wasOpen = linkPeekPhase === 'open'
   const view = linkPeekPage
   linkPeekOpen = false
@@ -4439,7 +4474,7 @@ function syncWinControls(animate: boolean): void {
     maximized: win.isMaximized(),
     hue: sp?.hue ?? 110,
     vivid: sp?.vivid ?? 1,
-    colorway: settings?.colorway ?? 'soft',
+    colorway: settings?.colorway ?? DEFAULT_SETTINGS.colorway,
     highContrast: !!settings?.highContrastText,
     reduceMotion: !!settings?.reduceMotion,
     animate
@@ -4595,7 +4630,7 @@ async function runPaletteTask(task: import('../shared/palette').PaletteTask): Pr
     case 'window': {
       const url = resolveInput(task.input)
       if (!/^https?:\/\//i.test(url)) return
-      const child = new BrowserWindow({width: 1050, height: 760, parent: win,
+      const child = new BrowserWindow({width: 1050, height: 760, parent: win, icon: resolveWindowIcon(settings.appIcon),
         webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: partitionForSpace(profile) }})
       child.webContents.on('before-input-event', (event, input) => {
         if (input.type !== 'keyDown' || !(IS_MAC ? input.meta : input.control)) return
@@ -4666,6 +4701,7 @@ async function runPaletteTask(task: import('../shared/palette').PaletteTask): Pr
 
 /** The only pages Settings → About may open: the renderer names a link, never a URL. */
 const ABOUT_LINKS: Record<AboutLink, string> = {
+  creator: 'https://markalp.design',
   license: 'https://github.com/Claustrophobiac/cooper/blob/main/LICENSE',
   chromium: 'https://www.chromium.org/',
   electron: 'https://www.electronjs.org/',
@@ -7652,10 +7688,23 @@ app.on('web-contents-created', (_e, wc) => {
     }
   })
 })
+// The mouse moving over a page also says which of them are down, which clears a
+// key-up nobody saw. A report can be older than a press that just happened.
+let modifierPressedAt = 0
+ipcMain.on('cooper:modifiers', (e, held: { meta: boolean; ctrl: boolean; shift: boolean }) => {
+  if (e.sender !== activeWebContents() || Date.now() - modifierPressedAt < 500) return
+  if (!(IS_MAC ? held.meta : held.ctrl)) setCmdHeld(false)
+  if (!held.shift) setShiftHeld(false)
+})
+function clearHeldModifiers(): void {
+  setCmdHeld(false)
+  setShiftHeld(false)
+}
 function setCmdHeld(held: boolean): void {
   const next = held && settings.showCmdHint
   if (next === cmdHeld) return
   cmdHeld = next
+  if (next) modifierPressedAt = Date.now()
   sidebar.webContents.send('command', { type: 'cmd-held', held: next } satisfies UiCommand)
   syncLinkHint()
 }
@@ -7664,6 +7713,7 @@ function setShiftHeld(held: boolean): void {
   const next = held && settings.shiftClickPeek && !linkPeekOpen
   if (next === shiftHeld) return
   shiftHeld = next
+  if (next) modifierPressedAt = Date.now()
   sidebar.webContents.send('command', { type: 'shift-held', held: next } satisfies UiCommand)
   syncLinkHint()
 }
@@ -7674,10 +7724,15 @@ function setShiftHeld(held: boolean): void {
 const LINK_HINT = { width: 180, height: 44, dx: 12, dy: 16 } // room for the shadow
 let hoveredLink = ''
 let linkHintFollow: ReturnType<typeof setInterval> | null = null
-let linkHintKind: 'branch' | 'peek' | null = null
+let linkHintKind: LinkHintKind | null = null
+function setHoveredLink(url: string): void {
+  hoveredLink = url
+  syncLinkHint()
+}
 function syncLinkHint(): void {
-  const kind: 'branch' | 'peek' | null =
-    !hoveredLink || !win.isFocused() || linkPeekOpen ? null : cmdHeld ? 'branch' : shiftHeld ? 'peek' : null
+  const cmdKind = settings.cmdClickLink === 'new-path' ? 'new-path' : 'branch'
+  const kind: LinkHintKind | null =
+    !hoveredLink || !win.isFocused() || linkPeekOpen ? null : cmdHeld ? cmdKind : shiftHeld ? 'peek' : null
   if (kind === linkHintKind) return
   linkHintKind = kind
   if (!kind) {
@@ -8559,12 +8614,12 @@ app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return
   const nativeUserAgent = app.userAgentFallback
   app.userAgentFallback = browserIdentity(nativeUserAgent)
-  if (!app.isPackaged) app.dock?.setIcon(cooperDevDockIcon)
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
   importedHistoryCache = store.loadImportedHistory()
   loadImportBatches()
   const freshInstall = !store.hasSettings()
   settings = store.loadSettings()
+  applyAppIcon(settings.appIcon, true)
   updater.setAutomatic(settings.automaticUpdates)
   // New users have nothing to catch up on; only updates should light the What's New dot.
   lastSeenChangelog = store.getMeta(changelogKey) ?? ''
@@ -8675,7 +8730,7 @@ app.whenReady().then(() => {
   const displays = [primary, ...screen.getAllDisplays().filter((d) => d.id !== primary.id)]
   const { bounds, maximized } = restoreWindowState(store.getMeta('mainWindow'), displays.map((d) => d.workArea))
   win = new BaseWindow({
-    icon: cooperWindowIcon,
+    icon: resolveWindowIcon(settings.appIcon),
     ...bounds,
     ...minimumSize,
     show: !maximized,
@@ -8728,8 +8783,7 @@ app.whenReady().then(() => {
     finishCycle(false)
     dismissPathMenu()
     hideRowCard(true)
-    setCmdHeld(false)
-    setShiftHeld(false)
+    clearHeldModifiers()
     setRecordingShortcut(false)
     if (pipBlurTimer) clearTimeout(pipBlurTimer)
     pipBlurTimer = setTimeout(() => {

@@ -129,8 +129,15 @@ if (!process.versions.electron) {
     const dir = join(app.getPath('userData'), 'tabs-probe')
     mkdirSync(dir)
     writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
-      name: 'Tabs probe', version: '1', manifest_version: 3, permissions: ['tabs']
+      name: 'Tabs probe', version: '1', manifest_version: 3, permissions: ['tabs'],
+      host_permissions: ['https://*/*'], background: { service_worker: 'worker.js' }
     }))
+    writeFileSync(join(dir, 'worker.js'), `
+      chrome.runtime.onMessage.addListener((query, sender, respond) => {
+        chrome.permissions.contains(query).then(respond)
+        return true
+      })
+    `)
     writeFileSync(join(dir, 'probe.html'), '<html></html>')
     const opener = view('/home')
     const { session } = opener
@@ -138,6 +145,15 @@ if (!process.versions.electron) {
     const probe = new BrowserWindow({ show: false, webPreferences: { session } })
     await probe.loadURL('chrome-extension://' + extension.id + '/probe.html')
     const tabs = () => probe.webContents.executeJavaScript('new Promise(resolve => chrome.tabs.query({}, resolve))')
+    const contains = query => probe.webContents.executeJavaScript(
+      `new Promise(resolve => chrome.permissions.contains(${JSON.stringify(query)}, resolve))`)
+    const origins = ['https://account.proton.me/*', 'https://pass.proton.me/*']
+    assert.equal(await contains({ origins }), true)
+    assert.equal(await probe.webContents.executeJavaScript(
+      `chrome.runtime.sendMessage(${JSON.stringify({ origins })})`), true)
+    console.log('Passed extension page and service worker host checks')
+    assert.equal(await contains({ origins: [...origins, 'http://example.com/*'] }), false)
+    assert.equal(await contains({ origins, permissions: ['privacy'] }), false)
     await api('updateSettings', { nativeSignIn: true })
     await opener.executeJavaScript("void window.open('/login', 'login', 'width=600,height=500')", true)
     await until(() => view('/login') && !view('/login').isLoading(), 'login popup')
@@ -152,8 +168,6 @@ if (!process.versions.electron) {
     BrowserWindow.fromWebContents(popup).close()
     await until(async () => !(await tabs()).some(tab => tab.id === popupId), 'popup tab removal')
     await api('updateSettings', { nativeSignIn: false })
-    probe.destroy()
-    session.extensions.removeExtension(extension.id)
     console.log('Passed native login popup extension visibility and cleanup')
 
     const home = await current()
@@ -175,11 +189,17 @@ if (!process.versions.electron) {
     assert.equal(await sheet.executeJavaScript('!!window.opener'), true)
     assert.equal(attached(), true)
     assert.deepEqual((await api('ready')).signInIds, [a])
+    const sheetId = sheet.id
+    const activeTab = async id => (await tabs()).find(tab => tab.id === id)?.active
+    assert.equal(await activeTab(sheetId), true)
+    assert.equal(await activeTab(owner.id), false)
     await sheet.executeJavaScript("window.step = 'verification'")
     await api('selectNode', home)
     assert.equal(attached(), false)
+    assert.equal(await activeTab(sheetId), false)
     await api('selectNode', a)
     assert.equal(attached(), true)
+    assert.equal(await activeTab(sheetId), true)
     assert.equal(await sheet.executeJavaScript('window.step'), 'verification')
     await api('selectNode', home)
     await sheet.executeJavaScript('window.close()').catch(() => {})
@@ -199,6 +219,10 @@ if (!process.versions.electron) {
     await shell.executeJavaScript(`document.querySelector('[aria-label="Close sign-in"]').click()`)
     await until(() => shell.isDestroyed() && retry.isDestroyed(), 'Peek close and provider cleanup')
     assert.deepEqual((await api('ready')).signInIds, [])
+    assert.equal(await activeTab(owner.id), true)
+    assert.equal(await activeTab(sheetId), undefined)
+    probe.destroy()
+    session.extensions.removeExtension(extension.id)
     console.log('Passed tab-scoped sign-in, Peek controls, verification state and background completion')
     await click('/watch?v=a', '#b')
     const b = await current()

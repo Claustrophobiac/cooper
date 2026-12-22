@@ -6,7 +6,7 @@
   [role='button']:active:not([aria-disabled='true']),
   [aria-pressed='true'],
   [aria-checked='true'],
-  [aria-expanded='true'],
+  [aria-expanded='true']:not([role^='menuitem']),
   [aria-selected='true'],
   [aria-current]:not([aria-current='false']),
   [data-active]:not([data-active='false']),
@@ -33,19 +33,19 @@
 @property --h {
   syntax: '<number>';
   inherits: true;
-  initial-value: 110;
+  initial-value: 285;
 }
 /* Colorway: scales every tint's chroma. Lightness never moves, so text
    contrast is the same in every colorway and every space hue. */
 @property --tint {
   syntax: '<number>';
   inherits: true;
-  initial-value: 1;
+  initial-value: 0.08;
 }
 
 :root {
-  --h: 110;
-  --tint: 1;
+  --h: 285;
+  --tint: 0.08;
   --bg: oklch(0.915 calc(0.055 * var(--tint)) var(--h));
   --bg-deep: oklch(0.885 calc(0.06 * var(--tint)) var(--h));
   --text: oklch(0.27 calc(0.025 * var(--tint)) var(--h));
@@ -134,28 +134,6 @@
 :root[data-reduce-motion] *::after {
   transition-duration: 0.001ms !important;
   animation-duration: 0.001ms !important;
-}
-
-/* Thin loading progress bar along the page's top edge. */
-.page-load-line {
-  width: 100%;
-  height: 3px;
-  overflow: hidden;
-  pointer-events: none;
-  opacity: 1;
-  transition: opacity 220ms ease-out;
-}
-.page-load-line[data-done] {
-  opacity: 0;
-}
-.page-load-line span {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--focus);
-  transform-origin: left center;
-  transition: transform 240ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 * {
@@ -660,7 +638,7 @@ button {
   border-radius: 8px;
   color: var(--faint);
   font-size: 12px;
-  transition: background-color 120ms ease;
+  transition: background-color 120ms ease, height 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 /* The downloads page's own path: its icon reads like a favicon. */
 .downloads-path-icon {
@@ -856,7 +834,12 @@ button {
 .paths .row {
   --fade: 20px;
   --clear: 0px;
-  transition: background-color 120ms ease, --clear 150ms ease;
+  /* Height and font size glide when "Use taller path rows" is switched. */
+  transition:
+    background-color 120ms ease,
+    --clear 150ms ease,
+    height 220ms cubic-bezier(0.23, 1, 0.32, 1),
+    font-size 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .paths .row:hover,
 .paths .row:focus-within,
@@ -917,54 +900,61 @@ button {
 .selection-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-shrink: 0;
+  container: selection / inline-size;
+  gap: 6px;
   margin: 0 8px 4px;
-  padding: 5px 8px 5px 10px;
-  border-radius: 8px;
-  background: color-mix(in oklch, var(--focus) 12%, var(--bg-deep));
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--focus) 24%, transparent);
+  padding: 2px 2px 2px 11px;
+  border-radius: 999px;
+  background: light-dark(var(--pin-raised), color-mix(in oklab, var(--text) 10%, var(--bg)));
+  box-shadow: 0 2px 6px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 30%));
   font-size: 12px;
   color: var(--text);
+}
+.selection-bar > svg {
   flex-shrink: 0;
+  color: color-mix(in oklab, var(--focus) 40%, var(--text));
 }
 .selection-bar-count {
-  font-weight: 600;
+  flex: 1;
+  font-weight: 550;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .selection-bar-actions {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
+  gap: 2px;
+  flex: none;
+  /* Reserve room for the selection label as the sidebar narrows. */
+  width: clamp(90px, 100cqi - 120px, 122px);
 }
 .selection-bar-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 5px;
+  flex: 1;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px 15px 15px 6px;
   border: none;
-  background: transparent;
-  color: var(--muted);
+  background: oklch(from var(--text) l c h / 0.045);
+  color: color-mix(in oklab, var(--muted) 45%, var(--text));
   font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 550;
   cursor: pointer;
 }
-.selection-bar-btn:hover {
-  background: var(--hover);
-  color: var(--text);
-}
 .selection-bar-close {
-  background: color-mix(in oklch, var(--focus) 18%, transparent);
+  border-radius: 15px 6px 6px 15px;
   color: var(--text);
 }
-.selection-bar-close:hover {
-  background: color-mix(in oklch, var(--focus) 28%, transparent);
+.selection-bar-btn:is(:hover, :focus-visible) {
+  background: oklch(from var(--text) l c h / 0.08);
+}
+.selection-bar-btn:active {
+  background: oklch(from var(--text) l c h / 0.14);
+}
+@container selection (width < 218px) {
+  .selection-bar > svg {
+    display: none;
+  }
 }
 
 /* Isolated tabs have no corresponding personal path. Use the existing toolbar gap. */
@@ -1779,12 +1769,13 @@ kbd {
 /* The rightmost action absorbs the remaining width. Keep its menu anchored. */
 .downloads-anchor {
   position: relative;
-  container: downloads / inline-size;
   inline-size: 28px;
   min-inline-size: 28px;
+  transition: inline-size 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
+/* Busy: icon + a two-digit slot, so 10–99% never reflows the footer. */
 .downloads-anchor:has(.downloads-pill[data-label]) {
-  inline-size: 200px;
+  inline-size: 57px;
 }
 /* Downloads & Update sit at the far right of the footer inside .spacebar-end. */
 .update-pill[data-critical] {
@@ -1935,8 +1926,8 @@ kbd {
 .update-pill:not([data-busy]):active {
   transform: scale(0.97);
 }
-/* At rest just the icon, evenly padded; while something downloads it names
-   it and shows the percentage, and fills like a loading row. */
+/* At rest just the icon, evenly padded; while something downloads it shows
+   the percentage and fills like a loading row. */
 .downloads-pill {
   position: relative;
   isolation: isolate;
@@ -1954,25 +1945,17 @@ kbd {
   font-weight: 600;
   transition: background-color 120ms ease-out, color 120ms ease-out;
 }
+/* Optics: the icon stays centred in the left cap (14px in, as at rest), and
+   the % ink sits as far from the right edge as the circle's ink from the
+   left (~7.3px). */
 .downloads-pill[data-label] {
-  padding: 0 10px 0 7px;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 0 6.5px 0 6px;
 }
 .downloads-pill > svg,
 .downloads-pill-pct {
   flex-shrink: 0;
-}
-@container downloads (width < 144px) {
-  .downloads-pill-label {
-    display: none;
-  }
-}
-@container downloads (width < 76px) {
-  .downloads-pill[data-label] {
-    padding: 0 6px;
-  }
-  .downloads-pill-pct {
-    display: none;
-  }
 }
 .downloads-pill:hover,
 .downloads-pill[aria-expanded='true'] {
@@ -1985,15 +1968,22 @@ kbd {
 .downloads-pill[data-active] {
   color: var(--text);
 }
-.downloads-pill-label {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
+/* Matches the update pill's busy percentage. */
 .downloads-pill-pct {
-  color: var(--muted);
+  min-width: 24.5px;
+  text-align: center;
+  line-height: 1;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.downloads-pill-pct-sym {
+  font-size: 0.85em;
+  font-weight: 650;
+  opacity: 0.72;
+  margin-left: 0.5px;
 }
 /* Raised: lighter than the sidebar, lifted by a soft shadow, no border. */
 .downloads-pop {
@@ -2919,6 +2909,20 @@ h2.settings-group-title {
 .visual-choice:active .visual-thumb {
   transform: scale(0.97);
 }
+.visual-thumb-icon {
+  width: 58px;
+  height: 58px;
+  padding: 4px;
+  border-radius: 16px;
+  background: oklch(from var(--text) l c h / 0.04);
+}
+.visual-app-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.18));
+}
 /* Each drawing carries its own colors, from the same formulas as :root,
    so the sidebar takes the current space's tint. */
 .thumb-scheme-light,
@@ -3171,6 +3175,7 @@ h2.settings-group-title {
 }
 .about-hero {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 20px 18px;
@@ -3183,7 +3188,6 @@ h2.settings-group-title {
   color: var(--focus);
 }
 .about-channel {
-  margin-left: auto;
   padding: 3px 8px;
   border-radius: 999px;
   background: var(--active);
@@ -3193,16 +3197,41 @@ h2.settings-group-title {
   text-transform: uppercase;
   color: var(--muted);
 }
-/* Overrides the plain row: roomier, and no tone of its own (the card has it). */
+.about-creator {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.about-creator-link {
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 120ms ease;
+}
+.about-creator-link:hover {
+  text-decoration-color: oklch(from var(--text) l c h / 0.4);
+}
+.about-creator-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+/* Overrides the plain row: one line, and no tone of its own (the card has it). */
 .settings-row.about-status {
-  min-height: 64px;
-  gap: 14px;
-  padding: 12px 18px;
+  /* Holds the download's load layer behind the line. */
+  position: relative;
+  isolation: isolate;
+  min-height: 48px;
+  gap: 10px;
+  padding: 8px 18px;
   background: none;
 }
 .about-status-icon {
-  width: 28px;
-  height: 28px;
+  width: 18px;
+  height: 18px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -3235,31 +3264,38 @@ h2.settings-group-title {
     transform: rotate(360deg);
   }
 }
-.about-status-title {
+.about-status-line {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+/* Click to copy the full build line. */
+.about-version {
+  flex-shrink: 0;
+  margin: -2px -5px;
+  padding: 2px 5px;
+  border-radius: 5px;
   font-size: 13.5px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 120ms ease;
 }
-.about-status-sub {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--muted);
-  text-wrap: pretty;
+.about-version:hover:not(:disabled) {
+  background: var(--hover);
 }
-.about-progress {
-  display: block;
-  max-width: 260px;
-  height: 3px;
-  margin-top: 6px;
-  border-radius: 3px;
+.about-version:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.about-status-text {
+  min-width: 0;
   overflow: hidden;
-  background: var(--active);
-}
-.about-progress > i {
-  display: block;
-  height: 100%;
-  background: var(--focus);
-  transform-origin: left;
-  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
 .about-credits {
   padding: 14px 18px;
@@ -3288,9 +3324,6 @@ h2.settings-group-title {
   }
   .about-status-icon > svg.about-spin {
     animation-duration: 1.6s;
-  }
-  .about-progress > i {
-    transition: none;
   }
 }
 .settings-foot {
@@ -3986,6 +4019,15 @@ h2.settings-group-title {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .paths .row {
+    transition: background-color 120ms ease, --clear 150ms ease;
+  }
+  .folder-empty {
+    transition: background-color 120ms ease;
+  }
+}
+
 /* ── page loading: a second highlight layer fills across the row ── */
 .paths .row {
   isolation: isolate;
@@ -4274,6 +4316,9 @@ h2.settings-group-title {
     0 0 0 1px oklch(from var(--text) l c h / 0.09);
 }
 .link-peek-info {
+  /* Holds the load layer behind the bar's content. */
+  position: relative;
+  isolation: isolate;
   min-width: 0;
   flex: 0 1 auto;
   max-width: calc(100% - 210px);
@@ -4331,6 +4376,10 @@ h2.settings-group-title {
   font-weight: 800;
   margin-right: 6px;
 }
+/* Loading: the favicon breathes, same as a loading path row. */
+.link-peek-fav[data-loading] {
+  animation: pulse 1s ease-in-out infinite alternate;
+}
 .link-peek-fav img {
   width: 100%;
   height: 100%;
@@ -4381,11 +4430,6 @@ h2.settings-group-title {
 }
 .link-peek-expand:hover {
   background: oklch(from var(--bg) calc(l + 0.08) c h / 0.98);
-}
-@keyframes peek-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 /* ── Arc-style Pinned Favorite tabs at the top of the sidebar ── */
 .pin-bar {
@@ -4512,7 +4556,6 @@ h2.settings-group-title {
   border-radius: 2px;
   background: var(--focus);
   pointer-events: none;
-  transition: opacity 120ms ease;
 }
 /* The pin in focus, hovered: Reload (and Back, when away) replace the favicon.
    Each action is a rounded segment 2px inside the pill: one spans it, two
@@ -4524,7 +4567,6 @@ h2.settings-group-title {
   color: var(--text);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease;
 }
 .pin-act {
   flex: 1;
@@ -4561,11 +4603,11 @@ h2.settings-group-title {
     pointer-events: auto;
   }
   .pin-tile[data-active]:hover > :is(.pin-favicon, .pin-away-dash) {
-    opacity: 0;
+    visibility: hidden;
   }
 }
 .pin-tile[data-active]:has(.pin-act:focus-visible) > :is(.pin-favicon, .pin-away-dash) {
-  opacity: 0;
+  visibility: hidden;
 }
 /* Loading: the favicon breathes, same as a loading path row. */
 .pin-tile[data-loading] .pin-favicon {
@@ -4746,10 +4788,6 @@ h2.settings-group-title {
   border-radius: 6px;
   background: var(--field-focus);
   font-size: 12px;
-}
-
-.link-peek-spin {
-  animation: peek-spin 0.9s linear infinite;
 }
 
 /* ── Playing: one path-style row per playing tab, above the footer ── */
@@ -5852,6 +5890,28 @@ h2.settings-group-title {
 }
 .welcome-colorways .visual-label {
   font-size: 13px;
+}
+
+/* Step 1: how same-site links open. Larger drawings, sidebar lines drawn as
+   a path tree or a flat list, with the open page brighter. */
+.welcome-links .visual-thumb {
+  width: 168px;
+  height: 104px;
+}
+.welcome-links .thumb-side {
+  width: 52px;
+  gap: 5px;
+  padding: 8px 5px;
+}
+.welcome-links .thumb-side span {
+  opacity: 0.35;
+}
+.welcome-links .thumb-side span[data-current] {
+  opacity: 0.85;
+}
+.welcome-links-sub {
+  margin: 0;
+  min-height: 21px;
 }
 
 /* Step 2: Browser picker & options */

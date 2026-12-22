@@ -146,17 +146,17 @@ export function pickBestArtwork(
   return best
 }
 
-const YOUTUBE_HOME = /^https?:\/\/(?:(?:www|m)\.)?youtube\.com\/(?:[?#]|$)/i
+const YOUTUBE_BROWSE = /^https?:\/\/(?:(?:www|m)\.)?youtube\.com\/(?:(?:results|feed|playlist|hashtag)(?:\/|[?#]|$)|[?#]|$)/i
 
 // Use the same candidates for detection and controls so a hover preview
 // cannot take over playback commands from the YouTube miniplayer.
 const FILTER_PREVIEWS_JS = `
   const youtube = ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(location.hostname);
-  const youtubeHome = ${YOUTUBE_HOME}.test(location.href);
+  const youtubeBrowse = ${YOUTUBE_BROWSE}.test(location.href);
   const mediaEls = youtube ? candidates.filter((el) => {
-    if (el.tagName !== 'VIDEO') return !youtubeHome;
+    if (el.tagName !== 'VIDEO') return !youtubeBrowse;
     if (el.closest('ytd-video-preview, ytd-moving-thumbnail-renderer, #inline-preview-player, #video-preview')) return false;
-    return !youtubeHome || !!el.closest('ytd-miniplayer, .ytp-player-minimized');
+    return !youtubeBrowse || !!el.closest('ytd-miniplayer, .ytp-player-minimized');
   }) : candidates;
 `
 
@@ -252,8 +252,8 @@ const PROBE_MEDIA_JS = `(() => {
   }
 
   // A preview can publish playing metadata even while muted. YouTube
-  // also keeps the previous video's session around after returning home.
-  const previewOnly = !mediaEls.length && (youtubeHome || candidates.length > 0);
+  // also keeps the previous video's session around after leaving a watch page.
+  const previewOnly = !mediaEls.length && (youtubeBrowse || candidates.length > 0);
   const ms = previewOnly ? null : navigator.mediaSession;
   const md = ms && ms.metadata ? ms.metadata : null;
   const handlers = window.__cooperMediaHandlers || Object.create(null);
@@ -337,7 +337,7 @@ const PROBE_MEDIA_JS = `(() => {
     }
   }
 
-  const msPlaying = !isolated && ms && ms.playbackState === 'playing';
+  const msPlaying = !youtubeBrowse && !isolated && ms && ms.playbackState === 'playing';
   const playing = anyPlaying || msPlaying;
   const unmutedPlaying = anyUnmutedPlaying || (msPlaying && !anyPlaying);
   const rawDur = primary ? primary.duration : 0;
@@ -432,7 +432,8 @@ function buildControlJs(action: 'toggle' | 'pause' | 'prev' | 'next' | 'seek', v
     const playingEls = mediaEls.filter((el) => !el.paused && !el.ended && el.readyState >= 2);
     const primary = playingEls[0] || mediaEls.find((el) => el.readyState >= 1 && (el.currentTime > 0 || el.duration > 0)) || mediaEls[0] || null;
     const handlers = window.__cooperMediaHandlers || Object.create(null);
-    const ms = navigator.mediaSession;
+    if (youtubeBrowse && !primary) return false;
+    const ms = youtubeBrowse ? null : navigator.mediaSession;
 
     if (cmd.action === 'pause') {
       const isPlaying = playingEls.length > 0 || (ms && ms.playbackState === 'playing');
@@ -893,11 +894,11 @@ export class MediaTracker {
     const command = this.pipCommands.get(wc)
     try {
       const existing = this.sessions.get(key)
-      // Home previews can emit audio events and play inside child frames.
+      // Browsing previews can emit audio events and play inside child frames.
       // Only the main document can confirm a real YouTube miniplayer.
-      const youtubeHome = YOUTUBE_HOME.test(wc.getURL())
-      const audible = !youtubeHome && wc.isCurrentlyAudible()
-      let chosenFrameId: number | null = youtubeHome ? null : existing?.frameTreeNodeId ?? null
+      const youtubeBrowse = YOUTUBE_BROWSE.test(wc.getURL())
+      const audible = !youtubeBrowse && wc.isCurrentlyAudible()
+      let chosenFrameId: number | null = youtubeBrowse ? null : existing?.frameTreeNodeId ?? null
       let result: RawProbeResult | null = null
 
       // If we previously found media in a subframe, check it first.
@@ -919,7 +920,7 @@ export class MediaTracker {
       }
 
       // If main frame has no playing media, check subframes when audio/playback is active.
-      if (!youtubeHome && (!result || (!result.hasMedia && !result.playing)) && (audible || hint === 'playing' || existing)) {
+      if (!youtubeBrowse && (!result || (!result.hasMedia && !result.playing)) && (audible || hint === 'playing' || existing)) {
         for (const sub of this.subframes(wc)) {
           const subRes = await this.probeFrame(sub)
           if (subRes && (subRes.playing || subRes.hasMedia)) {

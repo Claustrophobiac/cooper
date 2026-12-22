@@ -41,8 +41,10 @@ import {
   IconRemoveFromSpace
 } from './icons'
 import { duplicates, matchScore, parseQuery, type PaletteTask } from '../../shared/palette'
+import { COLORWAY_CHOICES } from './tint'
 import { SETTINGS_LINKS } from '../../shared/settings-links'
 import {
+  APP_ICON_CHOICES,
   DEFAULT_ZOOM_OPTIONS,
   MAILTO_HANDLERS,
   MEMORY_MODES,
@@ -650,7 +652,14 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
       ['system', 'light', 'dark'],
       'theme|dark mode|night mode|light mode|system theme'
     ),
-    choice('colorway', 'Change Colorway', ['soft', 'vivid', 'graphite'], 'tint|soft|vivid|graphite|gray|grey'),
+    choice('colorway', 'Change Colorway', COLORWAY_CHOICES.map(({ id }) => id), 'tint|soft|vivid|graphite|gray|grey'),
+    choice(
+      'appIcon',
+      'Change App Icon',
+      APP_ICON_CHOICES.map(({ id }) => id),
+      'icon|dock|logo|chrome|liquid|default',
+      (v) => APP_ICON_CHOICES.find((c) => c.id === v)?.label ?? v
+    ),
     choice(
       'searchEngine',
       'Change Search Engine',
@@ -767,7 +776,6 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
     toggle('showSpaceCounts', 'show path count when collapsed'),
     toggle('automaticUpdates', 'automatic updates|background updates|install on quit'),
     toggle('pageCard', 'the page as a card|rounded corners'),
-    toggle('loadingLine', "loading line along the page's top|progress bar"),
     toggle('forceDarkPages', 'darken pages that stay light'),
     toggle('autoOpenDownloads', 'open downloads list automatically'),
     toggle('pictureInPicture', 'picture in picture|pip|floating video'),

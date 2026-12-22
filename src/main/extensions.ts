@@ -19,6 +19,29 @@ import {
 
 export type { ContextMenuTabInfo, ExtensionMenuNode }
 
+// electron-chrome-extensions 4.10 compares origins literally. A check for
+// https://account.proton.me/* must also succeed with an existing https://*/*
+// grant. Use the session's live checks for both origins and named permissions.
+function supportWildcardHosts(ext: ElectronChromeExtensions): void {
+  type Check = (event: unknown, query: { origins?: string[]; permissions?: string[] }) => boolean
+  // The library exposes no public hook for permissions.contains.
+  type Router = { getHandler?(name: string): { callback: Check } }
+  const { ctx } = ext as unknown as { ctx?: { router?: Router } }
+  const handler = ctx?.router?.getHandler?.('permissions.contains')
+  if (!handler) return
+  const contains = handler.callback
+  handler.callback = (event, query) => {
+    if (contains(event, query)) return true
+    if (!query.origins?.length || !contains(event, { permissions: query.permissions })) return false
+    return query.origins.every(origin => {
+      const has = (pattern: string) => contains(event, { origins: [pattern] })
+      if (has(origin)) return true
+      const match = /^(https?):\/\/[a-z0-9.-]+\/.*$/i.exec(origin)
+      return !!match && (has(match[1] + '://*/*') || has('*://*/*') || has('<all_urls>'))
+    })
+  }
+}
+
 const ICON_MIME: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -149,6 +172,7 @@ export class Extensions {
       },
       requestPermissions: (extension, permissions) => this.confirmPermissions(extension.name, permissions)
     })
+    supportWildcardHosts(ext)
     this.registerBrowserAliasPreload(session)
     this.contextMenus.attachSession(session)
     this.bySession.set(session, ext)

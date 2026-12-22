@@ -13,7 +13,7 @@ files:
   - package.json
   - from: out-release
     to: out
-    filter: ['**/*', '!main/agent.js']
+    filter: ['**/*', '!main/pip-panel.node', '!main/agent.js']
 publish:
   provider: github
   owner: Claustrophobiac
@@ -21,6 +21,9 @@ publish:
   channel: beta
   releaseType: prerelease
 mac:
+  extraResources:
+    - from: out-release/main/pip-panel.node
+      to: pip-panel.node
   target:
     - dmg
     - zip

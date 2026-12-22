@@ -14,6 +14,13 @@ export type SearchEngineId = keyof typeof SEARCH_ENGINES
 export type ThemeMode = 'system' | 'light' | 'dark'
 /** How strongly the space's hue tints the UI. Hue stays per space, except graphite: one cool gray everywhere. */
 export type Colorway = 'soft' | 'vivid' | 'graphite'
+/** Running app icon (macOS Dock and Windows/Linux window icon). */
+export type AppIcon = 'default' | 'chrome' | 'liquid'
+export const APP_ICON_CHOICES: readonly { id: AppIcon; label: string }[] = [
+  { id: 'default', label: 'Default' },
+  { id: 'chrome', label: 'Chrome' },
+  { id: 'liquid', label: 'Liquid' }
+]
 export type StartupMode = 'restore' | 'new-path'
 export type DownloadsClickMode = 'popover' | 'page'
 export type PathIconMode = 'favicons' | 'letters'
@@ -198,6 +205,8 @@ export interface Settings {
   theme: ThemeMode
   /** Vivid tints, or soft near-neutral ones. Lightness is fixed either way. */
   colorway: Colorway
+  /** Running app icon choice (Dock on macOS, window/taskbar on Windows & Linux). */
+  appIcon: AppIcon
   /** Darken web pages that don't provide a dark theme when Cooper is dark. */
   readerStyle: ReaderStyle
   readerOrigins: string[]
@@ -205,8 +214,6 @@ export interface Settings {
   automaticUpdates: boolean
   /** Inset the page with rounded corners as a card, or run it edge to edge. */
   pageCard: boolean
-  /** Show a thin loading progress line along the top edge of the page. */
-  loadingLine: boolean
   /** Taller path rows and slightly larger titles in the sidebar. */
   roomierPaths: boolean
   /** Crisp black or white path text instead of softly tinted text. */
@@ -311,13 +318,13 @@ export const DEFAULT_SETTINGS: Settings = {
   autofillContactDetails: false,
   contactProfile: { ...DEFAULT_CONTACT_PROFILE },
   theme: 'system',
-  colorway: 'soft',
+  colorway: 'graphite',
+  appIcon: 'default',
   readerStyle: readerStyle(),
   readerOrigins: [],
   forceDarkPages: false,
   automaticUpdates: true,
   pageCard: true,
-  loadingLine: false,
   roomierPaths: false,
   highContrastText: false,
   pathIcons: 'favicons',
@@ -361,10 +368,11 @@ export const SIDEBAR_TOGGLE_MS = 500
 /** Fills in anything missing or malformed from an older/edited settings blob. */
 export function normalizeSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings> & { autoFoldPaths?: boolean }
-  const { warmPages, keepAudibleLoaded: _legacyAudio, showNewSpaceButton: _legacyNewSpaceBtn, ...current } = r as typeof r & {
+  const { warmPages, keepAudibleLoaded: _legacyAudio, showNewSpaceButton: _legacyNewSpaceBtn, loadingLine: _legacyLoadingLine, ...current } = r as typeof r & {
     warmPages?: unknown
     keepAudibleLoaded?: unknown
     showNewSpaceButton?: unknown
+    loadingLine?: unknown
   }
   const s = { ...DEFAULT_SETTINGS, ...current }
   s.automaticUpdates = s.automaticUpdates !== false
@@ -417,6 +425,7 @@ export function normalizeSettings(raw: unknown): Settings {
   }
   if (s.theme !== 'system' && s.theme !== 'light' && s.theme !== 'dark') s.theme = DEFAULT_SETTINGS.theme
   if (s.colorway !== 'vivid' && s.colorway !== 'soft' && s.colorway !== 'graphite') s.colorway = DEFAULT_SETTINGS.colorway
+  if (s.appIcon !== 'default' && s.appIcon !== 'chrome' && s.appIcon !== 'liquid') s.appIcon = DEFAULT_SETTINGS.appIcon
   if (s.pathIcons !== 'favicons' && s.pathIcons !== 'letters') s.pathIcons = DEFAULT_SETTINGS.pathIcons
   if (!Array.isArray(s.signInHosts)) s.signInHosts = []
   s.signInHosts = s.signInHosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean)

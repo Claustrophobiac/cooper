@@ -50,6 +50,7 @@ describe('sign-in popups', () => {
     const opener = Object.assign(new EventEmitter(), { getURL: () => source })
     const policy = popupPolicy(opener as unknown as Electron.WebContents, {
       shell: vi.fn(), theme: vi.fn(), paint: vi.fn(), backdrop: vi.fn(), snapshot: vi.fn(),
+      extensions: { addTab: vi.fn(), selectTab: vi.fn() },
       account, parent: {} as Electron.BaseWindow, attach: vi.fn(), changed: vi.fn(),
       native: () => native, hosts: () => [], path: vi.fn()
     })

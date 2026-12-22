@@ -43,10 +43,12 @@ import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'moti
 import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  APP_ICON_CHOICES,
   DEFAULT_ZOOM_OPTIONS,
   MAILTO_HANDLERS,
   SEARCH_ENGINES,
   MEMORY_MODES,
+  type AppIcon,
   type MemoryMode,
   type AutoFoldMode,
   type ClearOnQuitMode,
@@ -122,6 +124,11 @@ import { CooperLogotype } from './CooperLogo'
 import protonPassIcon from './assets/ext-proton-pass.png'
 import bitwardenIcon from './assets/ext-bitwarden.png'
 import dashlaneIcon from './assets/ext-dashlane.png'
+import stableAppIcon from '../../main/assets/cooper-win.png'
+import betaAppIcon from '../../main/assets/cooper-beta-win.png'
+import devAppIcon from '../../main/assets/cooper-dev-win.png'
+import chromeAppIcon from '../../main/assets/cooper-chrome.png'
+import liquidAppIcon from '../../main/assets/cooper-liquid.png'
 import { SpaceOrb } from './SpaceOrb'
 import { COLORWAY_CHOICES, colorwayTint, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
 import { ThumbDrawing } from './ThumbDrawing'
@@ -899,6 +906,52 @@ export function SettingsView() {
                   </Row>
                 </Group>
 
+                <Group title="App icon" keywords="app icon dock taskbar chrome liquid alternative logo">
+                  <VisualRow
+                    label={isMac() ? 'Dock icon' : 'Window icon'}
+                    info={
+                      isMac()
+                        ? 'Changes Cooper’s icon in the Dock while it’s running.'
+                        : 'Changes Cooper’s window icon while it’s running.'
+                    }
+                    keywords="app icon dock taskbar chrome liquid alternative default logo"
+                  >
+                    <div className="visual-choices" role="radiogroup" aria-label="App icon">
+                      {APP_ICON_CHOICES.map((opt) => {
+                        const preview: Record<AppIcon, string> = {
+                          default:
+                            info?.channel === 'beta'
+                              ? betaAppIcon
+                              : info?.channel === 'dev'
+                                ? devAppIcon
+                                : stableAppIcon,
+                          chrome: chromeAppIcon,
+                          liquid: liquidAppIcon
+                        }
+                        return (
+                          <button
+                            key={opt.id}
+                            role="radio"
+                            aria-checked={s.appIcon === opt.id}
+                            className="visual-choice"
+                            onClick={() => update({ appIcon: opt.id })}
+                          >
+                            <span className="visual-thumb visual-thumb-icon" aria-hidden>
+                              <img
+                                className="visual-app-icon"
+                                src={preview[opt.id]}
+                                alt=""
+                                draggable={false}
+                              />
+                            </span>
+                            <span className="visual-label">{opt.label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </VisualRow>
+                </Group>
+
                 <Group title="Reader Mode" keywords="automatic articles websites reading">
                   <Row label="Reader Appearance" info="Change the typeface, theme and spacing in Reader Mode’s Appearance menu.">
                     <span className="settings-row-hint">{s.readerStyle.font} · {s.readerStyle.size}px · {s.readerStyle.theme}</span>
@@ -915,7 +968,7 @@ export function SettingsView() {
                   ))}
                 </Group>
 
-                <Group title="Window" keywords="card rounded corners edge to edge loading line progress bar">
+                <Group title="Window" keywords="card rounded corners edge to edge">
                   <VisualRow
                     label="Page style"
                     keywords="page as a card room rounded corners edge to edge"
@@ -942,12 +995,6 @@ export function SettingsView() {
                       ))}
                     </div>
                   </VisualRow>
-                  <Row
-                    label="Show loading bar"
-                    keywords="thin loading line along the page top progress"
-                  >
-                    <Toggle checked={s.loadingLine} onChange={(v) => update({ loadingLine: v })} />
-                  </Row>
                 </Group>
 
                 <Group title="Paths" keywords="roomier taller rows high contrast text black white letters site icons favicons">
@@ -3956,52 +4003,52 @@ function buildLine(info: AppInfo): string {
   return `Version ${info.version} (${kind}, Chromium ${info.chrome}) (${info.arch})${featuresFor(info.channel).experimental ? ' · Experimental features enabled' : ''}`
 }
 
-/** What the About status line says, and which glyph sits beside it. */
+/** The About row: which version it is about, a few words of status, and the glyph beside them. */
 function aboutStatus(
   info: AppInfo | null,
   u: UpdateState | null
-): { tone: 'good' | 'accent' | 'muted' | 'error'; icon: typeof IconCircleCheck; spin?: boolean; title: string; sub: string } {
-  const app = (u?.channel ?? info?.channel) === 'beta' ? 'Cooper Beta' : 'Cooper'
-  const build = info ? buildLine(info) : ''
-  const v = u?.version ? `v${u.version}` : ''
+): { tone: 'good' | 'accent' | 'muted' | 'error'; icon: typeof IconCircleCheck; spin?: boolean; version: string; text: string } {
+  const current = info?.version ?? u?.currentVersion ?? ''
+  const next = u?.version ?? current
   switch (u?.status) {
     case 'disabled':
-      return { tone: 'muted', icon: IconInfoCircle, title: `Automatic updates are off in Cooper Dev`, sub: build }
+      return { tone: 'muted', icon: IconInfoCircle, version: current, text: 'Updates are off in Dev' }
     case 'checking':
-      return { tone: 'muted', icon: IconLoader2, spin: true, title: 'Checking for updates…', sub: build }
+      return { tone: 'muted', icon: IconLoader2, spin: true, version: current, text: 'Checking…' }
     case 'downloading':
       return {
         tone: 'accent',
         icon: IconCircleArrowDown,
-        title: `Downloading ${app} ${v}…`,
-        sub: u.progress !== null ? `${u.progress}% · keep browsing, this happens in the background` : 'Keep browsing, this happens in the background'
+        version: next,
+        text: u.progress !== null ? `Downloading, ${Math.round(u.progress)}%` : 'Downloading…'
       }
     case 'installing':
-      return { tone: 'muted', icon: IconLoader2, spin: true, title: `Restarting to finish updating to ${v}…`, sub: 'Your windows and paths come back after restart.' }
+      return { tone: 'muted', icon: IconLoader2, spin: true, version: next, text: 'Restarting…' }
     case 'ready':
       return u.manualDownload
-        ? { tone: 'accent', icon: IconCircleArrowDown, title: `${app} ${v} is downloaded`, sub: 'Open the installer to finish updating.' }
-        : { tone: 'accent', icon: IconRefresh, title: `${app} ${v} is ready`, sub: 'Restart to finish updating. Your windows and paths come back after restart.' }
+        ? { tone: 'accent', icon: IconCircleArrowDown, version: next, text: 'Downloaded' }
+        : { tone: 'accent', icon: IconRefresh, version: next, text: 'Ready to install' }
     case 'available':
-      return { tone: 'accent', icon: IconCircleArrowDown, title: `${app} ${v} is available`, sub: info ? `You have v${info.version}.` : '' }
+      return { tone: 'accent', icon: IconCircleArrowDown, version: next, text: 'Available' }
     case 'up-to-date':
-      return { tone: 'good', icon: IconCircleCheck, title: `${app} is up to date`, sub: build }
+      return { tone: 'good', icon: IconCircleCheck, version: current, text: 'Up to date' }
     case 'error':
-      return { tone: 'error', icon: IconAlertCircle, title: 'Could not check for updates', sub: u.error || build }
+      return { tone: 'error', icon: IconAlertCircle, version: current, text: 'Couldn’t check for updates' }
     default:
-      return {
-        tone: 'muted',
-        icon: IconCircleCheck,
-        title: u?.channel === 'beta' ? 'Cooper Beta checks for new beta builds automatically' : `${app} checks for updates automatically`,
-        sub: build
-      }
+      return { tone: 'muted', icon: IconCircleCheck, version: current, text: 'Checks automatically' }
   }
 }
 
-/** The About masthead: logotype and channel, then the live update status under a hairline. */
+/** The About masthead: logotype (with a badge on Beta and Dev) and creator, then the live update status under a hairline. */
 function AboutMasthead({ info, updateState }: { info: AppInfo | null; updateState: UpdateState | null }) {
-  const m = useMatch('Cooper', 'version update updates beta channel electron chromium node architecture')
+  const m = useMatch('Cooper', 'version update updates beta channel electron chromium node architecture creator mark alp markalp.design')
   const page = useContext(PageOf)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(false), 1200)
+    return () => clearTimeout(t)
+  }, [copied])
   if (!m.show) return null
 
   const u = updateState
@@ -4015,7 +4062,7 @@ function AboutMasthead({ info, updateState }: { info: AppInfo | null; updateStat
     if (u.status === 'ready' && !u.manualDownload) {
       action = (
         <button className="settings-btn settings-btn-primary" onClick={() => void api.installUpdate()}>
-          Restart to update
+          Restart
         </button>
       )
     } else if (u.status === 'available' || (u.manualDownload && u.status === 'ready')) {
@@ -4024,12 +4071,8 @@ function AboutMasthead({ info, updateState }: { info: AppInfo | null; updateStat
           {u.manualDownload
             ? u.status === 'ready'
               ? 'Open installer'
-              : u.version
-                ? `Download v${u.version}`
-                : 'Download update'
-            : u.version
-              ? `Update to v${u.version}`
-              : 'Update'}
+              : 'Download'
+            : 'Update'}
         </button>
       )
     } else {
@@ -4039,12 +4082,12 @@ function AboutMasthead({ info, updateState }: { info: AppInfo | null; updateStat
           disabled={u.channel === 'dev' || busy}
           onClick={() => void api.checkForUpdates()}
         >
-          {u.status === 'checking'
-            ? 'Checking…'
-            : u.status === 'downloading'
-              ? 'Downloading…'
-              : u.status === 'installing'
-                ? 'Restarting…'
+          {u.status === 'downloading'
+            ? 'Update'
+            : u.status === 'installing'
+              ? 'Restart'
+              : u.status === 'error'
+                ? 'Try again'
                 : 'Check for updates'}
         </button>
       )
@@ -4057,21 +4100,38 @@ function AboutMasthead({ info, updateState }: { info: AppInfo | null; updateStat
       <div className="about-card">
         <div className="about-hero">
           <CooperLogotype className="about-logotype" role="img" aria-label="Cooper" aria-hidden={undefined} />
-          <span className="about-channel">{channel === 'beta' ? 'Beta' : channel === 'dev' ? 'Dev' : 'Stable'}</span>
+          {channel !== 'stable' && <span className="about-channel">{channel === 'beta' ? 'Beta' : 'Dev'}</span>}
+          <span className="about-creator">
+            by{' '}
+            <button className="about-creator-link" onClick={() => void api.openAboutLink('creator')}>
+              markalp.design
+            </button>
+          </span>
         </div>
         {/* A settings-row, so a search for "version" keeps this card on screen. */}
         <div className="settings-row about-status">
+          {u?.status === 'downloading' && u.progress !== null && (
+            <span className="load-layer" style={{ clipPath: `inset(0 ${100 - u.progress}% 0 0)` }} aria-hidden />
+          )}
           <span className="about-status-icon" data-tone={status.tone}>
-            <StatusIcon key={`${status.title}`} size={24} className={status.spin ? 'about-spin' : undefined} aria-hidden />
+            <StatusIcon key={status.text.split(',')[0]} size={18} className={status.spin ? 'about-spin' : undefined} aria-hidden />
           </span>
-          <div className="settings-row-text">
-            <span className="about-status-title">{status.title}</span>
-            {status.sub && <span className="about-status-sub">{status.sub}</span>}
-            {u?.status === 'downloading' && u.progress !== null && (
-              <span className="about-progress" aria-hidden>
-                <i style={{ transform: `scaleX(${u.progress / 100})` }} />
-              </span>
+          <div className="about-status-line">
+            {status.version && (
+              <button
+                className="about-version"
+                title={info ? `Copy: ${buildLine(info)}` : undefined}
+                disabled={!info}
+                onClick={() => {
+                  if (info) void navigator.clipboard.writeText(buildLine(info)).then(() => setCopied(true), () => {})
+                }}
+              >
+                {copied ? 'Copied' : status.version}
+              </button>
             )}
+            <span className="about-status-text" title={(u?.status === 'error' && u.error) || undefined}>
+              {status.text}
+            </span>
           </div>
           {action}
         </div>

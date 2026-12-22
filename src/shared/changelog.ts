@@ -57,6 +57,56 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.34',
+    date: '2026-12-21',
+    spotlight: { headline: 'Choose how links open.', polish: true },
+    highlights: [
+      {
+        icon: 'click',
+        title: 'Choose how links open during setup',
+        body: 'The Welcome screen lets you choose whether links within a website branch into a path or open in the same tab.'
+      },
+      {
+        icon: 'pip',
+        title: 'Keep YouTube previews out of the sidebar',
+        body: 'Hovering over thumbnails on Home or Search no longer adds a media player to the sidebar. Videos you open still get controls when you switch tabs, even when muted.'
+      }
+    ],
+    fixes: [
+      'Expanding a Link Peek from a pinned tab now opens a new path.',
+      'Fixed a freeze when YouTube refreshed with ad blocking enabled.',
+      'Cooper checks for a newer release before restarting to install an update.'
+    ]
+  },
+  {
+    version: '0.1.33',
+    date: '2026-12-20',
+    spotlight: { headline: 'New app icons. Graphite by default.', polish: true },
+    highlights: [
+      {
+        icon: 'sparkles',
+        title: 'Choose your app icon',
+        body: 'Cooper wears a refreshed Graphite icon, with Chrome and Liquid alternatives you can pick anytime in Appearance settings or the command palette.',
+        link: { section: 'appearance', group: 'App icon' }
+      },
+      {
+        icon: 'window',
+        title: 'Graphite by default',
+        body: 'New profiles start in Graphite, and Graphite sits first across onboarding, Settings, and the command palette. Existing colorways stay untouched.',
+        link: { section: 'appearance', group: 'Light and dark', row: 'Profile tint' }
+      },
+      {
+        icon: 'click',
+        title: 'Faster sidebar controls',
+        body: 'Pinned tab actions appear immediately on hover or focus, bulk selection now floats as a compact pill, and the downloads pill shows live progress percentage.'
+      }
+    ],
+    fixes: [
+      'Clicking a floating video on macOS no longer pulls the main Cooper window to the front.',
+      'Password manager extensions can now fill sign-in popups opened in Peek, and wildcard host grants match as expected.'
+    ]
+  },
+  {
     version: '0.1.32',
     date: '2026-12-18',
     spotlight: { headline: 'Clearer settings. Live pinned tabs.', polish: true },
@@ -145,7 +195,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         icon: 'sparkles',
         title: 'Choose your look',
-        body: 'Try the new Graphite colorway or stay with Soft, the new default. You can pick a look when you first open Cooper.'
+        body: 'Graphite is the default for new profiles. Soft and Vivid are still available. You can pick a look when you first open Cooper.'
       },
       {
         icon: 'bolt',

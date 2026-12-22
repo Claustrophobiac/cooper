@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react'
 import { modCombo } from '../../shared/platform'
 import type { LinkPeekState } from '../../shared/types'
 import { siteLabel } from '../../shared/url'
+import { LoadLayer } from './LoadLayer'
 import { paintRoot } from './tint'
 
 const api = window.cooper
@@ -49,6 +50,7 @@ export function LinkPeek() {
     return api.onCommand((c) => {
       if (c.type !== 'link-peek') return
       paintRoot(c.state.hue, c.state.colorway, c.state.vivid)
+      document.documentElement.toggleAttribute('data-reduce-motion', c.state.reduceMotion)
       setSt((prev) => {
         if (prev?.favicon !== c.state.favicon) setBrokenIcon(false)
         return c.state
@@ -141,7 +143,8 @@ export function LinkPeek() {
                 : { ...POP_SPRING, opacity: FADE_IN }
           }
         >
-        <div className="link-peek-pill link-peek-info">
+        <div className="link-peek-pill link-peek-info" aria-busy={st.loading}>
+          <LoadLayer loading={st.loading} progress={st.progress} />
           <button
             className="link-peek-btn"
             aria-label="Back"
@@ -166,10 +169,10 @@ export function LinkPeek() {
             title="Reload"
             onClick={() => void api.linkPeekReload()}
           >
-            <IconReload size={13} className={st.loading ? 'link-peek-spin' : undefined} aria-hidden />
+            <IconReload size={13} aria-hidden />
           </button>
           <span className="link-peek-sep" aria-hidden />
-          <span className="link-peek-fav" aria-hidden>
+          <span className="link-peek-fav" data-loading={(st.loading && !st.reduceMotion) || undefined} aria-hidden>
             {st.favicon && !brokenIcon ? (
               <img src={st.favicon} alt="" onError={() => setBrokenIcon(true)} />
             ) : (
@@ -213,17 +216,19 @@ export function LinkPeek() {
                   {copied ? <IconCheck size={14} aria-hidden /> : <IconLink size={14} aria-hidden />}
                 </m.span>
               </button>
-              <button
-                className="link-peek-pill link-peek-action"
-                aria-label="Open in New Path"
-                title="Open in New Path"
-                onClick={() => void api.expandLinkPeek(true)}
-              >
-                <IconExternalLink size={14} aria-hidden />
-              </button>
+              {st.canBranch && (
+                <button
+                  className="link-peek-pill link-peek-action"
+                  aria-label="Open in New Path"
+                  title="Open in New Path"
+                  onClick={() => void api.expandLinkPeek(true)}
+                >
+                  <IconExternalLink size={14} aria-hidden />
+                </button>
+              )}
               <button
                 className="link-peek-pill link-peek-expand"
-                title={`Expand into current path (${modCombo('O')})`}
+                title={st.canBranch ? `Expand into current path (${modCombo('O')})` : `Expand into new path (${modCombo('O')})`}
                 onClick={(e) => void api.expandLinkPeek(e.altKey)}
               >
                 <IconArrowsMaximize size={13} aria-hidden />

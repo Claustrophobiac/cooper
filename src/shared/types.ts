@@ -304,8 +304,11 @@ export interface UpdateState {
   error: string | null
 }
 
+/** What the label by the cursor says a modified link click will do. */
+export type LinkHintKind = 'branch' | 'new-path' | 'peek'
+
 /** Fixed destinations for the credits in Settings → About. */
-export type AboutLink = 'license' | 'chromium' | 'electron' | 'credits'
+export type AboutLink = 'creator' | 'license' | 'chromium' | 'electron' | 'credits'
 
 export interface AppInfo {
   version: string
@@ -466,6 +469,7 @@ export interface Snapshot {
     | 'pictureInPicture'
     | 'autoFoldMode'
     | 'defaultCloseMode'
+    | 'cmdClickLink'
     | 'middleClickRow'
     | 'autoOpenDownloads'
     | 'alwaysShowDownloadsButton'
@@ -561,8 +565,12 @@ export interface LinkPeekState {
   backdrop: string | null
   snapshot: string | null
   loading: boolean
+  /** Estimated load progress (0 to 1), stepped by load events like a path row's. */
+  progress: number
   canGoBack: boolean
   canGoForward: boolean
+  /** True when Peek opened from a path page and Expand will branch into that path. */
+  canBranch?: boolean
   hue: number
   vivid: number
   colorway: Colorway
@@ -670,8 +678,7 @@ export type UiCommand =
   | { type: 'reveal-row'; id: string; parents: string[] }
   | { type: 'activate-extension'; id: string }
   | { type: 'palette-open'; commandId?: string; hue?: number; vivid?: number; colorway?: Colorway }
-  | { type: 'tip-show'; kind?: 'branch' | 'peek'; hue?: number; vivid?: number; colorway?: Colorway }
-  | { type: 'load-line'; progress: number | null; hue: number; vivid: number; colorway: Colorway }
+  | { type: 'tip-show'; kind?: LinkHintKind; hue?: number; vivid?: number; colorway?: Colorway }
   | { type: 'link-peek'; state: LinkPeekState }
   | { type: 'pip-state'; state: FloatingVideoState }
   /** A still of the tab taken just before its video floated, shown in the tab meanwhile. */

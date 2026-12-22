@@ -1,4 +1,5 @@
-import { IconEye, IconGitBranch } from './icons'
+import type { LinkHintKind } from '../../shared/types'
+import { IconEye, IconGitBranch, IconPath } from './icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { paintRoot } from './tint'
 
@@ -54,7 +55,7 @@ export function ResizeTip() {
 
 /** By the cursor while ⌘ or ⇧ is held over a link: what clicking it does. */
 export function LinkHint() {
-  const [kind, setKind] = useState<'branch' | 'peek'>('branch')
+  const [kind, setKind] = useState<LinkHintKind>('branch')
   useEffect(
     () =>
       api.onCommand((c) => {
@@ -69,6 +70,11 @@ export function LinkHint() {
           <IconEye size={12} aria-hidden />
           Peek this link
         </>
+      ) : kind === 'new-path' ? (
+        <>
+          <IconPath size={12} aria-hidden />
+          Opens in a new path
+        </>
       ) : (
         <>
           <IconGitBranch size={12} aria-hidden />
@@ -76,33 +82,5 @@ export function LinkHint() {
         </>
       )}
     </Tip>
-  )
-}
-
-/** Thin loading progress line along the top edge of the active page. */
-export function LoadBar() {
-  const [p, setP] = useState(0)
-  const [done, setDone] = useState(true)
-
-  useEffect(
-    () =>
-      api.onCommand((c) => {
-        if (c.type !== 'load-line') return
-        paintRoot(c.hue, c.colorway, c.vivid)
-        if (c.progress === null) {
-          setP(1)
-          setDone(true)
-        } else {
-          setDone(false)
-          setP(c.progress)
-        }
-      }),
-    []
-  )
-
-  return (
-    <div className="page-load-line" data-done={done || undefined} aria-hidden>
-      <span style={{ transform: `scaleX(${p})` }} />
-    </div>
   )
 }
