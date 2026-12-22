@@ -6533,10 +6533,11 @@ h2.settings-group-title {
 }
 
 /* The hover card beside a page row: its own small view over the page. The
-   view leaves 28px around the card for the shadow (ROW_CARD_PAD in main). */
+   view leaves 28px around the card for the shadow, but only 8px on the left so
+   it never covers the row (ROW_CARD_PAD and ROW_CARD_PAD_LEFT in main). */
 .row-card-view {
   position: fixed;
-  inset: 28px;
+  inset: 28px 28px 28px 8px;
 }
 .row-card {
   height: 100%;
@@ -6616,6 +6617,11 @@ h2.settings-group-title {
   opacity: 0;
   pointer-events: none;
   transition: opacity 100ms ease-out;
+}
+/* The view has little room on the left, so the first name starts at the card's edge. */
+.row-card-act:first-child::after {
+  left: -2px;
+  translate: 0;
 }
 .row-card-act:hover::after {
   opacity: 1;

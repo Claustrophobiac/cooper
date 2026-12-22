@@ -7667,6 +7667,8 @@ ipcMain.on('cooper:tip', (e, y: number | null) => {
 // pointer is on; the card waits a beat before its first appearance, then
 // follows from row to row at once, and stays while the pointer is on it.
 const ROW_CARD_PAD = 28 // room around the card for its shadow
+// Less on the left: the card sits 10px from the row, and a view covering the row takes its hover.
+const ROW_CARD_PAD_LEFT = 8
 const ROW_CARD_W = 70 // two 32px buttons, a 2px gap and a 2px inset
 const ROW_CARD_OPEN_MS = 800
 const ROW_CARD_CLOSE_MS = 140
@@ -7719,9 +7721,9 @@ function showRowCard(row: { nodeId: string; x: number; y: number; height: number
   const { width: winW, height: winH } = win.getContentBounds()
   // As tall as the row it belongs to, and level with it.
   const cardH = Math.round(Math.min(Math.max(row.height, 24), 48))
-  const x = Math.min(Math.round(row.x), winW - ROW_CARD_W - 8) - ROW_CARD_PAD
+  const x = Math.min(Math.round(row.x), winW - ROW_CARD_W - 8) - ROW_CARD_PAD_LEFT
   const y = Math.max(8, Math.min(Math.round(row.y), winH - cardH - 8)) - ROW_CARD_PAD
-  view.setBounds({ x, y, width: ROW_CARD_W + ROW_CARD_PAD * 2, height: cardH + ROW_CARD_PAD * 2 })
+  view.setBounds({ x, y, width: ROW_CARD_W + ROW_CARD_PAD_LEFT + ROW_CARD_PAD, height: cardH + ROW_CARD_PAD * 2 })
   clearTimeout(rowCardRemoveTimer)
   rowCardNode = row.nodeId
   sendRowCard(row.nodeId, enter)

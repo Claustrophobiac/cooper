@@ -90,6 +90,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Settings are regrouped: Links within a website is now in Browsing, profile color in Profiles & Spaces, and memory in General.',
       'Link Peek shows how far a page has loaded.',
       'Removed the optional loading line at the top of pages. The sidebar already shows when a page is loading.',
+      'Fixed the close button flickering when the quick actions appear beside a page in the sidebar.',
       'Fixed ⌘ getting stuck after a ⌘-click, which left the link hint following your cursor.',
       'The ⌘-click hint now says when a link will open in a new path.',
       'About shows your version and update status on one line.'
