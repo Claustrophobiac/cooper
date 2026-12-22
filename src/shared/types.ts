@@ -505,6 +505,8 @@ export interface LinkPeekState {
   backdrop: string | null
   snapshot: string | null
   loading: boolean
+  /** Estimated load progress (0 to 1), stepped by load events like a path row's. */
+  progress: number
   canGoBack: boolean
   canGoForward: boolean
   /** True when Peek opened from a path page and Expand will branch into that path. */

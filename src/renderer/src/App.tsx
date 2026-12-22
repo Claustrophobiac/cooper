@@ -35,6 +35,7 @@ import type {
 } from '../../shared/types'
 import { applySidebarUpdate } from '../../shared/sidebar-state'
 import { DEFAULT_SETTINGS, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_TOGGLE_MS, type SearchEngineId } from '../../shared/settings'
+import { LoadLayer } from './LoadLayer'
 import { colorwayTint, oklchToHex, paintRoot } from './tint'
 import { altClickLabel, isMac, modClickLabel } from '../../shared/platform'
 import { shortcutHint } from '../../shared/shortcuts'
@@ -3043,42 +3044,6 @@ function InlineInput({
         if (commitOnBlur) onSubmit(e.currentTarget.value)
         else if (initial) onCancel()
       }}
-    />
-  )
-}
-
-/**
- * Loading: a second highlight layer fills across the row as the page loads,
- * then fades once it's in. The row's own highlight shows at once.
- */
-function LoadLayer({ loading, progress }: { loading: boolean; progress: number | undefined }) {
-  const [shown, setShown] = useState(loading)
-  const [done, setDone] = useState(false)
-  const [p, setP] = useState(progress ?? 0.12)
-  useEffect(() => {
-    if (loading) {
-      setShown(true)
-      setDone(false)
-      setP(progress ?? 0.12)
-      return
-    }
-    if (!shown) return
-    // Finished: run to the end, hold a beat, fade, then go.
-    setP(1)
-    const fade = setTimeout(() => setDone(true), 250)
-    const gone = setTimeout(() => setShown(false), 550)
-    return () => {
-      clearTimeout(fade)
-      clearTimeout(gone)
-    }
-  }, [loading, progress])
-  if (!shown) return null
-  return (
-    <span
-      className="load-layer"
-      data-done={done || undefined}
-      style={{ clipPath: `inset(0 ${((1 - p) * 100).toFixed(2)}% 0 0)` }}
-      aria-hidden
     />
   )
 }

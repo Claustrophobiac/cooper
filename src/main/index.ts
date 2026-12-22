@@ -368,6 +368,7 @@ let linkPeekUrl = ''
 let linkPeekTitle = ''
 let linkPeekFavicon: string | null = null
 let linkPeekLoading = false
+let linkPeekProgress = 0
 let linkPeekParentNodeId: string | null = null
 let shiftHeld = false
 /** Floating video (Picture-in-Picture): always-on-top window hosting the live video tab + hover controls. */
@@ -3693,6 +3694,7 @@ function linkPeekState(): LinkPeekState {
     backdrop: linkPeekBackdrop,
     snapshot: linkPeekSnapshot,
     loading: linkPeekLoading,
+    progress: linkPeekProgress,
     canGoBack: !!hist?.canGoBack(),
     canGoForward: !!hist?.canGoForward(),
     canBranch: !!(linkPeekParentNodeId && engine.node(linkPeekParentNodeId)),
@@ -3757,6 +3759,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   if (linkPeekOpen && linkPeekPage && !linkPeekPage.webContents.isDestroyed()) {
     linkPeekUrl = url
     linkPeekLoading = true
+    linkPeekProgress = 0.12
     syncLinkPeek()
     void linkPeekPage.webContents.loadURL(url)
     if (linkPeekPhase === 'open') linkPeekPage.webContents.focus()
@@ -3780,6 +3783,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   linkPeekTitle = ''
   linkPeekFavicon = null
   linkPeekLoading = true
+  linkPeekProgress = 0.12
   linkPeekParentNodeId = fromNodeId ?? null
 
   const space = engine.activeSpace
@@ -3824,6 +3828,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
   wc.on('did-start-loading', () => {
     linkPeekLoading = true
+    linkPeekProgress = 0.12
     darkCssKey.delete(wc)
     syncLinkPeek()
   })
@@ -3834,6 +3839,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   wc.on('did-navigate', (_e, u) => {
     linkPeekUrl = u
     applyZoom(wc, u)
+    linkPeekProgress = Math.max(linkPeekProgress, 0.45)
     syncLinkPeek()
   })
   wc.on('did-navigate-in-page', (_e, u, isMainFrame) => {
@@ -3851,8 +3857,17 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
       syncLinkPeek()
     }
   })
-  wc.on('dom-ready', () => syncPageDark(wc))
+  const bump = (to: number) => {
+    if (linkPeekPage !== view || !linkPeekLoading || linkPeekProgress >= to) return
+    linkPeekProgress = to
+    syncLinkPeek()
+  }
+  wc.on('dom-ready', () => {
+    bump(0.75)
+    syncPageDark(wc)
+  })
   wc.on('did-finish-load', () => syncPageDark(wc))
+  wc.on('did-frame-finish-load', (_e, isMainFrame) => isMainFrame && bump(0.9))
   const handlePopup = pagePopups(wc)
   wc.setWindowOpenHandler(details => {
     const decision = handlePopup(details)

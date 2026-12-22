@@ -93,6 +93,7 @@ class SignIn {
   private bounds?: Electron.Rectangle
   private external?: BaseWindow
   private origin = ''
+  private progress = 0.12
   private readonly source: string
   private readonly full: boolean
   private readonly provider: string
@@ -130,11 +131,14 @@ class SignIn {
     }
     update(url)
     this.page.on('did-navigate', (_, href) => {
+      this.progress = Math.max(this.progress, 0.45)
       update(href)
       host.changed()
     })
     this.page.on('did-navigate-in-page', (_, href, main) => { if (main) { update(href); this.finish() } })
-    this.page.on('did-start-loading', () => this.draw())
+    this.page.on('did-start-loading', () => { this.progress = 0.12; this.draw() })
+    this.page.on('dom-ready', () => this.bump(0.75))
+    this.page.on('did-frame-finish-load', (_, main) => { if (main) this.bump(0.9) })
     this.page.on('did-stop-loading', () => { this.draw(); this.finish() })
     this.page.on('did-fail-load', (_, code, _message, _url, main) => {
       if (main && code !== -3) this.popOut()
@@ -208,6 +212,12 @@ class SignIn {
     } else if (step === 'closed') this.cancel()
   }
 
+  private bump(to: number) {
+    if (this.progress >= to) return
+    this.progress = to
+    this.draw()
+  }
+
   private draw() {
     if (!this.bounds || !this.shell.webContents || this.shell.webContents.isDestroyed()) return
     const history = this.page.isDestroyed() ? null : this.page.navigationHistory
@@ -215,7 +225,7 @@ class SignIn {
       ...this.host.theme(), signIn: true, open: true, seq: this.seq, phase: this.phase,
       rect: sheetBounds(this.bounds, this.full), url: this.origin, title: this.origin,
       favicon: null, backdrop: this.backdrop, snapshot: this.snapshot,
-      loading: !!history && this.page.isLoading(), canGoBack: !!history?.canGoBack(),
+      loading: !!history && this.page.isLoading(), progress: this.progress, canGoBack: !!history?.canGoBack(),
       canGoForward: !!history?.canGoForward()
     })
   }
