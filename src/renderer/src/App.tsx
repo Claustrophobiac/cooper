@@ -14,6 +14,7 @@ import {
   IconPlus,
   IconReload,
   IconSearch,
+  IconSettings,
   IconVolume,
   IconVolumeOff,
   IconWorld,
@@ -568,7 +569,7 @@ export function App() {
     const section = sectionId ? s.sections.find(sec => sec.id === sectionId) : undefined
     // A collapsed Space hides the folder too, so it takes priority.
     const container = section?.collapsed ? section : folder?.collapsed ? folder : undefined
-    const hiddenTab = container && currentNode && !s.activePinId && !s.downloadsOpen
+    const hiddenTab = container && currentNode && !s.activePinId && !s.downloadsOpen && !s.settingsOpen
       ? { container, node: currentNode }
       : undefined
 
@@ -859,7 +860,7 @@ export function App() {
               const k = shortcutHint('back', s.prefs.shortcuts)
               return k ? `Back (${k})` : 'Back'
             })()}
-            disabled={!s.canGoBack || s.downloadsOpen}
+            disabled={!s.canGoBack || s.downloadsOpen || s.settingsOpen}
             onClick={() => api.back()}
           >
             <IconChevronLeft size={16} aria-hidden />
@@ -869,7 +870,7 @@ export function App() {
               const k = shortcutHint('forward', s.prefs.shortcuts)
               return k ? `Forward (${k})` : 'Forward'
             })()}
-            disabled={!s.canGoForward || s.downloadsOpen}
+            disabled={!s.canGoForward || s.downloadsOpen || s.settingsOpen}
             onClick={() => api.forward()}
           >
             <IconChevronRight size={16} aria-hidden />
@@ -978,6 +979,35 @@ export function App() {
                             <span className="node-title">Downloads</span>
                           </span>
                           <CloseButton label="Close downloads" onClose={() => api.closeDownloads()} />
+                        </div>
+                      </div>
+                    </m.div>
+                  )}
+                  {s.settingsRow && (
+                    // Settings, the same way, but its row stays while you're on another page.
+                    <m.div key="settings" {...rowMotion} className="path-wrap">
+                      <div className="path">
+                        <div
+                          className="row node-row"
+                          data-active={s.settingsOpen || undefined}
+                          style={{ paddingLeft: 4 }}
+                          onClick={() => api.openSettings()}
+                          onContextMenu={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            openPathMenu({ kind: 'settings' })
+                          }}
+                        >
+                          <span className="chevron" aria-hidden>
+                            <span className="dot" />
+                          </span>
+                          <span className="favicon-btn downloads-path-icon" aria-hidden>
+                            <IconSettings size={15} />
+                          </span>
+                          <span className="node-text">
+                            <span className="node-title">Settings</span>
+                          </span>
+                          <CloseButton label="Close settings" onClose={() => api.closeSettings()} />
                         </div>
                       </div>
                     </m.div>
@@ -2307,7 +2337,7 @@ function PinnedBar({
       {s.pins.length > 0 ? (
         <div ref={gridRef} className="pin-grid" role="list" aria-label="Pinned tabs">
           {s.pins.map((pin) => {
-            const active = s.activePinId === pin.id && !s.downloadsOpen
+            const active = s.activePinId === pin.id && !s.downloadsOpen && !s.settingsOpen
             const live = livePins.has(pin.id)
             const loading = loadingPins.has(pin.id)
             const away = pin.url !== pin.pinnedUrl
@@ -2664,7 +2694,7 @@ function NodeRow({
   const { s, liveNodes, loadingNodes, mutedNodes, audibleNodes, detourNodes, editing, setEditing, openOverrides, toggleFold } = ctx
   const kids = byParent.get(node.id) ?? []
   const open = openOverrides.get(node.id) ?? !autoFold
-  const active = s.currentNodeId === node.id && !s.downloadsOpen && !s.activePinId
+  const active = s.currentNodeId === node.id && !s.downloadsOpen && !s.settingsOpen && !s.activePinId
   const live = liveNodes.has(node.id)
   const loading = loadingNodes.has(node.id)
   const sound = mutedNodes.has(node.id) ? 'muted' : audibleNodes.has(node.id) ? 'playing' : null
