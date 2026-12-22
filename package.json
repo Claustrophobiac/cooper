@@ -2,7 +2,7 @@
   "name": "cooper",
   "productName": "Cooper",
   "desktopName": "cooper.desktop",
-  "version": "0.1.34",
+  "version": "0.1.35",
   "description": "A browser where every click shapes your path.",
   "license": "MIT",
   "private": true,
