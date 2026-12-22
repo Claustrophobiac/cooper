@@ -311,7 +311,7 @@ if (!process.versions.electron) {
     assert.equal(await current(), home)
     await api('back')
     await until(() => view('/home'), 'override Back')
-    await api('openSettings', 'paths')
+    await api('openSettings', 'browsing')
     await press('settings', 'Website exceptions')
     const settings = overlay('settings')
     await until(() => settings.executeJavaScript(`!!document.querySelector('select[aria-label="Links within 127.0.0.1"]')`), 'exception row')

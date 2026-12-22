@@ -686,9 +686,7 @@ function Vault({
                     className="settings-btn settings-btn-icon"
                     onClick={() => {
                       close()
-                      void api
-                        .closeSettings()
-                        .then(() => api.openInput(current.origin + '/.well-known/change-password'))
+                      void api.openInput(current.origin + '/.well-known/change-password')
                     }}
                   >
                     Change password <IconArrowUpRight size={13} />

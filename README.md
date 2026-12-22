@@ -128,13 +128,13 @@ Use a new version for each release. Never reuse a published version.
 | ⌘, | Settings: search engine, where outside links open, sign-in sites, downloads |
 | ⌃1–9 / ⌃⌘N | Switch space / new space. Right-click a space for more |
 
-In Settings → Paths → Links within a website, choose **Add to path** or **Stay on same page**. Set an exception from the page’s right-click menu and review or remove it in **Website exceptions**. Settings affect future links. Pins keep their own navigation and offer **Open in New Path**.
+In Settings → Browsing → Links within a website, choose **Add to path** or **Stay on same page**. Set an exception from the page’s right-click menu and review or remove it in **Website exceptions**. Settings affect future links. Pins keep their own navigation and offer **Open in New Path**.
 
 Cooper opens ordinary destination links and recognizable GET searches independently, including links on sites that update without a full reload. Following an ancestor or direct child returns to that page. Filters, timestamps, search refinements, redirects and ambiguous script changes stay in place. Recognized sign-in and checkout steps remain together while you switch pages. Use **Cancel and Return** from the sidebar page menu to abandon a flow.
 
 Back, Forward and swipe gestures stay within the current page. When Cooper automatically unloads a page, it keeps eligible history URLs and titles in memory for that session. It excludes recognized authentication and payment steps and omits serialized form state.
 
-In Settings → Paths → Memory, choose Memory Saver, Balanced (default), or Performance. Cooper uses system memory, recent visits and path activity to decide which inactive pages to unload. Unloaded pages keep their URL, title and favicon and reload when opened. Right-click a page and choose **Keep Loaded** to exempt it from automatic unloading.
+In Settings → General → Memory usage, choose Memory Saver, Balanced (default), or Performance. Cooper uses system memory, recent visits and path activity to decide which inactive pages to unload. Unloaded pages keep their URL, title and favicon and reload when opened. Right-click a page and choose **Keep Loaded** to exempt it from automatic unloading.
 
 Balanced and Performance can prefetch public HTML after a brief hover over an automatically unloaded page. Manually unloaded pages wait for you to open them.
 

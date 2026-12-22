@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-view="sidebar" data-platform="darwin" data-theme="light">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cooper · Agent presence</title>
+<style>
+/* styles */
+:root[data-view=sidebar]:not([data-peek]) body{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:20px;padding:22px 3vw 18px;background:light-dark(#eeefed,#161715);color:var(--text)}
+#controls,#notes,#window{width:min(1190px,100%);margin:auto}
+#controls,#notes,#states{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#controls strong{margin-inline-end:auto;font-weight:600;letter-spacing:-.25px}
+#controls button,#controls select{font:inherit;color:inherit;padding:7px 10px;border-radius:9px;background:transparent;border:none}
+#controls [aria-pressed=true],#controls button:hover,#controls select{background:light-dark(white,#333432);box-shadow:0 1px 3px #0001}
+#window{contain:paint;position:relative;height:100%;max-height:840px;border-radius:14px;box-shadow:0 0 0 1px #0001,0 12px 36px #0002;overflow:hidden;background:linear-gradient(var(--bg),var(--bg-deep))}
+#lights{position:absolute;z-index:2;left:14px;top:16px;width:12px;height:12px;border-radius:50%;background:#ff5f57;box-shadow:20px 0 #febc2e,40px 0 #28c840;pointer-events:none}
+#paper{position:absolute;inset:4px 4px 4px var(--width);border-radius:10px;overflow:auto;user-select:text;background:light-dark(#fffefa,#222321);color:light-dark(#242621,#eeefe9);padding:26px clamp(24px,5vw,86px)}
+#paper nav{display:flex;align-items:center;gap:24px;font-size:12px;border-bottom:1px solid #89898040;padding-bottom:22px}
+#paper nav b{margin-right:auto;font:italic bold 24px Georgia}
+#paper article{max-width:600px;margin:clamp(30px,7vh,78px) auto;font:19px/1.56 Georgia,serif}
+#paper h1{font:normal clamp(34px,4.6vw,62px)/1.02 Georgia;letter-spacing:-.052em;margin:20px 0}
+#paper small,#paper figcaption{font:500 12px 'Inter Variable',sans-serif}
+#paper figure{margin:30px 0 20px}
+#paper figure div{display:flex;align-items:center;justify-content:center;gap:6%;font:clamp(44px,8vw,134px)/1.55 Georgia;background:light-dark(#e5e8de,#343932);border-radius:4px;margin-bottom:9px}
+#paper figcaption{opacity:.75}
+#notes{justify-content:center;line-height:1.5;text-align:center;min-height:22px}
+@media(max-width:800px){#controls strong{width:100%}#controls button,#controls select{padding:5px 7px}#paper nav span{display:none}}
+@media(max-width:560px){#window{max-width:var(--width)}#paper{display:none}:root[data-view=sidebar]:not([data-peek]) body{padding:10px;gap:10px}}
+</style>
+<header id="controls"><strong>Cooper · Agent presence</strong><div id="states"></div>
+<select id="width" aria-label="Sidebar width"><option value="280">280 px</option><option value="220">220 px</option><option value="340">340 px</option></select>
+<select id="color" aria-label="Profile tint"><option value="110">Sage</option><option value="250">Ocean</option><option value="30">Clay</option><option value="285">Graphite</option></select>
+<button id="theme">Dark</button></header>
+<div id="window"><div id="lights"></div><div id="root"></div>
+<div id="paper"><nav><b>Folio</b><span>Essays</span><span>Archive</span><span>About</span></nav>
+<article><small>FIELD NOTES　 /　 TYPOGRAPHY</small><h1 id="headline"></h1>
+<p>Some letters tell you where to look. Others work best when you barely notice them. Look closely at the spaces between these three forms.</p>
+<figure><div><span>Aa</span><i>Gg</i><span>Rr</span></div><figcaption>Fig. 01　Roman and italic letterforms</figcaption></figure>
+<p>The rhythm of a line depends as much on the white around each letter as it does on the shape of the letter itself.</p>
+</article></div></div>
+<div id="notes" role="status"></div>
+<script type="module">/* renderer */</script>
+</html>

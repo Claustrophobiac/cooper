@@ -155,6 +155,7 @@ const sections: Record<SettingsSection, string> = {
   passwords: 'password preferences',
   extensions: 'extension permissions|addons|plugins',
   shortcuts: 'keyboard shortcuts|hotkeys',
+  developer: 'agent access|mcp|cli|codex|claude|opencode|antigravity',
   whatsnew: 'whats new|what is new|release notes|changelog|latest updates|new features',
   about: 'about cooper|version|welcome guide|engine version|license|chromium|electron'
 }
@@ -879,6 +880,13 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
       () => task({ type: 'fullscreen' }),
       { aliases: 'fullscreen' }
     ),
+    ...(s.agentAccessEnabled || s.agentTabs?.length
+      ? [
+          action('stopAgent', 'Stop Agent', IconX, () => api.stopAgent(), {
+            aliases: 'revoke agent access|close agent tabs'
+          })
+        ]
+      : []),
     ...(s.canGoBack ? [action('back', 'Back', IconArrowBackUp, () => api.back())] : []),
     ...(s.canGoForward ? [action('forward', 'Forward', IconArrowRight, () => api.forward())] : []),
     ...(video && prefs.pictureInPicture

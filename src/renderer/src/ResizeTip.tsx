@@ -1,4 +1,5 @@
-import { IconEye, IconGitBranch } from './icons'
+import type { LinkHintKind } from '../../shared/types'
+import { IconEye, IconGitBranch, IconPath } from './icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { paintRoot } from './tint'
 
@@ -54,7 +55,7 @@ export function ResizeTip() {
 
 /** By the cursor while ⌘ or ⇧ is held over a link: what clicking it does. */
 export function LinkHint() {
-  const [kind, setKind] = useState<'branch' | 'peek'>('branch')
+  const [kind, setKind] = useState<LinkHintKind>('branch')
   useEffect(
     () =>
       api.onCommand((c) => {
@@ -68,6 +69,11 @@ export function LinkHint() {
         <>
           <IconEye size={12} aria-hidden />
           Peek this link
+        </>
+      ) : kind === 'new-path' ? (
+        <>
+          <IconPath size={12} aria-hidden />
+          Opens in a new path
         </>
       ) : (
         <>

@@ -248,7 +248,7 @@ button {
   scrollbar-width: none;
   /* Paths fade out under the pinned tiles instead of being cut at their
      edge. The fade grows in over the first 20px of scroll, so nothing is
-     dimmed at rest. (--top-fade and its keyframes live with Settings.) */
+     dimmed at rest. (--top-fade and its keyframes are below, by Settings.) */
   mask-image: linear-gradient(to bottom, transparent 0, #000 var(--top-fade));
   animation: settings-top-fade linear both;
   animation-range: 0 20px;
@@ -956,6 +956,169 @@ button {
     display: none;
   }
 }
+
+/* Isolated tabs have no corresponding personal path. Use the existing toolbar gap. */
+.agent-access { flex: none; -webkit-app-region: no-drag; }
+.agent-trigger { position: relative; }
+/* The face: quiet at rest, full ink while an agent reads, edits, asks or finishes. */
+.agent-trigger:not([data-face='rest']) { color: var(--text); }
+.agent-trigger[data-face='gaze'] { background: var(--active); }
+.agent-trigger[data-face='ask'] { animation: agent-ask 1.6s ease-in-out infinite; }
+@keyframes agent-ask {
+  0%, 100% { background: var(--hover); }
+  50% { background: var(--active); }
+}
+/* Working: the outline dims and a light crosses it. The eyes stay bright and follow, timed in AgentFace. */
+@property --agent-dim { syntax: '<number>'; inherits: false; initial-value: 1; }
+.agent-face { overflow: visible; }
+.agent-face > g > ellipse {
+  mask: linear-gradient(90deg, rgb(0 0 0 / var(--agent-dim)) 32%, black 44% 56%, rgb(0 0 0 / var(--agent-dim)) 68%) 100% 0 / 260% 100% stroke-box;
+  transition: --agent-dim 320ms ease;
+}
+.agent-trigger[data-working] { background: var(--active); }
+:is(.agent-trigger, .whats-new-agent)[data-working] ellipse {
+  --agent-dim: .28;
+  animation: agent-face-shimmer 1600ms cubic-bezier(.4, .2, .6, .8) infinite;
+}
+@keyframes agent-face-shimmer {
+  from { mask-position: 100% 0; }
+  to { mask-position: 0 0; }
+}
+.agent-lock { position: absolute; bottom: 2px; right: 1px; color: inherit; background: var(--bg); border-radius: 3px; }
+.space-menu.agent-tabs {
+  inset: 40px 8px auto auto;
+  width: min(264px, calc(100% - 16px));
+  max-height: calc(100% - 48px);
+  overflow-y: auto;
+  color: var(--text);
+  -webkit-app-region: no-drag;
+}
+.agent-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-start: 8px;
+  font-weight: 600;
+}
+.agent-stop { font: inherit; font-weight: 500; color: inherit; min-height: 28px; padding-inline: 8px; border-radius: 9px; }
+.agent-stop:hover, .agent-tab-row:hover { background: var(--hover); }
+.agent-tab-row { text-align: start; }
+.agent-tab-row > svg { flex: none; }
+.agent-tab-row[aria-pressed=true] { background: var(--active); }
+
+.agent-tab-row .space-option-name { flex: 0 1 auto; margin-inline-end: auto; }
+
+/* AICSS Thinking State timing and ink, retaining Cooper's row metrics. */
+.agent-tab-row[data-working] .space-option-name,
+:is(.row, .spacebar):is([data-agent='updating'], [data-agent='reading']) :is(.node-title, .space-switch-name) {
+  background: linear-gradient(90deg, #a1a1a1 30%, rgb(161 161 161 / 45%) 45% 55%, #a1a1a1 70%) 100% 0 / 300% 100%;
+  background-clip: text;
+  -webkit-text-fill-color: var(--agent-fill, transparent);
+  animation: agent-sweep 2250ms ease infinite;
+}
+/* In the tab list the busy tab leads and idle ones step back. */
+.agent-tab-row:not([data-working], [aria-pressed=true]) .space-option-name { color: color-mix(in oklab, var(--text) 68%, transparent); }
+.agent-tab-row[data-working] .space-option-name {
+  background-image: linear-gradient(90deg, var(--text) 30%, color-mix(in oklab, var(--text) 38%, transparent) 45% 55%, var(--text) 70%);
+}
+@keyframes agent-sweep {
+  0%, 18% { background-position: 100% 0; }
+  82%, 100% { background-position: 0 0; }
+}
+.pin-tile[data-agent='reading'] .pin-favicon {
+  mask: linear-gradient(90deg, black 30%, rgb(0 0 0 / 45%) 45% 55%, black 70%) 100% 0 / 300% 100%;
+  animation: agent-icon-sweep 2250ms ease infinite;
+}
+@keyframes agent-icon-sweep {
+  0%, 18% { mask-position: 100% 0; }
+  82%, 100% { mask-position: 0 0; }
+}
+
+/* Keep the disclosure target and its resting artwork in place. */
+.row[data-agent='updating'] > .chevron,
+.spacebar[data-agent='updating'] .space-switch { position: relative; }
+.agent-twist {
+  position: absolute;
+  inset: 0;
+  width: 16px;
+  height: 16px;
+  margin-block: auto;
+  color: var(--muted);
+  pointer-events: none;
+}
+.space-switch > .agent-twist { inset-inline-start: 5px; }
+.agent-twist > i {
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  transform: var(--ring);
+  opacity: var(--strength);
+  animation: agent-twist 2250ms linear infinite;
+}
+/* Spin the whole ring with one animation, keeping the lock and eye still. */
+.agent-twist.agent-ring {
+  position: relative;
+  inset: auto;
+  flex: none;
+  animation: agent-spin 4.2s linear infinite;
+}
+/* Pausing, rather than removing, keeps the dots from snapping back. */
+.agent-tab-row:not([data-working]) .agent-ring { animation-play-state: paused; opacity: .55; }
+.agent-ring > i { animation: none; }
+@keyframes agent-spin { to { transform: rotate(1turn); } }
+@keyframes agent-twist {
+  0% { transform: var(--start); opacity: 0; animation-timing-function: ease-out; }
+  4% { transform: var(--out); opacity: var(--strength); animation-timing-function: ease-out; }
+  12% { transform: var(--ring); }
+  88% { transform: var(--turned); animation-timing-function: ease-in-out; }
+  96% { transform: var(--back); opacity: var(--strength); }
+  100% { transform: var(--end); opacity: 0; }
+}
+:is(.chevron, .space-switch):has(> .agent-twist) > :is(.chev, .dot, .space-orb) {
+  opacity: 0;
+  animation: agent-rest 2250ms linear infinite;
+}
+@keyframes agent-rest {
+  0%, 100% { opacity: var(--rest-opacity, 1); }
+  4%, 96% { opacity: 0; }
+}
+/* Keep both timelines running while the pointer reveals the underlying control. */
+.chevron > .dot { --rest-opacity: .55; }
+:is(.chevron, .space-switch):is(:hover, :focus-visible) > .agent-twist { visibility: hidden; }
+:is(.chevron, .space-switch):is(:hover, :focus-visible):has(> .agent-twist) > :is(.chev, .dot, .space-orb) {
+  opacity: var(--rest-opacity, 1) !important;
+}
+:root[data-high-contrast], :root[data-reduce-motion] { --agent-fill: currentColor; }
+:root[data-reduce-motion] .agent-tab-row .space-option-name,
+:root[data-reduce-motion] .agent-trigger[data-face='ask'],
+:root[data-reduce-motion] .agent-face ellipse,
+:root[data-reduce-motion] [data-agent] :is(.node-title, .space-switch-name, .pin-favicon),
+:root[data-reduce-motion] [data-agent] :is(.chev, .dot, .space-orb),
+:root[data-reduce-motion] .agent-ring,
+:root[data-reduce-motion] .agent-twist > i {
+  animation: none !important;
+  mask: none !important;
+}
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  :root { --agent-fill: currentColor; }
+  .agent-tab-row .space-option-name,
+  .agent-trigger[data-face='ask'],
+  .agent-face ellipse,
+  [data-agent] :is(.node-title, .space-switch-name, .pin-favicon),
+  [data-agent] :is(.chev, .dot, .space-orb),
+  .agent-ring,
+  .agent-twist > i {
+    animation: none !important;
+    mask: none !important;
+  }
+}
+
+/* The settled state uses the existing disclosure mark. */
+.paths .row[data-agent='updated'] > .chevron { color: var(--text); }
+.paths .row[data-agent='updated'] > .chevron .dot { background: var(--text); width: 5px; height: 5px; opacity: 1; }
+.paths .row[data-agent='updated'] > .chevron:has(.chev) { background: var(--active); }
+.spacebar[data-agent='updated'] .space-orb { outline: 1.5px solid var(--text); outline-offset: 1px; border-radius: 50%; }
 
 .path-row {
   padding-left: 0;
@@ -2001,6 +2164,11 @@ kbd {
 }
 
 /* ── downloads page (its own view, standing where the page does) ── */
+/* A fast scroll can outrun drawing, and the gap shows whatever is underneath.
+   These views are see-through, so without this that's the website behind them. */
+:root:has(.dlpage, .settings) {
+  background: var(--bg);
+}
 .dlpage {
   position: fixed;
   inset: 0;
@@ -2017,11 +2185,12 @@ kbd {
   background: oklch(from var(--text) l c h / 0.16) padding-box;
 }
 .dlpage-inner {
-  max-width: 680px;
+  max-width: 700px;
   margin: 0 auto;
-  padding: 28px 24px 48px;
+  padding: 28px 32px 48px;
 }
 .dlpage-head {
+  height: 30px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2119,38 +2288,32 @@ kbd {
 }
 
 /* ── settings ── */
-/* ── settings: pages listed on the left, the page's groups on the right ── */
-.settings-backdrop {
-  align-items: center;
-  padding: 16px;
-}
-:root:is([data-platform='win32'], [data-platform='linux']) .settings-backdrop {
-  padding-top: 36px;
-}
+/* ── settings: a page like Downloads, its sections listed beside the rows ── */
 .settings {
-  width: min(760px, 100%);
-  height: min(560px, 100%);
-  display: flex;
-  border-radius: 14px;
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   background: var(--bg);
   color: var(--text);
-  box-shadow:
-    0 0 0 1px oklch(0.3 calc(0.03 * var(--tint)) var(--h) / 0.12),
-    0 24px 60px rgb(0 0 0 / 0.28);
-  overflow: hidden;
 }
-/* The nav is a darker strip; no rule between it and the page. */
+.settings-inner {
+  display: flex;
+  align-items: flex-start;
+}
+/* On the page's left edge, and stays put while the rows scroll. No surface of its own: the sidebar is right beside it. */
 .settings-nav {
-  width: 196px;
+  position: sticky;
+  top: 0;
+  width: 244px;
+  max-height: 100vh;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  /* Same 8px on every side, so the first item lines up with the page title. */
-  padding: 8px;
+  padding: 28px 20px 24px;
   overflow-y: auto;
   scrollbar-width: none;
-  background: var(--bg-deep);
 }
 .settings-nav-slot {
   display: flex;
@@ -2250,40 +2413,51 @@ kbd {
 .settings-main {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
+  padding: 28px 32px 48px;
 }
+/* The pane fills the page; what's in it keeps its width, centered. */
+.settings-main > * {
+  max-width: 636px;
+  margin-inline: auto;
+}
+/* As tall as the search field beside it, so the two share a line. */
 .settings-head {
+  height: 30px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  /* The close button sits 9px from both the top and right edges. */
-  padding: 9px 9px 6px 24px;
+  margin-bottom: 20px;
 }
 .settings-head h1 {
   margin: 0;
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 700;
 }
 .settings-body {
-  flex: 1;
-  overflow-y: auto;
-  /* The 12px scrollbar lane is always kept, so the right edge is 12 + 12 = 24 like the left. */
-  scrollbar-gutter: stable;
-  padding: 8px 12px 24px 24px;
   display: flex;
   flex-direction: column;
   gap: 22px;
-  /* Scrolled content fades out under the title instead of being cut off.
-     The fade grows in over the first 28px of scroll, so nothing is dimmed at rest. */
-  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--top-fade));
-  animation: settings-top-fade linear both;
-  animation-range: 0 28px;
 }
-/* Separate block: see the note under .paths. */
-@supports (animation-timeline: scroll()) {
-  .settings-body {
-    animation-timeline: scroll(self);
+/* A narrow window: the sections move above the rows. */
+@media (max-width: 620px) {
+  .settings-inner {
+    display: block;
+  }
+  .settings-nav {
+    position: static;
+    width: auto;
+    max-height: none;
+    flex-flow: row wrap;
+    padding: 28px 28px 0;
+  }
+  .settings-nav > .settings-search {
+    flex-basis: 100%;
+  }
+  .settings-nav-sep,
+  .settings-nav-item > svg {
+    display: none;
+  }
+  .settings-main {
+    padding: 20px 28px 48px;
   }
 }
 @property --top-fade {
@@ -2295,10 +2469,6 @@ kbd {
   to {
     --top-fade: 28px;
   }
-}
-/* Groups keep their height; the body scrolls instead. */
-.settings-body > * {
-  flex-shrink: 0;
 }
 .settings-page {
   display: flex;
@@ -2380,22 +2550,22 @@ kbd {
   display: block;
 }
 /* A slim pill on no track, inset from the window's edges; it firms up on hover. */
-.settings-body::-webkit-scrollbar {
+.settings::-webkit-scrollbar {
   width: 12px;
 }
-.settings-body::-webkit-scrollbar-track {
+.settings::-webkit-scrollbar-track {
   background: transparent;
   margin: 4px 0 10px;
 }
-.settings-body::-webkit-scrollbar-thumb {
+.settings::-webkit-scrollbar-thumb {
   border: 4px solid transparent;
   border-radius: 6px;
   background: oklch(from var(--text) l c h / 0.16) padding-box;
 }
-.settings-body::-webkit-scrollbar-thumb:hover {
+.settings::-webkit-scrollbar-thumb:hover {
   background-color: oklch(from var(--text) l c h / 0.3);
 }
-.settings-body::-webkit-scrollbar-thumb:active {
+.settings::-webkit-scrollbar-thumb:active {
   background-color: oklch(from var(--text) l c h / 0.4);
 }
 .settings-group {
@@ -2454,6 +2624,15 @@ h2.settings-group-title {
 }
 .settings-row-block {
   padding: 0;
+}
+/* A text box with its label above it. */
+.settings-row-block[data-labelled] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+.settings-row-block[data-labelled] > .settings-row-text {
+  padding: 10px 12px 0;
 }
 /* The text box is the row itself: no box inside a box. */
 .settings .settings-row-block textarea {
@@ -2562,6 +2741,10 @@ h2.settings-group-title {
   font-size: 12px;
   color: var(--muted);
   line-height: 1.4;
+}
+.settings-intro {
+  margin: -10px 0 -4px;
+  padding: 0;
 }
 .settings select,
 .settings textarea {
@@ -3036,6 +3219,7 @@ h2.settings-group-title {
 }
 .about-hero {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 20px 18px;
@@ -3048,7 +3232,6 @@ h2.settings-group-title {
   color: var(--focus);
 }
 .about-channel {
-  margin-left: auto;
   padding: 3px 8px;
   border-radius: 999px;
   background: var(--active);
@@ -3058,16 +3241,41 @@ h2.settings-group-title {
   text-transform: uppercase;
   color: var(--muted);
 }
-/* Overrides the plain row: roomier, and no tone of its own (the card has it). */
+.about-creator {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.about-creator-link {
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 120ms ease;
+}
+.about-creator-link:hover {
+  text-decoration-color: oklch(from var(--text) l c h / 0.4);
+}
+.about-creator-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+/* Overrides the plain row: one line, and no tone of its own (the card has it). */
 .settings-row.about-status {
-  min-height: 64px;
-  gap: 14px;
-  padding: 12px 18px;
+  /* Holds the download's load layer behind the line. */
+  position: relative;
+  isolation: isolate;
+  min-height: 48px;
+  gap: 10px;
+  padding: 8px 18px;
   background: none;
 }
 .about-status-icon {
-  width: 28px;
-  height: 28px;
+  width: 18px;
+  height: 18px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -3100,31 +3308,38 @@ h2.settings-group-title {
     transform: rotate(360deg);
   }
 }
-.about-status-title {
+.about-status-line {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+/* Click to copy the full build line. */
+.about-version {
+  flex-shrink: 0;
+  margin: -2px -5px;
+  padding: 2px 5px;
+  border-radius: 5px;
   font-size: 13.5px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 120ms ease;
 }
-.about-status-sub {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--muted);
-  text-wrap: pretty;
+.about-version:hover:not(:disabled) {
+  background: var(--hover);
 }
-.about-progress {
-  display: block;
-  max-width: 260px;
-  height: 3px;
-  margin-top: 6px;
-  border-radius: 3px;
+.about-version:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.about-status-text {
+  min-width: 0;
   overflow: hidden;
-  background: var(--active);
-}
-.about-progress > i {
-  display: block;
-  height: 100%;
-  background: var(--focus);
-  transform-origin: left;
-  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
 .about-credits {
   padding: 14px 18px;
@@ -3154,15 +3369,6 @@ h2.settings-group-title {
   .about-status-icon > svg.about-spin {
     animation-duration: 1.6s;
   }
-  .about-progress > i {
-    transition: none;
-  }
-}
-.settings-foot {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
 }
 .settings-toggle {
   flex-shrink: 0;
@@ -3625,6 +3831,10 @@ h2.settings-group-title {
   right: 4px;
   bottom: 4px;
   border-radius: 10px;
+}
+/* Behind Settings and Downloads: their colour, in case one drops out for a frame. */
+.page-well[data-overlay] {
+  background: var(--bg);
 }
 :root:is([data-platform='win32'], [data-platform='linux']) .page-well[data-card] {
   border-radius: 4px;
@@ -4814,11 +5024,6 @@ h2.settings-group-title {
   gap: 8px;
 }
 /* Lists: one thing per row (a site, an extension), adding is the last row. */
-.settings-reveal-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-}
 .settings-list-row {
   min-height: 36px;
   padding-block: 5px;
@@ -6328,10 +6533,11 @@ h2.settings-group-title {
 }
 
 /* The hover card beside a page row: its own small view over the page. The
-   view leaves 28px around the card for the shadow (ROW_CARD_PAD in main). */
+   view leaves 28px around the card for the shadow, but only 8px on the left so
+   it never covers the row (ROW_CARD_PAD and ROW_CARD_PAD_LEFT in main). */
 .row-card-view {
   position: fixed;
-  inset: 28px;
+  inset: 28px 28px 28px 8px;
 }
 .row-card {
   height: 100%;
@@ -6412,6 +6618,11 @@ h2.settings-group-title {
   pointer-events: none;
   transition: opacity 100ms ease-out;
 }
+/* The view has little room on the left, so the first name starts at the card's edge. */
+.row-card-act:first-child::after {
+  left: -2px;
+  translate: 0;
+}
 .row-card-act:hover::after {
   opacity: 1;
   transition-delay: 500ms;
@@ -6433,7 +6644,7 @@ h2.settings-group-title {
   }
 }
 
-/* ── What's New card: the release's headline and a screenshot on one of the website's photos ── */
+/* ── What's New card: the release's headline and a picture over the website's space colonies ── */
 .whats-new-card {
   --card-bg: light-dark(oklch(from var(--bg) 0.985 calc(c * 0.22) h), oklch(from var(--bg) calc(l + 0.05) c h));
   position: relative;
@@ -6514,6 +6725,31 @@ h2.settings-group-title {
   border-radius: 10px;
   background: var(--bg-deep) center / cover no-repeat;
   isolation: isolate;
+}
+.whats-new-colony {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The toolbar button, enlarged: frosted glass keeps the face clear over any colony. */
+.whats-new-agent {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 70px;
+  height: 70px;
+  margin: auto;
+  border-radius: 50%;
+  background: light-dark(rgb(255 255 255 / 0.72), oklch(from var(--bg) l c h / 0.72));
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow:
+    inset 0 0 0 1px light-dark(rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.12)),
+    0 8px 22px -8px rgb(0 0 0 / 0.4);
 }
 /* Matches the website: a light wash at the bottom, a dimmer photo in dark mode. */
 .whats-new-card-shot::before {

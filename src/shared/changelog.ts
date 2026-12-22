@@ -15,6 +15,7 @@ export type ChangelogIcon =
   | 'window'
   | 'profile'
   | 'command'
+  | 'agent'
 
 export interface ChangelogHighlight {
   title: string
@@ -27,7 +28,7 @@ export interface ChangelogHighlight {
 /**
  * The release's card in the sidebar footer. Its picture is a screenshot of the feature, committed as
  * src/renderer/src/assets/whats-new/<version>.png (an optional <version>-dark.png is used in dark
- * mode). The background behind it cycles through the website's photos on its own.
+ * mode). Each release gets its own space colony behind it.
  */
 export interface ChangelogSpotlight {
   /** The card's first line, e.g. "Pinned tabs, reshaped." */
@@ -37,6 +38,8 @@ export interface ChangelogSpotlight {
    * (assets/whats-new/polish) instead of a screenshot, so none needs to be committed.
    */
   polish?: boolean
+  /** The card shows the agent's face playing its states, so no screenshot is needed either. */
+  agent?: boolean
 }
 
 export interface ChangelogEntry {
@@ -56,6 +59,43 @@ export interface ChangelogEntry {
  * without an entry for its version (see scripts/build-release.mjs).
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.1.35',
+    date: '2026-12-22',
+    spotlight: { headline: 'Your agents can use Cooper.', agent: true },
+    highlights: [
+      {
+        icon: 'agent',
+        title: 'Connect your agent',
+        body: 'Claude Code, Codex, OpenCode and Antigravity can find your pages and tidy your paths when you ask. It’s off until you turn it on.',
+        link: { section: 'developer' }
+      },
+      {
+        icon: 'window',
+        title: 'It works in its own tabs',
+        body: 'Agents browse in separate, signed-out tabs. Click the face beside Back to watch one or stop them all.'
+      },
+      {
+        icon: 'shield',
+        title: 'You stay in charge',
+        body: 'Cooper asks before an agent uses a profile or a site you’re signed in to. You can undo the changes it makes to your paths, and see what it did in Settings.'
+      },
+      {
+        icon: 'sparkles',
+        title: 'Settings and Downloads are pages',
+        body: 'Each opens like a page with its own row in the sidebar. Switch away and come back to where you were, or close it with ⌘W.'
+      }
+    ],
+    fixes: [
+      'Settings are regrouped: Links within a website is now in Browsing, profile color in Profiles & Spaces, and memory in General.',
+      'Link Peek shows how far a page has loaded.',
+      'Removed the optional loading line at the top of pages. The sidebar already shows when a page is loading.',
+      'Fixed the close button flickering when the quick actions appear beside a page in the sidebar.',
+      'Fixed ⌘ getting stuck after a ⌘-click, which left the link hint following your cursor.',
+      'The ⌘-click hint now says when a link will open in a new path.',
+      'About shows your version and update status on one line.'
+    ]
+  },
   {
     version: '0.1.34',
     date: '2026-12-21',
@@ -541,7 +581,7 @@ export const CHANGELOG: ChangelogEntry[] = [
         title: 'Better floating video',
         body: 'Picture-in-Picture opens faster, animates more smoothly and lands in a better spot.',
         icon: 'pip',
-        link: { section: 'browsing', group: 'Pages' }
+        link: { section: 'browsing', group: 'Video' }
       }
     ],
     fixes: [
@@ -590,6 +630,7 @@ export function latestSpotlight(): {
   version: string
   headline: string
   polish: boolean
+  agent: boolean
   cycle: number
 } | null {
   const entry = CHANGELOG[0]
@@ -598,6 +639,7 @@ export function latestSpotlight(): {
     version: entry.version,
     headline: entry.spotlight.headline,
     polish: !!entry.spotlight.polish,
+    agent: !!entry.spotlight.agent,
     cycle: CHANGELOG.length - 1
   }
 }

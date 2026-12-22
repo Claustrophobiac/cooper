@@ -1,5 +1,5 @@
 import { IconFileCheck, IconFileDownload, IconFileX, IconFolderSolid, IconSearch, IconX } from './icons'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { dateBucket } from '../../shared/dates'
 import { altClickLabel, fileManagerName } from '../../shared/platform'
 import type { DownloadInfo, Snapshot } from '../../shared/types'
@@ -31,6 +31,9 @@ export function DownloadsPage() {
   const qRef = useRef(q)
   qRef.current = q
   const root = useRef<HTMLElement>(null)
+  const search = useRef<HTMLInputElement>(null)
+  /** Focus the search once it has rendered. */
+  const pendingSearch = useRef(true)
   const lastSig = useRef<string | null>(null) // An empty list has the signature ''.
 
   useEffect(() => {
@@ -47,8 +50,11 @@ export function DownloadsPage() {
     const offState = api.onState(take)
     const offCmd = api.onCommand((c) => {
       if (c.type !== 'downloads-open') return
-      setQ('')
       void api.ready().then(take)
+      search.current?.focus({ preventScroll: true })
+      // Picked again from its row: stay where you were.
+      if (!c.fresh) return
+      setQ('')
       root.current?.scrollTo({ top: 0 })
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
         root.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' })
@@ -58,6 +64,12 @@ export function DownloadsPage() {
       offCmd()
     }
   }, [])
+
+  useLayoutEffect(() => {
+    if (!downloads || !pendingSearch.current) return
+    pendingSearch.current = false
+    search.current?.focus({ preventScroll: true })
+  }, [downloads])
 
   useEffect(() => {
     // Esc clears a search first, then closes.
@@ -94,15 +106,13 @@ export function DownloadsPage() {
           <button className="settings-btn" disabled={!clearable} onClick={() => api.clearAllDownloads()}>
             Clear all
           </button>
-          <button className="icon-btn" aria-label="Close downloads" title="Close  esc" onClick={() => api.closeDownloads()}>
-            <IconX size={14} aria-hidden />
-          </button>
         </header>
 
         {all.length > 0 && (
           <label className="settings-search dlpage-search">
             <IconSearch size={14} aria-hidden />
             <input
+              ref={search}
               value={q}
               placeholder="Search downloads"
               spellCheck={false}

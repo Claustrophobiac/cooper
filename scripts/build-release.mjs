@@ -65,9 +65,9 @@ if (platform !== 'mac' && platform !== 'win' && platform !== 'linux') {
     const photo = `src/renderer/src/assets/whats-new/${key}.png`
     const missing = [
       !/^\s*spotlight:\s*\{\s*headline:\s*'[^']+'/m.test(entry) && `a spotlight headline in the ${key} entry of src/shared/changelog.ts`,
-      // A polish-only release uses the shared picture instead.
-      !/\bpolish:\s*true\b/.test(entry) && !existsSync(resolve(ROOT, photo)) &&
-        `the screenshot ${photo} (or polish: true in its spotlight, for a release with no new feature)`
+      // A polish-only release uses the shared picture, and an agent one the live face.
+      !/\b(polish|agent):\s*true\b/.test(entry) && !existsSync(resolve(ROOT, photo)) &&
+        `the screenshot ${photo} (or polish: true in its spotlight for a release with no new feature, or agent: true for the agent's face)`
     ].filter(Boolean)
     if (missing.length) {
       const msg = `The What's New card needs ${missing.join(' and ')}.`

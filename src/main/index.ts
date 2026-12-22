@@ -1,3 +1,20 @@
+import { WorkspacePlans, formatPlanDetail, recoverLayout, summarizePlanToast } from './agents/plans'
+import { listenForAgents } from './agents/server'
+import { AgentBrowser } from './agents/browser'
+import { originOfHttpUrl } from './agents/devtools'
+import { AgentCoordinator } from './agents/sessions'
+import {
+  connectProvider,
+  disconnectProvider,
+  ensureAgentLauncher,
+  formatManualSetup,
+  listProviderStatuses,
+  type AgentProviderId
+} from './agents/connect'
+import { checkpoint, restoreCopy } from './agents/checkpoints'
+import { inspectWorkspace, searchWorkspace, findDuplicates, findInactive } from './agents/workspace'
+import { isBrowserRequest } from '../shared/agent-protocol'
+import cooperAgentSkill from '../../docs/skills/cooper/SKILL.md?raw'
 import {
   app,
   BaseWindow,
@@ -14,6 +31,7 @@ import {
   screen,
   session,
   systemPreferences,
+  webContents,
   WebContentsView,
   type WebContents
 } from 'electron'
@@ -75,6 +93,7 @@ import type {
   ImportRequest,
   ImportResult,
   ItemRef,
+  LinkHintKind,
   LinkPeekState,
   LinkPeekStep,
   MediaControlAction,
@@ -139,7 +158,7 @@ import { PasswordVault } from './passwords'
 import { browserIdentity } from './ua'
 import { siteOrigin, type Exception } from './compatibility'
 import { PrivacyManager } from './privacy'
-import { formatHistoryHtml, formatHistoryJson } from './privacy-rules'
+import { buildProxyConfig, formatHistoryHtml, formatHistoryJson } from './privacy-rules'
 import { PageFrame } from './page-frame'
 import { cubicBezier, easeOut, tween, type Tween } from './tween'
 import {
@@ -272,6 +291,8 @@ let swipeView: WebContentsView | null = null
 let linkHintView: WebContentsView | null = null
 let winControlsView: WebContentsView | null = null
 let settingsOpen = false
+/** Settings has a row in the sidebar, whether or not it's the page showing. */
+let settingsRow = false
 let welcomeView: WebContentsView | null = null
 let welcomeOpen = false
 let welcomeMode: WelcomeMode = 'welcome'
@@ -350,6 +371,8 @@ function latestImportBatch(): [string, ImportBatchUndo] | null {
 }
 let downloadsView: WebContentsView | null = null
 let downloadsOpen = false
+/** Downloads has a row in the sidebar, whether or not it's the page showing. */
+let downloadsRow = false
 /** Arc-style Shift+Click Peek: dimmed shell + floating rounded live page above it (scoped to pageRect). */
 let linkPeekShell: WebContentsView | null = null
 let linkPeekPage: WebContentsView | null = null
@@ -484,7 +507,7 @@ function resolveMediaTab(kind: MediaSourceKind, targetId: string): MediaTabConte
       favicon: pin.favicon,
       url: pin.url || pin.pinnedUrl,
       muted: pinMuted.has(targetId),
-      isActiveTab: !downloadsOpen && activePinId === targetId
+      isActiveTab: !downloadsOpen && !settingsOpen && activePinId === targetId
     }
   }
   const node = engine.node(targetId)
@@ -497,7 +520,7 @@ function resolveMediaTab(kind: MediaSourceKind, targetId: string): MediaTabConte
     favicon: node.favicon,
     url: node.url,
     muted: muted.has(targetId),
-    isActiveTab: !downloadsOpen && !activePinId && attached === targetId
+    isActiveTab: !downloadsOpen && !settingsOpen && !activePinId && attached === targetId
   }
 }
 
@@ -662,6 +685,70 @@ function attachedHistory(): Electron.NavigationHistory | null {
   return wc ? wc.navigationHistory : null
 }
 
+// Keep brief agent feedback on the item it touched. No sidebar list changes.
+let agentMark: Snapshot['agentMark']
+let markTimer: NodeJS.Timeout | undefined
+function markAgentWork(label: string, ids: string[], update = false) {
+  if (!ids.length || !agentServer || appQuitting) return
+  clearTimeout(markTimer)
+  // A folded parent represents its hidden children. Never expand it just to show activity.
+  const visible = ids.map(id => {
+    const path = engine.paths.get(engine.nodes.get(id)?.pathId ?? id)
+    const folder = engine.folders.get(path?.folderId ?? id)
+    const section = engine.sections.get(folder?.sectionId ?? path?.sectionId ?? '')
+    return section?.collapsed ? section.id : folder?.collapsed ? folder.id : id
+  })
+  const targets = [...new Set(visible)]
+  const clear = () => {
+    agentMark = undefined
+    if (!appQuitting) changed()
+  }
+  agentMark = { label, ids: targets, phase: update ? 'updating' : 'reading' }
+  changed()
+  // Local writes commit synchronously. Give the feedback one pass without delaying the operation.
+  markTimer = setTimeout(() => {
+    if (!update || appQuitting) return clear()
+    agentMark = { ids: targets, label: 'Updated by agent', phase: 'updated' }
+    changed()
+    markTimer = setTimeout(clear, 1600)
+  }, 2250)
+}
+
+// Agents pause to think between commands. Hold the working face so it doesn't fall asleep each time.
+const BROWSING_HOLD_MS = 2500
+/** Agent tabs in use, or a stand-in key while a new tab opens. */
+const browsing = new Map<string, { commands: number; timer?: NodeJS.Timeout }>()
+async function whileBrowsing<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const use = browsing.get(key) ?? { commands: 0 }
+  use.commands++
+  clearTimeout(use.timer)
+  if (!browsing.has(key)) {
+    browsing.set(key, use)
+    changed()
+  }
+  let opened: string | undefined
+  try {
+    const result = await work()
+    // A new tab takes over from the stand-in key.
+    if (key === 'new') opened = (result as { tabId?: string } | undefined)?.tabId
+    if (opened && browsing.has(key)) void whileBrowsing(opened, async () => {})
+    return result
+  } finally {
+    // Stopping agents empties the map, so a late result can't start it again.
+    if (!--use.commands && browsing.get(key) === use) {
+      if (opened) browsing.delete(key)
+      else use.timer = setTimeout(() => {
+        browsing.delete(key)
+        if (!appQuitting) changed()
+      }, BROWSING_HOLD_MS)
+    }
+  }
+}
+function endBrowsing() {
+  for (const use of browsing.values()) clearTimeout(use.timer)
+  browsing.clear()
+}
+
 function snapshot(): Snapshot {
   const space = engine.activeSpace
   const h = attachedHistory()
@@ -701,6 +788,7 @@ function snapshot(): Snapshot {
       pictureInPicture: settings.pictureInPicture,
       autoFoldMode: settings.autoFoldMode,
       defaultCloseMode: settings.defaultCloseMode,
+      cmdClickLink: settings.cmdClickLink,
       middleClickRow: settings.middleClickRow,
       autoOpenDownloads: settings.autoOpenDownloads,
       alwaysShowDownloadsButton: settings.alwaysShowDownloadsButton,
@@ -723,8 +811,17 @@ function snapshot(): Snapshot {
     whatsNewUnseen: hasUnseenChangelog(lastSeenChangelog),
     peeking,
     downloadsOpen,
+    downloadsRow,
+    settingsOpen,
+    settingsRow,
     downloads: downloads.list(),
     mediaSessions: media.list(resolveMediaTab, isFloatingTarget),
+    agentAccessEnabled: !!agentServer,
+    agentTabs: agentBrowser.listTabs().map(tab => ({ ...tab, working: browsing.has(tab.id) })),
+    agentMark,
+    agentBrowsing: browsing.size > 0,
+    agentAsking: agentCoordinator.isPrompting,
+    watchingAgentTabId: settingsOpen || downloadsOpen ? null : watchingAgentTabId,
     update: updater.getState()
   }
 }
@@ -883,19 +980,29 @@ function layout(): void {
   if (pendingPathMenu) pathMenuView?.setBounds({ x: 0, y: 0, width, height })
   if (cycleVisible) cycleView?.setBounds({ x: 0, y: 0, width, height })
   if (paletteOpen) palette?.setBounds({ x: 0, y: 0, width, height })
-  if (settingsOpen) settingsView?.setBounds({ x: 0, y: 0, width, height })
   if (welcomeOpen) welcomeView?.setBounds({ x: 0, y: 0, width, height })
   const r = pageRect(bounds)
-  layoutSignIns(downloadsOpen ? undefined : linkPeekPage?.webContents ?? activeWebContents(), r)
+  layoutSignIns(downloadsOpen || settingsOpen ? undefined : linkPeekPage?.webContents ?? activeWebContents(), r)
   if (linkPeekShellAttached) {
     linkPeekShell?.setBounds(r)
     if (linkPeekPage && linkPeekPhase === 'open' && linkPeekPage !== fullscreenPage) linkPeekPage.setBounds(linkPeekPageBounds())
     syncLinkPeek()
   }
   if (findOpen) findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
-  const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
+  const view = watchingAgentTabId
+    ? agentBrowser.getView(watchingAgentTabId)
+    : activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
+  // macOS can drop the view on top for a frame when it starts to scroll, so the
+  // site behind Settings or Downloads is hidden rather than only covered.
+  const covered = settingsOpen || downloadsOpen
   if (view && win.contentView.children.includes(view)) {
-    if (view !== fullscreenPage) view.setBounds(r)
+    if (watchingAgentTabId) {
+      // An agent may still be working in it, and hiding it would stop it drawing. Move it out of sight.
+      view.setBounds(covered ? { ...r, x: -r.width } : r)
+    } else {
+      if (view !== fullscreenPage) view.setBounds(r)
+      if (view.getVisible() === covered) view.setVisible(!covered)
+    }
   }
   if (fullscreenPage) {
     fullscreenPage.setBorderRadius(0)
@@ -903,8 +1010,10 @@ function layout(): void {
   }
   if (pipPlaceholderAttached && pipPlaceholderView) {
     pipPlaceholderView.setBounds(r)
+    pipPlaceholderView.setVisible(!covered)
   }
   if (downloadsOpen) downloadsView?.setBounds(r)
+  if (settingsOpen) settingsView?.setBounds(r)
   if (passwordBubble && !passwordBubble.webContents.isDestroyed()) {
     const pw = Math.min(354, width)
     passwordBubble.setBounds({ x: Math.max(0, width - pw - 12), y: 40, width: pw, height: 268 })
@@ -920,7 +1029,7 @@ function viewLayer(view: WebContentsView): number {
   const authLayer = signInLayer(view)
   if (authLayer) return authLayer
   if (view === sidebar) return peekRaised ? VIEW_LAYER.sidebarPeek : VIEW_LAYER.sidebarDocked
-  if (view === downloadsView) return VIEW_LAYER.downloads
+  if (view === downloadsView || view === settingsView) return VIEW_LAYER.downloads
   if (view === linkPeekShell) return VIEW_LAYER.linkPeekShell
   if (view === linkPeekPage) return VIEW_LAYER.linkPeekPage
   if (view === findBar) return VIEW_LAYER.find
@@ -930,7 +1039,7 @@ function viewLayer(view: WebContentsView): number {
   if (view === rowCardView) return VIEW_LAYER.sidebarPeek
   if (view === passwordBubble) return VIEW_LAYER.popover
   if (view === palette) return VIEW_LAYER.palette
-  if (view === settingsView || view === welcomeView) return VIEW_LAYER.modal
+  if (view === welcomeView) return VIEW_LAYER.modal
   if (view === cycleView) return VIEW_LAYER.cycle
   if (view === pathMenuView) return VIEW_LAYER.menu
   if (view === winControlsView) return VIEW_LAYER.winControls
@@ -1062,6 +1171,7 @@ function ensureSettingsView(): WebContentsView {
     settingsView = overlayView('settings', () => {
       if (settingsOpen) sendOverlay(settingsView, { type: 'settings-open' })
     })
+    settingsView.setBorderRadius(pageRadius())
     settingsView.webContents.on('blur', () => setRecordingShortcut(false))
   }
   return settingsView
@@ -1138,7 +1248,7 @@ function ensurePipPlaceholder(): WebContentsView {
 }
 
 function activeTabTarget(): PipTarget | null {
-  if (downloadsOpen) return null
+  if (downloadsOpen || settingsOpen) return null
   if (activePinId) return { kind: 'pin', targetId: activePinId }
   if (attached) return { kind: 'node', targetId: attached }
   return null
@@ -1630,9 +1740,11 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
       win.contentView.removeChildView(view)
       pipPlaceholderAttached = true
       placeholder.setBounds(pageRect())
+      placeholder.setVisible(!settingsOpen && !downloadsOpen)
     }
   }
 
+  view.setVisible(true) // it may come from behind Settings or Downloads
   view.setBorderRadius(12)
   if (!w.contentView.children.includes(view)) {
     w.contentView.addChildView(view, 0)
@@ -2094,8 +2206,10 @@ function createPage(nodeId: string): WebContentsView {
   wc.on('update-target-url', (_e, url) => {
     if (pages.get(meta.nodeId) !== view) return
     if (meta.nodeId !== attached) return
-    hoveredLink = url
-    syncLinkHint()
+    setHoveredLink(url)
+  })
+  wc.on('did-navigate', () => {
+    if (pages.get(meta.nodeId) === view && meta.nodeId === attached) setHoveredLink('')
   })
   extensions.addTab(wc)
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
@@ -2373,11 +2487,19 @@ function destroyView(nodeId: string): void {
     if (win.contentView.children.includes(view)) win.contentView.removeChildView(view)
     removePipPlaceholder()
     attached = null
+    setHoveredLink('')
   }
   if (wc && !wc.isDestroyed()) wc.close()
 }
 
 function detach(): void {
+  if (watchingAgentTabId) {
+    const aview = agentBrowser.getView(watchingAgentTabId)
+    if (aview && win.contentView.children.includes(aview)) win.contentView.removeChildView(aview)
+    agentBrowser.returnFromWatch(watchingAgentTabId)
+    watchingAgentTabId = null
+    resumeAfterWatch = null
+  }
   const leaving = attached && engine.node(attached)
   if (leaving) activity.set(leaving, { since: Date.now(), visits: activity.get(leaving)?.visits ?? 1 })
   removePipPlaceholder()
@@ -2387,6 +2509,7 @@ function detach(): void {
   const pview = activePinId ? pinViews.get(activePinId) : undefined
   if (pview && win.contentView.children.includes(pview)) win.contentView.removeChildView(pview)
   activePinId = null
+  setHoveredLink('')
   layoutSignIns(undefined, pageRect())
 }
 
@@ -2506,6 +2629,7 @@ function destroyPinView(pinId: string): void {
     if (win.contentView.children.includes(view)) win.contentView.removeChildView(view)
     removePipPlaceholder()
     activePinId = null
+    setHoveredLink('')
   }
   if (!view.webContents.isDestroyed()) view.webContents.close()
 }
@@ -2574,8 +2698,10 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
   wc.on('update-target-url', (_e, url) => {
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (activePinId !== pinId) return
-    hoveredLink = url
-    syncLinkHint()
+    setHoveredLink(url)
+  })
+  wc.on('did-navigate', () => {
+    if (pinViews.get(pinId) === view && activePinId === pinId) setHoveredLink('')
   })
   wc.on('context-menu', (_e, params) => pageMenu(wc, params))
   wc.on('will-navigate', (e, url) => {
@@ -2733,7 +2859,8 @@ function showPin(pinId: string): void {
   const nextTarget: PipTarget = { kind: 'pin', targetId: pinId }
   handleTabTransitionBeforeAttach(nextTarget)
   closeLinkPeek(false, true)
-  closeDownloads(false)
+  hideDownloads(false)
+  if (settingsOpen && !holdSettings) hideSettings(false)
   if (engine.activeSpaceId !== pin.spaceId) engine.switchSpace(pin.spaceId)
   const usage = pinUsage.get(pinId) ?? {}
   if (activePinId !== pinId) {
@@ -2937,7 +3064,8 @@ function showNode(nodeId: string, newRoot = false): void {
     if (path && secId) engine.collapseOtherSections(path.spaceId, secId)
   }
   parked = null
-  closeDownloads(false)
+  hideDownloads(false)
+  if (settingsOpen && !holdSettings) hideSettings(false)
   const view = ensureView(nodeId)!
   if (attached !== nodeId) {
     closeFind()
@@ -2947,6 +3075,9 @@ function showNode(nodeId: string, newRoot = false): void {
     selectExtensionTab(view.webContents)
   }
   layout()
+  // Taking the old page away leaves nothing focused, so letting go of ⌘ after
+  // a ⌘-click would go unseen. Focus in the sidebar or an overlay stays put.
+  if (win.isFocused() && !webContents.getFocusedWebContents()) focusPage()
   applyPendingPipRestore(nextTarget)
 
   cancelPrefetch()
@@ -2998,6 +3129,7 @@ function showCurrent(): void {
     const leaving = activeTabTarget()
     handleTabTransitionBeforeAttach(null)
     detach()
+    clearHeldModifiers() // no page to focus, so a key-up may never arrive
     changed()
     maybeAutoFloatTarget(leaving, 'tab-switch')
   } else if (node) showNode(node.id)
@@ -3005,6 +3137,7 @@ function showCurrent(): void {
     const leaving = activeTabTarget()
     handleTabTransitionBeforeAttach(null)
     detach()
+    clearHeldModifiers() // no page to focus, so a key-up may never arrive
     changed()
     maybeAutoFloatTarget(leaving, 'tab-switch')
   }
@@ -3085,7 +3218,7 @@ function finishCycle(commit: boolean): void {
 }
 
 function cycleTab(direction: 1 | -1, held = false): void {
-  if (settingsOpen || welcomeOpen || recordingShortcut || (cycle && !held)) return
+  if (welcomeOpen || recordingShortcut || (cycle && !held)) return
   if (!cycle) {
     cycle = recentTabs.start(engine, activeTabTarget())
     if (!cycle) return
@@ -3193,7 +3326,8 @@ function openPalette(commandId?: string): void {
 }
 
 function focusPage(): void {
-  const wc = visibleSignIn() ?? activeWebContents()
+  const over = settingsOpen ? settingsView : downloadsOpen ? downloadsView : null
+  const wc = over?.webContents ?? visibleSignIn() ?? activeWebContents()
   if (wc) wc.focus()
   else sidebar.webContents.focus()
 }
@@ -3213,7 +3347,7 @@ function closePalette(): void {
 let lastFind = ''
 
 function openFind(): void {
-  if (!activeWebContents()) return
+  if (!activeWebContents() || settingsOpen || downloadsOpen) return
   const view = ensureFindBar()
   if (!findOpen) {
     findOpen = true
@@ -3270,6 +3404,7 @@ function paintPageFrame(settled: boolean): void {
     if (view && win.contentView.children.includes(view)) view.setBorderRadius(r)
   }
   downloadsView?.setBorderRadius(r)
+  settingsView?.setBorderRadius(r)
   linkPeekShell?.setBorderRadius(r)
   pipPlaceholderView?.setBorderRadius(r)
   layout()
@@ -3332,32 +3467,68 @@ function setRecordingShortcut(on: boolean): void {
   buildMenu()
 }
 
+// Settings stands where the page does, like Downloads: only one of them is up.
+// Picking another page leaves its row in the sidebar until it's closed.
 function openSettings(section?: SettingsSection, target?: SettingsTarget): void {
+  const leaving = activeTabTarget()
   closeWelcome(false)
   closeLinkPeek(false, true)
+  closeFind()
   const view = ensureSettingsView()
   if (!settingsOpen) {
     settingsOpen = true
-    changed()
+    settingsRow = true
+    hideDownloads(false)
+    handleTabTransitionBeforeAttach(null)
     stackView(view)
     layout()
+    changed()
+    maybeAutoFloatTarget(leaving, 'tab-switch')
   }
   view.webContents.focus()
   sendOverlay(view, { type: 'settings-open', section, target })
 }
 
-function closeSettings(): void {
+/** Steps aside for another page. Its row stays in the sidebar, and it comes back as you left it. */
+function hideSettings(refocus = true): void {
   setRecordingShortcut(false)
   passwords?.lock()
   if (!settingsOpen) return
   settingsOpen = false
-  changed()
+  // It can be left from anywhere (a click in the sidebar, a shortcut), so it's told to save its drafts.
+  sendOverlay(settingsView, { type: 'settings-hide' })
+  if (refocus) layout() // brings the page back first, so there's no gap
   if (settingsView) win.contentView.removeChildView(settingsView)
-  focusPage()
+  if (pipTarget && pipTrigger === 'tab-switch' && samePipTarget(pipTarget, activeTabTarget())) {
+    closeFloatingVideo()
+  }
+  changed()
+  if (refocus) focusPage()
+}
+
+/** Closes it for good, row and all. */
+function closeSettings(): void {
+  if (!settingsRow) return
+  settingsRow = false
+  if (settingsOpen) hideSettings()
+  sendOverlay(settingsView, { type: 'settings-close' })
+  changed()
+}
+
+let holdSettings = false
+
+/** Re-shows the page after an edit that can come from Settings, which stays up over it. */
+function refreshCurrent(): void {
+  holdSettings = settingsOpen
+  try {
+    showCurrent()
+  } finally {
+    holdSettings = false
+  }
 }
 
 function openWelcome(mode: WelcomeMode = 'welcome'): void {
-  closeSettings()
+  hideSettings()
   closePalette()
   closeLinkPeek(false, true)
   welcomeMode = mode
@@ -3604,16 +3775,19 @@ async function applyImportPayload(
   }
 }
 
-// The downloads page stands where the page does, over it, until closed or
-// another page is picked.
+// The downloads page stands where the page does, over it. Like Settings, it keeps
+// its row in the sidebar while you're on another page, until it's closed.
 function openDownloads(): void {
   const leaving = activeTabTarget()
-  closeSettings()
   closeLinkPeek(false, true)
+  closeFind()
   void downloads.refreshMissing()
   const view = ensureDownloadsView()
+  const fresh = !downloadsRow
   if (!downloadsOpen) {
     downloadsOpen = true
+    downloadsRow = true
+    hideSettings(false)
     handleTabTransitionBeforeAttach(null)
     stackView(view)
     layout()
@@ -3621,19 +3795,28 @@ function openDownloads(): void {
     maybeAutoFloatTarget(leaving, 'tab-switch')
   }
   view.webContents.focus()
-  sendOverlay(view, { type: 'downloads-open' })
+  sendOverlay(view, { type: 'downloads-open', fresh })
 }
 
-function closeDownloads(refocus = true): void {
+/** Steps aside for another page; its row stays in the sidebar. */
+function hideDownloads(refocus = true): void {
   if (!downloadsOpen) return
   downloadsOpen = false
+  if (refocus) layout() // brings the page back first, so there's no gap
   if (downloadsView) win.contentView.removeChildView(downloadsView)
-  if (refocus) layout()
   if (pipTarget && pipTrigger === 'tab-switch' && samePipTarget(pipTarget, activeTabTarget())) {
     closeFloatingVideo()
   }
   changed()
   if (refocus) focusPage()
+}
+
+/** Closes it for good, row and all. */
+function closeDownloads(): void {
+  if (!downloadsRow) return
+  downloadsRow = false
+  if (downloadsOpen) hideDownloads()
+  else changed()
 }
 
 // ── Arc-style Shift+Click Link Peek ──
@@ -3754,7 +3937,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   setShiftHeld(false)
   closePalette()
   closeFind()
-  closeSettings()
+  hideSettings()
 
   if (linkPeekOpen && linkPeekPage && !linkPeekPage.webContents.isDestroyed()) {
     linkPeekUrl = url
@@ -4626,11 +4809,468 @@ async function runPaletteTask(task: import('../shared/palette').PaletteTask): Pr
 
 /** The only pages Settings → About may open: the renderer names a link, never a URL. */
 const ABOUT_LINKS: Record<AboutLink, string> = {
+  creator: 'https://markalp.design',
   license: 'https://github.com/Claustrophobiac/cooper/blob/main/LICENSE',
   chromium: 'https://www.chromium.org/',
   electron: 'https://www.electronjs.org/',
   credits: 'https://github.com/Claustrophobiac/cooper/blob/main/package.json'
 }
+
+function refreshHistory() {
+  if (settingsOpen) sendOverlay(settingsView, { type: 'workspace-history-changed' })
+}
+
+ipcMain.handle('cooper:workspace-history', async (event, profileId, action, id) => {
+  if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame ||
+      appQuitting || !profileId || profileId !== engine.activeSpaceId) throw new Error('Profile unavailable')
+  if (action === 'save') checkpoint(engine, store)
+  else if (action === 'restore' || action === 'undo' || action === 'delete') {
+    if (typeof id !== 'string' || !id) throw new Error('Checkpoint required')
+    const restoring = action === 'restore'
+    const archive = restoring && store.checkpoints(profileId).some(item => item.id === id && item.archiveName)
+    const undo = action === 'undo'
+    const { response } = await dialog.showMessageBox(win, {
+      type: restoring ? 'question' : 'warning',
+      message: undo ? 'Undo this workspace change?' : archive ? 'Restore this Space to the active profile?' : restoring ? 'Restore into a new isolated profile?' : 'Delete this checkpoint?',
+      detail: undo ? 'Only what the agent changed is reversed. Pages you opened or closed since stay as they are.'
+        : archive ? 'The Space and its saved tabs will return to this profile.'
+        : restoring ? 'Your current profile stays unchanged. The recovered copy has separate cookies and logins.'
+        : 'This permanently removes the saved copy. Your current tabs stay open.',
+      buttons: ['Cancel', undo ? 'Undo' : archive ? 'Restore Space' : restoring ? 'Restore copy' : 'Delete'],
+      defaultId: 0, cancelId: 0
+    })
+    if (appQuitting || profileId !== engine.activeSpaceId) throw new Error('Profile changed')
+    if (response === 1) {
+      if (restoring || undo) {
+        if (saveTimer) clearTimeout(saveTimer)
+        flush()
+        if (archive || undo) recoverLayout(engine, store, id, undo)
+        else restoreCopy(engine, store, id)
+        changed()
+      } else store.clearCheckpoints(profileId, id)
+    }
+  } else if (action !== 'list') throw new Error('Unknown action')
+  return store.checkpoints(profileId)
+})
+
+const workspacePlans = new WorkspacePlans(id => pages.has(id))
+const agentCoordinator = new AgentCoordinator()
+// The toolbar face asks while a native approval prompt is open.
+agentCoordinator.onPromptChange = () => { if (!appQuitting) changed() }
+let agentServer: Awaited<ReturnType<typeof listenForAgents>> | undefined
+let agentLauncherPath: string | undefined
+let startingAgentServer = false
+let watchingAgentTabId: string | null = null
+let resumeAfterWatch: { kind: 'node' | 'pin'; id: string } | null = null
+
+function restoreAfterAgentWatch(resume: { kind: 'node' | 'pin'; id: string } | null): void {
+  if (appQuitting || !win || win.isDestroyed()) return
+  // An agent can close its tab at any time. That mustn't take you out of Settings.
+  holdSettings = settingsOpen
+  try {
+    if (resume?.kind === 'pin' && engine.pins.has(resume.id)) showPin(resume.id)
+    else if (resume?.kind === 'node' && engine.node(resume.id)) showNode(resume.id)
+    else if (engine.currentNode) showNode(engine.currentNode.id)
+    else {
+      layout()
+      changed()
+    }
+  } finally {
+    holdSettings = false
+  }
+}
+
+const agentBrowser = new AgentBrowser(
+  {
+    // Fail closed: no agent page loads until the user's proxy is in place.
+    session: async ses => {
+      privacy.hookSession(ses)
+      await ses.setProxy(buildProxyConfig(settings.proxy))
+    },
+    page: wc => privacy.attachWebContents(wc)
+  },
+  () => {
+    if (!appQuitting && win && !win.isDestroyed()) changed()
+  },
+  (tabId, view) => {
+    if (watchingAgentTabId !== tabId) return
+    if (win && !win.isDestroyed() && win.contentView.children.includes(view)) {
+      win.contentView.removeChildView(view)
+    }
+    watchingAgentTabId = null
+    const resume = resumeAfterWatch
+    resumeAfterWatch = null
+    restoreAfterAgentWatch(resume)
+  }
+)
+
+function watchAgentTab(tabId: string | null): void {
+  if (appQuitting || !win || win.isDestroyed()) return
+  // Settings or Downloads may be standing over the watched tab. Picking it again brings it back.
+  const covered = settingsOpen || downloadsOpen
+  if (tabId) {
+    hideDownloads(false)
+    hideSettings(false)
+    if (covered && tabId === watchingAgentTabId) return layout()
+  }
+  if (!tabId || tabId === watchingAgentTabId) {
+    if (!watchingAgentTabId) return
+    const prevId = watchingAgentTabId
+    const prevView = agentBrowser.getView(prevId)
+    if (prevView && win.contentView.children.includes(prevView)) win.contentView.removeChildView(prevView)
+    agentBrowser.returnFromWatch(prevId)
+    watchingAgentTabId = null
+    const resume = resumeAfterWatch
+    resumeAfterWatch = null
+    restoreAfterAgentWatch(resume)
+    return
+  }
+  const saved = watchingAgentTabId
+    ? resumeAfterWatch
+    : activePinId
+      ? { kind: 'pin' as const, id: activePinId }
+      : attached
+        ? { kind: 'node' as const, id: attached }
+        : null
+  detach()
+  const view = agentBrowser.detachForWatch(tabId)
+  if (!view) {
+    if (saved?.kind === 'pin' && engine.pins.has(saved.id)) showPin(saved.id)
+    else if (saved?.kind === 'node' && engine.node(saved.id)) showNode(saved.id)
+    return
+  }
+  resumeAfterWatch = saved
+  watchingAgentTabId = tabId
+  view.setBorderRadius(pageRadius())
+  stackView(view)
+  view.setBounds(pageRect())
+  changed()
+}
+
+function stopAgents(persistOff = true) {
+  clearTimeout(markTimer)
+  agentMark = undefined
+  endBrowsing()
+  agentCoordinator.clear()
+  workspacePlans.clear()
+  agentBrowser.closeAll()
+  agentServer?.stop()
+  agentServer = undefined
+  if (persistOff && settings?.agentAccessEnabled && !storeClosed) {
+    saveSettings({ agentAccessEnabled: false })
+  }
+  sendOverlay(settingsView, { type: 'agent-access-changed', enabled: false })
+  if (!appQuitting && win && !win.isDestroyed()) {
+    buildMenu()
+    changed()
+  }
+}
+
+function ensureCurrentAgentLauncher(): string {
+  const userDataDir = app.getPath('userData')
+  const configFile = agentServer?.file ?? join(userDataDir, `agent-access-${RELEASE_CHANNEL}.json`)
+  agentLauncherPath = ensureAgentLauncher({
+    userDataDir,
+    execPath: process.execPath,
+    agentJsPath: join(app.isPackaged ? process.resourcesPath : __dirname, 'agent.js'),
+    configFile
+  })
+  return agentLauncherPath
+}
+
+ipcMain.handle('cooper:agent-watch', (event, tabId: unknown) => {
+  if (event.sender !== sidebar?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
+    throw new Error('Only Cooper sidebar can watch agent tabs')
+  }
+  if (tabId !== null && typeof tabId !== 'string') throw new Error('Invalid agent tab ID')
+  watchAgentTab(tabId)
+})
+
+ipcMain.handle('cooper:agent-sessions', event => {
+  if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
+    throw new Error('Only Cooper settings can list agent sessions')
+  }
+  return agentCoordinator.listSessions().map(({ id, name, lastSeenAt, approvedOrigins }) => ({
+    id,
+    name,
+    lastSeenAt,
+    tabCount: agentBrowser.countTabsForClient(id),
+    approvedOrigins
+  }))
+})
+
+ipcMain.handle('cooper:agent-activity', event => {
+  if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
+    throw new Error('Only Cooper settings can read agent activity')
+  }
+  return agentCoordinator.listActivity()
+})
+
+const VALID_AGENT_PROVIDERS = new Set<AgentProviderId>(['claude', 'codex', 'opencode', 'antigravity'])
+
+ipcMain.handle('cooper:agent-providers', event => {
+  if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
+    throw new Error('Only Cooper settings can read connected apps')
+  }
+  return listProviderStatuses()
+})
+
+ipcMain.handle('cooper:agent-connect', (event, id: unknown, connect: unknown) => {
+  if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
+    throw new Error('Only Cooper settings can connect agent apps')
+  }
+  if (typeof id !== 'string' || !VALID_AGENT_PROVIDERS.has(id as AgentProviderId) || typeof connect !== 'boolean') {
+    throw new Error('Invalid agent provider request')
+  }
+  const providerId = id as AgentProviderId
+  if (!connect) return disconnectProvider(providerId)
+  const launcher = ensureCurrentAgentLauncher()
+  return connectProvider(providerId, launcher)
+})
+
+ipcMain.handle('cooper:agent-stop', (event, clientId?: unknown) => {
+  const allowedSender = event.sender === sidebar?.webContents || event.sender === palette?.webContents ||
+    event.sender === settingsView?.webContents
+  if (!allowedSender || event.senderFrame !== event.sender.mainFrame || appQuitting) {
+    throw new Error('Only Cooper UI can stop agent access')
+  }
+  if (typeof clientId === 'string' && clientId.length > 0) {
+    agentCoordinator.revokeClient(clientId)
+    agentBrowser.closeClient(clientId)
+    changed()
+    return
+  }
+  stopAgents(true)
+})
+
+function agentSetupText(action: unknown): string {
+  if (action !== 'claude' && action !== 'codex' && action !== 'opencode' && action !== 'mcp' && action !== 'cli') {
+    throw new Error('Unknown agent setup action')
+  }
+  return formatManualSetup(action, ensureCurrentAgentLauncher())
+}
+
+ipcMain.handle('cooper:agent-preview', (event, action: unknown) => {
+  if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting || !agentServer) {
+    throw new Error('Agent setup unavailable')
+  }
+  return agentSetupText(action)
+})
+
+async function startAgentServer(persistOn = false): Promise<void> {
+  if (agentServer || startingAgentServer || appQuitting) return
+  startingAgentServer = true
+  try {
+    agentServer = await listenForAgents(app.getPath('userData'), RELEASE_CHANNEL, async (signal, operation, client) => {
+      agentCoordinator.touch(client)
+      const clientLabel = client.name && client.name !== 'Local tool'
+        ? client.name.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()
+        : ''
+      const reported = clientLabel ? ' Reported client: “' + clientLabel + '”.' : ''
+      // One prompt per profile. Switching profiles never carries access along.
+      const askToConnect = async (): Promise<void> => {
+        const profile = engine.activeSpace
+        const profileName = profile.name.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()
+        const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
+          signal,
+          type: 'question',
+          message: `Allow ${clientLabel ? `“${clientLabel}”` : 'a local tool'} to use your “${profileName}” profile?`,
+          detail: 'Cooper can’t verify who is asking. Allow only if you just asked an agent to work with Cooper.\n\n' +
+            'Until you stop it or quit Cooper, it can:\n' +
+            '• Read the titles and addresses of every tab and pin in this profile, and share them with its AI provider\n' +
+            (settings.agentConfirmEdits
+              ? '• Suggest moving, renaming or closing tabs, and ask you before each change\n'
+              : '• Move, rename and close tabs without asking again. You can undo each change\n') +
+            '• Browse the web in separate, signed-out tabs',
+          buttons: ['Deny', 'Allow for this session'],
+          defaultId: 0,
+          cancelId: 0
+        }))
+        if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
+        agentCoordinator.approveProfile(client.id, profile.id)
+      }
+      const runWithLog = async <T>(detail: string | undefined, fn: () => Promise<T>): Promise<T> => {
+        try {
+          const res = await fn()
+          agentCoordinator.recordActivity(client, operation.command, 'allowed', detail)
+          return res
+        } catch (error) {
+          const denied = error instanceof Error && error.message === 'Denied'
+          agentCoordinator.recordActivity(client, operation.command, denied ? 'denied' : 'error', detail)
+          throw error
+        }
+      }
+      if (isBrowserRequest(operation)) {
+        return agentCoordinator.serializeClient(client.id, signal, async () => {
+          if (operation.command === 'browser.inspect_active') {
+            const wc = activeWebContents()
+            if (!wc) throw new Error('No active page')
+            const activeOrigin = originOfHttpUrl(wc.getURL())
+            if (!activeOrigin) throw new Error('Active page is not a web page')
+            const safeTitle = (wc.getTitle() || activeOrigin).replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 120)
+            return runWithLog(activeOrigin, async () => {
+              const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
+                signal,
+                type: 'question',
+                message: 'Allow a local tool to read your active tab “' + safeTitle + '” once?',
+                detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this. Cooper will share read-only visible elements and text from ' + activeOrigin + ' (password fields are redacted). The tool cannot click, type or read cookies on your personal tab.',
+                buttons: ['Deny', 'Allow once'],
+                defaultId: 0,
+                cancelId: 0
+              }))
+              if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
+              if (activeWebContents() !== wc) throw new Error('Active tab changed')
+              const target = activePinId ?? attached
+              const result = await agentBrowser.inspectReadOnlyWebContents(wc, signal)
+              if (target) markAgentWork('Read by agent', [target])
+              return result
+            })
+          }
+          if (operation.command === 'browser.open' && operation.authenticated) {
+            const origin = originOfHttpUrl(operation.url)
+            if (!origin) throw new Error('Invalid URL')
+            const origins = [origin, ...(operation.allowedOrigins ?? []).filter(o => o !== origin)]
+            const profile = engine.activeSpace
+            return runWithLog(origins.join(', '), async () => {
+              const unapproved = origins.filter(o => !agentCoordinator.isOriginApproved(client.id, profile.id, o))
+              if (unapproved.length > 0) {
+                const originList = origins.length === 1
+                  ? `“${origin}”`
+                  : `${origins.length} sites (${origins.join(', ')})`
+                const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
+                  signal,
+                  type: 'question',
+                  message: `Allow a local tool to open ${originList} using your “${profile.name}” session?`,
+                  detail: 'The caller is unverified.' + reported + ' Allow only if you just requested this.\n\nThe agent will be signed in as you. It can read these pages, click, type and submit forms, including sending messages, changing settings or buying things.\n\nThe tab can’t leave ' + origins.join(', ') + '. Saved passwords, cookies, downloads, device permissions and file uploads stay blocked. Stop Agent ends access immediately.',
+                  buttons: ['Deny', origins.length === 1 ? 'Allow for this site' : 'Allow for these sites'],
+                  defaultId: 0,
+                  cancelId: 0
+                }))
+                if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
+                if (engine.activeSpaceId !== profile.id) throw new Error('Profile changed')
+                for (const o of unapproved) agentCoordinator.approveOrigin(client.id, profile.id, o)
+              }
+              const profileSession = profile.isolated
+                ? session.fromPartition(`persist:space-${profile.id}`)
+                : session.defaultSession
+              privacy.hookSession(profileSession)
+              downloads.hook(profileSession)
+              return await whileBrowsing('new', () => agentBrowser.execute(signal, operation, client, {
+                session: profileSession,
+                origin,
+                allowedOrigins: origins
+              }))
+            })
+          }
+          const detail = operation.command === 'browser.open' || operation.command === 'browser.navigate'
+            ? originOfHttpUrl(operation.url) ?? undefined
+            : 'tabId' in operation ? agentBrowser.tabOrigin(operation.tabId, client.id) : undefined
+          return runWithLog(detail, async () => {
+            if (!agentCoordinator.isBrowserApproved(client.id)) await askToConnect()
+            const run = () => agentBrowser.execute(signal, operation, client)
+            // Listing and closing tabs is housekeeping, not work worth waking the face for.
+            return await (operation.command === 'browser.list' || operation.command === 'browser.close' ? run()
+              : whileBrowsing('tabId' in operation ? operation.tabId : 'new', run))
+          })
+        })
+      }
+      return agentCoordinator.serializeWorkspace(signal, async () => {
+        const profile = engine.activeSpace
+        const response = await runWithLog(profile.name, async () => {
+          const plan = operation.command === 'workspace.apply' ? workspacePlans.get(engine, operation.planId) : null
+          if (!agentCoordinator.isProfileApproved(client.id, profile.id)) await askToConnect()
+          if (plan && operation.command === 'workspace.apply' && settings.agentConfirmEdits) {
+            const { response } = await agentCoordinator.withApprovalPrompt(() => dialog.showMessageBox(win, {
+              signal,
+              type: 'question',
+              message: `Apply ${plan.steps.length} ${plan.steps.length === 1 ? 'change' : 'changes'} to “${profile.name}”?`,
+              detail: 'Cooper saves a local checkpoint first so you can undo in one click.\n\n' + formatPlanDetail(plan.summary, 8),
+              buttons: ['Deny', 'Apply'],
+              defaultId: 0,
+              cancelId: 0
+            }))
+            if (response !== 1 || signal.aborted || appQuitting) {
+              workspacePlans.discard(operation.planId)
+              throw new Error('Denied')
+            }
+          }
+          if (engine.activeSpaceId !== profile.id) throw new Error('Profile changed')
+          switch (operation.command) {
+            case 'workspace.preview': return workspacePlans.preview(engine, operation.steps)
+            case 'workspace.apply': {
+              if (saveTimer) clearTimeout(saveTimer)
+              flush()
+              const result = workspacePlans.apply(engine, store, operation.planId)
+              const targets = new Set(Object.values(result.created))
+              for (const step of plan?.steps ?? []) {
+                if ('id' in step) targets.add(step.id)
+                if ('ids' in step) for (const itemId of step.ids) targets.add(itemId)
+                if ('intoId' in step) targets.add(step.intoId)
+              }
+              const ids = [...targets].filter(id => engine.sections.has(id) || engine.folders.has(id) || engine.paths.has(id))
+              markAgentWork('Updating workspace', ids.length ? ids : [profile.id], true)
+              refreshHistory()
+              changed()
+              if (plan) {
+                command({ type: 'toast', label: summarizePlanToast(plan.steps), checkpointId: result.checkpointId }, false)
+              }
+              return result
+            }
+            case 'workspace.inspect': return inspectWorkspace(engine, profile.id, {
+              spaceId: operation.spaceId,
+              summaryOnly: operation.summaryOnly,
+              activePinId
+            })
+            case 'workspace.search': return searchWorkspace(engine, profile.id, operation.query, operation.limit, activePinId)
+            case 'workspace.find_duplicates': return findDuplicates(engine, profile.id)
+            case 'workspace.find_inactive': return findInactive(engine, profile.id, operation.days)
+            case 'workspace.checkpoints': return store.checkpoints(profile.id)
+            case 'workspace.checkpoint': {
+              const summary = checkpoint(engine, store, true)
+              refreshHistory()
+              return summary
+            }
+          }
+        })
+        if (operation.command !== 'workspace.apply') {
+          const target = operation.command === 'workspace.inspect' && operation.spaceId
+          const saving = operation.command === 'workspace.checkpoint'
+          if (saving || !agentMark || agentMark.phase === 'reading') {
+            markAgentWork(saving ? 'Saving checkpoint' : 'Inspected by agent', [target || profile.id], saving)
+          }
+        }
+        return response
+      })
+    }, { concurrent: true })
+    ensureCurrentAgentLauncher()
+    if (appQuitting) stopAgents(false)
+    else {
+      if (persistOn && !settings.agentAccessEnabled) saveSettings({ agentAccessEnabled: true })
+      buildMenu()
+      changed()
+    }
+  } finally {
+    startingAgentServer = false
+  }
+}
+
+ipcMain.handle('cooper:agent-access', async (event, action: unknown, expected?: string) => {
+  if (event.sender !== settingsView?.webContents || event.senderFrame !== event.sender.mainFrame || appQuitting) {
+    throw new Error('Only Cooper settings can manage agent access')
+  }
+  if (action === 'skill') {
+    clipboard.writeText(cooperAgentSkill)
+    return !!agentServer
+  }
+  if (action === 'enable') await startAgentServer(true)
+  if (action === 'disable') stopAgents(true)
+  if (agentServer && (action === 'cli' || action === 'mcp' || action === 'claude' || action === 'codex' || action === 'opencode')) {
+    const text = agentSetupText(action)
+    if (expected !== undefined && expected !== text) throw new Error('Agent setup changed')
+    clipboard.writeText(text)
+  }
+  return !!agentServer
+})
 
 const actions = {
   paletteTask: runPaletteTask,
@@ -4718,7 +5358,7 @@ const actions = {
     return r.canceled || !r.filePaths[0] ? settings : saveSettings({ downloadsDir: r.filePaths[0] })
   },
   openSettings,
-  closeSettings,
+  closeSettings: () => closeSettings(),
   openWelcome,
   closeWelcome,
   detectBrowsers(): DetectedBrowserProfile[] {
@@ -5085,7 +5725,7 @@ const actions = {
     const progressScope = scope === 'all' ? undefined : space.id
     const visitedPins = [...pinUsage].filter(([id, usage]) =>
       usage.last && (!progressScope || engine.pins.get(id)?.spaceId === progressScope))
-    if (!visitedPins.length && pageCount === 0 && importedCount === 0 && !store.hasReadingProgress(progressScope)) {
+    if (!visitedPins.length && pageCount === 0 && importedCount === 0 && !store.hasReadingProgress(progressScope) && !store.checkpoints(progressScope).length) {
       command({ type: 'toast', label: 'No saved pages to clear' }, false)
       return
     }
@@ -5096,7 +5736,7 @@ const actions = {
     const { response } = await dialog.showMessageBox(win, {
       type: 'warning',
       message: scope === 'all' ? 'Clear history across all profiles?' : `Clear history for “${space.name}”?`,
-      detail: detail + ' Saved reading positions will also be cleared.',
+      detail: detail + ' Saved reading positions, workspace checkpoints and archived Spaces will also be cleared.',
       buttons: ['Clear History', 'Cancel'],
       defaultId: 1,
       cancelId: 1
@@ -5104,6 +5744,9 @@ const actions = {
     if (response !== 0) return
     for (const [id, { keep, unloaded }] of visitedPins) pinUsage.set(id, { keep, unloaded })
     if (visitedPins.length) savePinUsage()
+    workspacePlans.clear()
+    store.clearCheckpoints(progressScope)
+    refreshHistory()
     store.clearReadingProgress(progressScope)
     for (const [id, view] of pinViews) {
       if (!progressScope || engine.pins.get(id)?.spaceId === progressScope) {
@@ -5121,7 +5764,7 @@ const actions = {
       importedHistoryCache = []
     }
     if (!engine.currentPath) newPath()
-    else showCurrent()
+    else refreshCurrent()
     command({ type: 'toast', label: scope === 'all' ? 'Cleared history for all profiles' : 'Cleared history' }, false)
   },
   setSitePermission(origin: string, kind: SitePermissionKind, value: PermissionDecision | null): Settings {
@@ -5216,11 +5859,11 @@ const actions = {
   openAboutLink(link: AboutLink) {
     const target = ABOUT_LINKS[link]
     if (!target) return
-    closeSettings()
+    hideSettings()
     openInNewPath(target)
   },
   openWebStore(url?: string) {
-    closeSettings()
+    hideSettings()
     const target =
       typeof url === 'string' && url.startsWith('https://chromewebstore.google.com/')
         ? url
@@ -5591,7 +6234,7 @@ const actions = {
     engine.moveSection(sectionId, spaceId)
     if (wasCurrent) {
       detach()
-      if (engine.currentPath) showCurrent()
+      if (engine.currentPath) refreshCurrent()
       else newPath()
     } else changed()
   },
@@ -5617,7 +6260,7 @@ const actions = {
     }
     const gone = engine.closeSection(sectionId)
     gone.forEach(destroyView)
-    showCurrent()
+    refreshCurrent()
   },
 
   // ── pinned tabs ──
@@ -6457,6 +7100,21 @@ const actions = {
     engine.undoFiling(id)
     changed()
   },
+  undoAgentBatch(checkpointId: string) {
+    if (typeof checkpointId !== 'string' || !checkpointId) return false
+    try {
+      if (saveTimer) clearTimeout(saveTimer)
+      flush()
+      recoverLayout(engine, store, checkpointId, true)
+      refreshHistory()
+      changed()
+      command({ type: 'toast', label: 'Undid workspace changes' }, false)
+      return true
+    } catch {
+      command({ type: 'toast', label: 'Could not undo. Those items changed again' }, false)
+      return false
+    }
+  },
   folderMenu(folderId: string) {
     const folder = engine.folders.get(folderId)
     if (!folder) return Promise.resolve()
@@ -6624,7 +7282,7 @@ const actions = {
     })
     return popupMenu(items)
   },
-  pathMenu(target: { kind: 'empty'; pathId: string } | { kind: 'downloads' } | { kind: 'list' }) {
+  pathMenu(target: { kind: 'empty'; pathId: string } | { kind: 'downloads' } | { kind: 'settings' } | { kind: 'list' }) {
     if (target.kind === 'empty') {
       if (!engine.paths.has(target.pathId)) return Promise.resolve()
       return popupMenu([{ icon: 'close', label: 'Close Path', click: () => actions.closePath(target.pathId) }])
@@ -6635,6 +7293,9 @@ const actions = {
         { type: 'separator' },
         { icon: 'close', label: 'Close Downloads', click: () => actions.closeDownloads() }
       ])
+    }
+    if (target.kind === 'settings') {
+      return popupMenu([{ icon: 'close', label: 'Close Settings', click: () => closeSettings() }])
     }
     return popupMenu([
       { icon: 'add', label: 'New Path', click: () => actions.newPath() },
@@ -6885,7 +7546,7 @@ function setIsolated(spaceId: string, isolated: boolean): void {
   engine.updateSpace(spaceId, { isolated })
   spaceNodeIds(spaceId).forEach(id => { accounts.release(id, true); destroyView(id) })
   engine.pinsInSpace(spaceId).forEach(p => { accounts.release(p.id, true); destroyPinView(p.id) })
-  if (spaceId === engine.activeSpaceId) showCurrent()
+  if (spaceId === engine.activeSpaceId) refreshCurrent()
   else changed()
 }
 
@@ -6896,10 +7557,9 @@ async function deleteSpace(spaceId: string): Promise<void> {
   const { response } = await dialog.showMessageBox(win, {
     type: 'warning',
     message: `Delete “${space.name}”?`,
-    detail:
-      count > 0
+    detail: (count > 0
         ? `Its ${count} path${count === 1 ? '' : 's'} will be deleted too. This can't be undone.`
-        : "This can't be undone.",
+        : "This can't be undone.") + ' Saved workspace checkpoints and archived Spaces will also be deleted.',
     buttons: ['Delete Profile', 'Cancel'],
     defaultId: 1,
     cancelId: 1
@@ -6911,7 +7571,7 @@ async function deleteSpace(spaceId: string): Promise<void> {
   store.clearReadingProgress(spaceId)
   engine.deleteSpace(spaceId)
   if (wasActive) {
-    if (engine.currentPath) showCurrent()
+    if (engine.currentPath) refreshCurrent()
     else newPath()
   } else changed()
 }
@@ -7007,6 +7667,8 @@ ipcMain.on('cooper:tip', (e, y: number | null) => {
 // pointer is on; the card waits a beat before its first appearance, then
 // follows from row to row at once, and stays while the pointer is on it.
 const ROW_CARD_PAD = 28 // room around the card for its shadow
+// Less on the left: the card sits 10px from the row, and a view covering the row takes its hover.
+const ROW_CARD_PAD_LEFT = 8
 const ROW_CARD_W = 70 // two 32px buttons, a 2px gap and a 2px inset
 const ROW_CARD_OPEN_MS = 800
 const ROW_CARD_CLOSE_MS = 140
@@ -7059,9 +7721,9 @@ function showRowCard(row: { nodeId: string; x: number; y: number; height: number
   const { width: winW, height: winH } = win.getContentBounds()
   // As tall as the row it belongs to, and level with it.
   const cardH = Math.round(Math.min(Math.max(row.height, 24), 48))
-  const x = Math.min(Math.round(row.x), winW - ROW_CARD_W - 8) - ROW_CARD_PAD
+  const x = Math.min(Math.round(row.x), winW - ROW_CARD_W - 8) - ROW_CARD_PAD_LEFT
   const y = Math.max(8, Math.min(Math.round(row.y), winH - cardH - 8)) - ROW_CARD_PAD
-  view.setBounds({ x, y, width: ROW_CARD_W + ROW_CARD_PAD * 2, height: cardH + ROW_CARD_PAD * 2 })
+  view.setBounds({ x, y, width: ROW_CARD_W + ROW_CARD_PAD_LEFT + ROW_CARD_PAD, height: cardH + ROW_CARD_PAD * 2 })
   clearTimeout(rowCardRemoveTimer)
   rowCardNode = row.nodeId
   sendRowCard(row.nodeId, enter)
@@ -7141,7 +7803,7 @@ app.on('web-contents-created', (_e, wc) => {
     }
     // Preventing a held Tab keydown in Electron also drops subsequent keyups,
     // including Control. Suppress the native menu shortcut instead until release.
-    if (i.type !== 'keyDown' || recordingShortcut || settingsOpen || welcomeOpen) return
+    if (i.type !== 'keyDown' || recordingShortcut || welcomeOpen) return
     if (i.code !== 'Tab' && (!paletteBindings.size || paletteOpen)) return
     const key = eventToAccelerator({
       key: i.key, code: i.code, ctrlKey: i.control, shiftKey: i.shift, altKey: i.alt, metaKey: i.meta
@@ -7168,10 +7830,23 @@ app.on('web-contents-created', (_e, wc) => {
     }
   })
 })
+// The mouse moving over a page also says which of them are down, which clears a
+// key-up nobody saw. A report can be older than a press that just happened.
+let modifierPressedAt = 0
+ipcMain.on('cooper:modifiers', (e, held: { meta: boolean; ctrl: boolean; shift: boolean }) => {
+  if (e.sender !== activeWebContents() || Date.now() - modifierPressedAt < 500) return
+  if (!(IS_MAC ? held.meta : held.ctrl)) setCmdHeld(false)
+  if (!held.shift) setShiftHeld(false)
+})
+function clearHeldModifiers(): void {
+  setCmdHeld(false)
+  setShiftHeld(false)
+}
 function setCmdHeld(held: boolean): void {
   const next = held && settings.showCmdHint
   if (next === cmdHeld) return
   cmdHeld = next
+  if (next) modifierPressedAt = Date.now()
   sidebar.webContents.send('command', { type: 'cmd-held', held: next } satisfies UiCommand)
   syncLinkHint()
 }
@@ -7180,6 +7855,7 @@ function setShiftHeld(held: boolean): void {
   const next = held && settings.shiftClickPeek && !linkPeekOpen
   if (next === shiftHeld) return
   shiftHeld = next
+  if (next) modifierPressedAt = Date.now()
   sidebar.webContents.send('command', { type: 'shift-held', held: next } satisfies UiCommand)
   syncLinkHint()
 }
@@ -7190,10 +7866,15 @@ function setShiftHeld(held: boolean): void {
 const LINK_HINT = { width: 180, height: 44, dx: 12, dy: 16 } // room for the shadow
 let hoveredLink = ''
 let linkHintFollow: ReturnType<typeof setInterval> | null = null
-let linkHintKind: 'branch' | 'peek' | null = null
+let linkHintKind: LinkHintKind | null = null
+function setHoveredLink(url: string): void {
+  hoveredLink = url
+  syncLinkHint()
+}
 function syncLinkHint(): void {
-  const kind: 'branch' | 'peek' | null =
-    !hoveredLink || !win.isFocused() || linkPeekOpen ? null : cmdHeld ? 'branch' : shiftHeld ? 'peek' : null
+  const cmdKind = settings.cmdClickLink === 'new-path' ? 'new-path' : 'branch'
+  const kind: LinkHintKind | null =
+    !hoveredLink || !win.isFocused() || linkPeekOpen ? null : cmdHeld ? cmdKind : shiftHeld ? 'peek' : null
   if (kind === linkHintKind) return
   linkHintKind = kind
   if (!kind) {
@@ -7779,6 +8460,8 @@ function buildMenu(): void {
             label: 'Close Page',
             accelerator: acc('closePage'),
             click: () => {
+              if (settingsOpen) return closeSettings()
+              if (downloadsOpen) return closeDownloads()
               if (activePinId) {
                 const pin = engine.pins.get(activePinId)
                 if (pin && pin.url !== pin.pinnedUrl) actions.resetPin(activePinId)
@@ -7852,6 +8535,12 @@ function buildMenu(): void {
             label: 'Sidebar Developer Tools',
             accelerator: acc('sidebarDevTools'),
             click: () => sidebar.webContents.openDevTools({ mode: 'detach' })
+          },
+          {
+            label: 'Stop Agent',
+            enabled: !!agentServer,
+            accelerator: acc('stopAgent'),
+            click: () => stopAgents()
           }
         ]
       },
@@ -8111,6 +8800,7 @@ app.whenReady().then(() => {
     remove: (ids) => store.deleteDownloads(ids)
   })
   downloads.hook(session.defaultSession)
+  downloads.setBlockedWebContents(wcId => agentBrowser.ownsWebContents(wcId))
   adblock = new AdBlock(join(app.getPath('userData'), 'adblock.bin'))
   privacy = new PrivacyManager(
     adblock,
@@ -8124,6 +8814,10 @@ app.whenReady().then(() => {
     },
     () => win ?? null,
     nativeUserAgent
+  )
+  privacy.setAgentHooks(
+    wcId => agentBrowser.ownsWebContents(wcId),
+    details => agentBrowser.recordNetworkEvent(details)
   )
   passwords = new PasswordVault(
     store,
@@ -8233,8 +8927,7 @@ app.whenReady().then(() => {
     finishCycle(false)
     dismissPathMenu()
     hideRowCard(true)
-    setCmdHeld(false)
-    setShiftHeld(false)
+    clearHeldModifiers()
     setRecordingShortcut(false)
     if (pipBlurTimer) clearTimeout(pipBlurTimer)
     pipBlurTimer = setTimeout(() => {
@@ -8343,6 +9036,7 @@ app.whenReady().then(() => {
     }
     // Refresh completed download existence asynchronously in the background.
     void downloads.refreshMissing()
+    if (settings.agentAccessEnabled) void startAgentServer(false)
     if (process.env.COOPER_E2E !== '1') {
       updater.start()
       if (app.isPackaged && previousVersion !== app.getVersion()) store.setMeta(versionKey, app.getVersion())
@@ -8413,6 +9107,7 @@ app.on('before-quit', (e) => {
   }
   if (!engine || storeClosed) return
   appQuitting = true
+  stopAgents(false)
   stopDefaultBrowserWatch()
   updater.dispose(switchingBuild)
   if (pipBlurTimer) clearTimeout(pipBlurTimer)

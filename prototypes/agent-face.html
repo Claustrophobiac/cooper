@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent face transitions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ---------- Cooper tokens (from styles.css, default space hue) ---------- */
+:root {
+  --h: 110; --tint: 1;
+  --page: #FAFAF7;
+  --ink: #101114;
+  --sub: #505156;
+  --line: #E7E7E2;
+  --card: #FFFFFF;
+  --chip: #F0F0EA;
+  --chip-on: #101114;
+  --chip-on-ink: #FFFFFF;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --page: #141511; --ink: #EDEDE6; --sub: #A3A497; --line: #2A2B24;
+    --card: #1B1C17; --chip: #24251F; --chip-on: #EDEDE6; --chip-on-ink: #141511;
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --page: #141511; --ink: #EDEDE6; --sub: #A3A497; --line: #2A2B24;
+  --card: #1B1C17; --chip: #24251F; --chip-on: #EDEDE6; --chip-on-ink: #141511;
+  color-scheme: dark;
+}
+
+/* Sidebar themes, exactly as the app defines them */
+.theme-light {
+  --bg: oklch(0.915 calc(0.055 * var(--tint)) var(--h));
+  --text: oklch(0.27 calc(0.025 * var(--tint)) var(--h));
+  --icon: oklch(0.72 calc(0.03 * var(--tint)) var(--h));
+  --hover: oklch(0.35 calc(0.06 * var(--tint)) var(--h) / 0.06);
+  --active: oklch(0.35 calc(0.06 * var(--tint)) var(--h) / 0.11);
+}
+.theme-dark {
+  --bg: oklch(0.255 calc(0.018 * var(--tint)) var(--h));
+  --text: oklch(0.93 calc(0.03 * var(--tint)) var(--h));
+  --icon: oklch(0.53 calc(0.025 * var(--tint)) var(--h));
+  --hover: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.05);
+  --active: oklch(0.95 calc(0.05 * var(--tint)) var(--h) / 0.1);
+}
+
+* { box-sizing: border-box; margin: 0; }
+body {
+  background: var(--page);
+  color: var(--ink);
+  font: 400 14px/1.45 Inter, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  padding: 48px 16px 64px;
+}
+main { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+h1 { font-size: 26px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.15; }
+.lede { color: var(--sub); max-width: 600px; margin-top: 8px; }
+.eyebrow { font: 500 11px/1 'JetBrains Mono', monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--sub); }
+
+/* ---------- Stage ---------- */
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+@media (max-width: 760px) { .stage { grid-template-columns: 1fr; } }
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex; flex-direction: column; gap: 16px;
+  min-width: 0;
+}
+.big {
+  position: relative;
+  aspect-ratio: 1.6;
+  border-radius: 12px;
+  display: grid; place-items: center;
+  background: var(--chip);
+  overflow: hidden;
+}
+.big .grid {
+  position: absolute; width: 216px; height: 216px;
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--ink) 8%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--ink) 8%, transparent) 1px, transparent 1px);
+  background-size: 9px 9px;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  opacity: 0; transition: opacity 200ms ease;
+}
+.big[data-grid] .grid { opacity: 1; }
+.big .face { width: 216px; height: 216px; color: var(--ink); position: relative; }
+.caption { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.caption b { font-size: 18px; font-weight: 650; letter-spacing: -0.02em; }
+.caption span { color: var(--sub); font-size: 13px; text-align: right; }
+
+/* ---------- Real topbar ---------- */
+.bars { display: flex; flex-direction: column; gap: 12px; }
+.topbar {
+  width: 280px; max-width: 100%; height: 44px;
+  border-radius: 12px;
+  background: var(--bg);
+  display: flex; align-items: center; gap: 2px;
+  padding: 0 10px 0 20px;
+}
+.lights { display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #FF5F57; }
+.lights i:nth-child(2) { background: #FEBC2E; }
+.lights i:nth-child(3) { background: #28C840; }
+.spacer { flex: 1; }
+.icon-btn {
+  width: 28px; height: 28px; flex-shrink: 0;
+  display: grid; place-items: center;
+  border: 0; border-radius: 999px;
+  background: transparent;
+  color: var(--icon);
+  transition: background-color 220ms var(--ease-out), color 220ms var(--ease-out);
+}
+.icon-btn svg { width: 16px; height: 16px; display: block; }
+.icon-btn.dim { opacity: .35; }
+.agent[data-tone='text'] { color: var(--text); }
+.agent[data-bg='active'] { background: var(--active); }
+.agent[data-bg='hover'] { animation: ask 1.6s ease-in-out infinite; }
+@keyframes ask {
+  0%, 100% { background: var(--hover); }
+  50% { background: var(--active); }
+}
+.zoom { display: flex; gap: 12px; align-items: center; }
+.zoom .topbar { zoom: 2; }
+.label { font-size: 12px; color: var(--sub); }
+
+/* ---------- Controls ---------- */
+.controls { display: flex; flex-direction: column; gap: 14px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip {
+  font: 500 13px/1 Inter, system-ui, sans-serif;
+  height: 34px; padding: 0 12px 0 8px;
+  display: inline-flex; align-items: center; gap: 8px;
+  border-radius: 999px; border: 0;
+  background: var(--chip); color: var(--ink);
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, transform 120ms ease;
+}
+.chip:active { transform: scale(.96); }
+.chip[aria-pressed='true'] { background: var(--chip-on); color: var(--chip-on-ink); }
+.chip kbd { font: 500 10px/1 'JetBrains Mono', monospace; opacity: .55; }
+.chip .mini { width: 18px; height: 18px; }
+.btn {
+  font: 600 13px/1 Inter, system-ui, sans-serif;
+  height: 34px; padding: 0 14px; border-radius: 999px; border: 0;
+  background: var(--chip-on); color: var(--chip-on-ink); cursor: pointer;
+}
+.btn.secondary { background: var(--chip); color: var(--ink); font-weight: 500; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); cursor: pointer; user-select: none; }
+.toggle input { accent-color: var(--ink); width: 15px; height: 15px; }
+.sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+
+/* ---------- Story timeline ---------- */
+.timeline { display: flex; gap: 4px; flex-wrap: wrap; }
+.step {
+  font: 500 11px/1 'JetBrains Mono', monospace;
+  padding: 7px 8px; border-radius: 6px;
+  background: var(--chip); color: var(--sub);
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.step[data-on] { background: var(--chip-on); color: var(--chip-on-ink); }
+.log { font: 400 12px/1.6 'JetBrains Mono', monospace; color: var(--sub); min-height: 20px; }
+
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 24px; }
+.notes p { color: var(--sub); font-size: 13px; }
+.notes b { color: var(--ink); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Agent Access · prototype</p>
+    <h1 style="margin-top:10px">Agent face transitions</h1>
+    <p class="lede">Every state is the same face. The eyes are two curves whose ends, bend and thickness spring from one shape to the next, so any change, even one in the middle of another, stays a single motion. Pick a state, or play the story.</p>
+  </header>
+
+  <section class="stage">
+    <div class="card">
+      <div class="big" id="big"><div class="grid"></div><div class="face" id="bigFace"></div></div>
+      <div class="caption"><b id="stateName">Rest</b><span id="stateHint">Agent tabs are open, nothing is running</span></div>
+    </div>
+    <div class="card">
+      <p class="eyebrow">In the sidebar topbar · 1×</p>
+      <div class="bars">
+        <div class="topbar theme-light">
+          <div class="lights"><i></i><i></i><i></i></div><span class="spacer"></span>
+          <button class="icon-btn agent" data-face aria-label="Agent tabs"></button>
+          <button class="icon-btn" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button class="icon-btn dim" aria-label="Forward"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button class="icon-btn" aria-label="Toggle sidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M9.5 4v16"/></svg></button>
+        </div>
+        <div class="topbar theme-dark">
+          <div class="lights"><i></i><i></i><i></i></div><span class="spacer"></span>
+          <button class="icon-btn agent" data-face aria-label="Agent tabs"></button>
+          <button class="icon-btn" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button class="icon-btn dim" aria-label="Forward"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button class="icon-btn" aria-label="Toggle sidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M9.5 4v16"/></svg></button>
+        </div>
+      </div>
+      <p class="eyebrow" style="margin-top:4px">2× for checking detail</p>
+      <div class="zoom">
+        <div class="topbar theme-light" style="width:auto;padding:0 6px">
+          <button class="icon-btn agent" data-face aria-label="Agent tabs"></button>
+        </div>
+        <div class="topbar theme-dark" style="width:auto;padding:0 6px">
+          <button class="icon-btn agent" data-face aria-label="Agent tabs"></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card controls">
+    <p class="eyebrow">States</p>
+    <div class="row" id="chips"></div>
+    <div class="row">
+      <button class="btn" id="play">Play story</button>
+      <button class="btn secondary" id="blink">Blink</button>
+      <span class="sep"></span>
+      <label class="toggle"><input type="checkbox" id="working" checked> Working loop (Glance ↔ Scan)</label>
+      <label class="toggle"><input type="checkbox" id="blinks" checked> Idle blinks</label>
+      <label class="toggle"><input type="checkbox" id="slow"> Slow motion 4×</label>
+      <label class="toggle"><input type="checkbox" id="reduce"> Reduce motion</label>
+      <label class="toggle"><input type="checkbox" id="gridT"> 24px grid</label>
+    </div>
+    <div class="row">
+      <span class="label" style="width:72px">Spring</span>
+      <label class="toggle"><input type="radio" name="feel" value="snappy" checked> Snappy</label>
+      <label class="toggle"><input type="radio" name="feel" value="soft"> Soft</label>
+      <label class="toggle"><input type="radio" name="feel" value="bouncy"> Bouncy</label>
+    </div>
+    <div class="timeline" id="timeline"></div>
+    <p class="log" id="log">Press 1–8 to switch states, Space to play the story.</p>
+  </section>
+
+  <section class="notes">
+    <p><b>Rest → Glance.</b> The closed lines stand up into bars and slide right, as if the agent looks at the page.</p>
+    <p><b>Glance ↔ Scan.</b> While a batch runs, the eyes sweep across the face and back. The bars lean the way they travel.</p>
+    <p><b>Ask.</b> The bars pull in to round dots and the button background breathes until you answer.</p>
+    <p><b>Happy.</b> The eyes curve into arcs and the face hops up once, then it settles back to Rest.</p>
+    <p><b>Gaze.</b> Upright bars, centred, on the pressed background: it's looking back at you while you watch its tab.</p>
+    <p><b>Off.</b> The eyes shrink away and a slash draws across, cutting the ring like EyeOff.</p>
+  </section>
+</main>
+
+<script>
+(() => {
+  // ---------- State geometry (24px grid, matches the Paper icons) ----------
+  // Each eye: [x1, y1, cx, cy, x2, y2, strokeWidth] – a quadratic curve with round caps.
+  const STATES = {
+    rest:   { label: 'Rest',   hint: 'Agent tabs are open, nothing is running', tone: 'icon',
+              eyes: [[7.6,12.8, 8.9,12.8, 10.2,12.8, 2], [13.8,12.8, 15.1,12.8, 16.4,12.8, 2]] },
+    glance: { label: 'Glance', hint: 'Reading tabs or the workspace',
+              eyes: [[12.8,9.1, 13.05,10.7, 13.3,12.3, 2], [16.2,9.1, 16.45,10.7, 16.7,12.3, 2]] },
+    scan:   { label: 'Scan',   hint: 'Editing: sweeps back and forth with Glance',
+              eyes: [[7.8,9.1, 7.55,10.7, 7.3,12.3, 2], [11.2,9.1, 10.95,10.7, 10.7,12.3, 2]] },
+    ask:    { label: 'Ask',    hint: 'Waiting for your approval', bg: 'hover', blinkable: true,
+              eyes: [[10.2,10.6, 10.205,10.6, 10.21,10.6, 3.2], [13.8,10.6, 13.805,10.6, 13.81,10.6, 3.2]] },
+    happy:  { label: 'Happy',  hint: 'Done: about 1.5s with the Undo toast, then Rest', hop: true,
+              eyes: [[7.486,12.786, 8.9,11.4, 10.314,12.786, 2], [13.686,12.786, 15.1,11.4, 16.514,12.786, 2]] },
+    gaze:   { label: 'Gaze',   hint: 'Watching an agent tab', bg: 'active', blinkable: true,
+              eyes: [[10.3,10, 10.3,12, 10.3,14, 2], [13.7,10, 13.7,12, 13.7,14, 2]] },
+    wink:   { label: 'Wink',   hint: 'Spare: an alternative to Happy',
+              eyes: [[9.6,10, 9.6,12, 9.6,14, 2], [13.2,12.8, 14.6,12.8, 16,12.8, 2]] },
+    off:    { label: 'Off',    hint: 'Agent Access off or Stop all', tone: 'icon', off: true,
+              eyes: [[8.9,12.8, 8.9,12.8, 8.9,12.8, 0], [15.1,12.8, 15.1,12.8, 15.1,12.8, 0]] },
+  };
+  for (const k of ['glance', 'scan']) STATES[k].blinkable = true;
+  const ORDER = ['rest', 'glance', 'scan', 'ask', 'happy', 'gaze', 'wink', 'off'];
+
+  const FEEL = {
+    snappy: { k: 420, d: 30 },
+    soft:   { k: 180, d: 24 },
+    bouncy: { k: 380, d: 16 },
+  };
+
+  // ---------- Springs ----------
+  // values: 14 eye numbers, off, squash, lift, blink
+  const N = 18;
+  const val = new Float64Array(N), vel = new Float64Array(N), tgt = new Float64Array(N);
+  const I_OFF = 14, I_SQ = 15, I_LIFT = 16, I_BLINK = 17;
+
+  function setTargets(name) {
+    const s = STATES[name];
+    s.eyes.flat().forEach((v, i) => { tgt[i] = v; });
+    tgt[I_OFF] = s.off ? 1 : 0;
+  }
+  function snap() { val.set(tgt); vel.fill(0); }
+
+  // ---------- Face instances ----------
+  let uid = 0;
+  const faces = [];
+  function makeFace(host) {
+    const id = 'f' + (uid++);
+    const ns = 'http://www.w3.org/2000/svg';
+    host.insertAdjacentHTML('beforeend',
+      `<svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true" style="overflow:visible">
+        <defs><mask id="${id}m" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28">
+          <rect x="-2" y="-2" width="28" height="28" fill="#fff"/>
+          <path class="cut" d="M3 3L21 21" stroke="#000" stroke-width="5.5" stroke-dasharray="25.46" />
+        </mask></defs>
+        <g class="body">
+          <ellipse class="ring" cx="12" cy="12" stroke-width="2" mask="url(#${id}m)"/>
+          <path class="eye a"/><path class="eye b"/>
+        </g>
+        <path class="slash" d="M3 3L21 21" stroke-width="2" stroke-dasharray="25.46"/>
+      </svg>`);
+    const svg = host.lastElementChild;
+    faces.push({
+      body: svg.querySelector('.body'),
+      ring: svg.querySelector('.ring'),
+      a: svg.querySelector('.eye.a'),
+      b: svg.querySelector('.eye.b'),
+      cut: svg.querySelector('.cut'),
+      slash: svg.querySelector('.slash'),
+    });
+  }
+  makeFace(document.getElementById('bigFace'));
+  document.querySelectorAll('[data-face]').forEach(makeFace);
+  const agentBtns = [...document.querySelectorAll('.agent')];
+
+  const f = n => n.toFixed(3);
+  function eyePath(o) {
+    const blink = Math.max(0, Math.min(1, val[I_BLINK]));
+    let [x1, y1, cx, cy, x2, y2] = [val[o], val[o+1], val[o+2], val[o+3], val[o+4], val[o+5]];
+    if (blink > 0) {
+      // Squeeze the eye toward its own middle line.
+      const my = (y1 + y2) / 2, k = 1 - 0.9 * blink;
+      y1 = my + (y1 - my) * k; y2 = my + (y2 - my) * k; cy = my + (cy - my) * k;
+    }
+    return `M${f(x1)} ${f(y1)}Q${f(cx)} ${f(cy)} ${f(x2)} ${f(y2)}`;
+  }
+  function render() {
+    const sq = val[I_SQ], lift = val[I_LIFT];
+    const rx = 9.5 * (1 + 0.035 * sq), ry = 6.75 * (1 - 0.07 * sq);
+    const off = Math.max(0, Math.min(1, val[I_OFF]));
+    const dash = 25.46 * (1 - off);
+    const pa = eyePath(0), pb = eyePath(7);
+    const wa = Math.max(0, val[6]), wb = Math.max(0, val[13]);
+    for (const x of faces) {
+      x.body.setAttribute('transform', `translate(0 ${f(lift)})`);
+      x.ring.setAttribute('rx', f(rx)); x.ring.setAttribute('ry', f(ry));
+      x.a.setAttribute('d', pa); x.a.setAttribute('stroke-width', f(wa));
+      x.b.setAttribute('d', pb); x.b.setAttribute('stroke-width', f(wb));
+      x.cut.setAttribute('stroke-dashoffset', f(dash));
+      x.slash.setAttribute('stroke-dashoffset', f(dash));
+      x.slash.style.opacity = off > 0.01 ? 1 : 0;
+    }
+  }
+
+  // ---------- Loop ----------
+  const $ = id => document.getElementById(id);
+  const ui = { slow: $('slow'), reduce: $('reduce'), working: $('working'), blinks: $('blinks'), gridT: $('gridT') };
+  let last = performance.now();
+  function frame(now) {
+    let dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (ui.slow.checked) dt /= 4;
+    const feel = FEEL[document.querySelector('input[name=feel]:checked').value];
+    if (ui.reduce.checked) { snap(); val[I_SQ] = val[I_LIFT] = val[I_BLINK] = 0; }
+    else {
+      // Sub-step for stability with stiff springs.
+      const steps = 4, h = dt / steps;
+      for (let s = 0; s < steps; s++) {
+        for (let i = 0; i < N; i++) {
+          const k = i === I_BLINK ? 900 : feel.k;
+          const d = i === I_BLINK ? 50 : feel.d;
+          const a = -k * (val[i] - tgt[i]) - d * vel[i];
+          vel[i] += a * h; val[i] += vel[i] * h;
+        }
+      }
+    }
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- State changes ----------
+  let current = 'rest';
+  function go(name, why) {
+    if (!STATES[name]) return;
+    const prev = current;
+    current = name;
+    setTargets(name);
+    const s = STATES[name];
+    if (!ui.reduce.checked && prev !== name) {
+      vel[I_SQ] += 22;                 // a small squash-and-stretch on every change
+      if (s.hop) vel[I_LIFT] -= 34;    // Happy hops once
+    }
+    for (const b of agentBtns) {
+      b.dataset.tone = s.tone || 'text';
+      if (s.bg && !ui.reduce.checked) b.dataset.bg = s.bg;
+      else if (s.bg === 'active') b.dataset.bg = s.bg;
+      else delete b.dataset.bg;
+    }
+    $('stateName').textContent = s.label;
+    $('stateHint').textContent = s.hint;
+    document.querySelectorAll('#chips .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.state === name));
+    if (prev !== name) $('log').textContent = `${STATES[prev].label} → ${s.label}${why ? '  · ' + why : ''}`;
+    scheduleBlink();
+  }
+
+  // Working loop: Glance and Scan trade places while a batch runs.
+  setInterval(() => {
+    if (!ui.working.checked || storyTimer || ui.reduce.checked) return;
+    if (current === 'glance') go('scan', 'working loop');
+    else if (current === 'scan') go('glance', 'working loop');
+  }, 1100);
+
+  // Blinks
+  let blinkTimer = 0;
+  function blink() {
+    if (ui.reduce.checked) return;
+    tgt[I_BLINK] = 1;
+    setTimeout(() => { tgt[I_BLINK] = 0; }, ui.slow.checked ? 360 : 90);
+  }
+  function scheduleBlink() {
+    clearTimeout(blinkTimer);
+    if (!ui.blinks.checked || !STATES[current].blinkable) return;
+    blinkTimer = setTimeout(() => { blink(); scheduleBlink(); }, 2400 + Math.random() * 2600);
+  }
+  ui.blinks.addEventListener('change', scheduleBlink);
+  $('blink').addEventListener('click', blink);
+
+  // ---------- Story ----------
+  const STORY = [
+    ['rest', 1300, 'agent tab opens'],
+    ['glance', 1500, 'reads the workspace'],
+    ['scan', 1000, 'starts a batch'],
+    ['glance', 1000, ''],
+    ['scan', 1000, ''],
+    ['ask', 2200, 'needs your approval'],
+    ['glance', 1100, 'approved, continues'],
+    ['happy', 1500, 'batch landed'],
+    ['rest', 1500, ''],
+    ['gaze', 2000, 'you watch its tab'],
+    ['rest', 1300, ''],
+    ['off', 1600, 'Stop all'],
+    ['rest', 1200, 'back on'],
+  ];
+  const tl = $('timeline');
+  STORY.forEach(([s]) => {
+    const el = document.createElement('span');
+    el.className = 'step'; el.textContent = STATES[s].label;
+    tl.appendChild(el);
+  });
+  let storyTimer = 0;
+  function stopStory() {
+    clearTimeout(storyTimer); storyTimer = 0;
+    $('play').textContent = 'Play story';
+    tl.querySelectorAll('.step').forEach(e => delete e.dataset.on);
+  }
+  function playStory(i = 0) {
+    if (i >= STORY.length) { stopStory(); return; }
+    const [s, ms, why] = STORY[i];
+    tl.querySelectorAll('.step').forEach((e, j) => { if (j === i) e.dataset.on = ''; else delete e.dataset.on; });
+    go(s, why || 'story');
+    storyTimer = setTimeout(() => playStory(i + 1), ms * (ui.slow.checked ? 4 : 1));
+  }
+  $('play').addEventListener('click', () => {
+    if (storyTimer) { stopStory(); return; }
+    $('play').textContent = 'Stop';
+    playStory(0);
+  });
+
+  // ---------- Chips ----------
+  const chips = $('chips');
+  ORDER.forEach((name, i) => {
+    const c = document.createElement('button');
+    c.className = 'chip'; c.dataset.state = name; c.setAttribute('aria-pressed', 'false');
+    const s = STATES[name];
+    const eye = e => e[6] ? `<path d="M${e[0]} ${e[1]}Q${e[2]} ${e[3]} ${e[4]} ${e[5]}" stroke-width="${e[6]}"/>` : '';
+    c.innerHTML = `<svg class="mini" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
+      ${s.off ? '<path d="M14.84 18.44A9.5 6.75 0 0 1 4.37 7.98M9.16 5.56A9.5 6.75 0 0 1 19.63 16.02M3 3l18 18" stroke-width="2"/>'
+              : `<ellipse cx="12" cy="12" rx="9.5" ry="6.75" stroke-width="2"/>${eye(s.eyes[0])}${eye(s.eyes[1])}`}
+      </svg>${s.label}<kbd>${i + 1}</kbd>`;
+    c.addEventListener('click', () => { stopStory(); go(name, 'picked'); });
+    chips.appendChild(c);
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.target.closest('input')) return;
+    const n = parseInt(e.key, 10);
+    if (n >= 1 && n <= ORDER.length) { stopStory(); go(ORDER[n - 1], 'key ' + n); }
+    if (e.key === ' ') { e.preventDefault(); $('play').click(); }
+    if (e.key.toLowerCase() === 'b') blink();
+  });
+
+  ui.gridT.addEventListener('change', () => { $('big').toggleAttribute('data-grid', ui.gridT.checked); });
+  ui.reduce.addEventListener('change', () => go(current));
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) ui.reduce.checked = true;
+
+  setTargets('rest'); snap(); go('rest');
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
