@@ -1,11 +1,14 @@
 import { existsSync, renameSync, rmSync } from 'node:fs'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
-import type { DownloadInfo, Folder, ImportedHistoryItem, Pin, Section, Space, Path, PathNode } from '../shared/types'
+import type { CheckpointSummary, DownloadInfo, Folder, ImportedHistoryItem, Pin, Section, Space, Path, PathNode } from '../shared/types'
 import { normalizeSettings, type Settings } from '../shared/settings'
 import { parseStoredUnpackedPaths } from './extensions-unpacked'
 import type { Changes, EngineData } from './paths'
 
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS workspace_checkpoints (
+  id TEXT PRIMARY KEY, profile TEXT NOT NULL, created_at INTEGER NOT NULL, tabs INTEGER NOT NULL, payload TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS spaces (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, isolated INTEGER NOT NULL,
   ord INTEGER NOT NULL, created_at INTEGER NOT NULL
@@ -368,6 +371,44 @@ export class Store {
     this.stmts.setMeta.run(key, value)
   }
 
+  saveCheckpoint(profile: string, summary: CheckpointSummary, payload: string) {
+    this.db.prepare('INSERT INTO workspace_checkpoints (id, profile, created_at, tabs, payload) VALUES (?, ?, ?, ?, ?)')
+      .run(summary.id, profile, summary.createdAt, summary.tabs, payload)
+  }
+
+  /** Drops the oldest checkpoints agents made. Ones the user saved and archived Spaces always stay. */
+  trimAgentCheckpoints(profile: string, keep: number) {
+    const byAgent = `profile = ? AND (json_extract(payload, '$.auto') = 1 OR json_type(payload, '$.afterRevision') IS NOT NULL)`
+    this.db.prepare(`DELETE FROM workspace_checkpoints WHERE ${byAgent} AND id NOT IN
+      (SELECT id FROM workspace_checkpoints WHERE ${byAgent} ORDER BY created_at DESC, rowid DESC LIMIT ?)`)
+      .run(profile, profile, keep)
+  }
+
+  consumeCheckpointUndo(profile: string, id: string) {
+    this.db.prepare("UPDATE workspace_checkpoints SET payload = json_remove(payload, '$.undo', '$.archiveIds') WHERE profile = ? AND id = ?")
+      .run(profile, id)
+  }
+
+  checkpoints(profile?: string): CheckpointSummary[] {
+    return this.db.prepare(`SELECT id, created_at, tabs, json_extract(payload, '$.archiveName') AS archive,
+      json_type(payload, '$.undo') IS NOT NULL AS undoable FROM workspace_checkpoints
+      WHERE (? IS NULL OR profile = ?) ORDER BY created_at DESC, rowid DESC`)
+      .all(profile ?? null, profile ?? null).map(row => ({ id: String(row.id), createdAt: Number(row.created_at), tabs: Number(row.tabs),
+        ...(row.archive ? { archiveName: String(row.archive) } : {}),
+        ...(row.undoable ? { undoable: true } : {}) }))
+  }
+
+  readCheckpoint(profile: string, id: string): string {
+    const row = this.db.prepare('SELECT payload FROM workspace_checkpoints WHERE profile = ? AND id = ?').get(profile, id)
+    if (!row) throw new Error('Checkpoint unavailable')
+    return String(row.payload)
+  }
+
+  clearCheckpoints(profile?: string, id?: string) {
+    this.db.prepare('DELETE FROM workspace_checkpoints WHERE (? IS NULL OR profile = ?) AND (? IS NULL OR id = ?)')
+      .run(profile ?? null, profile ?? null, id ?? null, id ?? null)
+  }
+
   readingProgress(space: string, article: string): number {
     const row = this.db.prepare('SELECT progress FROM reading_progress WHERE space = ? AND article = ?').get(space, article)
     return Number(row?.progress ?? 0)
@@ -528,7 +569,7 @@ export class Store {
     return { spaces, pins, sections, folders, paths, nodes, currentPathId, activeSpaceId }
   }
 
-  save(c: Changes, currentPathId: string | null, activeSpaceId: string | null): void {
+  save(c: Changes, currentPathId: string | null, activeSpaceId: string | null, saveHistory?: () => void): void {
     const hasEntityChanges =
       c.spaces.length > 0 ||
       c.deletedSpaceIds.length > 0 ||
@@ -544,16 +585,20 @@ export class Store {
       c.deletedNodeIds.length > 0
     const pathMetaChanged = currentPathId !== this.lastCurrentPathId
     const spaceMetaChanged = activeSpaceId !== this.lastActiveSpaceId
-    if (!hasEntityChanges && !pathMetaChanged && !spaceMetaChanged) return
+    if (!saveHistory && !hasEntityChanges && !pathMetaChanged && !spaceMetaChanged) return
 
     const { upSpace, delSpace, upPin, delPin, upSection, delSection, upFolder, delFolder, upPath, upNode, delPath, delNode, setMeta } =
       this.stmts
 
     this.db.exec('BEGIN')
     try {
+      saveHistory?.()
       for (const s of c.spaces)
         upSpace.run(s.id, s.name, s.icon, s.hue, s.vivid, +s.isolated, s.order, s.currentPathId, s.createdAt)
-      for (const id of c.deletedSpaceIds) delSpace.run(id)
+      for (const id of c.deletedSpaceIds) {
+        this.clearCheckpoints(id)
+        delSpace.run(id)
+      }
       for (const p of c.pins)
         upPin.run(p.id, p.spaceId, p.pinnedUrl, p.url, p.title, +p.customTitle, p.favicon, p.order, p.createdAt)
       for (const id of c.deletedPinIds) delPin.run(id)

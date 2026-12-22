@@ -177,6 +177,13 @@ export const SETTINGS_LINKS = {
   ),
   extensionStore: link('extensions', 'Installed', 'Chrome Web Store', 'install extensions'),
   unpackedExtension: link('extensions', 'Installed', 'Unpacked Extension', 'load unpacked|developer extension'),
+  agentAccessEnabled: link('developer', 'Agent Access', 'Agent Access', 'mcp|cli|claude|codex|opencode|antigravity|connect agent'),
+  agentConfirmEdits: link(
+    'developer',
+    'Agent Access',
+    'Ask Before Applying Workspace Edits',
+    'confirm agent edits|agent undo|workspace approval'
+  ),
   shortcuts: link(
     'shortcuts',
     'Paths, folders & spaces',

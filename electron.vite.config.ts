@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { build } from 'vite'
 import { defineConfig } from 'electron-vite'
 
 function findNodeIncludeDir(): string {
@@ -71,6 +72,25 @@ export default defineConfig({
         const sourcePath = resolve(__dirname, 'src/main/native/pip-panel.mm')
         this.addWatchFile(sourcePath)
         this.emitFile({ type: 'asset', fileName: 'pip-panel.node', source: compileMacPipPanel(sourcePath) })
+      }
+    }, {
+      name: 'cooper-agent-helper',
+      async generateBundle() {
+        const output = await build({
+          configFile: false,
+          logLevel: 'error',
+          build: {
+            ssr: resolve(__dirname, 'src/tools/agent.ts'),
+            write: false,
+            rollupOptions: { output: { format: 'cjs', codeSplitting: false } }
+          },
+          ssr: { noExternal: true }
+        })
+        const result = Array.isArray(output) ? output[0] : output
+        if (!('output' in result) || result.output.length !== 1 || result.output[0].type !== 'chunk') {
+          throw new Error('Expected a standalone Cooper agent helper')
+        }
+        this.emitFile({ type: 'asset', fileName: 'agent.js', source: result.output[0].code })
       }
     }]
   },

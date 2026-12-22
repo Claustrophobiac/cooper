@@ -42,6 +42,7 @@ export const PALETTE_COMMANDS = {
   'settings:paths': 'Paths Settings', 'settings:browsing': 'Browsing Settings',
   'settings:profiles': 'Profiles Settings', 'settings:privacy': 'Privacy Settings',
   'settings:passwords': 'Passwords Settings', 'settings:extensions': 'Extensions Settings',
+  'settings:developer': 'Agent Settings',
   'settings:shortcuts': 'Keyboard Shortcuts', 'settings:whatsnew': 'What’s New',
   'settings:about': 'About Cooper', updates: 'Check for Updates'
 } as const
@@ -88,6 +89,7 @@ export type ShortcutId =
   | 'newProfile'
   | 'devTools'
   | 'sidebarDevTools'
+  | 'stopAgent'
 
 export const SHORTCUT_GROUPS_META: { id: ShortcutGroupId; title: string }[] = [
   { id: 'paths', title: 'Paths, folders & spaces' },
@@ -141,7 +143,8 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
     nonMacAccelerator: 'Alt+CmdOrCtrl+N'
   },
   { id: 'devTools', group: 'view', label: 'Developer Tools', defaultAccelerator: 'Alt+CmdOrCtrl+I' },
-  { id: 'sidebarDevTools', group: 'view', label: 'Sidebar Developer Tools', defaultAccelerator: 'Alt+Shift+CmdOrCtrl+I' }
+  { id: 'sidebarDevTools', group: 'view', label: 'Sidebar Developer Tools', defaultAccelerator: 'Alt+Shift+CmdOrCtrl+I' },
+  { id: 'stopAgent', group: 'view', label: 'Stop Agent', defaultAccelerator: 'Shift+CmdOrCtrl+.' }
 ]
 
 export const SHORTCUT_BY_ID: Record<ShortcutId, ShortcutDef> = Object.fromEntries(

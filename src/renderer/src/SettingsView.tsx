@@ -1,3 +1,5 @@
+import { AgentManager } from './AgentManager'
+import { IconAgentWink } from './AgentFace'
 import { featuresFor } from '../../shared/features'
 import { PasswordManager } from './PasswordManager'
 import {
@@ -38,7 +40,7 @@ import {
   IconX
 } from './icons'
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
-import { createContext, createElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   APP_ICON_CHOICES,
@@ -138,7 +140,7 @@ type Page = SettingsSection
 interface NavItem {
   id: Page
   label: string
-  icon: typeof IconSettings
+  icon: typeof IconSettings | typeof IconAgentWink
   /** Draws a subtle divider above this section in the sidebar. */
   divide?: boolean
 }
@@ -153,6 +155,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'passwords', label: 'Passwords', icon: IconKey },
   { id: 'extensions', label: 'Extensions', icon: IconPuzzle },
   { id: 'shortcuts', label: 'Keyboard & Mouse', icon: IconKeyboard },
+  { id: 'developer', label: 'Agent', icon: IconAgentWink },
   { id: 'whatsnew', label: 'What’s New', icon: IconGift, divide: true },
   { id: 'about', label: 'About', icon: IconInfoCircle }
 ]
@@ -252,6 +255,23 @@ export function SettingsView() {
   const [sections, setSections] = useState<SectionSummary[]>([])
   const [hosts, setHosts] = useState('')
   const [customFilters, setCustomFilters] = useState('')
+  const [agentsEnabled, setAgentsEnabled] = useState(false)
+  const [agentNotice, setAgentNotice] = useState('')
+  const [agentBusy, setAgentBusy] = useState(false)
+  async function manageAgents(action: Parameters<typeof api.agentAccess>[0]) {
+    if (action !== 'status') setAgentBusy(true)
+    try {
+      setAgentsEnabled(await api.agentAccess(action))
+      setAgentNotice('')
+    } catch {
+      if (action !== 'status') setAgentNotice('Could not update Agent Access. Reopen settings and try again.')
+    } finally {
+      if (action !== 'status') setAgentBusy(false)
+    }
+  }
+  useEffect(() => {
+    if (open) void manageAgents('status')
+  }, [open])
   const [privacyStats, setPrivacyStats] = useState<PrivacyStats | null>(null)
   const [updatingFilters, setUpdatingFilters] = useState(false)
   const [vaultStatus, setVaultStatus] = useState<PasswordVaultStatus | null>(null)
@@ -309,6 +329,11 @@ export function SettingsView() {
         if (c.type === 'default-browser-changed') {
           setInfo((cur) => (cur ? { ...cur, isDefaultBrowser: c.isDefaultBrowser } : cur))
           if (c.isDefaultBrowser) setDefaultStatus('default')
+          return
+        }
+        if (c.type === 'agent-access-changed') {
+          setAgentsEnabled(c.enabled)
+          if (!c.enabled) setAgentNotice('Agent access stopped')
           return
         }
         if (c.type === 'settings-hide') {
@@ -526,7 +551,7 @@ export function SettingsView() {
     if (!open) return
     // Esc clears a search first, then closes (ignored while recording a shortcut).
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && document.querySelector('select:open, dialog.vault[open]')) return
+      if (e.key === 'Escape' && document.querySelector('select:open, dialog[open]')) return
       if (recordingIdRef.current || e.key !== 'Escape') return
       if (qRef.current) setQ('')
       else closeRef.current()
@@ -1466,6 +1491,7 @@ export function SettingsView() {
                     />
                   ))}
                 <NewProfile />
+                {activeSpaceId && <WorkspaceHistory key={activeSpaceId} profileId={activeSpaceId} />}
               </SettingsPage>
             )}
 
@@ -1616,6 +1642,14 @@ export function SettingsView() {
               </SettingsPage>
             )}
 
+            {show('developer') && (
+              <SettingsPage id="developer" q={q.trim()}>
+                <AgentSettings enabled={agentsEnabled} busy={agentBusy} run={manageAgents} notice={agentNotice}
+                  confirmEdits={s.agentConfirmEdits}
+                  onConfirmEdits={(v) => update({ agentConfirmEdits: v })}
+                  shortcut={shortcutHint('stopAgent', s.shortcuts) || formatAccelerator(defaultAcceleratorFor('stopAgent'))} />
+              </SettingsPage>
+            )}
             {show('shortcuts') && (
               <SettingsPage id="shortcuts" q={q.trim()}>
                 <Group title="Trackpad gestures" keywords="swipe back forward mouse wheel">
@@ -2030,6 +2064,87 @@ function Crumb({ page, group }: { page: NavItem; group?: string }) {
         <IconArrowRight className="settings-crumb-go" size={12} aria-hidden />
       </button>
     </h2>
+  )
+}
+
+function WorkspaceHistory({ profileId }: { profileId: string }) {
+  const [items, setItems] = useState<Awaited<ReturnType<typeof api.workspaceHistory>>>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(false)
+  const run = useCallback(async (action: Parameters<typeof api.workspaceHistory>[1], id?: string) => {
+    setBusy(true)
+    setError(false)
+    try {
+      setItems(await api.workspaceHistory(profileId, action, id))
+    } catch {
+      setError(true)
+    } finally {
+      setBusy(false)
+    }
+  }, [profileId])
+  useEffect(() => {
+    void run('list')
+    return api.onCommand(c => {
+      if (c.type === 'workspace-history-changed') void run('list')
+    })
+  }, [run])
+  return (
+    <Group title="Workspace History" keywords="restore recover checkpoint backup archive undo">
+      <Row label="Save a checkpoint" hint="Keep a local copy of this profile’s organization and full page addresses. Cooper keeps the latest 30 made by agents. Clearing history removes checkpoints and archived Spaces.">
+        <button className="settings-btn" disabled={busy} onClick={() => void run('save')}>Save</button>
+      </Row>
+      {items.map(item => (
+        <Row key={item.id} label={item.archiveName ? 'Archived Space · ' + item.archiveName : new Date(item.createdAt).toLocaleString()} hint={item.tabs === 1 ? '1 tab' : item.tabs + ' tabs'}>
+          <div className="settings-inline">
+            {item.undoable && <button className="settings-btn" disabled={busy} onClick={() => void run('undo', item.id)}>Undo</button>}
+            <button className="settings-btn" disabled={busy} onClick={() => void run('restore', item.id)}>
+              {item.archiveName ? 'Restore Space' : 'Restore copy'}
+            </button>
+            <button className="settings-btn" disabled={busy} onClick={() => void run('delete', item.id)}>Delete</button>
+          </div>
+        </Row>
+      ))}
+      {error && <div role="alert">Could not update workspace history. If the workspace changed, restore a copy instead.</div>}
+    </Group>
+  )
+}
+
+function AgentSettings({ enabled, busy, run, notice, confirmEdits, onConfirmEdits, shortcut }: {
+  enabled: boolean
+  busy: boolean
+  run: (action: Parameters<typeof api.agentAccess>[0]) => Promise<void>
+  notice: string
+  confirmEdits: boolean
+  onConfirmEdits: (value: boolean) => void
+  shortcut: string
+}) {
+  const { show, q } = useMatch('agent access mcp cli codex claude code opencode antigravity terminal automation browser connect disconnect confirm undo emergency stop manual setup')
+  const page = useContext(PageOf)
+  if (!show) return null
+  return (
+    <div className="settings-group" data-title="Agent Access">
+      <div className="settings-row agent-manager">
+        <div className="agent-line agent-title">
+          {q && page ? <Crumb page={page} group="Agent Access" /> : <h2 className="settings-group-title">Agent Access</h2>}
+          <Toggle label="Agent Access" checked={enabled} disabled={busy} onChange={v => void run(v ? 'enable' : 'disable')} />
+        </div>
+        <p>Let local agents organize your workspace and browse in isolated tabs.</p>
+        <div role="status" className="agent-status-live">{notice}</div>
+        {enabled && (
+          <>
+            <AgentManager busy={busy} shortcut={shortcut} />
+            <div className="agent-line agent-pref">
+              <div>
+                <strong>Ask before applying workspace edits</strong>
+                <p>When off, edits apply right away with one-click Undo.</p>
+              </div>
+              <Toggle label="Ask before applying workspace edits" checked={confirmEdits} onChange={onConfirmEdits} />
+            </div>
+            <p>Press {shortcut} anytime to stop all agents and close isolated tabs.</p>
+          </>
+        )}
+      </div>
+    </div>
   )
 }
 

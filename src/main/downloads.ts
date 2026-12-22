@@ -39,6 +39,11 @@ export class Downloads {
   private pendingManual = new WeakMap<WebContents, { ask: boolean; at: number }>()
   private cachedList: DownloadInfo[] | null = null
   private refreshingMissing: Promise<void> | null = null
+  private blockedWc?: (wcId: number) => boolean
+
+  setBlockedWebContents(fn: (wcId: number) => boolean): void {
+    this.blockedWc = fn
+  }
 
   constructor(
     private settings: () => { downloadsDir: string; askWhereToSave: boolean },
@@ -100,6 +105,7 @@ export class Downloads {
     if (this.hooked.has(session)) return
     this.hooked.add(session)
     session.on('will-download', (_e, item, wc) => {
+      if (wc && this.blockedWc?.(wc.id)) { _e.preventDefault(); item.cancel(); return }
       if (speculative.has(wc)) { _e.preventDefault(); speculative.get(wc)?.(); return }
       const pending = this.pendingManual.get(wc)
       const manual = pending && Date.now() - pending.at < 10_000 ? pending : null

@@ -1,6 +1,9 @@
+import { AgentRing, AgentTwist } from './AgentTwist'
+import { AgentFace, type AgentFaceState } from './AgentFace'
 import {
   IconArrowBackUp,
   IconKey,
+  IconLock,
   IconCircleArrowDown,
   IconChevronDown,
   IconChevronLeft,
@@ -23,6 +26,7 @@ import {
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type {
+  AgentTabSummary,
   Folder,
   PeekBackdrop,
   Pin,
@@ -347,7 +351,15 @@ export function App() {
       }
       if (c.type === 'toggle-fold') toggleFold(c.nodeId)
       if (c.type === 'closed') setToast({ label: `Closed “${c.label || 'page'}”`, key: Date.now(), undo: true })
-      if (c.type === 'toast') setToast({ label: c.label, key: Date.now(), undo: !!c.filingId, filingId: c.filingId })
+      if (c.type === 'toast') {
+        setToast({
+          label: c.label,
+          key: Date.now(),
+          undo: !!(c.filingId || c.checkpointId),
+          filingId: c.filingId,
+          checkpointId: c.checkpointId
+        })
+      }
       if (c.type === 'rename-space') setRenamingSpace(c.spaceId)
       if (c.type === 'cmd-held') setCmdHeld(c.held)
       if (c.type === 'shift-held') setShiftHeld(c.held)
@@ -569,7 +581,7 @@ export function App() {
     const section = sectionId ? s.sections.find(sec => sec.id === sectionId) : undefined
     // A collapsed Space hides the folder too, so it takes priority.
     const container = section?.collapsed ? section : folder?.collapsed ? folder : undefined
-    const hiddenTab = container && currentNode && !s.activePinId && !s.downloadsOpen && !s.settingsOpen
+    const hiddenTab = container && currentNode && !s.activePinId && !s.downloadsOpen && !s.settingsOpen && !s.watchingAgentTabId
       ? { container, node: currentNode }
       : undefined
 
@@ -856,6 +868,11 @@ export function App() {
             </button>
           )}
           <span className="topbar-spacer" />
+          {(!!s.agentTabs.length || s.agentAsking || !!s.agentMark) && !contentsHidden && (
+            <AgentTabs tabs={s.agentTabs} watchingId={s.watchingAgentTabId}
+              phase={s.agentMark?.phase} browsing={s.agentBrowsing} asking={s.agentAsking}
+              stopShortcut={shortcutHint('stopAgent', s.prefs.shortcuts)} />
+          )}
           <IconButton
             label={(() => {
               const k = shortcutHint('back', s.prefs.shortcuts)
@@ -1138,7 +1155,7 @@ export function App() {
 export function SidebarFooter({
   snapshot: s, activeId, actionPartition, renamingSpace, setRenamingSpace, toast, clearToast
 }: {
-  snapshot: Pick<Snapshot, 'spaces' | 'prefs' | 'update' | 'downloads'>
+  snapshot: Pick<Snapshot, 'spaces' | 'prefs' | 'update' | 'downloads' | 'agentMark'>
   activeId: string
   actionPartition?: string
   renamingSpace: string | null
@@ -1146,9 +1163,11 @@ export function SidebarFooter({
   toast: ToastMessage | null
   clearToast: () => void
 }) {
+  const mark = agentMark(s, activeId)
   return (
-    <footer className="spacebar" data-speaking={toast ? '' : undefined}>
+    <footer className="spacebar" {...mark} data-speaking={toast ? '' : undefined}>
       <SpaceSwitcher
+        updating={mark?.['data-agent'] === 'updating'}
         spaces={s.spaces}
         activeId={activeId}
         renamingId={renamingSpace}
@@ -1166,11 +1185,12 @@ export function SidebarFooter({
       </div>
       <SpacebarToast
         toast={toast}
-        undoHint={toast?.filingId ? '' : shortcutHint('reopenClosed', s.prefs.shortcuts)}
+        undoHint={toast?.filingId || toast?.checkpointId ? '' : shortcutHint('reopenClosed', s.prefs.shortcuts)}
         onAction={() => {
           clearToast()
           if (toast?.whatsNew) void api.openSettings('whatsnew')
           else if (toast?.filingId) void api.undoFiling(toast.filingId)
+          else if (toast?.checkpointId) void api.undoAgentBatch(toast.checkpointId)
           else if (toast?.undo) void api.undoClose()
         }}
         onDismiss={() => {
@@ -1181,6 +1201,103 @@ export function SidebarFooter({
         onDone={clearToast}
       />
     </footer>
+  )
+}
+
+function agentMark(s: Pick<Snapshot, 'agentMark'>, id: string, pathId?: string) {
+  const mark = s.agentMark
+  if (mark && (mark.ids.includes(id) || (pathId && mark.ids.includes(pathId)))) {
+    return { 'data-agent': mark.phase, 'aria-description': mark.label }
+  }
+}
+
+function AgentTabs({ tabs, watchingId, phase, browsing, asking, stopShortcut }: {
+  tabs: AgentTabSummary[]
+  watchingId: string | null
+  phase?: NonNullable<Snapshot['agentMark']>['phase']
+  browsing: boolean
+  asking: boolean
+  stopShortcut: string
+}) {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const watching = tabs.find(tab => tab.id === watchingId)
+  const signedIn = tabs.some(tab => tab.authenticatedOrigin)
+  // Approval outranks activity; watching only shows while agents are otherwise quiet.
+  const working = !asking && phase !== 'updated' && (browsing || !!phase)
+  const face: AgentFaceState = asking ? 'ask'
+    : phase === 'updated' ? 'happy'
+    : working ? 'scan'
+    : watching ? 'gaze'
+    : 'rest'
+  const status = asking ? 'Waiting for your approval'
+    : phase === 'updated' ? 'Agent finished'
+    : working ? 'Agent working'
+    : watching ? 'Watching ' + watching.ownerName
+    : tabs.length === 1 ? '1 agent tab' : tabs.length + ' agent tabs'
+  const hint = status + (signedIn ? ' · Signed in' : '') + (stopShortcut ? ' · Stop all ' + stopShortcut : '')
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: Event) => {
+      if (!anchor.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const close = () => setOpen(false)
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      close()
+      trigger.current?.focus()
+    }
+    window.addEventListener('keydown', key, true)
+    window.addEventListener('pointerdown', outside, true)
+    window.addEventListener('focusin', outside)
+    window.addEventListener('blur', close)
+    return () => {
+      window.removeEventListener('keydown', key, true)
+      window.removeEventListener('pointerdown', outside, true)
+      window.removeEventListener('focusin', outside)
+      window.removeEventListener('blur', close)
+    }
+  }, [open])
+  return (
+    <div ref={anchor} className="agent-access">
+      <button ref={trigger} type="button" className="icon-btn agent-trigger" title={hint}
+        aria-label={watching ? 'Agent tabs · ' + hint : hint} aria-expanded={open} aria-controls={open ? 'agent-tabs' : undefined}
+        data-open={open || undefined} data-active={!!watching || undefined} data-face={face} data-working={working || undefined}
+        onClick={() => setOpen(!open)}>
+        <AgentFace state={face} working={working} />
+        {signedIn && <IconLock className="agent-lock" size={10} aria-hidden />}
+      </button>
+      {open && (
+        <div className="space-menu agent-tabs" id="agent-tabs" role="group" aria-label="Agent tabs">
+          <div className="agent-actions">
+            <span>Agent tabs</span>
+            <button className="agent-stop" title={stopShortcut ? 'Stop all agents (' + stopShortcut + ')' : 'Stop all agents'}
+              onClick={() => void api.stopAgent()}>Stop all</button>
+          </div>
+          {tabs.map(tab => {
+            const active = tab.id === watchingId
+            const name = pageLabel(tab.title, tab.url) || (tab.loading ? 'Loading…' : 'Untitled')
+            const detail = tab.ownerName + (tab.working ? ' · Working' : '') + (tab.authenticatedOrigin ? ' · Signed in to ' + tab.authenticatedOrigin : '')
+            return (
+              <button key={tab.id} className="space-option agent-tab-row" aria-pressed={active} data-working={tab.working || undefined}
+                title={detail + '\n' + (active ? 'Return to your page' : tab.url || name)}
+                aria-label={(active ? 'Stop watching ' : 'Watch ') + name + ', ' + detail}
+                onClick={() => {
+                  setOpen(false)
+                  trigger.current?.focus()
+                  void api.watchAgentTab(active ? null : tab.id)
+                }}>
+                {active ? <IconEye size={14} aria-hidden /> : <AgentRing />}
+                <span className="space-option-name">{name}</span>
+                {tab.authenticatedOrigin && <IconLock size={13} aria-hidden />}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -1422,6 +1539,7 @@ function SectionRow({
 }) {
   const { s, editing, setEditing } = ctx
   const open = !section.collapsed
+  const mark = agentMark(s, section.id)
   const activeTab = ctx.hiddenTab?.container === section ? ctx.hiddenTab.node : undefined
   const renaming = editing?.kind === 'rename-section' && editing.sectionId === section.id
   const [dropHere, setDropHere] = useState<'before' | 'into' | 'after' | null>(null)
@@ -1435,7 +1553,8 @@ function SectionRow({
   return (
     <div className="section">
       <div
-        className="row section-row" data-reveal-id={section.id} tabIndex={-1}
+        className="row section-row" data-reveal-id={section.id}
+        {...mark} tabIndex={-1}
         data-active={activeTab ? true : undefined}
         aria-current={activeTab ? 'true' : undefined}
         title={activeTab && (activeTab.title || activeTab.url)}
@@ -1544,6 +1663,7 @@ function SectionRow({
           }}
         >
           <ChevronIcon open={open} />
+          {mark?.['data-agent'] === 'updating' && <AgentTwist open={open} />}
         </button>
         {renaming ? (
           <InlineInput
@@ -1689,6 +1809,7 @@ function FolderRow({
     }
   }
   const open = !folder.collapsed
+  const mark = agentMark(s, folder.id)
   const activeTab = ctx.hiddenTab?.container === folder ? ctx.hiddenTab.node : undefined
   const renaming = editing?.kind === 'rename-folder' && editing.folderId === folder.id
   const [dropHere, setDropHere] = useState<'before' | 'into' | 'after' | null>(null)
@@ -1701,7 +1822,8 @@ function FolderRow({
         data-active={activeTab ? true : undefined}
         aria-current={activeTab ? 'true' : undefined}
         title={activeTab && (activeTab.title || activeTab.url)}
-        data-folder-id={folder.id} tabIndex={-1}
+        data-folder-id={folder.id}
+        {...mark} tabIndex={-1}
         style={{ marginLeft: depth * 16, paddingLeft: 4, '--indent': '4px' } as React.CSSProperties}
         draggable={!renaming}
         data-menu-open={ctx.menuFolderId === folder.id || ctx.iconPickerFolderId === folder.id || undefined}
@@ -1816,6 +1938,7 @@ function FolderRow({
           }}
         >
           <ChevronIcon open={open} />
+          {mark?.['data-agent'] === 'updating' && <AgentTwist open={open} />}
         </button>
         <FolderIconButton
           icon={folder.icon}
@@ -2338,7 +2461,7 @@ function PinnedBar({
       {s.pins.length > 0 ? (
         <div ref={gridRef} className="pin-grid" role="list" aria-label="Pinned tabs">
           {s.pins.map((pin) => {
-            const active = s.activePinId === pin.id && !s.downloadsOpen && !s.settingsOpen
+            const active = s.activePinId === pin.id && !s.downloadsOpen && !s.settingsOpen && !s.watchingAgentTabId
             const live = livePins.has(pin.id)
             const loading = loadingPins.has(pin.id)
             const away = pin.url !== pin.pinnedUrl
@@ -2351,6 +2474,7 @@ function PinnedBar({
                 role="listitem"
                 className="pin-tile"
                 data-pin-id={pin.id}
+                {...agentMark(s, pin.id)}
                 draggable
                 data-active={active || undefined}
                 data-fresh={freshPins.includes(pin.id) || undefined}
@@ -2695,7 +2819,8 @@ function NodeRow({
   const { s, liveNodes, loadingNodes, mutedNodes, audibleNodes, detourNodes, editing, setEditing, openOverrides, toggleFold } = ctx
   const kids = byParent.get(node.id) ?? []
   const open = openOverrides.get(node.id) ?? !autoFold
-  const active = s.currentNodeId === node.id && !s.downloadsOpen && !s.settingsOpen && !s.activePinId
+  const mark = agentMark(s, node.id, !node.parentId ? path.id : undefined)
+  const active = s.currentNodeId === node.id && !s.downloadsOpen && !s.settingsOpen && !s.activePinId && !s.watchingAgentTabId
   const live = liveNodes.has(node.id)
   const loading = loadingNodes.has(node.id)
   const sound = mutedNodes.has(node.id) ? 'muted' : audibleNodes.has(node.id) ? 'playing' : null
@@ -2835,7 +2960,8 @@ function NodeRow({
           }
           draggingNode = null
         }}
-        className="row node-row" data-reveal-id={node.id} tabIndex={-1}
+        className="row node-row" data-reveal-id={node.id}
+        {...mark} tabIndex={-1}
         style={{ marginLeft: depth * 16, paddingLeft: 4, '--indent': '4px' } as React.CSSProperties}
         data-active={active || undefined}
         data-selected={ctx.selectedRows.has(node.id) || undefined}
@@ -2887,6 +3013,7 @@ function NodeRow({
           }}
         >
           {kids.length ? <ChevronIcon open={open} /> : <span className="dot" />}
+          {mark?.['data-agent'] === 'updating' && <AgentTwist open={kids.length ? open : undefined} />}
         </button>
         <LoadLayer loading={loading} progress={s.loadProgress[node.id]} />
         <button

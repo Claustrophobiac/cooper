@@ -201,6 +201,17 @@ export class PrivacyManager {
     })
   }
 
+  private isAgentWc?: (wcId: number) => boolean
+  private networkObserver?: (details: Electron.OnCompletedListenerDetails | Electron.OnErrorOccurredListenerDetails) => void
+
+  setAgentHooks(
+    isAgentWc: (wcId: number) => boolean,
+    networkObserver: (details: Electron.OnCompletedListenerDetails | Electron.OnErrorOccurredListenerDetails) => void
+  ): void {
+    this.isAgentWc = isAgentWc
+    this.networkObserver = networkObserver
+  }
+
   /** Hooks a session once for webRequest, permissions, adblock cosmetics, and proxy. */
   hookSession(ses: Session): void {
     if (this.sessions.has(ses)) return
@@ -218,6 +229,7 @@ export class PrivacyManager {
     const finish = (details: Electron.OnCompletedListenerDetails | Electron.OnErrorOccurredListenerDetails) => {
       finishRequest(details)
       this.pageCompatibility(details.webContentsId)?.finish(details)
+      this.networkObserver?.(details)
     }
     ses.webRequest.onCompleted({ urls: httpUrls }, finish)
     ses.webRequest.onErrorOccurred({ urls: httpUrls }, finish)
@@ -295,7 +307,7 @@ export class PrivacyManager {
 
     // 4. Permission checks (synchronous query from navigator.permissions.query, etc.)
     ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) => {
-      if (_wc && speculative.has(_wc)) return false
+      if (_wc && (speculative.has(_wc) || this.isAgentWc?.(_wc.id))) return false
       const mapped = mapElectronPermission(permission, details?.mediaType ? [details.mediaType] : undefined)
       if (mapped === 'allow') return true
       if (mapped === 'deny') return false
@@ -310,6 +322,7 @@ export class PrivacyManager {
 
     // 5. Permission requests (interactive prompt + persistence)
     ses.setPermissionRequestHandler((wc, permission, respond, details) => {
+      if (this.isAgentWc?.(wc.id)) { respond(false); return }
       if (speculative.has(wc)) { respond(false); speculative.get(wc)?.(); return }
       const callback = (allowed: boolean) => {
         if (allowed && permission === 'media') captureRequested.add(wc)

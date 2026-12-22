@@ -9,6 +9,14 @@ export const SPACE_HUES = [110, 250, 10, 190, 75, 295, 145, 35]
 export const SPACE_VIVID_MIN = 0.4
 export const SPACE_VIVID_MAX = 1.4
 
+export interface CheckpointSummary {
+  archiveName?: string
+  undoable?: boolean
+  id: string
+  createdAt: number
+  tabs: number
+}
+
 export interface Space {
   id: string
   name: string
@@ -385,6 +393,7 @@ export type SettingsSection =
   | 'passwords'
   | 'extensions'
   | 'shortcuts'
+  | 'developer'
   | 'whatsnew'
   | 'about'
 
@@ -495,8 +504,59 @@ export interface Snapshot {
   downloads: DownloadInfo[]
   /** Active or recently paused media playing in live tabs (nodes or pins), playing first. */
   mediaSessions: MediaSessionInfo[]
+  /** Whether local Agent Access is currently enabled. */
+  agentAccessEnabled: boolean
+  /** Isolated background tabs currently controlled by a local agent. */
+  agentTabs: AgentTabSummary[]
+  agentMark?: { ids: string[]; label: string; phase: 'reading' | 'updating' | 'updated' }
+  /** An agent is using its own background tabs. */
+  agentBrowsing: boolean
+  /** A native Agent Access approval prompt is open. */
+  agentAsking: boolean
+  /** Agent tab currently being watched inside Cooper, or null. */
+  watchingAgentTabId: string | null
   /** Current auto-updater state (disabled in Cooper Dev). */
   update: UpdateState
+}
+
+export interface AgentTabSummary {
+  id: string
+  title: string
+  url: string
+  loading: boolean
+  /** An agent is using this tab right now. */
+  working?: boolean
+  ownerId: string
+  ownerName: string
+  authenticatedOrigin?: string
+}
+
+export type AgentProviderId = 'claude' | 'codex' | 'opencode' | 'antigravity'
+
+export interface AgentProviderStatus {
+  id: AgentProviderId
+  configPath: string
+  setups: number
+  detected: boolean
+  connected: boolean
+}
+
+export interface AgentSessionSummary {
+  id: string
+  name: string
+  lastSeenAt: number
+  tabCount: number
+  approvedOrigins: string[]
+}
+
+export interface AgentActivitySummary {
+  id: number
+  timestamp: number
+  clientId: string
+  clientName: string
+  command: string
+  outcome: 'allowed' | 'denied' | 'error'
+  detail?: string
 }
 
 export type LinkPeekStep = 'opened' | 'snapshot' | 'closed' | 'expanded'
@@ -613,9 +673,11 @@ export type UiCommand =
   | { type: 'toggle-fold'; nodeId: string }
   | { type: 'closed'; label: string }
   | { type: 'auto-file'; folderId: string }
-  | { type: 'toast'; label: string; filingId?: string }
+  | { type: 'toast'; label: string; filingId?: string; checkpointId?: string }
   | { type: 'find-open'; text: string }
   | { type: 'find-result'; result: FindResult }
+  | { type: 'workspace-history-changed' }
+  | { type: 'agent-access-changed'; enabled: boolean }
   | { type: 'vault-locked' }
   | { type: 'settings-open'; section?: SettingsSection; target?: SettingsTarget }
   | { type: 'settings-hide' | 'settings-close' }
@@ -692,6 +754,7 @@ export interface CooperApi {
   moveFolder(folderId: string, spaceId: string): Promise<void>
   saveFolderDomains(folderId: string, domains: string[], moveExisting: boolean): Promise<string | null>
   undoFiling(id: string): Promise<void>
+  undoAgentBatch(checkpointId: string): Promise<boolean>
   /** Opens the native right-click menu for a folder. */
   folderMenu(folderId: string): Promise<void>
   /** Sidebar Spaces (sections) */
@@ -797,6 +860,15 @@ export interface CooperApi {
   closeDownloads(): Promise<void>
 
   // settings
+  workspaceHistory(profileId: string, action: 'list' | 'save' | 'restore' | 'undo' | 'delete', id?: string): Promise<CheckpointSummary[]>
+  agentSessions(): Promise<AgentSessionSummary[]>
+  agentActivity(): Promise<AgentActivitySummary[]>
+  agentProviders(): Promise<AgentProviderStatus[]>
+  agentConnect(id: AgentProviderId, connect: boolean): Promise<AgentProviderStatus>
+  agentPreview(action: 'mcp' | 'claude' | 'codex' | 'opencode' | 'cli'): Promise<string>
+  agentAccess(action: 'status' | 'enable' | 'disable' | 'cli' | 'mcp' | 'claude' | 'codex' | 'opencode' | 'skill', expected?: string): Promise<boolean>
+  watchAgentTab(tabId: string | null): Promise<void>
+  stopAgent(clientId?: string): Promise<void>
   getSettings(): Promise<Settings>
   updateSettings(patch: Partial<Settings>, animatePageFrame?: boolean): Promise<Settings>
   /** Clears the What's New dot: the user opened the latest notes. */
