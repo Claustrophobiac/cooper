@@ -4641,6 +4641,7 @@ async function runPaletteTask(task: import('../shared/palette').PaletteTask): Pr
 
 /** The only pages Settings → About may open: the renderer names a link, never a URL. */
 const ABOUT_LINKS: Record<AboutLink, string> = {
+  creator: 'https://markalp.design',
   license: 'https://github.com/Claustrophobiac/cooper/blob/main/LICENSE',
   chromium: 'https://www.chromium.org/',
   electron: 'https://www.electronjs.org/',

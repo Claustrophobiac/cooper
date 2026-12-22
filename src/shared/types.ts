@@ -300,7 +300,7 @@ export interface UpdateState {
 export type LinkHintKind = 'branch' | 'new-path' | 'peek'
 
 /** Fixed destinations for the credits in Settings → About. */
-export type AboutLink = 'license' | 'chromium' | 'electron' | 'credits'
+export type AboutLink = 'creator' | 'license' | 'chromium' | 'electron' | 'credits'
 
 export interface AppInfo {
   version: string
