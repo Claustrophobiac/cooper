@@ -903,8 +903,12 @@ function layout(): void {
   }
   if (findOpen) findBar?.setBounds({ x: r.x + r.width - 372, y: r.y + 6, width: 366, height: 60 })
   const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
+  // macOS can drop the view on top for a frame when it starts to scroll, so the
+  // site behind Settings or Downloads is hidden rather than only covered.
+  const covered = settingsOpen || downloadsOpen
   if (view && win.contentView.children.includes(view)) {
     if (view !== fullscreenPage) view.setBounds(r)
+    if (view.getVisible() === covered) view.setVisible(!covered)
   }
   if (fullscreenPage) {
     fullscreenPage.setBorderRadius(0)
@@ -912,6 +916,7 @@ function layout(): void {
   }
   if (pipPlaceholderAttached && pipPlaceholderView) {
     pipPlaceholderView.setBounds(r)
+    pipPlaceholderView.setVisible(!covered)
   }
   if (downloadsOpen) downloadsView?.setBounds(r)
   if (settingsOpen) settingsView?.setBounds(r)
@@ -1641,9 +1646,11 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
       win.contentView.removeChildView(view)
       pipPlaceholderAttached = true
       placeholder.setBounds(pageRect())
+      placeholder.setVisible(!settingsOpen && !downloadsOpen)
     }
   }
 
+  view.setVisible(true) // it may come from behind Settings or Downloads
   view.setBorderRadius(12)
   if (!w.contentView.children.includes(view)) {
     w.contentView.addChildView(view, 0)
@@ -3389,8 +3396,8 @@ function hideSettings(refocus = true): void {
   settingsOpen = false
   // It can be left from anywhere (a click in the sidebar, a shortcut), so it's told to save its drafts.
   sendOverlay(settingsView, { type: 'settings-hide' })
+  if (refocus) layout() // brings the page back first, so there's no gap
   if (settingsView) win.contentView.removeChildView(settingsView)
-  if (refocus) layout()
   if (pipTarget && pipTrigger === 'tab-switch' && samePipTarget(pipTarget, activeTabTarget())) {
     closeFloatingVideo()
   }
@@ -3694,8 +3701,8 @@ function openDownloads(): void {
 function hideDownloads(refocus = true): void {
   if (!downloadsOpen) return
   downloadsOpen = false
+  if (refocus) layout() // brings the page back first, so there's no gap
   if (downloadsView) win.contentView.removeChildView(downloadsView)
-  if (refocus) layout()
   if (pipTarget && pipTrigger === 'tab-switch' && samePipTarget(pipTarget, activeTabTarget())) {
     closeFloatingVideo()
   }

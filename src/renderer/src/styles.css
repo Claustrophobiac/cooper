@@ -3662,6 +3662,10 @@ h2.settings-group-title {
   bottom: 4px;
   border-radius: 10px;
 }
+/* Behind Settings and Downloads: their colour, in case one drops out for a frame. */
+.page-well[data-overlay] {
+  background: var(--bg);
+}
 :root:is([data-platform='win32'], [data-platform='linux']) .page-well[data-card] {
   border-radius: 4px;
 }
