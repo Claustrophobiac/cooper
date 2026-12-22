@@ -4642,7 +4642,7 @@ function aboutStatus(
   }
 }
 
-/** The About masthead: logotype (with a badge on Beta and Dev) and creator, then the live update status under a hairline. */
+/** The About masthead: logotype (marked on Beta and Dev) and creator, then the live update status under a hairline. */
 function AboutMasthead({ info, updateState }: { info: AppInfo | null; updateState: UpdateState | null }) {
   const m = useMatch('Cooper', 'version update updates beta channel electron chromium node architecture creator mark alp markalp.design')
   const page = useContext(PageOf)

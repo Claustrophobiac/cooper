@@ -3194,14 +3194,13 @@ h2.settings-group-title {
   width: auto;
   color: var(--focus);
 }
+/* Set like a trademark, level with the top of the letters. */
 .about-channel {
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--active);
+  align-self: flex-start;
+  margin: -2px 0 0 -7px;
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 600;
+  line-height: 1;
   color: var(--muted);
 }
 .about-creator {
