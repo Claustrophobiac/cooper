@@ -28,7 +28,7 @@ export interface ChangelogHighlight {
 /**
  * The release's card in the sidebar footer. Its picture is a screenshot of the feature, committed as
  * src/renderer/src/assets/whats-new/<version>.png (an optional <version>-dark.png is used in dark
- * mode). The space colonies behind it cycle on their own.
+ * mode). Each release gets its own space colony behind it.
  */
 export interface ChangelogSpotlight {
   /** The card's first line, e.g. "Pinned tabs, reshaped." */
@@ -79,7 +79,20 @@ export const CHANGELOG: ChangelogEntry[] = [
         icon: 'shield',
         title: 'You stay in charge',
         body: 'Cooper asks before an agent uses a profile or a site you’re signed in to. You can undo the changes it makes to your paths, and see what it did in Settings.'
+      },
+      {
+        icon: 'sparkles',
+        title: 'Settings and Downloads are pages',
+        body: 'Each opens like a page with its own row in the sidebar. Switch away and come back to where you were, or close it with ⌘W.'
       }
+    ],
+    fixes: [
+      'Settings are regrouped: Links within a website is now in Browsing, profile color in Profiles & Spaces, and memory in General.',
+      'Link Peek shows how far a page has loaded.',
+      'Removed the optional loading line at the top of pages. The sidebar already shows when a page is loading.',
+      'Fixed ⌘ getting stuck after a ⌘-click, which left the link hint following your cursor.',
+      'The ⌘-click hint now says when a link will open in a new path.',
+      'About shows your version and update status on one line.'
     ]
   },
   {
