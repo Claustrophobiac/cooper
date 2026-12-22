@@ -2207,7 +2207,7 @@ function Group({
   )
 }
 
-const CHANGELOG_ICONS: Record<ChangelogIcon, typeof IconSettings> = {
+const CHANGELOG_ICONS: Record<ChangelogIcon, typeof IconSettings | typeof IconAgentWink> = {
   sparkles: IconSparkles,
   folder: IconFolderSolid,
   lock: IconLock,
@@ -2217,7 +2217,8 @@ const CHANGELOG_ICONS: Record<ChangelogIcon, typeof IconSettings> = {
   click: IconClick,
   window: IconAppWindow,
   profile: IconUser,
-  command: IconCommand
+  command: IconCommand,
+  agent: IconAgentWink
 }
 
 const releaseDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })

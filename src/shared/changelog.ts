@@ -15,6 +15,7 @@ export type ChangelogIcon =
   | 'window'
   | 'profile'
   | 'command'
+  | 'agent'
 
 export interface ChangelogHighlight {
   title: string
@@ -27,7 +28,7 @@ export interface ChangelogHighlight {
 /**
  * The release's card in the sidebar footer. Its picture is a screenshot of the feature, committed as
  * src/renderer/src/assets/whats-new/<version>.png (an optional <version>-dark.png is used in dark
- * mode). The background behind it cycles through the website's photos on its own.
+ * mode). The space colonies behind it cycle on their own.
  */
 export interface ChangelogSpotlight {
   /** The card's first line, e.g. "Pinned tabs, reshaped." */
@@ -37,6 +38,8 @@ export interface ChangelogSpotlight {
    * (assets/whats-new/polish) instead of a screenshot, so none needs to be committed.
    */
   polish?: boolean
+  /** The card shows the agent's face playing its states, so no screenshot is needed either. */
+  agent?: boolean
 }
 
 export interface ChangelogEntry {
@@ -56,6 +59,29 @@ export interface ChangelogEntry {
  * without an entry for its version (see scripts/build-release.mjs).
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.1.35',
+    date: '2026-12-22',
+    spotlight: { headline: 'Your agents can use Cooper.', agent: true },
+    highlights: [
+      {
+        icon: 'agent',
+        title: 'Connect your agent',
+        body: 'Claude Code, Codex, OpenCode and Antigravity can find your pages and tidy your paths when you ask. It’s off until you turn it on.',
+        link: { section: 'developer' }
+      },
+      {
+        icon: 'window',
+        title: 'It works in its own tabs',
+        body: 'Agents browse in separate, signed-out tabs. Click the face beside Back to watch one or stop them all.'
+      },
+      {
+        icon: 'shield',
+        title: 'You stay in charge',
+        body: 'Cooper asks before an agent uses a profile or a site you’re signed in to. You can undo the changes it makes to your paths, and see what it did in Settings.'
+      }
+    ]
+  },
   {
     version: '0.1.34',
     date: '2026-12-21',
@@ -590,6 +616,7 @@ export function latestSpotlight(): {
   version: string
   headline: string
   polish: boolean
+  agent: boolean
   cycle: number
 } | null {
   const entry = CHANGELOG[0]
@@ -598,6 +625,7 @@ export function latestSpotlight(): {
     version: entry.version,
     headline: entry.spotlight.headline,
     polish: !!entry.spotlight.polish,
+    agent: !!entry.spotlight.agent,
     cycle: CHANGELOG.length - 1
   }
 }

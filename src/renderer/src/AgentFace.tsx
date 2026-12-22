@@ -39,9 +39,10 @@ const n = (value: number) => value.toFixed(3)
  * The agent toolbar face. While `working`, a light crosses it and the eyes follow, from Scan to Glance.
  * Blinks now and then when its eyes are open. Reduced motion jumps between states.
  */
-export const AgentFace = memo(function AgentFace({ state, working = false }: {
+export const AgentFace = memo(function AgentFace({ state, working = false, size = 16 }: {
   state: AgentFaceState
   working?: boolean
+  size?: number
 }) {
   const ring = useRef<SVGEllipseElement>(null)
   const body = useRef<SVGGElement>(null)
@@ -168,7 +169,7 @@ export const AgentFace = memo(function AgentFace({ state, working = false }: {
   const [a, b] = EYES[state]
   const d = (e: Eye) => `M${e[0]} ${e[1]}Q${e[2]} ${e[3]} ${e[4]} ${e[5]}`
   return (
-    <svg className="agent-face" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    <svg className="agent-face" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeLinecap="round" aria-hidden="true" overflow="visible" onAnimationStart={pass} onAnimationIteration={pass}>
       <g ref={body}>
         <ellipse ref={ring} cx={12} cy={12} rx={9.5} ry={6.75} strokeWidth={2} />

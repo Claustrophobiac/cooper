@@ -976,7 +976,7 @@ button {
   transition: --agent-dim 320ms ease;
 }
 .agent-trigger[data-working] { background: var(--active); }
-.agent-trigger[data-working] ellipse {
+:is(.agent-trigger, .whats-new-agent)[data-working] ellipse {
   --agent-dim: .28;
   animation: agent-face-shimmer 1600ms cubic-bezier(.4, .2, .6, .8) infinite;
 }
@@ -1092,7 +1092,7 @@ button {
 :root[data-high-contrast], :root[data-reduce-motion] { --agent-fill: currentColor; }
 :root[data-reduce-motion] .agent-tab-row .space-option-name,
 :root[data-reduce-motion] .agent-trigger[data-face='ask'],
-:root[data-reduce-motion] .agent-trigger ellipse,
+:root[data-reduce-motion] .agent-face ellipse,
 :root[data-reduce-motion] [data-agent] :is(.node-title, .space-switch-name, .pin-favicon),
 :root[data-reduce-motion] [data-agent] :is(.chev, .dot, .space-orb),
 :root[data-reduce-motion] .agent-ring,
@@ -1104,7 +1104,7 @@ button {
   :root { --agent-fill: currentColor; }
   .agent-tab-row .space-option-name,
   .agent-trigger[data-face='ask'],
-  .agent-trigger ellipse,
+  .agent-face ellipse,
   [data-agent] :is(.node-title, .space-switch-name, .pin-favicon),
   [data-agent] :is(.chev, .dot, .space-orb),
   .agent-ring,
@@ -6638,7 +6638,7 @@ h2.settings-group-title {
   }
 }
 
-/* ── What's New card: the release's headline and a screenshot on one of the website's photos ── */
+/* ── What's New card: the release's headline and a picture over the website's space colonies ── */
 .whats-new-card {
   --card-bg: light-dark(oklch(from var(--bg) 0.985 calc(c * 0.22) h), oklch(from var(--bg) calc(l + 0.05) c h));
   position: relative;
@@ -6719,6 +6719,31 @@ h2.settings-group-title {
   border-radius: 10px;
   background: var(--bg-deep) center / cover no-repeat;
   isolation: isolate;
+}
+.whats-new-colony {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The toolbar button, enlarged: frosted glass keeps the face clear over any colony. */
+.whats-new-agent {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 70px;
+  height: 70px;
+  margin: auto;
+  border-radius: 50%;
+  background: light-dark(rgb(255 255 255 / 0.72), oklch(from var(--bg) l c h / 0.72));
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow:
+    inset 0 0 0 1px light-dark(rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.12)),
+    0 8px 22px -8px rgb(0 0 0 / 0.4);
 }
 /* Matches the website: a light wash at the bottom, a dimmer photo in dark mode. */
 .whats-new-card-shot::before {

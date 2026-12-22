@@ -2,6 +2,7 @@ import { AnimatePresence, m } from 'motion/react'
 import { useState } from 'react'
 import { latestSpotlight } from '../../shared/changelog'
 import { IconChevronRight, IconX } from './icons'
+import { WhatsNewArt } from './WhatsNewArt'
 // Releases that only polish existing features share one picture.
 import polishLight from './assets/whats-new/polish/polish.png'
 import polishDark from './assets/whats-new/polish/polish-dark.png'
@@ -13,25 +14,18 @@ const api = window.cooper
 const photos = import.meta.glob<string>('./assets/whats-new/*.png', { eager: true, import: 'default' })
 const photo = (name: string): string | undefined => photos[`./assets/whats-new/${name}.png`]
 
-// The website's landscapes, in the order releases cycle through them.
-const backgrounds = import.meta.glob<string>('./assets/whats-new/bg/*.jpg', { eager: true, import: 'default' })
-const CYCLE = ['pins', 'hero', 'links', 'memory', 'search', 'privacy']
-  .map((n) => backgrounds[`./assets/whats-new/bg/${n}.jpg`])
-  .filter(Boolean)
-
 const spotlight = latestSpotlight()
 const light = spotlight ? (spotlight.polish ? polishLight : photo(spotlight.version)) : undefined
 const dark = spotlight ? (spotlight.polish ? polishDark : photo(`${spotlight.version}-dark`)) : undefined
-const background = spotlight && CYCLE.length ? CYCLE[spotlight.cycle % CYCLE.length] : undefined
 
 /**
- * The release's card above the footer: a headline and a screenshot of the feature on one of the
- * website's photos. Opening it or dismissing it marks the notes as seen.
+ * The release's card above the footer: a headline, and a screenshot of the feature or the agent's
+ * face over one of the website's space colonies. Opening it or dismissing it marks the notes as seen.
  */
 export function WhatsNewCard({ unseen }: { unseen: boolean }) {
   // Hide at once on click; the snapshot catches up after markWhatsNewSeen.
   const [closed, setClosed] = useState(false)
-  if (!spotlight || !light) return null
+  if (!spotlight || (!light && !spotlight.agent)) return null
   const shown = unseen && !closed
 
   const close = (open: boolean) => {
@@ -84,15 +78,14 @@ export function WhatsNewCard({ unseen }: { unseen: boolean }) {
               <IconChevronRight size={12} aria-hidden />
             </span>
           </div>
-          <div
-            className="whats-new-card-shot"
-            style={background ? { backgroundImage: `url(${background})` } : undefined}
-          >
-            <picture className="whats-new-card-panel">
-              {dark && <source srcSet={dark} media="(prefers-color-scheme: dark)" />}
-              <img src={light} alt="" draggable={false} />
-            </picture>
-          </div>
+          <WhatsNewArt release={spotlight.cycle} agent={spotlight.agent}>
+            {!spotlight.agent && (
+              <picture className="whats-new-card-panel">
+                {dark && <source srcSet={dark} media="(prefers-color-scheme: dark)" />}
+                <img src={light} alt="" draggable={false} />
+              </picture>
+            )}
+          </WhatsNewArt>
         </m.div>
       )}
     </AnimatePresence>

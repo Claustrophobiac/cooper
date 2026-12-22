@@ -29,6 +29,7 @@ const states = {
   Read:'A soft highlight travels through the active path title.',
   Updating:'Twist turns the path chevron and dot into rotating rings.',
   Updated:'The original in-place mark remains briefly after the update.',
+  'What’s New':'The release card: the face plays its states while the space colonies change behind it.',
   Working:'A light crosses the face and its eyes follow while an agent uses its own tabs.',
   Background:'A quiet ring marks each background tab and turns while an agent uses it. Select a tab to watch it.',
   Watch:'The eye marks a live view. Select the same tab again to return.',
@@ -70,7 +71,7 @@ function render() {
     currentNodeId:current.id,currentPathId:current.pathId,liveNodeIds:paths.flatMap(p=>p.nodes.map(n=>n.id)),
     loadingNodeIds:[],loadProgress:{},audibleNodeIds:[],mutedNodeIds:[],detourNodeIds:[],canGoBack:true,
     sidebarVisible:true,sidebarWidth,prefs:{...DEFAULT_SETTINGS,colorway:space.hue===285?'graphite':'soft'},
-    downloads:[],mediaSessions:[],agentAccessEnabled:state!=='Idle',agentTabs,agentMark,agentBrowsing:state==='Working',agentAsking:false,watchingAgentTabId:watching,update:{status:'disabled'}
+    downloads:[],mediaSessions:[],agentAccessEnabled:state!=='Idle',agentTabs,agentMark,agentBrowsing:state==='Working',agentAsking:false,whatsNewUnseen:state==='What’s New',watchingAgentTabId:watching,update:{status:'disabled'}
   }})
 }
 // Stage the picker for comparison without changing how Cooper opens it.
