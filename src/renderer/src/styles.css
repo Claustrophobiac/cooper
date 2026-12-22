@@ -968,7 +968,22 @@ button {
   0%, 100% { background: var(--hover); }
   50% { background: var(--active); }
 }
+/* Working: the outline dims and a light crosses it. The eyes stay bright and follow, timed in AgentFace. */
+@property --agent-dim { syntax: '<number>'; inherits: false; initial-value: 1; }
 .agent-face { overflow: visible; }
+.agent-face > g > ellipse {
+  mask: linear-gradient(90deg, rgb(0 0 0 / var(--agent-dim)) 32%, black 44% 56%, rgb(0 0 0 / var(--agent-dim)) 68%) 100% 0 / 260% 100% stroke-box;
+  transition: --agent-dim 320ms ease;
+}
+.agent-trigger[data-working] { background: var(--active); }
+.agent-trigger[data-working] ellipse {
+  --agent-dim: .28;
+  animation: agent-face-shimmer 1600ms cubic-bezier(.4, .2, .6, .8) infinite;
+}
+@keyframes agent-face-shimmer {
+  from { mask-position: 100% 0; }
+  to { mask-position: 0 0; }
+}
 .agent-lock { position: absolute; bottom: 2px; right: 1px; color: inherit; background: var(--bg); border-radius: 3px; }
 .space-menu.agent-tabs {
   inset: 40px 8px auto auto;
@@ -994,12 +1009,17 @@ button {
 .agent-tab-row .space-option-name { flex: 0 1 auto; margin-inline-end: auto; }
 
 /* AICSS Thinking State timing and ink, retaining Cooper's row metrics. */
-.agent-tab-row .space-option-name,
+.agent-tab-row[data-working] .space-option-name,
 :is(.row, .spacebar):is([data-agent='updating'], [data-agent='reading']) :is(.node-title, .space-switch-name) {
   background: linear-gradient(90deg, #a1a1a1 30%, rgb(161 161 161 / 45%) 45% 55%, #a1a1a1 70%) 100% 0 / 300% 100%;
   background-clip: text;
   -webkit-text-fill-color: var(--agent-fill, transparent);
   animation: agent-sweep 2250ms ease infinite;
+}
+/* In the tab list the busy tab leads and idle ones step back. */
+.agent-tab-row:not([data-working], [aria-pressed=true]) .space-option-name { color: color-mix(in oklab, var(--text) 68%, transparent); }
+.agent-tab-row[data-working] .space-option-name {
+  background-image: linear-gradient(90deg, var(--text) 30%, color-mix(in oklab, var(--text) 38%, transparent) 45% 55%, var(--text) 70%);
 }
 @keyframes agent-sweep {
   0%, 18% { background-position: 100% 0; }
@@ -1043,6 +1063,8 @@ button {
   flex: none;
   animation: agent-spin 4.2s linear infinite;
 }
+/* Pausing, rather than removing, keeps the dots from snapping back. */
+.agent-tab-row:not([data-working]) .agent-ring { animation-play-state: paused; opacity: .55; }
 .agent-ring > i { animation: none; }
 @keyframes agent-spin { to { transform: rotate(1turn); } }
 @keyframes agent-twist {
@@ -1070,6 +1092,7 @@ button {
 :root[data-high-contrast], :root[data-reduce-motion] { --agent-fill: currentColor; }
 :root[data-reduce-motion] .agent-tab-row .space-option-name,
 :root[data-reduce-motion] .agent-trigger[data-face='ask'],
+:root[data-reduce-motion] .agent-trigger ellipse,
 :root[data-reduce-motion] [data-agent] :is(.node-title, .space-switch-name, .pin-favicon),
 :root[data-reduce-motion] [data-agent] :is(.chev, .dot, .space-orb),
 :root[data-reduce-motion] .agent-ring,
@@ -1081,6 +1104,7 @@ button {
   :root { --agent-fill: currentColor; }
   .agent-tab-row .space-option-name,
   .agent-trigger[data-face='ask'],
+  .agent-trigger ellipse,
   [data-agent] :is(.node-title, .space-switch-name, .pin-favicon),
   [data-agent] :is(.chev, .dot, .space-orb),
   .agent-ring,

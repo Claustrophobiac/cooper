@@ -25,6 +25,8 @@ const COUNT = 17
 const SQUASH = 14
 const LIFT = 15
 const BLINK = 16
+/** One pass of the light. Matches agent-face-shimmer in styles.css. */
+const PASS_MS = 1600
 
 function reducedMotion() {
   return document.documentElement.hasAttribute('data-reduce-motion') ||
@@ -34,7 +36,7 @@ function reducedMotion() {
 const n = (value: number) => value.toFixed(3)
 
 /**
- * The agent toolbar face. While `working`, it sweeps between Glance and Scan.
+ * The agent toolbar face. While `working`, a light crosses it and the eyes follow, from Scan to Glance.
  * Blinks now and then when its eyes are open. Reduced motion jumps between states.
  */
 export const AgentFace = memo(function AgentFace({ state, working = false }: {
@@ -129,17 +131,17 @@ export const AgentFace = memo(function AgentFace({ state, working = false }: {
     run()
   }
 
-  // Follow the requested state, sweeping Glance ↔ Scan while working.
-  useEffect(() => {
-    show(state)
+  useEffect(() => { show(state) }, [state, working])
+
+  // The shimmer is the clock: each pass starts at the left eye and hands over halfway across.
+  const follow = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const pass = () => {
+    clearTimeout(follow.current)
     if (!working || reducedMotion()) return
-    let scanning = state === 'scan'
-    const timer = setInterval(() => {
-      scanning = !scanning
-      show(scanning ? 'scan' : 'glance')
-    }, 1100)
-    return () => clearInterval(timer)
-  }, [state, working])
+    show('scan')
+    follow.current = setTimeout(() => show('glance'), PASS_MS * 0.4)
+  }
+  useEffect(() => () => clearTimeout(follow.current), [working])
 
   // Occasional blinks while the eyes are open.
   useEffect(() => {
@@ -167,7 +169,7 @@ export const AgentFace = memo(function AgentFace({ state, working = false }: {
   const d = (e: Eye) => `M${e[0]} ${e[1]}Q${e[2]} ${e[3]} ${e[4]} ${e[5]}`
   return (
     <svg className="agent-face" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeLinecap="round" aria-hidden="true" overflow="visible">
+      strokeLinecap="round" aria-hidden="true" overflow="visible" onAnimationStart={pass} onAnimationIteration={pass}>
       <g ref={body}>
         <ellipse ref={ring} cx={12} cy={12} rx={9.5} ry={6.75} strokeWidth={2} />
         <path ref={left} d={d(a)} strokeWidth={a[6]} />

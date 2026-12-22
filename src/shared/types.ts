@@ -503,6 +503,8 @@ export interface Snapshot {
   /** Isolated background tabs currently controlled by a local agent. */
   agentTabs: AgentTabSummary[]
   agentMark?: { ids: string[]; label: string; phase: 'reading' | 'updating' | 'updated' }
+  /** An agent is using its own background tabs. */
+  agentBrowsing: boolean
   /** A native Agent Access approval prompt is open. */
   agentAsking: boolean
   /** Agent tab currently being watched inside Cooper, or null. */
@@ -516,6 +518,8 @@ export interface AgentTabSummary {
   title: string
   url: string
   loading: boolean
+  /** An agent is using this tab right now. */
+  working?: boolean
   ownerId: string
   ownerName: string
   authenticatedOrigin?: string

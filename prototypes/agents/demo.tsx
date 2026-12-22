@@ -29,7 +29,8 @@ const states = {
   Read:'A soft highlight travels through the active path title.',
   Updating:'Twist turns the path chevron and dot into rotating rings.',
   Updated:'The original in-place mark remains briefly after the update.',
-  Background:'A rotating ring marks each background tab. Select a tab to watch it.',
+  Working:'A light crosses the face and its eyes follow while an agent uses its own tabs.',
+  Background:'A quiet ring marks each background tab and turns while an agent uses it. Select a tab to watch it.',
   Watch:'The eye marks a live view. Select the same tab again to return.',
   'Signed in':'A small lock marks signed-in access. Open the tab list to see which tab uses it.'
 }
@@ -45,7 +46,7 @@ function render() {
   document.documentElement.style.setProperty('--width',sidebarWidth+'px')
   space.hue=Number((el('color') as HTMLSelectElement).value)
   const agentTabs=state==='Signed in' ? [...tabs.slice(0,2),{...tabs[2],authenticatedOrigin:'https://folio.example'}]
-    : ['Background','Watch'].includes(state) ? tabs.slice(0,2) : []
+    : ['Working','Background','Watch'].includes(state) ? tabs.slice(0,2).map((tab,i)=>({...tab,working:state==='Working'&&i===0})) : []
   const path = paths.find(item => item.id === current.pathId)
   const readTarget = sections.find(item => item.id === path?.sectionId && item.collapsed)
     ?? folders.find(item => item.id === path?.folderId && item.collapsed)
@@ -69,13 +70,13 @@ function render() {
     currentNodeId:current.id,currentPathId:current.pathId,liveNodeIds:paths.flatMap(p=>p.nodes.map(n=>n.id)),
     loadingNodeIds:[],loadProgress:{},audibleNodeIds:[],mutedNodeIds:[],detourNodeIds:[],canGoBack:true,
     sidebarVisible:true,sidebarWidth,prefs:{...DEFAULT_SETTINGS,colorway:space.hue===285?'graphite':'soft'},
-    downloads:[],mediaSessions:[],agentAccessEnabled:state!=='Idle',agentTabs,agentMark,watchingAgentTabId:watching,update:{status:'disabled'}
+    downloads:[],mediaSessions:[],agentAccessEnabled:state!=='Idle',agentTabs,agentMark,agentBrowsing:state==='Working',agentAsking:false,watchingAgentTabId:watching,update:{status:'disabled'}
   }})
 }
 // Stage the picker for comparison without changing how Cooper opens it.
 function showTabs() {
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (state === 'Background' || state === 'Watch') {
+    if (state === 'Working' || state === 'Background' || state === 'Watch') {
       document.querySelector<HTMLButtonElement>('.agent-trigger[aria-expanded="false"]')?.click()
     }
   }))

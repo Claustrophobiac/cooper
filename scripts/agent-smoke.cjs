@@ -286,6 +286,17 @@ if (!process.versions.electron) {
       await until(() => sidebar("document.querySelector('.agent-trigger')?.title.startsWith('1 agent tab')"), 'agent toolbar indicator')
       assert.equal(await sidebar("!!document.querySelector('.agent-trigger[data-face] .agent-face')"), true)
 
+      // The face works while an agent browses, then settles once it goes quiet
+      await call('browser_query', { tabId: opened.tabId, selector: 'body' })
+      const faceMotion = () => sidebar("getComputedStyle(document.querySelector('.agent-trigger ellipse')).animationName")
+      await until(() => sidebar("document.querySelector('.agent-trigger')?.dataset.working === 'true'"), 'working face')
+      const stillFace = await sidebar("document.documentElement.hasAttribute('data-reduce-motion') || matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches")
+      assert.equal(await faceMotion(), stillFace ? 'none' : 'agent-face-shimmer')
+      await sidebar("document.documentElement.setAttribute('data-reduce-motion', '')")
+      assert.equal(await faceMotion(), 'none')
+      if (!stillFace) await sidebar("document.documentElement.removeAttribute('data-reduce-motion')")
+      await until(() => sidebar("document.querySelector('.agent-trigger')?.dataset.face === 'rest' && !document.querySelector('.agent-trigger').dataset.working"), 'resting face')
+
       // Subsequent browser commands reuse session approval without additional prompts
       const listed = await call('browser_list')
       assert.equal(listed.tabs.length, 1)
@@ -590,17 +601,24 @@ if (!process.versions.electron) {
       await until(() => sidebar("!document.querySelector('[data-agent]')"), 'activity marks cleared')
       await sidebar("document.querySelector('.agent-trigger').click()")
       await until(() => sidebar("!!document.querySelector('.agent-tab-row')"), 'tab picker')
+      // Only the tab in use moves. The others keep a still ring.
       const checkTabShimmer = async (watching = false) => {
         assert.equal(await sidebar("document.querySelectorAll('.agent-trigger .agent-ring').length"), 0)
         assert.equal(await sidebar("document.querySelectorAll('.agent-tab-row:first-of-type .agent-ring > i').length"), watching ? 0 : 8)
+        await until(() => sidebar("!document.querySelector('.agent-tab-row[data-working]')"), 'quiet tabs')
+        const rows = await sidebar(`[...document.querySelectorAll('.agent-tab-row')].map(row => {
+          const ring = row.querySelector('.agent-ring')
+          return [getComputedStyle(row.querySelector('.space-option-name')).animationName, ring ? getComputedStyle(ring).animationPlayState : 'paused']
+        })`)
+        const [{ tabId }] = (await call('browser_list')).tabs
+        await call('browser_query', { tabId, selector: 'body' })
+        await until(() => sidebar("document.querySelectorAll('.agent-tab-row[data-working]').length === 1"), 'one working tab')
         const [skipMotion, normal, quiet] = await sidebar(`(() => {
           const root = document.documentElement
           const reduced = root.hasAttribute('data-reduce-motion')
-          const targets = ['.agent-tab-row .space-option-name']
-          if (document.querySelector('.agent-tab-row:first-of-type .agent-ring')) {
-            targets.push('.agent-tab-row:first-of-type .agent-ring')
-          }
-          const names = () => targets.map(selector => getComputedStyle(document.querySelector(selector)).animationName)
+          const row = document.querySelector('.agent-tab-row[data-working]')
+          const targets = [row.querySelector('.space-option-name'), row.querySelector('.agent-ring')].filter(Boolean)
+          const names = () => targets.map(target => getComputedStyle(target).animationName)
           const skipMotion = reduced || matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches
           const normal = names()
           root.setAttribute('data-reduce-motion', '')
@@ -608,9 +626,9 @@ if (!process.versions.electron) {
           root.toggleAttribute('data-reduce-motion', reduced)
           return [skipMotion, normal, quiet]
         })()`)
-        const expected = ['agent-sweep']
-        if (!watching) expected.push('agent-spin')
+        const expected = ['agent-sweep', 'agent-spin'].slice(0, normal.length)
         const still = expected.map(() => 'none')
+        if (!skipMotion) assert.deepEqual(rows, rows.map(() => ['none', 'paused']))
         assert.deepEqual(normal, skipMotion ? still : expected)
         assert.deepEqual(quiet, still)
       }

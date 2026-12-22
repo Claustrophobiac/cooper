@@ -710,6 +710,41 @@ function markAgentWork(label: string, ids: string[], update = false) {
   }, 2250)
 }
 
+// Agents pause to think between commands. Hold the working face so it doesn't fall asleep each time.
+const BROWSING_HOLD_MS = 2500
+/** Agent tabs in use, or a stand-in key while a new tab opens. */
+const browsing = new Map<string, { commands: number; timer?: NodeJS.Timeout }>()
+async function whileBrowsing<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const use = browsing.get(key) ?? { commands: 0 }
+  use.commands++
+  clearTimeout(use.timer)
+  if (!browsing.has(key)) {
+    browsing.set(key, use)
+    changed()
+  }
+  let opened: string | undefined
+  try {
+    const result = await work()
+    // A new tab takes over from the stand-in key.
+    if (key === 'new') opened = (result as { tabId?: string } | undefined)?.tabId
+    if (opened && browsing.has(key)) void whileBrowsing(opened, async () => {})
+    return result
+  } finally {
+    // Stopping agents empties the map, so a late result can't start it again.
+    if (!--use.commands && browsing.get(key) === use) {
+      if (opened) browsing.delete(key)
+      else use.timer = setTimeout(() => {
+        browsing.delete(key)
+        if (!appQuitting) changed()
+      }, BROWSING_HOLD_MS)
+    }
+  }
+}
+function endBrowsing() {
+  for (const use of browsing.values()) clearTimeout(use.timer)
+  browsing.clear()
+}
+
 function snapshot(): Snapshot {
   const space = engine.activeSpace
   const h = attachedHistory()
@@ -775,8 +810,9 @@ function snapshot(): Snapshot {
     downloads: downloads.list(),
     mediaSessions: media.list(resolveMediaTab, isFloatingTarget),
     agentAccessEnabled: !!agentServer,
-    agentTabs: agentBrowser.listTabs(),
+    agentTabs: agentBrowser.listTabs().map(tab => ({ ...tab, working: browsing.has(tab.id) })),
     agentMark,
+    agentBrowsing: browsing.size > 0,
     agentAsking: agentCoordinator.isPrompting,
     watchingAgentTabId,
     update: updater.getState()
@@ -4830,6 +4866,7 @@ function watchAgentTab(tabId: string | null): void {
 function stopAgents(persistOff = true) {
   clearTimeout(markTimer)
   agentMark = undefined
+  endBrowsing()
   agentCoordinator.clear()
   workspacePlans.clear()
   agentBrowser.closeAll()
@@ -5034,11 +5071,11 @@ async function startAgentServer(persistOn = false): Promise<void> {
                 : session.defaultSession
               privacy.hookSession(profileSession)
               downloads.hook(profileSession)
-              return await agentBrowser.execute(signal, operation, client, {
+              return await whileBrowsing('new', () => agentBrowser.execute(signal, operation, client, {
                 session: profileSession,
                 origin,
                 allowedOrigins: origins
-              })
+              }))
             })
           }
           const detail = operation.command === 'browser.open' || operation.command === 'browser.navigate'
@@ -5046,7 +5083,10 @@ async function startAgentServer(persistOn = false): Promise<void> {
             : 'tabId' in operation ? agentBrowser.tabOrigin(operation.tabId, client.id) : undefined
           return runWithLog(detail, async () => {
             if (!agentCoordinator.isBrowserApproved(client.id)) await askToConnect()
-            return await agentBrowser.execute(signal, operation, client)
+            const run = () => agentBrowser.execute(signal, operation, client)
+            // Listing and closing tabs is housekeeping, not work worth waking the face for.
+            return await (operation.command === 'browser.list' || operation.command === 'browser.close' ? run()
+              : whileBrowsing('tabId' in operation ? operation.tabId : 'new', run))
           })
         })
       }
