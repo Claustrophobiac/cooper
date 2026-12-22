@@ -384,10 +384,16 @@ if (!process.versions.electron) {
       assert.equal(prompts, promptsBeforeBrowser)
 
       // CLI is already paired too, cannot touch MCP's tab, and can open/screenshot/navigate/close its own tab
+      // Another app's window usually covers the hidden agent window. Screenshots must still work.
+      const { workArea } = require('electron').screen.getPrimaryDisplay()
+      const cover = new (require('electron').BrowserWindow)({ ...workArea, show: false, focusable: false, frame: false })
+      cover.showInactive()
+      await new Promise(resolve => setTimeout(resolve, 600))
       const cliTab = JSON.parse((await browserCli('open', fixture.baseUrl + '/')).stdout)
       assert.equal(prompts, promptsBeforeBrowser)
       await assert.rejects(browserCli('screenshot', opened.tabId), /Unknown agent tab/)
       const cliShot = JSON.parse((await browserCli('screenshot', cliTab.tabId, '--out', shotFile)).stdout)
+      cover.destroy()
       assert.equal(cliShot.savedTo, shotFile)
       assert.deepEqual([...readFileSync(shotFile).subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47])
       const navigated = JSON.parse((await browserCli('navigate', cliTab.tabId, fixture.baseUrl + '/page2')).stdout)

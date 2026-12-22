@@ -101,10 +101,10 @@ const MODIFIER_BITS = { alt: 1, control: 2, meta: 4, shift: 8 }
 type KeyModifier = keyof typeof MODIFIER_BITS
 
 /**
- * Electron's input events never reach frames in another process. The DevTools protocol routes them,
- * so attach it only while acting inside a frame.
+ * Attaches the DevTools protocol for one action. It does two things Electron's own calls can't:
+ * send input to frames in another process, and draw a page whose window is covered.
  */
-async function withFrameInput(wc: WebContents, act: (send: (method: string, params: object) => Promise<unknown>) => Promise<void>): Promise<void> {
+async function withDevTools(wc: WebContents, act: (send: (method: string, params: object) => Promise<unknown>) => Promise<void>): Promise<void> {
   const attached = wc.debugger.isAttached()
   if (!attached) wc.debugger.attach('1.3')
   try {
@@ -521,7 +521,7 @@ export class AgentBrowser {
       wc.sendInputEvent({ type: 'mouseUp', ...point, ...press })
       return
     }
-    await within(withFrameInput(wc, async send => {
+    await within(withDevTools(wc, async send => {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
       if (!click) return
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, ...press })
@@ -539,7 +539,7 @@ export class AgentBrowser {
         windowsVirtualKeyCode: KEY_CODES[key] ?? key.toUpperCase().charCodeAt(0),
         modifiers: modifiers.reduce((bits, m) => bits | MODIFIER_BITS[m], 0)
       }
-      await within(withFrameInput(wc, async send => {
+      await within(withDevTools(wc, async send => {
         await send('Input.dispatchKeyEvent', { type: typed ? 'keyDown' : 'rawKeyDown', ...base, ...(typed ? { text: typed } : {}) })
         await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
       }), signal, SCRIPT_TIMEOUT_MS, () => { throw new AgentError('The embedded frame is not responding.') })
@@ -953,7 +953,11 @@ export class AgentBrowser {
           img = null
         }
         if (attempt < 3 && !signal.aborted && !wc.isDestroyed()) {
-          await waitMs(250, signal)
+          // A page loaded behind another window has never been drawn, and waiting won't change that.
+          await within(
+            withDevTools(wc, async send => { await send('Page.captureScreenshot', { format: 'jpeg', quality: 1 }) }).catch(() => {}),
+            signal, SCRIPT_TIMEOUT_MS, () => {})
+          if (attempt) await waitMs(250, signal)
         }
       }
     } finally {
