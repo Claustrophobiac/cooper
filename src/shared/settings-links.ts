@@ -28,19 +28,19 @@ export const SETTINGS_LINKS = {
     'download folder|downloads directory|save to',
     'Download folder'
   ),
-  readerStyle: link('appearance', 'Reader Mode', 'Reader Appearance', 'reader font|reader theme|newsreader'),
+  readerStyle: link('appearance', 'Reader Mode', 'Reader Appearance', 'reader font|reader theme|newsreader', 'Reader style'),
   readerOrigins: link('appearance', 'Reader Mode', 'Automatic Reader Mode', 'reader sites|reader websites'),
   profileColor: link(
-    'appearance',
-    'Light and dark',
+    'profiles',
+    'Current profile',
     'Profile Color',
     'change profile color|tint|hue|vividness',
-    'Color for'
+    'Color'
   ),
-  linkExceptions: link('paths', 'Website exceptions', 'Website Exceptions', 'link exceptions|same site exceptions'),
+  linkExceptions: link('browsing', 'Website exceptions', 'Website Exceptions', 'link exceptions|same site exceptions'),
   siteShortcuts: link('browsing', 'Searching', 'Site Shortcuts', 'keyword search|bangs|search shortcuts'),
   nativeSignIn: link('browsing', 'Sign-in sites', 'Use separate sign-in windows', 'login|oauth|popup|compatibility'),
-  signInHosts: link('browsing', 'Sign-in sites', 'Sign-in Sites', 'sso|oauth|sign in sites|login hosts|detours'),
+  signInHosts: link('browsing', 'Sign-in sites', 'Sign-in Sites', 'sso|oauth|sign in sites|login hosts|detours', 'Treat these sites as sign-in'),
   zoom: link(
     'browsing',
     'Pages',
@@ -175,8 +175,8 @@ export const SETTINGS_LINKS = {
     'Installed Extensions',
     'manage extensions|reload extensions|extension permissions'
   ),
-  extensionStore: link('extensions', 'Add extensions', 'Chrome Web Store', 'install extensions'),
-  unpackedExtension: link('extensions', 'Add extensions', 'Unpacked Extension', 'load unpacked|developer extension'),
+  extensionStore: link('extensions', 'Installed', 'Chrome Web Store', 'install extensions'),
+  unpackedExtension: link('extensions', 'Installed', 'Unpacked Extension', 'load unpacked|developer extension'),
   shortcuts: link(
     'shortcuts',
     'Paths, folders & spaces',

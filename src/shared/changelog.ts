@@ -541,7 +541,7 @@ export const CHANGELOG: ChangelogEntry[] = [
         title: 'Better floating video',
         body: 'Picture-in-Picture opens faster, animates more smoothly and lands in a better spot.',
         icon: 'pip',
-        link: { section: 'browsing', group: 'Pages' }
+        link: { section: 'browsing', group: 'Video' }
       }
     ],
     fixes: [

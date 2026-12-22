@@ -146,9 +146,9 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'general', label: 'General', icon: IconSettings },
   { id: 'appearance', label: 'Appearance', icon: IconPalette },
+  { id: 'profiles', label: 'Profiles & Spaces', icon: IconUser },
   { id: 'paths', label: 'Paths', icon: IconPath },
   { id: 'browsing', label: 'Browsing', icon: IconWorld },
-  { id: 'profiles', label: 'Profiles & Spaces', icon: IconUser },
   { id: 'privacy', label: 'Privacy', icon: IconShield, divide: true },
   { id: 'passwords', label: 'Passwords', icon: IconKey },
   { id: 'extensions', label: 'Extensions', icon: IconPuzzle },
@@ -168,6 +168,12 @@ const GoTo = createContext<(page: Page, group?: string) => void>(() => {})
 
 /** The page a group sits on, for its breadcrumb under a search. */
 const PageOf = createContext<NavItem | null>(null)
+
+/** What's New starts with this many releases; the rest are a click away. */
+const RECENT_RELEASES = 5
+
+/** Commands listed at once while picking one to give a shortcut. */
+const COMMAND_CHOICES = 8
 
 /** The group a breadcrumb was clicked for, so a collapsed one arrives open. */
 let arriveAt: string | null = null
@@ -260,6 +266,9 @@ export function SettingsView() {
   const [unseenNotes, setUnseenNotes] = useState(false)
   const [page, setPage] = useState<Page>('about')
   const [q, setQ] = useState('')
+  const [allReleases, setAllReleases] = useState(false)
+  /** What's typed while picking a command to give a shortcut; null when not picking. */
+  const [commandQ, setCommandQ] = useState<string | null>(null)
   const [recordingId, setRecordingId] = useState<ShortcutId | null>(null)
   const [heldMods, setHeldMods] = useState('')
   const [shortcutNotice, setShortcutNotice] = useState<{ id: ShortcutId; text: string } | null>(null)
@@ -327,6 +336,8 @@ export function SettingsView() {
           pendingRow.current = c.target?.row
           setPage(c.section ?? 'about')
           setQ('')
+          setAllReleases(false)
+          setCommandQ(null)
         }
         setExtError(null)
         setDefaultStatus(null)
@@ -563,11 +574,11 @@ export function SettingsView() {
     const title = pendingGroup.current
     if (!title || q || !open || !s) return
     pendingGroup.current = null
-    const el = bodyRef.current?.querySelector<HTMLElement>(`.settings-group[data-title="${CSS.escape(title)}"]`)
+    const el = bodyRef.current?.querySelector<HTMLElement>(`[data-title="${CSS.escape(title)}"]`)
     const label = pendingRow.current?.toLowerCase()
     pendingRow.current = undefined
     const row = label && Array.from(el?.querySelectorAll('.settings-row-label') ?? [])
-      .find(item => item.textContent?.trim().toLowerCase().startsWith(label))?.closest<HTMLElement>('.settings-row')
+      .find(item => item.textContent?.trim().toLowerCase().startsWith(label))?.closest<HTMLElement>('.settings-row, .settings-row-block')
     const destination = row || el
     if (!destination) return
     destination.scrollIntoView({ block: row ? 'center' : 'start' })
@@ -669,7 +680,7 @@ export function SettingsView() {
           >
             {show('general') && (
               <SettingsPage id="general" q={q.trim()}>
-                <Group title="Your browser" keywords="default external links mail slack email mailto gmail fastmail outlook proton hey import chrome arc safari firefox bookmarks history migrate">
+                <Group title="Your browser" keywords="default import chrome arc safari firefox bookmarks history migrate">
                   <Row
                     label="Default browser"
                     keywords="open links from other apps mail slack make default"
@@ -725,23 +736,6 @@ export function SettingsView() {
                     </div>
                   </Row>
                   <Row
-                    label="Email app"
-                    keywords="email links open in mailto"
-                    info={`Pick a webmail like Gmail to write emails in a new path, instead of opening ${isMac() ? "your Mac’s" : "the default"} mail app.`}
-                  >
-                    <select
-                      aria-label="Email app"
-                      value={s.mailtoHandler}
-                      onChange={(e) => update({ mailtoHandler: e.target.value as MailtoHandlerId })}
-                    >
-                      {Object.entries(MAILTO_HANDLERS).map(([id, m]) => (
-                        <option key={id} value={id}>
-                          {m.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Row>
-                  <Row
                     label="Import browser data"
                     keywords="bring things over open tabs bookmarks pins history passwords from another browser"
                     info="Reads locally from Chrome, Arc, Brave, Edge, Firefox, Zen, or exported HTML, CSV, JSON, and Safari files. Nothing in the other browser changes."
@@ -764,6 +758,50 @@ export function SettingsView() {
                     </div>
                   </Row>
                 </Group>
+                <Group title="Links from other apps" keywords="external links mail slack email mailto gmail fastmail outlook proton hey">
+                  <Row
+                    label="Email app"
+                    keywords="email links open in mailto"
+                    info={`Pick a webmail like Gmail to write emails in a new path, instead of opening ${isMac() ? "your Mac’s" : "the default"} mail app.`}
+                  >
+                    <select
+                      aria-label="Email app"
+                      value={s.mailtoHandler}
+                      onChange={(e) => update({ mailtoHandler: e.target.value as MailtoHandlerId })}
+                    >
+                      {Object.entries(MAILTO_HANDLERS).map(([id, m]) => (
+                        <option key={id} value={id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Row>
+                  <Row
+                    label="Profile for external links"
+                    keywords="open links from other apps in profile Mail Slack"
+                    info="Links you click in Mail, Slack and other apps start a new path in this profile."
+                  >
+                    <select
+                      aria-label="Profile for external links"
+                      value={s.externalLinksSpaceId ?? ''}
+                      onChange={(e) => update({ externalLinksSpaceId: e.target.value || null })}
+                    >
+                      <option value="">The profile you're in</option>
+                      {spaces.map((sp) => (
+                        <option key={sp.id} value={sp.id}>
+                          {sp.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Row>
+                  <Row
+                    label="Reuse open pages for external links"
+                    keywords="go to a path that has the page switch to an open page instead"
+                    info="A link from another app switches to that page if it’s already open, instead of opening a new path."
+                  >
+                    <Toggle checked={s.reuseExistingPath} onChange={(v) => update({ reuseExistingPath: v })} />
+                  </Row>
+                </Group>
                 <Group title="Downloads" keywords="saving folder location file">
                   <Row
                     label="Download folder"
@@ -784,6 +822,32 @@ export function SettingsView() {
                     keywords="show save dialog for every download file name location"
                   >
                     <Toggle checked={s.askWhereToSave} onChange={(v) => update({ askWhereToSave: v })} />
+                  </Row>
+                </Group>
+                <Group title="Performance" keywords="unload ram warm background sleep audio music sound preload pinned tabs">
+                  <Row
+                    label="Memory usage"
+                    info={`${MEMORY_MODES[s.memoryMode].hint} Pages playing audio stay loaded. Choose Keep Loaded in a page’s menu to keep it ready.`}
+                  >
+                    <select
+                      aria-label="Memory usage"
+                      value={s.memoryMode}
+                      onChange={(e) => update({ memoryMode: e.target.value as MemoryMode })}
+                    >
+                      {Object.entries(MEMORY_MODES).map(([value, mode]) => (
+                        <option key={value} value={value}>{mode.label}</option>
+                      ))}
+                    </select>
+                  </Row>
+                  <Row label="Preload pinned tabs"
+                    keywords="Smart prepares frequently used pins. Always prepares all eligible pins in this profile."
+                    info="Sites may be contacted using your signed-in session before you open them. Memory Saver pauses automatic loading. Keep Loaded overrides Off and Memory Saver.">
+                    <select aria-label="Preload pinned tabs" value={s.pinPreload}
+                      onChange={e => update({ pinPreload: e.target.value as typeof s.pinPreload })}>
+                      <option value="off">Off</option>
+                      <option value="smart">Smart</option>
+                      <option value="always">Always</option>
+                    </select>
                   </Row>
                 </Group>
                 <Group
@@ -899,14 +963,6 @@ export function SettingsView() {
                       ))}
                     </div>
                   </VisualRow>
-                  {activeSpace && (
-                    <SpaceColor
-                      space={activeSpace}
-                      label={`Color for ${activeSpace.name}`}
-                      keywords="Each profile has its own color."
-                      colorway={s.colorway}
-                    />
-                  )}
                   <Row
                     label="Darken light pages in dark mode"
                     keywords="darken pages that stay light without a dark look"
@@ -961,22 +1017,6 @@ export function SettingsView() {
                   </VisualRow>
                 </Group>
 
-                <Group title="Reader Mode" keywords="automatic articles websites reading">
-                  <Row label="Reader Appearance" info="Change the typeface, theme and spacing in Reader Mode’s Appearance menu.">
-                    <span className="settings-row-hint">{s.readerStyle.font} · {s.readerStyle.size}px · {s.readerStyle.theme}</span>
-                  </Row>
-                  {s.readerOrigins.length === 0 && (
-                    <Row label="Automatic Reader Mode" badge="No sites" info="Choose “Always use Reader Mode on this website” in the reader’s Appearance menu." />
-                  )}
-                  {s.readerOrigins.map(origin => (
-                    <Row key={origin} label={origin} badge="Auto Reader" keywords="Automatically open articles in Reader Mode">
-                      <button className="settings-btn" onClick={() => update({ readerOrigins: s.readerOrigins.filter(o => o !== origin) })}>
-                        Remove
-                      </button>
-                    </Row>
-                  ))}
-                </Group>
-
                 <Group title="Window" keywords="card rounded corners edge to edge">
                   <VisualRow
                     label="Page style"
@@ -1006,7 +1046,7 @@ export function SettingsView() {
                   </VisualRow>
                 </Group>
 
-                <Group title="Paths" keywords="roomier taller rows high contrast text black white letters site icons favicons">
+                <Group title="Sidebar" keywords="paths spaces spacing count roomier taller rows high contrast text black white letters site icons favicons">
                   <Row
                     label="Use taller path rows"
                     keywords="roomier paths taller sidebar rows larger titles"
@@ -1039,6 +1079,41 @@ export function SettingsView() {
                       ))}
                     </div>
                   </Row>
+                  <Row
+                    label="Spacing between spaces"
+                    keywords="space separation room above below sidebar vertical spacing"
+                  >
+                    <select
+                      aria-label="Spacing between spaces"
+                      value={s.spaceSpacing}
+                      onChange={(e) => update({ spaceSpacing: e.target.value as SpaceSpacingMode })}
+                    >
+                      <option value="compact">Compact</option>
+                      <option value="comfortable">Comfortable</option>
+                      <option value="spacious">Spacious</option>
+                    </select>
+                  </Row>
+                  <Row
+                    label="Show path counts on collapsed spaces"
+                    keywords="show path count when collapsed spaces"
+                  >
+                    <Toggle checked={s.showSpaceCounts} onChange={(v) => update({ showSpaceCounts: v })} />
+                  </Row>
+                </Group>
+
+                <Group title="Reader Mode" keywords="automatic articles websites reading appearance font typeface theme">
+                  <Row
+                    label="Reader style"
+                    detail={`${s.readerStyle.font} · ${s.readerStyle.size}px · ${s.readerStyle.theme}. Change it from the reader’s Appearance menu.`}
+                    info="Choose “Always use Reader Mode on this website” in the same menu to open a site’s articles in Reader Mode. Those sites are listed here."
+                  />
+                  {s.readerOrigins.map(origin => (
+                    <Row key={origin} label={origin} badge="Always in Reader Mode" keywords="Automatically open articles in Reader Mode">
+                      <button className="settings-btn" onClick={() => update({ readerOrigins: s.readerOrigins.filter(o => o !== origin) })}>
+                        Remove
+                      </button>
+                    </Row>
+                  ))}
                 </Group>
 
                 <Group title="Advanced" collapsible count={2} keywords="motion animations snappier reduce space switches">
@@ -1060,7 +1135,7 @@ export function SettingsView() {
 
             {show('paths') && (
               <SettingsPage id="paths" q={q.trim()}>
-                <Group title="Opening & branching" keywords="new path position top bottom cmd command click link same site folder">
+                <Group title="Opening new paths" keywords="new path position top bottom folder space">
                   <Row
                     label="New path position"
                     keywords="new paths appear at sidebar folder"
@@ -1085,41 +1160,21 @@ export function SettingsView() {
                     </div>
                   </Row>
                   <Row
-                    label={`${modClickLabel()} a link`}
-                    keywords="Also applies to middle-clicks."
-                    info={`What ${modClickLabel()}ing a link does. Also applies to middle-clicking links on a page.`}
-                  >
-                    <select
-                      aria-label={`${modClickLabel()} a link`}
-                      value={s.cmdClickLink}
-                      onChange={(e) => update({ cmdClickLink: e.target.value as CmdClickLinkMode })}
-                    >
-                      <option value="background">Background branch</option>
-                      <option value="foreground">Open and switch to it</option>
-                      <option value="new-path">New Path</option>
-                    </select>
-                  </Row>
-                  <Row
-                    label="Links within a website"
-                    keywords={s.sameSiteLinks === 'branch' ? 'Open links as child pages in your path.' : 'Open links within the current page.'}
-                    info="Choose how same-site links open. Right-click a page in the sidebar to set an exception for its website."
-                  >
-                    <select
-                      aria-label="Links within a website"
-                      value={s.sameSiteLinks}
-                      onChange={(e) => update({ sameSiteLinks: e.target.value as SameSiteLinksMode })}
-                    >
-                      <option value="branch">Add to path</option>
-                      <option value="replace">Stay on same page</option>
-                    </select>
-                  </Row>
-                  <Row
                     label="Open new paths in the current folder"
                     keywords={`${modCombo('T')} start new paths inside the current folder`}
                   >
                     <Toggle
                       checked={s.newPathInActiveFolder}
                       onChange={(v) => update({ newPathInActiveFolder: v })}
+                    />
+                  </Row>
+                  <Row
+                    label="Open new paths in the current space"
+                    keywords={`${modCombo('T')} opens in the current space.`}
+                  >
+                    <Toggle
+                      checked={s.newPathInActiveSpace}
+                      onChange={(v) => update({ newPathInActiveSpace: v })}
                     />
                   </Row>
                 </Group>
@@ -1155,7 +1210,7 @@ export function SettingsView() {
                   </Row>
                 </Group>
 
-                <Group title="Folding" keywords="collapse fold today inactive accordion history">
+                <Group title="Folding" keywords="collapse fold today inactive accordion history space">
                   <Row
                     label="Auto-collapse paths"
                     keywords="By default, Cooper folds paths you haven’t used today."
@@ -1171,56 +1226,14 @@ export function SettingsView() {
                       <option value="inactive">Inactive paths</option>
                     </select>
                   </Row>
-                </Group>
-
-                <Group title="Website exceptions" collapsible count={Object.keys(s.linkExceptions).length}
-                  keywords="links same site override default">
-                  {!Object.keys(s.linkExceptions).length && (
-                    <Row label="No website exceptions" info="Right-click a page in the sidebar and choose Links within this website." />
-                  )}
-                  {Object.entries(s.linkExceptions).sort(([a], [b]) => a.localeCompare(b)).map(([host, mode]) => (
-                    <Row key={host} label={host}>
-                      <select aria-label={`Links within ${host}`} value={mode} onChange={(e) => {
-                        const next = { ...s.linkExceptions }
-                        const value = e.target.value
-                        if (value === 'branch' || value === 'replace') next[host] = value
-                        else delete next[host]
-                        void update({ linkExceptions: next })
-                      }}>
-                        <option value="">Use default</option>
-                        <option value="branch">Add to path</option>
-                        <option value="replace">Stay on same page</option>
-                      </select>
-                    </Row>
-                  ))}
-                </Group>
-
-                <Group title="Memory" keywords="unload ram warm background sleep audio music sound preload pinned tabs">
                   <Row
-                    label="Memory usage"
-                    info={`${MEMORY_MODES[s.memoryMode].hint} Pages playing audio stay loaded. Choose Keep Loaded in a page’s menu to keep it ready.`}
+                    label="Keep only one space open"
+                    keywords="opening a space collapses the others"
                   >
-                    <select
-                      aria-label="Memory usage"
-                      value={s.memoryMode}
-                      onChange={(e) => update({ memoryMode: e.target.value as MemoryMode })}
-                    >
-                      {Object.entries(MEMORY_MODES).map(([value, mode]) => (
-                        <option key={value} value={value}>{mode.label}</option>
-                      ))}
-                    </select>
-                  </Row>
-                  <Row label="Preload pinned tabs"
-                    keywords="Smart prepares frequently used pins. Always prepares all eligible pins in this profile."
-                    info="Sites may be contacted using your signed-in session before you open them. Memory Saver pauses automatic loading. Keep Loaded overrides Off and Memory Saver.">
-                    <select aria-label="Preload pinned tabs" value={s.pinPreload}
-                      onChange={e => update({ pinPreload: e.target.value as typeof s.pinPreload })}>
-                      <option value="off">Off</option>
-                      <option value="smart">Smart</option>
-                      <option value="always">Always</option>
-                    </select>
+                    <Toggle checked={s.singleOpenSpace} onChange={(v) => update({ singleOpenSpace: v })} />
                   </Row>
                 </Group>
+
               </SettingsPage>
             )}
 
@@ -1256,31 +1269,42 @@ export function SettingsView() {
                   />
                 </Group>
 
-                <Group title="Links" keywords="external mail slack profile branch command hint shift peek preview">
+                <Group title="Links" keywords="branch cmd command click same site hint shift peek preview">
+                  <Row
+                    label={`${modClickLabel()} a link`}
+                    keywords="Also applies to middle-clicks."
+                    info={`What ${modClickLabel()}ing a link does. Also applies to middle-clicking links on a page.`}
+                  >
+                    <select
+                      aria-label={`${modClickLabel()} a link`}
+                      value={s.cmdClickLink}
+                      onChange={(e) => update({ cmdClickLink: e.target.value as CmdClickLinkMode })}
+                    >
+                      <option value="background">Background branch</option>
+                      <option value="foreground">Open and switch to it</option>
+                      <option value="new-path">New Path</option>
+                    </select>
+                  </Row>
+                  <Row
+                    label="Links within a website"
+                    keywords={s.sameSiteLinks === 'branch' ? 'Open links as child pages in your path.' : 'Open links within the current page.'}
+                    info="Choose how same-site links open. Right-click a page in the sidebar to set an exception for its website."
+                  >
+                    <select
+                      aria-label="Links within a website"
+                      value={s.sameSiteLinks}
+                      onChange={(e) => update({ sameSiteLinks: e.target.value as SameSiteLinksMode })}
+                    >
+                      <option value="branch">Add to path</option>
+                      <option value="replace">Stay on same page</option>
+                    </select>
+                  </Row>
                   <Row
                     label="Shift-click to preview links"
                     keywords="shift click links to peek preview without leaving your path"
                     info={`Opens a floating preview over the current page without leaving your path. Press Esc to dismiss or ${modCombo('O')} to expand.`}
                   >
                     <Toggle checked={s.shiftClickPeek} onChange={(v) => update({ shiftClickPeek: v })} />
-                  </Row>
-                  <Row
-                    label="Profile for external links"
-                    keywords="open links from other apps in profile Mail Slack"
-                    info="Links you click in Mail, Slack and other apps start a new path in this profile."
-                  >
-                    <select
-                      aria-label="Profile for external links"
-                      value={s.externalLinksSpaceId ?? ''}
-                      onChange={(e) => update({ externalLinksSpaceId: e.target.value || null })}
-                    >
-                      <option value="">The profile you're in</option>
-                      {spaces.map((sp) => (
-                        <option key={sp.id} value={sp.id}>
-                          {sp.name}
-                        </option>
-                      ))}
-                    </select>
                   </Row>
                   <Row
                     label={`Show branch hint when holding ${primaryModLabel()}`}
@@ -1291,7 +1315,29 @@ export function SettingsView() {
                   </Row>
                 </Group>
 
-                <Group title="Pages" keywords="zoom scale font scroll position sso login auth hosts detour floating video pip picture in picture">
+                <Group title="Website exceptions" collapsible count={Object.keys(s.linkExceptions).length}
+                  keywords="links same site override default">
+                  {!Object.keys(s.linkExceptions).length && (
+                    <Row label="No website exceptions" info="Right-click a page in the sidebar and choose Links within this website." />
+                  )}
+                  {Object.entries(s.linkExceptions).sort(([a], [b]) => a.localeCompare(b)).map(([host, mode]) => (
+                    <Row key={host} label={host}>
+                      <select aria-label={`Links within ${host}`} value={mode} onChange={(e) => {
+                        const next = { ...s.linkExceptions }
+                        const value = e.target.value
+                        if (value === 'branch' || value === 'replace') next[host] = value
+                        else delete next[host]
+                        void update({ linkExceptions: next })
+                      }}>
+                        <option value="">Use default</option>
+                        <option value="branch">Add to path</option>
+                        <option value="replace">Stay on same page</option>
+                      </select>
+                    </Row>
+                  ))}
+                </Group>
+
+                <Group title="Pages" keywords="zoom scale font scroll position">
                   <Row
                     label="Default page zoom"
                     keywords="page zoom where every site starts"
@@ -1314,15 +1360,41 @@ export function SettingsView() {
                   </Row>
                 </Group>
 
+                <Group title="Video" keywords="floating video pip picture in picture fullscreen full screen esc escape">
+                  <Row
+                    label="Allow Picture-in-Picture"
+                    keywords="play video in a floating window above other apps"
+                    info={`Press ${shortcutHint('toggleFloatingVideo', s.shortcuts) || formatAccelerator(defaultAcceleratorFor('toggleFloatingVideo'))} to float a video or return it to its tab.`}
+                  >
+                    <Toggle checked={s.pictureInPicture} onChange={(v) => update({ pictureInPicture: v })} />
+                  </Row>
+                  {s.pictureInPicture && (
+                    <Row
+                      label="Float video when switching tabs or apps"
+                      keywords="open picture in picture automatically playing video"
+                    >
+                      <Toggle checked={s.floatingVideo} onChange={(v) => update({ floatingVideo: v })} />
+                    </Row>
+                  )}
+                  <Row
+                    label="Press Esc twice to leave full screen"
+                    keywords="stop escape exiting full screen by accident"
+                  >
+                    <Toggle checked={s.doubleEscFullscreen} onChange={(v) => update({ doubleEscFullscreen: v })} />
+                  </Row>
+                </Group>
+
                 <Group
                   title="Sign-in sites"
                   keywords="sso login auth hosts detour oauth"
-                  hint="One per line, e.g. sso.yourcompany.com. Steps on these sites won't add pages to your path."
                 >
                   <Row label="Use separate sign-in windows" keywords="For sites that have trouble signing in inside a tab.">
                     <Toggle checked={s.nativeSignIn} onChange={(v) => update({ nativeSignIn: v })} />
                   </Row>
-                  <Block label="Treat these sites as sign-in">
+                  <Block
+                    label="Treat these sites as sign-in"
+                    detail="One per line. Steps on these sites won’t add pages to your path."
+                  >
                     <textarea
                       value={hosts}
                       rows={4}
@@ -1338,8 +1410,8 @@ export function SettingsView() {
                 <Group
                   title="Advanced"
                   collapsible
-                  count={4}
-                  keywords="shift return alternate engine suggestion existing path fullscreen esc escape"
+                  count={2}
+                  keywords="shift return alternate engine suggestion"
                 >
                   <Row
                     label="Shift-Return search engine"
@@ -1370,46 +1442,23 @@ export function SettingsView() {
                       onChange={(v) => update({ returnTakesTopSuggestion: v })}
                     />
                   </Row>
-                  <Row
-                    label="Reuse open pages for external links"
-                    keywords="go to a path that has the page switch to an open page instead"
-                    info="A link from another app switches to that page if it’s already open, instead of opening a new path."
-                  >
-                    <Toggle checked={s.reuseExistingPath} onChange={(v) => update({ reuseExistingPath: v })} />
-                  </Row>
-                  <Row
-                    label="Allow Picture-in-Picture"
-                    keywords="play video in a floating window above other apps"
-                    info={`Press ${shortcutHint('toggleFloatingVideo', s.shortcuts) || formatAccelerator(defaultAcceleratorFor('toggleFloatingVideo'))} to float a video or return it to its tab.`}
-                  >
-                    <Toggle checked={s.pictureInPicture} onChange={(v) => update({ pictureInPicture: v })} />
-                  </Row>
-                  {s.pictureInPicture && (
-                    <Row
-                      label="Float video when switching tabs or apps"
-                      keywords="open picture in picture automatically playing video"
-                    >
-                      <Toggle checked={s.floatingVideo} onChange={(v) => update({ floatingVideo: v })} />
-                    </Row>
-                  )}
-                  <Row
-                    label="Press Esc twice to leave full screen"
-                    keywords="stop escape exiting full screen by accident"
-                  >
-                    <Toggle checked={s.doubleEscFullscreen} onChange={(v) => update({ doubleEscFullscreen: v })} />
-                  </Row>
                 </Group>
               </SettingsPage>
             )}
 
             {show('profiles') && (
               <SettingsPage id="profiles" q={q.trim()}>
+                <p className="settings-hint settings-intro" hidden={searching}>
+                  Each profile keeps its own spaces, folders and paths. Separate logins gives a profile its own
+                  cookies, so you can stay signed in to different accounts.
+                </p>
                 {[...spaces]
                   .sort((a, b) => a.order - b.order)
                   .map((sp) => (
                     <Profile
                       key={sp.id}
                       space={sp}
+                      active={sp.id === activeSpaceId}
                       allSpaces={spaces}
                       sections={sections.filter((sec) => sec.spaceId === sp.id)}
                       canDelete={spaces.length > 1}
@@ -1417,54 +1466,6 @@ export function SettingsView() {
                     />
                   ))}
                 <NewProfile />
-
-                <Group
-                  title="Spaces"
-                  keywords="space section accordion default icon emoji spacing count button sidebar"
-                >
-                  <Row
-                    label="Open new paths in the current space"
-                    keywords={`${modCombo('T')} opens in the current space.`}
-                  >
-                    <Toggle
-                      checked={s.newPathInActiveSpace}
-                      onChange={(v) => update({ newPathInActiveSpace: v })}
-                    />
-                  </Row>
-                  <Row
-                    label="Keep only one space open"
-                    keywords="opening a space collapses the others"
-                  >
-                    <Toggle checked={s.singleOpenSpace} onChange={(v) => update({ singleOpenSpace: v })} />
-                  </Row>
-                  <Row
-                    label="Spacing between spaces"
-                    keywords="space separation room above below sidebar vertical spacing"
-                  >
-                    <select
-                      aria-label="Spacing between spaces"
-                      value={s.spaceSpacing}
-                      onChange={(e) => update({ spaceSpacing: e.target.value as SpaceSpacingMode })}
-                    >
-                      <option value="compact">Compact</option>
-                      <option value="comfortable">Comfortable</option>
-                      <option value="spacious">Spacious</option>
-                    </select>
-                  </Row>
-                  <Row
-                    label="Show path counts on collapsed spaces"
-                    keywords="show path count when collapsed spaces"
-                  >
-                    <Toggle checked={s.showSpaceCounts} onChange={(v) => update({ showSpaceCounts: v })} />
-                  </Row>
-                </Group>
-
-                <div className="settings-foot" hidden={searching}>
-                  <p className="settings-hint">
-                    Each profile keeps its own spaces, folders and paths. Separate logins gives a profile its own
-                    cookies, so you can stay signed in to different accounts.
-                  </p>
-                </div>
               </SettingsPage>
             )}
 
@@ -1632,8 +1633,54 @@ export function SettingsView() {
                   </Row>
                 </Group>
                 {SHORTCUT_GROUPS_META.map((g, gi) => {
-                  const defs = SHORTCUT_DEFS.filter((d) => d.group === g.id)
-                  const isLast = gi === SHORTCUT_GROUPS_META.length - 1
+                  const isPalette = g.id === 'palette'
+                  const all = SHORTCUT_DEFS.filter((d) => d.group === g.id)
+                  // There are over a hundred palette commands and they start without a shortcut,
+                  // so only the ones in use are listed, plus whichever match while adding one.
+                  const inUse = (d: (typeof all)[number]) =>
+                    !!resolveShortcut(d.id, s.shortcuts) || d.id in s.shortcuts || shortcutNotice?.id === d.id
+                  const defs = !isPalette || searching ? all : all.filter(inUse)
+                  const choices =
+                    !isPalette || searching || commandQ === null
+                      ? []
+                      : all.filter((d) => !inUse(d) && matches(commandQ, d.label)).slice(0, COMMAND_CHOICES)
+                  const shortcutRow = (def: (typeof all)[number]) => {
+                    const effective = resolveShortcut(def.id, s.shortcuts)
+                    const isCustom = def.id in s.shortcuts
+                    const isRec = recordingId === def.id
+                    const notice = shortcutNotice?.id === def.id ? shortcutNotice.text : undefined
+                    return (
+                      <Row
+                        key={def.id}
+                        label={def.label}
+                        hint={notice}
+                      >
+                        <div className="shortcut-controls">
+                          {isCustom && !isRec && (
+                            <button
+                              className="icon-btn shortcut-reset-btn"
+                              aria-label={`Reset ${def.label} shortcut to default`}
+                              title={`Reset to default (${formatAccelerator(defaultAcceleratorFor(def.id))})`}
+                              onClick={() => resetShortcut(def.id)}
+                            >
+                              <IconRotateClockwise size={13} aria-hidden />
+                            </button>
+                          )}
+                          <button
+                            className="settings-kbd shortcut-kbd-btn"
+                            data-recording={isRec || undefined}
+                            data-custom={isCustom || undefined}
+                            data-empty={!effective || undefined}
+                            title={isRec ? 'Press keys…' : 'Click to edit shortcut'}
+                            onClick={() => setRecordingId(isRec ? null : def.id)}
+                          >
+                            {isRec ? (heldMods ? `${heldMods}…` : 'Press keys…') : formatAccelerator(effective)}
+                          </button>
+                        </div>
+                      </Row>
+                    )
+                  }
+                  const isView = g.id === 'view'
                   const customCount = Object.keys(s.shortcuts).length
                   return (
                     <Group
@@ -1646,48 +1693,46 @@ export function SettingsView() {
                           : undefined
                       }
                     >
-                      {defs.map((def) => {
-                        const effective = resolveShortcut(def.id, s.shortcuts)
-                        const isCustom = def.id in s.shortcuts
-                        const isRec = recordingId === def.id
-                        const notice = shortcutNotice?.id === def.id ? shortcutNotice.text : undefined
-                        return (
-                          <Row
-                            key={def.id}
-                            label={def.label}
-                            hint={notice}
-                          >
-                            <div className="shortcut-controls">
-                              {isCustom && !isRec && (
-                                <button
-                                  className="icon-btn shortcut-reset-btn"
-                                  aria-label={`Reset ${def.label} shortcut to default`}
-                                  title={`Reset to default (${formatAccelerator(defaultAcceleratorFor(def.id))})`}
-                                  onClick={() => resetShortcut(def.id)}
-                                >
-                                  <IconRotateClockwise size={13} aria-hidden />
-                                </button>
-                              )}
-                              <button
-                                className="settings-kbd shortcut-kbd-btn"
-                                data-recording={isRec || undefined}
-                                data-custom={isCustom || undefined}
-                                data-empty={!effective || undefined}
-                                title={isRec ? 'Press keys…' : 'Click to edit shortcut'}
-                                onClick={() => setRecordingId(isRec ? null : def.id)}
-                              >
-                                {isRec ? (heldMods ? `${heldMods}…` : 'Press keys…') : formatAccelerator(effective)}
-                              </button>
-                            </div>
-                          </Row>
-                        )
-                      })}
-                      {isLast && (
+                      {defs.map(shortcutRow)}
+                      {isPalette && !searching && commandQ !== null && (
+                        <div className="settings-row settings-list-row">
+                          <span className="settings-list-letter" aria-hidden>
+                            <IconSearch size={10} />
+                          </span>
+                          <input
+                            className="settings-list-input"
+                            autoFocus
+                            value={commandQ}
+                            placeholder="Find a command, then click its shortcut"
+                            spellCheck={false}
+                            aria-label="Find a command"
+                            onChange={(e) => setCommandQ(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key !== 'Escape') return
+                              e.preventDefault()
+                              e.stopPropagation()
+                              setCommandQ(null)
+                            }}
+                          />
+                          <button className="settings-btn" onClick={() => setCommandQ(null)}>
+                            Done
+                          </button>
+                        </div>
+                      )}
+                      {choices.map(shortcutRow)}
+                      {isPalette && !searching && commandQ === null && (
+                        <AddRow
+                          label="Add a shortcut to a command"
+                          icon={<IconPlus size={14} aria-hidden />}
+                          onClick={() => setCommandQ('')}
+                        />
+                      )}
+                      {isView && (
                         <Row label="Switch profile" detail="Fixed to Control + number">
                           <kbd className="settings-kbd">{isMac() ? '⌃1–9' : 'Ctrl+1–9'}</kbd>
                         </Row>
                       )}
-                      {isLast && customCount > 0 && (
+                      {isView && customCount > 0 && (
                         <Row
                           label="Reset keyboard shortcuts"
                           detail={`${customCount} custom ${customCount === 1 ? 'shortcut' : 'shortcuts'}`}
@@ -1712,9 +1757,16 @@ export function SettingsView() {
 
             {show('whatsnew') && (
               <SettingsPage id="whatsnew" q={q.trim()}>
-                {CHANGELOG.map((entry) => (
+                {(searching || allReleases ? CHANGELOG : CHANGELOG.slice(0, RECENT_RELEASES)).map((entry) => (
                   <Release key={entry.version} entry={entry} current={info?.version === entry.version} />
                 ))}
+                {!searching && !allReleases && CHANGELOG.length > RECENT_RELEASES && (
+                  <div>
+                    <button className="settings-btn" onClick={() => setAllReleases(true)}>
+                      Show {CHANGELOG.length - RECENT_RELEASES} older
+                    </button>
+                  </div>
+                )}
               </SettingsPage>
             )}
 
@@ -1772,12 +1824,14 @@ export function SettingsView() {
 /** One profile in Settings: its name, color, logins and spaces, as one group. */
 function Profile({
   space,
+  active,
   allSpaces,
   sections,
   canDelete,
   colorway
 }: {
   space: Space
+  active: boolean
   allSpaces: Space[]
   sections: SectionSummary[]
   canDelete: boolean
@@ -1796,7 +1850,7 @@ function Profile({
   if (!m.show && !rows) return null
   return (
     <Search.Provider value={{ q: m.q, hit: m.hit }}>
-      <div className="settings-group-rows profile-group">
+      <div className="settings-group-rows profile-group" data-title={active ? 'Current profile' : undefined}>
         <div className="settings-row profile-head">
           <SpaceOrb hue={space.hue} />
           <input
@@ -1984,6 +2038,7 @@ function Group({
   hint,
   keywords,
   collapsible,
+  untitled,
   count,
   children
 }: {
@@ -1992,6 +2047,8 @@ function Group({
   /** Extra words a search should find this group by. */
   keywords?: string
   collapsible?: boolean
+  /** The title is only for search and links: its one row already says it. */
+  untitled?: boolean
   count?: number
   children: React.ReactNode
 }) {
@@ -2010,7 +2067,7 @@ function Group({
       <div className="settings-group" data-title={title}>
         {m.q && page ? (
           <Crumb page={page} group={title} />
-        ) : collapsible ? (
+        ) : untitled ? null : collapsible ? (
           <button
             className="settings-group-toggle"
             aria-expanded={open}
@@ -2137,9 +2194,17 @@ function Fixes({ fixes }: { fixes: string[] }) {
 }
 
 /** A full-width row (a text box); found by its label. */
-function Block({ label, children }: { label: string; children: React.ReactNode }) {
-  if (!useMatch(label).show) return null
-  return <div className="settings-row-block">{children}</div>
+function Block({ label, detail, children }: { label: string; detail: string; children: React.ReactNode }) {
+  if (!useMatch(label, detail).show) return null
+  return (
+    <div className="settings-row-block" data-labelled>
+      <div className="settings-row-text">
+        <span className="settings-row-label">{label}</span>
+        <span className="settings-row-detail">{detail}</span>
+      </div>
+      {children}
+    </div>
+  )
 }
 
 function NewProfile() {
@@ -2688,7 +2753,7 @@ function PrivacySection({
     <>
       <Group
         title="Blocking"
-        keywords="adblock ads trackers ghostery filter lists update"
+        keywords="adblock ads trackers ghostery filter lists update allowlist whitelist exceptions custom rules"
       >
         <Row
           label="Block ads and trackers"
@@ -2726,24 +2791,23 @@ function PrivacySection({
             />
           </div>
         </Row>
+        <Reveal show={s.adBlock} gap={2} className="settings-reveal-rows">
+          <AllowedSites
+            sites={s.adBlockAllowlist}
+            onChange={(adBlockAllowlist) => void onUpdate({ adBlockAllowlist })}
+          />
+          <CustomRules
+            enabled={s.adBlockCustomFiltersEnabled}
+            value={customFilters}
+            onToggle={async (v) => {
+              await onUpdate({ adBlockCustomFiltersEnabled: v })
+              await onRefreshStats()
+            }}
+            onChange={onCustomFiltersChange}
+            onCommit={onSaveCustomFilters}
+          />
+        </Reveal>
       </Group>
-
-      <Reveal show={s.adBlock} gap={22} className="settings-reveal-groups">
-        <AllowedSitesGroup
-          sites={s.adBlockAllowlist}
-          onChange={(adBlockAllowlist) => void onUpdate({ adBlockAllowlist })}
-        />
-        <CustomRulesGroup
-          enabled={s.adBlockCustomFiltersEnabled}
-          value={customFilters}
-          onToggle={async (v) => {
-            await onUpdate({ adBlockCustomFiltersEnabled: v })
-            await onRefreshStats()
-          }}
-          onChange={onCustomFiltersChange}
-          onCommit={onSaveCustomFilters}
-        />
-      </Reveal>
 
       <Group
         title="Tracking & links"
@@ -2961,7 +3025,7 @@ function PrivacySection({
 }
 
 /** Sites ad blocking is off for: one row per site, adding is the list's last row. */
-function AllowedSitesGroup({
+function AllowedSites({
   sites,
   onChange
 }: {
@@ -2983,11 +3047,16 @@ function AllowedSitesGroup({
   }
 
   return (
-    <Group
-      title="Allowed sites"
-      count={sites.length || undefined}
-      keywords="allowlist whitelist exceptions pause domain subdomains ads"
-    >
+    <>
+      <Row
+        label="Sites it’s off for"
+        badge={sites.length ? String(sites.length) : undefined}
+        keywords="allowed sites allowlist whitelist exceptions pause domain subdomains ads"
+      >
+        <button className="settings-btn" disabled={adding} onClick={() => setAdding(true)}>
+          Add
+        </button>
+      </Row>
       {sites.map((host) => (
         <ListRow key={host} label={host} search={host}>
           <SiteLetter host={host} />
@@ -3001,7 +3070,7 @@ function AllowedSitesGroup({
           </button>
         </ListRow>
       ))}
-      {adding ? (
+      {adding && (
         <ListRow label="Add a site" search="add site">
           <span className="settings-list-letter" aria-hidden>
             <IconPlus size={10} />
@@ -3029,15 +3098,13 @@ function AllowedSitesGroup({
             }}
           />
         </ListRow>
-      ) : (
-        <AddRow label="Add a site" icon={<IconPlus size={14} aria-hidden />} onClick={() => setAdding(true)} />
       )}
-    </Group>
+    </>
   )
 }
 
 /** Custom uBO / ABP rules: a switch, and the rules box as its own row underneath. */
-function CustomRulesGroup({
+function CustomRules({
   enabled,
   value,
   onToggle,
@@ -3052,12 +3119,13 @@ function CustomRulesGroup({
 }) {
   const ruleCount = countActiveFilterLines(value)
   return (
-    <Group
-      title="Custom rules"
-      count={enabled && ruleCount > 0 ? ruleCount : undefined}
-      keywords="custom filters rules cosmetic network ublock origin adblock plus syntax"
-    >
-      <Row label="Use custom filter rules" keywords="use my own rules" info="Use uBlock Origin or Adblock Plus syntax.">
+    <>
+      <Row
+        label="Use custom filter rules"
+        badge={enabled && ruleCount > 0 ? String(ruleCount) : undefined}
+        keywords="use my own rules custom filters cosmetic network ublock origin adblock plus syntax"
+        info="Use uBlock Origin or Adblock Plus syntax."
+      >
         <Toggle checked={enabled} onChange={(v) => void onToggle(v)} />
       </Row>
       <Reveal show={enabled} gap={2}>
@@ -3074,7 +3142,7 @@ function CustomRulesGroup({
           />
         </div>
       </Reveal>
-    </Group>
+    </>
   )
 }
 
@@ -3561,6 +3629,7 @@ function PasswordsSection({
     <>
       <Group
         title="Password manager"
+        untitled
         keywords="manage passwords with cooper extension proton pass bitwarden dashlane chrome web store"
       >
         <Row
