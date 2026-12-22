@@ -291,6 +291,8 @@ let swipeView: WebContentsView | null = null
 let linkHintView: WebContentsView | null = null
 let winControlsView: WebContentsView | null = null
 let settingsOpen = false
+/** Settings has a row in the sidebar, whether or not it's the page showing. */
+let settingsRow = false
 let welcomeView: WebContentsView | null = null
 let welcomeOpen = false
 let welcomeMode: WelcomeMode = 'welcome'
@@ -369,6 +371,8 @@ function latestImportBatch(): [string, ImportBatchUndo] | null {
 }
 let downloadsView: WebContentsView | null = null
 let downloadsOpen = false
+/** Downloads has a row in the sidebar, whether or not it's the page showing. */
+let downloadsRow = false
 /** Arc-style Shift+Click Peek: dimmed shell + floating rounded live page above it (scoped to pageRect). */
 let linkPeekShell: WebContentsView | null = null
 let linkPeekPage: WebContentsView | null = null
@@ -503,7 +507,7 @@ function resolveMediaTab(kind: MediaSourceKind, targetId: string): MediaTabConte
       favicon: pin.favicon,
       url: pin.url || pin.pinnedUrl,
       muted: pinMuted.has(targetId),
-      isActiveTab: !downloadsOpen && activePinId === targetId
+      isActiveTab: !downloadsOpen && !settingsOpen && activePinId === targetId
     }
   }
   const node = engine.node(targetId)
@@ -516,7 +520,7 @@ function resolveMediaTab(kind: MediaSourceKind, targetId: string): MediaTabConte
     favicon: node.favicon,
     url: node.url,
     muted: muted.has(targetId),
-    isActiveTab: !downloadsOpen && !activePinId && attached === targetId
+    isActiveTab: !downloadsOpen && !settingsOpen && !activePinId && attached === targetId
   }
 }
 
@@ -807,6 +811,9 @@ function snapshot(): Snapshot {
     whatsNewUnseen: hasUnseenChangelog(lastSeenChangelog),
     peeking,
     downloadsOpen,
+    downloadsRow,
+    settingsOpen,
+    settingsRow,
     downloads: downloads.list(),
     mediaSessions: media.list(resolveMediaTab, isFloatingTarget),
     agentAccessEnabled: !!agentServer,
@@ -814,7 +821,7 @@ function snapshot(): Snapshot {
     agentMark,
     agentBrowsing: browsing.size > 0,
     agentAsking: agentCoordinator.isPrompting,
-    watchingAgentTabId,
+    watchingAgentTabId: settingsOpen || downloadsOpen ? null : watchingAgentTabId,
     update: updater.getState()
   }
 }
@@ -973,10 +980,9 @@ function layout(): void {
   if (pendingPathMenu) pathMenuView?.setBounds({ x: 0, y: 0, width, height })
   if (cycleVisible) cycleView?.setBounds({ x: 0, y: 0, width, height })
   if (paletteOpen) palette?.setBounds({ x: 0, y: 0, width, height })
-  if (settingsOpen) settingsView?.setBounds({ x: 0, y: 0, width, height })
   if (welcomeOpen) welcomeView?.setBounds({ x: 0, y: 0, width, height })
   const r = pageRect(bounds)
-  layoutSignIns(downloadsOpen ? undefined : linkPeekPage?.webContents ?? activeWebContents(), r)
+  layoutSignIns(downloadsOpen || settingsOpen ? undefined : linkPeekPage?.webContents ?? activeWebContents(), r)
   if (linkPeekShellAttached) {
     linkPeekShell?.setBounds(r)
     if (linkPeekPage && linkPeekPhase === 'open' && linkPeekPage !== fullscreenPage) linkPeekPage.setBounds(linkPeekPageBounds())
@@ -997,6 +1003,7 @@ function layout(): void {
     pipPlaceholderView.setBounds(r)
   }
   if (downloadsOpen) downloadsView?.setBounds(r)
+  if (settingsOpen) settingsView?.setBounds(r)
   if (passwordBubble && !passwordBubble.webContents.isDestroyed()) {
     const pw = Math.min(354, width)
     passwordBubble.setBounds({ x: Math.max(0, width - pw - 12), y: 40, width: pw, height: 268 })
@@ -1012,7 +1019,7 @@ function viewLayer(view: WebContentsView): number {
   const authLayer = signInLayer(view)
   if (authLayer) return authLayer
   if (view === sidebar) return peekRaised ? VIEW_LAYER.sidebarPeek : VIEW_LAYER.sidebarDocked
-  if (view === downloadsView) return VIEW_LAYER.downloads
+  if (view === downloadsView || view === settingsView) return VIEW_LAYER.downloads
   if (view === linkPeekShell) return VIEW_LAYER.linkPeekShell
   if (view === linkPeekPage) return VIEW_LAYER.linkPeekPage
   if (view === findBar) return VIEW_LAYER.find
@@ -1022,7 +1029,7 @@ function viewLayer(view: WebContentsView): number {
   if (view === rowCardView) return VIEW_LAYER.sidebarPeek
   if (view === passwordBubble) return VIEW_LAYER.popover
   if (view === palette) return VIEW_LAYER.palette
-  if (view === settingsView || view === welcomeView) return VIEW_LAYER.modal
+  if (view === welcomeView) return VIEW_LAYER.modal
   if (view === cycleView) return VIEW_LAYER.cycle
   if (view === pathMenuView) return VIEW_LAYER.menu
   if (view === winControlsView) return VIEW_LAYER.winControls
@@ -1154,6 +1161,7 @@ function ensureSettingsView(): WebContentsView {
     settingsView = overlayView('settings', () => {
       if (settingsOpen) sendOverlay(settingsView, { type: 'settings-open' })
     })
+    settingsView.setBorderRadius(pageRadius())
     settingsView.webContents.on('blur', () => setRecordingShortcut(false))
   }
   return settingsView
@@ -1230,7 +1238,7 @@ function ensurePipPlaceholder(): WebContentsView {
 }
 
 function activeTabTarget(): PipTarget | null {
-  if (downloadsOpen) return null
+  if (downloadsOpen || settingsOpen) return null
   if (activePinId) return { kind: 'pin', targetId: activePinId }
   if (attached) return { kind: 'node', targetId: attached }
   return null
@@ -2839,7 +2847,8 @@ function showPin(pinId: string): void {
   const nextTarget: PipTarget = { kind: 'pin', targetId: pinId }
   handleTabTransitionBeforeAttach(nextTarget)
   closeLinkPeek(false, true)
-  closeDownloads(false)
+  hideDownloads(false)
+  if (settingsOpen && !holdSettings) hideSettings(false)
   if (engine.activeSpaceId !== pin.spaceId) engine.switchSpace(pin.spaceId)
   const usage = pinUsage.get(pinId) ?? {}
   if (activePinId !== pinId) {
@@ -3043,7 +3052,8 @@ function showNode(nodeId: string, newRoot = false): void {
     if (path && secId) engine.collapseOtherSections(path.spaceId, secId)
   }
   parked = null
-  closeDownloads(false)
+  hideDownloads(false)
+  if (settingsOpen && !holdSettings) hideSettings(false)
   const view = ensureView(nodeId)!
   if (attached !== nodeId) {
     closeFind()
@@ -3196,7 +3206,7 @@ function finishCycle(commit: boolean): void {
 }
 
 function cycleTab(direction: 1 | -1, held = false): void {
-  if (settingsOpen || welcomeOpen || recordingShortcut || (cycle && !held)) return
+  if (welcomeOpen || recordingShortcut || (cycle && !held)) return
   if (!cycle) {
     cycle = recentTabs.start(engine, activeTabTarget())
     if (!cycle) return
@@ -3304,7 +3314,8 @@ function openPalette(commandId?: string): void {
 }
 
 function focusPage(): void {
-  const wc = visibleSignIn() ?? activeWebContents()
+  const over = settingsOpen ? settingsView : downloadsOpen ? downloadsView : null
+  const wc = over?.webContents ?? visibleSignIn() ?? activeWebContents()
   if (wc) wc.focus()
   else sidebar.webContents.focus()
 }
@@ -3324,7 +3335,7 @@ function closePalette(): void {
 let lastFind = ''
 
 function openFind(): void {
-  if (!activeWebContents()) return
+  if (!activeWebContents() || settingsOpen || downloadsOpen) return
   const view = ensureFindBar()
   if (!findOpen) {
     findOpen = true
@@ -3381,6 +3392,7 @@ function paintPageFrame(settled: boolean): void {
     if (view && win.contentView.children.includes(view)) view.setBorderRadius(r)
   }
   downloadsView?.setBorderRadius(r)
+  settingsView?.setBorderRadius(r)
   linkPeekShell?.setBorderRadius(r)
   pipPlaceholderView?.setBorderRadius(r)
   layout()
@@ -3443,32 +3455,68 @@ function setRecordingShortcut(on: boolean): void {
   buildMenu()
 }
 
+// Settings stands where the page does, like Downloads: only one of them is up.
+// Picking another page leaves its row in the sidebar until it's closed.
 function openSettings(section?: SettingsSection, target?: SettingsTarget): void {
+  const leaving = activeTabTarget()
   closeWelcome(false)
   closeLinkPeek(false, true)
+  closeFind()
   const view = ensureSettingsView()
   if (!settingsOpen) {
     settingsOpen = true
-    changed()
+    settingsRow = true
+    hideDownloads(false)
+    handleTabTransitionBeforeAttach(null)
     stackView(view)
     layout()
+    changed()
+    maybeAutoFloatTarget(leaving, 'tab-switch')
   }
   view.webContents.focus()
   sendOverlay(view, { type: 'settings-open', section, target })
 }
 
-function closeSettings(): void {
+/** Steps aside for another page. Its row stays in the sidebar, and it comes back as you left it. */
+function hideSettings(refocus = true): void {
   setRecordingShortcut(false)
   passwords?.lock()
   if (!settingsOpen) return
   settingsOpen = false
-  changed()
+  // It can be left from anywhere (a click in the sidebar, a shortcut), so it's told to save its drafts.
+  sendOverlay(settingsView, { type: 'settings-hide' })
   if (settingsView) win.contentView.removeChildView(settingsView)
-  focusPage()
+  if (refocus) layout()
+  if (pipTarget && pipTrigger === 'tab-switch' && samePipTarget(pipTarget, activeTabTarget())) {
+    closeFloatingVideo()
+  }
+  changed()
+  if (refocus) focusPage()
+}
+
+/** Closes it for good, row and all. */
+function closeSettings(): void {
+  if (!settingsRow) return
+  settingsRow = false
+  if (settingsOpen) hideSettings()
+  sendOverlay(settingsView, { type: 'settings-close' })
+  changed()
+}
+
+let holdSettings = false
+
+/** Re-shows the page after an edit that can come from Settings, which stays up over it. */
+function refreshCurrent(): void {
+  holdSettings = settingsOpen
+  try {
+    showCurrent()
+  } finally {
+    holdSettings = false
+  }
 }
 
 function openWelcome(mode: WelcomeMode = 'welcome'): void {
-  closeSettings()
+  hideSettings()
   closePalette()
   closeLinkPeek(false, true)
   welcomeMode = mode
@@ -3715,16 +3763,19 @@ async function applyImportPayload(
   }
 }
 
-// The downloads page stands where the page does, over it, until closed or
-// another page is picked.
+// The downloads page stands where the page does, over it. Like Settings, it keeps
+// its row in the sidebar while you're on another page, until it's closed.
 function openDownloads(): void {
   const leaving = activeTabTarget()
-  closeSettings()
   closeLinkPeek(false, true)
+  closeFind()
   void downloads.refreshMissing()
   const view = ensureDownloadsView()
+  const fresh = !downloadsRow
   if (!downloadsOpen) {
     downloadsOpen = true
+    downloadsRow = true
+    hideSettings(false)
     handleTabTransitionBeforeAttach(null)
     stackView(view)
     layout()
@@ -3732,10 +3783,11 @@ function openDownloads(): void {
     maybeAutoFloatTarget(leaving, 'tab-switch')
   }
   view.webContents.focus()
-  sendOverlay(view, { type: 'downloads-open' })
+  sendOverlay(view, { type: 'downloads-open', fresh })
 }
 
-function closeDownloads(refocus = true): void {
+/** Steps aside for another page; its row stays in the sidebar. */
+function hideDownloads(refocus = true): void {
   if (!downloadsOpen) return
   downloadsOpen = false
   if (downloadsView) win.contentView.removeChildView(downloadsView)
@@ -3745,6 +3797,14 @@ function closeDownloads(refocus = true): void {
   }
   changed()
   if (refocus) focusPage()
+}
+
+/** Closes it for good, row and all. */
+function closeDownloads(): void {
+  if (!downloadsRow) return
+  downloadsRow = false
+  if (downloadsOpen) hideDownloads()
+  else changed()
 }
 
 // ── Arc-style Shift+Click Link Peek ──
@@ -3865,7 +3925,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   setShiftHeld(false)
   closePalette()
   closeFind()
-  closeSettings()
+  hideSettings()
 
   if (linkPeekOpen && linkPeekPage && !linkPeekPage.webContents.isDestroyed()) {
     linkPeekUrl = url
@@ -4793,12 +4853,18 @@ let resumeAfterWatch: { kind: 'node' | 'pin'; id: string } | null = null
 
 function restoreAfterAgentWatch(resume: { kind: 'node' | 'pin'; id: string } | null): void {
   if (appQuitting || !win || win.isDestroyed()) return
-  if (resume?.kind === 'pin' && engine.pins.has(resume.id)) showPin(resume.id)
-  else if (resume?.kind === 'node' && engine.node(resume.id)) showNode(resume.id)
-  else if (engine.currentNode) showNode(engine.currentNode.id)
-  else {
-    layout()
-    changed()
+  // An agent can close its tab at any time. That mustn't take you out of Settings.
+  holdSettings = settingsOpen
+  try {
+    if (resume?.kind === 'pin' && engine.pins.has(resume.id)) showPin(resume.id)
+    else if (resume?.kind === 'node' && engine.node(resume.id)) showNode(resume.id)
+    else if (engine.currentNode) showNode(engine.currentNode.id)
+    else {
+      layout()
+      changed()
+    }
+  } finally {
+    holdSettings = false
   }
 }
 
@@ -4828,6 +4894,13 @@ const agentBrowser = new AgentBrowser(
 
 function watchAgentTab(tabId: string | null): void {
   if (appQuitting || !win || win.isDestroyed()) return
+  // Settings or Downloads may be standing over the watched tab. Picking it again brings it back.
+  const covered = settingsOpen || downloadsOpen
+  if (tabId) {
+    hideDownloads(false)
+    hideSettings(false)
+    if (covered && tabId === watchingAgentTabId) return layout()
+  }
   if (!tabId || tabId === watchingAgentTabId) {
     if (!watchingAgentTabId) return
     const prevId = watchingAgentTabId
@@ -4847,7 +4920,6 @@ function watchAgentTab(tabId: string | null): void {
       : attached
         ? { kind: 'node' as const, id: attached }
         : null
-  if (downloadsOpen) closeDownloads()
   detach()
   const view = agentBrowser.detachForWatch(tabId)
   if (!view) {
@@ -5274,7 +5346,7 @@ const actions = {
     return r.canceled || !r.filePaths[0] ? settings : saveSettings({ downloadsDir: r.filePaths[0] })
   },
   openSettings,
-  closeSettings,
+  closeSettings: () => closeSettings(),
   openWelcome,
   closeWelcome,
   detectBrowsers(): DetectedBrowserProfile[] {
@@ -5680,7 +5752,7 @@ const actions = {
       importedHistoryCache = []
     }
     if (!engine.currentPath) newPath()
-    else showCurrent()
+    else refreshCurrent()
     command({ type: 'toast', label: scope === 'all' ? 'Cleared history for all profiles' : 'Cleared history' }, false)
   },
   setSitePermission(origin: string, kind: SitePermissionKind, value: PermissionDecision | null): Settings {
@@ -5775,11 +5847,11 @@ const actions = {
   openAboutLink(link: AboutLink) {
     const target = ABOUT_LINKS[link]
     if (!target) return
-    closeSettings()
+    hideSettings()
     openInNewPath(target)
   },
   openWebStore(url?: string) {
-    closeSettings()
+    hideSettings()
     const target =
       typeof url === 'string' && url.startsWith('https://chromewebstore.google.com/')
         ? url
@@ -6150,7 +6222,7 @@ const actions = {
     engine.moveSection(sectionId, spaceId)
     if (wasCurrent) {
       detach()
-      if (engine.currentPath) showCurrent()
+      if (engine.currentPath) refreshCurrent()
       else newPath()
     } else changed()
   },
@@ -6176,7 +6248,7 @@ const actions = {
     }
     const gone = engine.closeSection(sectionId)
     gone.forEach(destroyView)
-    showCurrent()
+    refreshCurrent()
   },
 
   // ── pinned tabs ──
@@ -7198,7 +7270,7 @@ const actions = {
     })
     return popupMenu(items)
   },
-  pathMenu(target: { kind: 'empty'; pathId: string } | { kind: 'downloads' } | { kind: 'list' }) {
+  pathMenu(target: { kind: 'empty'; pathId: string } | { kind: 'downloads' } | { kind: 'settings' } | { kind: 'list' }) {
     if (target.kind === 'empty') {
       if (!engine.paths.has(target.pathId)) return Promise.resolve()
       return popupMenu([{ icon: 'close', label: 'Close Path', click: () => actions.closePath(target.pathId) }])
@@ -7209,6 +7281,9 @@ const actions = {
         { type: 'separator' },
         { icon: 'close', label: 'Close Downloads', click: () => actions.closeDownloads() }
       ])
+    }
+    if (target.kind === 'settings') {
+      return popupMenu([{ icon: 'close', label: 'Close Settings', click: () => closeSettings() }])
     }
     return popupMenu([
       { icon: 'add', label: 'New Path', click: () => actions.newPath() },
@@ -7459,7 +7534,7 @@ function setIsolated(spaceId: string, isolated: boolean): void {
   engine.updateSpace(spaceId, { isolated })
   spaceNodeIds(spaceId).forEach(id => { accounts.release(id, true); destroyView(id) })
   engine.pinsInSpace(spaceId).forEach(p => { accounts.release(p.id, true); destroyPinView(p.id) })
-  if (spaceId === engine.activeSpaceId) showCurrent()
+  if (spaceId === engine.activeSpaceId) refreshCurrent()
   else changed()
 }
 
@@ -7484,7 +7559,7 @@ async function deleteSpace(spaceId: string): Promise<void> {
   store.clearReadingProgress(spaceId)
   engine.deleteSpace(spaceId)
   if (wasActive) {
-    if (engine.currentPath) showCurrent()
+    if (engine.currentPath) refreshCurrent()
     else newPath()
   } else changed()
 }
@@ -7714,7 +7789,7 @@ app.on('web-contents-created', (_e, wc) => {
     }
     // Preventing a held Tab keydown in Electron also drops subsequent keyups,
     // including Control. Suppress the native menu shortcut instead until release.
-    if (i.type !== 'keyDown' || recordingShortcut || settingsOpen || welcomeOpen) return
+    if (i.type !== 'keyDown' || recordingShortcut || welcomeOpen) return
     if (i.code !== 'Tab' && (!paletteBindings.size || paletteOpen)) return
     const key = eventToAccelerator({
       key: i.key, code: i.code, ctrlKey: i.control, shiftKey: i.shift, altKey: i.alt, metaKey: i.meta
@@ -8371,6 +8446,8 @@ function buildMenu(): void {
             label: 'Close Page',
             accelerator: acc('closePage'),
             click: () => {
+              if (settingsOpen) return closeSettings()
+              if (downloadsOpen) return closeDownloads()
               if (activePinId) {
                 const pin = engine.pins.get(activePinId)
                 if (pin && pin.url !== pin.pinnedUrl) actions.resetPin(activePinId)

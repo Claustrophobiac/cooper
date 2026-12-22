@@ -592,6 +592,7 @@ if (!process.versions.electron) {
       const activityLog = await settings('cooper.agentActivity()')
       assert.ok(activityLog.length > 0 && activityLog.some(e => e.command === 'browser.open'))
 
+      await sidebar("cooper.openSettings('developer')")
       await until(() => settings("document.querySelectorAll('.agent-activity li').length > 0"), 'activity list')
       if (process.env.COOPER_SHOT) {
         for (const theme of ['light', 'dark']) {
@@ -639,8 +640,32 @@ if (!process.versions.electron) {
         assert.deepEqual(quiet, still)
       }
       await checkTabShimmer()
+      const watchedNow = () => sidebar("document.querySelector('.agent-trigger')?.title.startsWith('Watching')")
+      const settingsUp = () => require('electron').BaseWindow.getAllWindows().some(w => w.contentView.children.some(child => child.webContents === view('#settings')))
+      // Watching a tab steps Settings aside, and Settings can come back over the tab
+      await sidebar("cooper.openSettings()")
+      await until(settingsUp, 'settings page')
+      const [{ tabId: brief }] = (await call('browser_list')).tabs
+      await sidebar(`cooper.watchAgentTab(${JSON.stringify(brief)})`)
+      await until(watchedNow, 'watch indicator')
+      assert.equal(settingsUp(), false)
+      await sidebar("cooper.openSettings()")
+      await until(async () => settingsUp() && !await watchedNow(), 'settings over the watched tab')
+      await sidebar(`cooper.watchAgentTab(${JSON.stringify(brief)})`)
+      await until(async () => !settingsUp() && await watchedNow(), 'back to the watched tab')
+      // An agent closing the tab leaves you in Settings
+      const extra = await call('browser_open', { url: fixture.baseUrl + '/' })
+      await sidebar(`cooper.watchAgentTab(${JSON.stringify(extra.tabId)})`)
+      await until(watchedNow, 'watching the extra tab')
+      await sidebar("cooper.openSettings()")
+      await until(settingsUp, 'settings over the extra tab')
+      await call('browser_close', { tabId: extra.tabId })
+      await until(async () => !(await call('browser_list')).tabs.some(tab => tab.tabId === extra.tabId), 'extra tab closed')
+      assert.equal(settingsUp(), true)
+      if (!await sidebar("!!document.querySelector('.agent-tab-row')")) await sidebar("document.querySelector('.agent-trigger').click()")
+      await until(() => sidebar("!!document.querySelector('.agent-tab-row')"), 'tab picker again')
       await sidebar("document.querySelector('.agent-tab-row').click()")
-      await until(() => sidebar("document.querySelector('.agent-trigger')?.title.startsWith('Watching')"), 'watch indicator')
+      await until(watchedNow, 'watch indicator')
       await sidebar("document.querySelector('.agent-trigger').click()")
       await until(() => sidebar("Boolean(document.querySelector('.agent-tab-row[aria-pressed=\"true\"]'))"), 'watching agent tab')
       await checkTabShimmer(true)

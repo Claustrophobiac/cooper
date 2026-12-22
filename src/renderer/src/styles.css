@@ -248,7 +248,7 @@ button {
   scrollbar-width: none;
   /* Paths fade out under the pinned tiles instead of being cut at their
      edge. The fade grows in over the first 20px of scroll, so nothing is
-     dimmed at rest. (--top-fade and its keyframes live with Settings.) */
+     dimmed at rest. (--top-fade and its keyframes are below, by Settings.) */
   mask-image: linear-gradient(to bottom, transparent 0, #000 var(--top-fade));
   animation: settings-top-fade linear both;
   animation-range: 0 20px;
@@ -2164,6 +2164,11 @@ kbd {
 }
 
 /* ── downloads page (its own view, standing where the page does) ── */
+/* A fast scroll can outrun drawing, and the gap shows whatever is underneath.
+   These views are see-through, so without this that's the website behind them. */
+:root:has(.dlpage, .settings) {
+  background: var(--bg);
+}
 .dlpage {
   position: fixed;
   inset: 0;
@@ -2180,11 +2185,12 @@ kbd {
   background: oklch(from var(--text) l c h / 0.16) padding-box;
 }
 .dlpage-inner {
-  max-width: 680px;
+  max-width: 700px;
   margin: 0 auto;
-  padding: 28px 24px 48px;
+  padding: 28px 32px 48px;
 }
 .dlpage-head {
+  height: 30px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2282,38 +2288,32 @@ kbd {
 }
 
 /* ── settings ── */
-/* ── settings: pages listed on the left, the page's groups on the right ── */
-.settings-backdrop {
-  align-items: center;
-  padding: 16px;
-}
-:root:is([data-platform='win32'], [data-platform='linux']) .settings-backdrop {
-  padding-top: 36px;
-}
+/* ── settings: a page like Downloads, its sections listed beside the rows ── */
 .settings {
-  width: min(760px, 100%);
-  height: min(560px, 100%);
-  display: flex;
-  border-radius: 14px;
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   background: var(--bg);
   color: var(--text);
-  box-shadow:
-    0 0 0 1px oklch(0.3 calc(0.03 * var(--tint)) var(--h) / 0.12),
-    0 24px 60px rgb(0 0 0 / 0.28);
-  overflow: hidden;
 }
-/* The nav is a darker strip; no rule between it and the page. */
+.settings-inner {
+  display: flex;
+  align-items: flex-start;
+}
+/* On the page's left edge, and stays put while the rows scroll. No surface of its own: the sidebar is right beside it. */
 .settings-nav {
-  width: 196px;
+  position: sticky;
+  top: 0;
+  width: 244px;
+  max-height: 100vh;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  /* Same 8px on every side, so the first item lines up with the page title. */
-  padding: 8px;
+  padding: 28px 20px 24px;
   overflow-y: auto;
   scrollbar-width: none;
-  background: var(--bg-deep);
 }
 .settings-nav-slot {
   display: flex;
@@ -2413,40 +2413,51 @@ kbd {
 .settings-main {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
+  padding: 28px 32px 48px;
 }
+/* The pane fills the page; what's in it keeps its width, centered. */
+.settings-main > * {
+  max-width: 636px;
+  margin-inline: auto;
+}
+/* As tall as the search field beside it, so the two share a line. */
 .settings-head {
+  height: 30px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  /* The close button sits 9px from both the top and right edges. */
-  padding: 9px 9px 6px 24px;
+  margin-bottom: 20px;
 }
 .settings-head h1 {
   margin: 0;
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 700;
 }
 .settings-body {
-  flex: 1;
-  overflow-y: auto;
-  /* The 12px scrollbar lane is always kept, so the right edge is 12 + 12 = 24 like the left. */
-  scrollbar-gutter: stable;
-  padding: 8px 12px 24px 24px;
   display: flex;
   flex-direction: column;
   gap: 22px;
-  /* Scrolled content fades out under the title instead of being cut off.
-     The fade grows in over the first 28px of scroll, so nothing is dimmed at rest. */
-  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--top-fade));
-  animation: settings-top-fade linear both;
-  animation-range: 0 28px;
 }
-/* Separate block: see the note under .paths. */
-@supports (animation-timeline: scroll()) {
-  .settings-body {
-    animation-timeline: scroll(self);
+/* A narrow window: the sections move above the rows. */
+@media (max-width: 620px) {
+  .settings-inner {
+    display: block;
+  }
+  .settings-nav {
+    position: static;
+    width: auto;
+    max-height: none;
+    flex-flow: row wrap;
+    padding: 28px 28px 0;
+  }
+  .settings-nav > .settings-search {
+    flex-basis: 100%;
+  }
+  .settings-nav-sep,
+  .settings-nav-item > svg {
+    display: none;
+  }
+  .settings-main {
+    padding: 20px 28px 48px;
   }
 }
 @property --top-fade {
@@ -2458,10 +2469,6 @@ kbd {
   to {
     --top-fade: 28px;
   }
-}
-/* Groups keep their height; the body scrolls instead. */
-.settings-body > * {
-  flex-shrink: 0;
 }
 .settings-page {
   display: flex;
@@ -2543,22 +2550,22 @@ kbd {
   display: block;
 }
 /* A slim pill on no track, inset from the window's edges; it firms up on hover. */
-.settings-body::-webkit-scrollbar {
+.settings::-webkit-scrollbar {
   width: 12px;
 }
-.settings-body::-webkit-scrollbar-track {
+.settings::-webkit-scrollbar-track {
   background: transparent;
   margin: 4px 0 10px;
 }
-.settings-body::-webkit-scrollbar-thumb {
+.settings::-webkit-scrollbar-thumb {
   border: 4px solid transparent;
   border-radius: 6px;
   background: oklch(from var(--text) l c h / 0.16) padding-box;
 }
-.settings-body::-webkit-scrollbar-thumb:hover {
+.settings::-webkit-scrollbar-thumb:hover {
   background-color: oklch(from var(--text) l c h / 0.3);
 }
-.settings-body::-webkit-scrollbar-thumb:active {
+.settings::-webkit-scrollbar-thumb:active {
   background-color: oklch(from var(--text) l c h / 0.4);
 }
 .settings-group {

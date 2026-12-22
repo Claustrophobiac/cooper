@@ -238,9 +238,11 @@ function useMatch(...texts: (string | undefined)[]): { show: boolean; hit: boole
   return { show: !q || hit || self, hit: hit || self, q }
 }
 
-/** ⌘, settings, rendered in its own overlay view above the page. */
+/** ⌘, settings: a page of its own that stands where the page does, like Downloads. */
 export function SettingsView() {
   const [open, setOpen] = useState(false)
+  /** Open, but another page is showing. */
+  const [hidden, setHidden] = useState(false)
   const [s, setS] = useState<Settings | null>(null)
   const [spaces, setSpaces] = useState<Space[]>([])
   const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null)
@@ -276,14 +278,14 @@ export function SettingsView() {
   const [updateState, setUpdateState] = useState<UpdateState | null>(null)
   const [lastImport, setLastImport] = useState<ImportRecord | null>(null)
   const [unseenNotes, setUnseenNotes] = useState(false)
-  const [page, setPage] = useState<Page>('general')
+  const [page, setPage] = useState<Page>('about')
   const [q, setQ] = useState('')
   const [recordingId, setRecordingId] = useState<ShortcutId | null>(null)
   const [heldMods, setHeldMods] = useState('')
   const [shortcutNotice, setShortcutNotice] = useState<{ id: ShortcutId; text: string } | null>(null)
 
   useEffect(() => {
-    if (!open || !s?.adBlock || (page !== 'privacy' && !q)) return
+    if (!open || hidden || !s?.adBlock || (page !== 'privacy' && !q)) return
     let active = true
     const refresh = async () => {
       const stats = await api.getPrivacyStats()
@@ -292,16 +294,25 @@ export function SettingsView() {
     void refresh()
     const timer = setInterval(refresh, privacyStats?.filters.updating ? 1500 : 30000)
     return () => { active = false; clearInterval(timer) }
-  }, [open, s?.adBlock, page, !!q, privacyStats?.filters.updating])
+  }, [open, hidden, s?.adBlock, page, !!q, privacyStats?.filters.updating])
 
   const lastSpaceSig = useRef('')
   const lastUpdateSig = useRef('')
+  const rootRef = useRef<HTMLElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
+  const openRef = useRef(open)
+  openRef.current = open
+  const hiddenRef = useRef(hidden)
+  hiddenRef.current = hidden
+  const finishRef = useRef(() => {})
   /** Matching rows per page while searching, read off what's rendered. */
   const [hits, setHits] = useState<Partial<Record<Page, number>>>({})
   /** A group to scroll to once the page it's on has rendered. */
   const pendingGroup = useRef<string | null>(null)
   const pendingRow = useRef<string | undefined>(undefined)
+  const searchRef = useRef<HTMLInputElement>(null)
+  /** Focus the search once it has rendered. */
+  const pendingSearch = useRef(false)
 
   useEffect(
     () =>
@@ -316,12 +327,32 @@ export function SettingsView() {
           if (!c.enabled) setAgentNotice('Agent access stopped')
           return
         }
+        if (c.type === 'settings-hide') {
+          finishRef.current()
+          setHidden(true)
+          return
+        }
+        if (c.type === 'settings-close') {
+          setOpen(false)
+          return
+        }
         if (c.type !== 'settings-open') return
+        // Asked for again with no section in mind: stay where you were.
+        const stay = openRef.current && !c.section
+        if (stay && !hiddenRef.current) {
+          searchRef.current?.focus({ preventScroll: true })
+          return
+        }
+        // Ready to search, unless it's opened at a setting, which takes the focus itself.
+        pendingSearch.current = !c.target
         setOpen(true)
-        arriveAt = pendingGroup.current = c.target?.group ?? null
-        pendingRow.current = c.target?.row
-        setPage(c.section ?? 'general')
-        setQ('')
+        setHidden(false)
+        if (!stay) {
+          arriveAt = pendingGroup.current = c.target?.group ?? null
+          pendingRow.current = c.target?.row
+          setPage(c.section ?? 'about')
+          setQ('')
+        }
         setExtError(null)
         setDefaultStatus(null)
         void Promise.all([
@@ -402,12 +433,12 @@ export function SettingsView() {
     await update({ adBlockCustomFilters: customFilters })
     setPrivacyStats(await api.getPrivacyStats())
   }
-  const close = () => {
+  // However it's left, main says so and the drafts are saved here.
+  const close = () => void api.closeSettings()
+  finishRef.current = () => {
     setRecordingId(null)
-    void saveHosts()
+    if (s && hosts !== s.signInHosts.join('\n')) void saveHosts()
     if (s && customFilters !== s.adBlockCustomFilters) void saveCustomFilters()
-    setOpen(false)
-    void api.closeSettings()
   }
 
   const applyShortcut = (id: ShortcutId, accel: string) => {
@@ -548,6 +579,11 @@ export function SettingsView() {
     return () => mo.disconnect()
   }, [searchingNow])
 
+  // The page scrolls as a whole, so each section starts back at the top.
+  useLayoutEffect(() => {
+    rootRef.current?.scrollTo({ top: 0 })
+  }, [page, searchingNow])
+
   useLayoutEffect(() => {
     const title = pendingGroup.current
     if (!title || q || !open || !s) return
@@ -565,6 +601,12 @@ export function SettingsView() {
       destination.focus({ preventScroll: true })
     }
   }, [page, q, open, s])
+
+  useLayoutEffect(() => {
+    if (!pendingSearch.current || !open || hidden || !s) return
+    pendingSearch.current = false
+    searchRef.current?.focus({ preventScroll: true })
+  }, [open, hidden, s])
 
   const goTo = (id: Page, group?: string) => {
     pendingGroup.current = group ?? null
@@ -590,25 +632,20 @@ export function SettingsView() {
 
   return (
     <LazyMotion features={domAnimation}>
-      <m.div
-        className="palette-backdrop settings-backdrop"
-        onMouseDown={(e) => e.target === e.currentTarget && close()}
+      <m.main
+        className="settings"
+        ref={rootRef}
+        aria-labelledby="settings-title"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        transition={{ duration: 0.12 }}
+        transition={{ duration: 0.15, ease: revealEase }}
       >
-        <m.div
-          className="settings"
-          role="dialog"
-          aria-labelledby="settings-title"
-          initial={{ opacity: 0, scale: 0.97 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-        >
+        <div className="settings-inner">
         <nav className="settings-nav" aria-label="Settings">
           <label className="settings-search">
             <IconSearch size={14} aria-hidden />
             <input
+              ref={searchRef}
               value={q}
               placeholder="Search"
               spellCheck={false}
@@ -646,9 +683,6 @@ export function SettingsView() {
         <section className="settings-main">
           <header className="settings-head">
             <h1 id="settings-title">{title}</h1>
-            <button className="icon-btn" aria-label="Close settings" onClick={close}>
-              <IconX size={14} aria-hidden />
-            </button>
           </header>
 
           <GoTo.Provider value={goTo}>
@@ -1763,8 +1797,8 @@ export function SettingsView() {
           </div>
           </GoTo.Provider>
         </section>
-        </m.div>
-      </m.div>
+        </div>
+      </m.main>
     </LazyMotion>
   )
 }

@@ -495,6 +495,12 @@ export interface Snapshot {
   peeking: boolean
   /** The downloads page is up, standing in for the page. */
   downloadsOpen: boolean
+  /** Downloads has a row in the sidebar; it stays while you're on another page. */
+  downloadsRow: boolean
+  /** The settings page is up, standing in for the page. */
+  settingsOpen: boolean
+  /** Settings has a row in the sidebar; it stays while you're on another page. */
+  settingsRow: boolean
   downloads: DownloadInfo[]
   /** Active or recently paused media playing in live tabs (nodes or pins), playing first. */
   mediaSessions: MediaSessionInfo[]
@@ -674,9 +680,11 @@ export type UiCommand =
   | { type: 'agent-access-changed'; enabled: boolean }
   | { type: 'vault-locked' }
   | { type: 'settings-open'; section?: SettingsSection; target?: SettingsTarget }
+  | { type: 'settings-hide' | 'settings-close' }
   | { type: 'welcome-open'; mode: WelcomeMode; hue: number; vivid: number; colorway: Colorway }
   | { type: 'default-browser-changed'; isDefaultBrowser: boolean }
-  | { type: 'downloads-open' }
+  /** `fresh` when it wasn't in the sidebar already: it starts over instead of picking up where you were. */
+  | { type: 'downloads-open'; fresh: boolean }
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-actions' | 'palette-close' }
   | { type: 'reveal-row'; id: string; parents: string[] }
@@ -806,7 +814,7 @@ export interface CooperApi {
   /** Opens the native right-click menu for multiple selected paths. */
   selectionMenu(rowIds: string[]): Promise<void>
   /** Opens the native right-click menu for an empty path row, downloads row, or paths list background. */
-  pathMenu(target: { kind: 'empty'; pathId: string } | { kind: 'downloads' } | { kind: 'list' }): Promise<void>
+  pathMenu(target: { kind: 'empty'; pathId: string } | { kind: 'downloads' } | { kind: 'settings' } | { kind: 'list' }): Promise<void>
   /** Opens the right-click menu for an extension row in the sidebar popover. */
   extensionMenu(extensionId: string, partition?: string): Promise<void>
   /** Opens the Windows top-left application menu anchored below its trigger button. */
