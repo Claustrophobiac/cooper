@@ -954,13 +954,13 @@ export function App() {
                 }}
               >
                 <AnimatePresence initial={false}>
-                  {s.downloadsOpen && (
-                    // The downloads page, while it's up: a path of its own, on top.
+                  {s.downloadsRow && (
+                    // The downloads page: a path of its own, on top, until it's closed.
                     <m.div key="downloads" {...rowMotion} className="path-wrap">
                       <div className="path">
                         <div
                           className="row node-row"
-                          data-active
+                          data-active={s.downloadsOpen || undefined}
                           style={{ paddingLeft: 4 }}
                           onClick={() => api.openDownloads()}
                           onContextMenu={(e) => {
@@ -984,7 +984,7 @@ export function App() {
                     </m.div>
                   )}
                   {s.settingsRow && (
-                    // Settings, the same way, but its row stays while you're on another page.
+                    // Settings, the same way.
                     <m.div key="settings" {...rowMotion} className="path-wrap">
                       <div className="path">
                         <div

@@ -354,6 +354,8 @@ function latestImportBatch(): [string, ImportBatchUndo] | null {
 }
 let downloadsView: WebContentsView | null = null
 let downloadsOpen = false
+/** Downloads has a row in the sidebar, whether or not it's the page showing. */
+let downloadsRow = false
 /** Arc-style Shift+Click Peek: dimmed shell + floating rounded live page above it (scoped to pageRect). */
 let linkPeekShell: WebContentsView | null = null
 let linkPeekPage: WebContentsView | null = null
@@ -728,6 +730,7 @@ function snapshot(): Snapshot {
     whatsNewUnseen: hasUnseenChangelog(lastSeenChangelog),
     peeking,
     downloadsOpen,
+    downloadsRow,
     settingsOpen,
     settingsRow,
     downloads: downloads.list(),
@@ -2748,7 +2751,7 @@ function showPin(pinId: string): void {
   const nextTarget: PipTarget = { kind: 'pin', targetId: pinId }
   handleTabTransitionBeforeAttach(nextTarget)
   closeLinkPeek(false, true)
-  closeDownloads(false)
+  hideDownloads(false)
   if (settingsOpen && !holdSettings) hideSettings(false)
   if (engine.activeSpaceId !== pin.spaceId) engine.switchSpace(pin.spaceId)
   const usage = pinUsage.get(pinId) ?? {}
@@ -2953,7 +2956,7 @@ function showNode(nodeId: string, newRoot = false): void {
     if (path && secId) engine.collapseOtherSections(path.spaceId, secId)
   }
   parked = null
-  closeDownloads(false)
+  hideDownloads(false)
   if (settingsOpen && !holdSettings) hideSettings(false)
   const view = ensureView(nodeId)!
   if (attached !== nodeId) {
@@ -3215,7 +3218,8 @@ function openPalette(commandId?: string): void {
 }
 
 function focusPage(): void {
-  const wc = settingsOpen ? settingsView?.webContents : visibleSignIn() ?? activeWebContents()
+  const over = settingsOpen ? settingsView : downloadsOpen ? downloadsView : null
+  const wc = over?.webContents ?? visibleSignIn() ?? activeWebContents()
   if (wc) wc.focus()
   else sidebar.webContents.focus()
 }
@@ -3235,7 +3239,7 @@ function closePalette(): void {
 let lastFind = ''
 
 function openFind(): void {
-  if (!activeWebContents() || settingsOpen) return
+  if (!activeWebContents() || settingsOpen || downloadsOpen) return
   const view = ensureFindBar()
   if (!findOpen) {
     findOpen = true
@@ -3366,7 +3370,7 @@ function openSettings(section?: SettingsSection, target?: SettingsTarget): void 
   if (!settingsOpen) {
     settingsOpen = true
     settingsRow = true
-    closeDownloads(false)
+    hideDownloads(false)
     handleTabTransitionBeforeAttach(null)
     stackView(view)
     layout()
@@ -3663,15 +3667,18 @@ async function applyImportPayload(
   }
 }
 
-// The downloads page stands where the page does, over it, until closed or
-// another page is picked.
+// The downloads page stands where the page does, over it. Like Settings, it keeps
+// its row in the sidebar while you're on another page, until it's closed.
 function openDownloads(): void {
   const leaving = activeTabTarget()
   closeLinkPeek(false, true)
+  closeFind()
   void downloads.refreshMissing()
   const view = ensureDownloadsView()
+  const fresh = !downloadsRow
   if (!downloadsOpen) {
     downloadsOpen = true
+    downloadsRow = true
     hideSettings(false)
     handleTabTransitionBeforeAttach(null)
     stackView(view)
@@ -3680,10 +3687,11 @@ function openDownloads(): void {
     maybeAutoFloatTarget(leaving, 'tab-switch')
   }
   view.webContents.focus()
-  sendOverlay(view, { type: 'downloads-open' })
+  sendOverlay(view, { type: 'downloads-open', fresh })
 }
 
-function closeDownloads(refocus = true): void {
+/** Steps aside for another page; its row stays in the sidebar. */
+function hideDownloads(refocus = true): void {
   if (!downloadsOpen) return
   downloadsOpen = false
   if (downloadsView) win.contentView.removeChildView(downloadsView)
@@ -3693,6 +3701,14 @@ function closeDownloads(refocus = true): void {
   }
   changed()
   if (refocus) focusPage()
+}
+
+/** Closes it for good, row and all. */
+function closeDownloads(): void {
+  if (!downloadsRow) return
+  downloadsRow = false
+  if (downloadsOpen) hideDownloads()
+  else changed()
 }
 
 // ── Arc-style Shift+Click Link Peek ──
@@ -7862,6 +7878,7 @@ function buildMenu(): void {
             accelerator: acc('closePage'),
             click: () => {
               if (settingsOpen) return closeSettings()
+              if (downloadsOpen) return closeDownloads()
               if (activePinId) {
                 const pin = engine.pins.get(activePinId)
                 if (pin && pin.url !== pin.pinnedUrl) actions.resetPin(activePinId)

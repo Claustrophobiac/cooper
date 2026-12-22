@@ -486,6 +486,8 @@ export interface Snapshot {
   peeking: boolean
   /** The downloads page is up, standing in for the page. */
   downloadsOpen: boolean
+  /** Downloads has a row in the sidebar; it stays while you're on another page. */
+  downloadsRow: boolean
   /** The settings page is up, standing in for the page. */
   settingsOpen: boolean
   /** Settings has a row in the sidebar; it stays while you're on another page. */
@@ -619,7 +621,8 @@ export type UiCommand =
   | { type: 'settings-hide' | 'settings-close' }
   | { type: 'welcome-open'; mode: WelcomeMode; hue: number; vivid: number; colorway: Colorway }
   | { type: 'default-browser-changed'; isDefaultBrowser: boolean }
-  | { type: 'downloads-open' }
+  /** `fresh` when it wasn't in the sidebar already: it starts over instead of picking up where you were. */
+  | { type: 'downloads-open'; fresh: boolean }
   | { type: 'rename-space'; spaceId: string }
   | { type: 'palette-actions' | 'palette-close' }
   | { type: 'reveal-row'; id: string; parents: string[] }

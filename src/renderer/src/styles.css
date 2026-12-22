@@ -2001,6 +2001,11 @@ kbd {
 }
 
 /* ── downloads page (its own view, standing where the page does) ── */
+/* A fast scroll can outrun drawing, and the gap shows whatever is underneath.
+   These views are see-through, so without this that's the website behind them. */
+:root:has(.dlpage, .settings) {
+  background: var(--bg);
+}
 .dlpage {
   position: fixed;
   inset: 0;
@@ -2017,11 +2022,12 @@ kbd {
   background: oklch(from var(--text) l c h / 0.16) padding-box;
 }
 .dlpage-inner {
-  max-width: 680px;
+  max-width: 700px;
   margin: 0 auto;
-  padding: 28px 24px 48px;
+  padding: 28px 32px 48px;
 }
 .dlpage-head {
+  height: 30px;
   display: flex;
   align-items: center;
   gap: 8px;
