@@ -5399,8 +5399,8 @@ h2.settings-group-title {
   --pip-accent: oklch(0.82 calc(0.13 * var(--tint)) var(--h));
   position: fixed;
   inset: 0;
-  /* Not a token: must match the corners main gives the floating window's views. */
-  border-radius: 12px;
+  /* Main gives the floating window's views the same corners (PIP_RADIUS). */
+  border-radius: var(--radius-xl);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
   user-select: none;
   color: var(--pip-text);
@@ -5415,7 +5415,7 @@ h2.settings-group-title {
   right: 0;
   bottom: 0;
   height: 72px;
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
   background: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.32));
   opacity: 0;
   pointer-events: none;
@@ -5663,6 +5663,7 @@ h2.settings-group-title {
 }
 .pip-placeholder-bar kbd {
   font: inherit;
+  color: inherit;
   opacity: 0.6;
 }
 .pip-placeholder-bar button {

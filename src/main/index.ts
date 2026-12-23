@@ -1469,6 +1469,9 @@ function preventMacPipActivation(window: BaseWindow): void {
   }
 }
 
+/** The floating window's corners. Matches --radius-xl on .pip-overlay in styles.css. */
+const PIP_RADIUS = 14
+
 function ensurePipWindow(): BaseWindow {
   if (pipWin && !pipWin.isDestroyed()) return pipWin
   const wa = screen.getDisplayMatching(win.getBounds()).workArea
@@ -1502,7 +1505,7 @@ function ensurePipWindow(): BaseWindow {
     preventMacPipActivation(pipWin)
   }
   pipOverlay = overlayView('pip', () => syncPipUi(true))
-  pipOverlay.setBorderRadius(12)
+  pipOverlay.setBorderRadius(PIP_RADIUS)
   pipOverlay.webContents.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return
     if (i.key === 'Escape') {
@@ -1774,7 +1777,7 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
   }
 
   view.setVisible(true) // it may come from behind Settings or Downloads
-  view.setBorderRadius(12)
+  view.setBorderRadius(PIP_RADIUS)
   if (!w.contentView.children.includes(view)) {
     w.contentView.addChildView(view, 0)
   }
