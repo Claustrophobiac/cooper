@@ -30,6 +30,7 @@ export const PALETTE_COMMANDS = {
   showSpaceCounts: 'Show Space Counts', pageCard: 'Page Card',
   forceDarkPages: 'Darken Web Pages', autoOpenDownloads: 'Automatically Open Downloads',
   pictureInPicture: 'Picture-in-Picture', floatingVideo: 'Open Picture-in-Picture Automatically',
+  floatingVideoOverApps: 'Show Picture-in-Picture Over Other Apps',
   searchSuggestions: 'Search Suggestions', confirmQuit: 'Confirm Before Quitting',
   alwaysShowDownloadsButton: 'Always Show the Downloads Button', snappySpaces: 'Snappier Profile Switches',
   newPathInActiveFolder: 'New Paths Stay in the Active Folder', newPathInActiveSpace: 'New Paths Stay in the Active Space',
