@@ -409,6 +409,8 @@ let pipSeq = 0
 let pipBlurTimer: ReturnType<typeof setTimeout> | null = null
 let pipResizing = false
 let pipWarmed = false
+/** Whether Cooper is the app in front. */
+let appActive = true
 let pipAnimTween: Tween | null = null
 let pipClosing: { target: PipTarget; view: WebContentsView; frameId: number | null; finalize: () => void } | null = null
 let pipRestorePending: { target: PipTarget; view: WebContentsView; frameId: number | null } | null = null
@@ -1550,6 +1552,7 @@ function ensurePipWindow(): BaseWindow {
     cancelPipAnim()
     pipWin?.setOpacity(1)
   })
+  trackAppActive(pipWin)
   pipWin.on('moved', rememberPipPosition)
   pipWin.on('resized', () => {
     const manual = pipResizing
@@ -1667,6 +1670,35 @@ async function capturePipSnapshot(view: WebContentsView): Promise<PipSnapshot | 
   }
 }
 
+function pipMayShow(): boolean {
+  return settings.floatingVideoOverApps || appActive
+}
+
+/** Hides the floating video behind other apps, or brings it back, without ending it. */
+function syncPipAppVisibility(): void {
+  if (!pipTarget || pipClosing || !pipWin || pipWin.isDestroyed()) return
+  if (!pipMayShow()) {
+    if (pipWin.isVisible()) pipWin.hide()
+  } else if (!pipWin.isVisible()) {
+    pipWin.setOpacity(1)
+    pipWin.showInactive()
+  }
+}
+
+function setAppActive(active: boolean): void {
+  if (appActive === active) return
+  appActive = active
+  syncPipAppVisibility()
+}
+
+/** macOS reports app activation itself; elsewhere it follows the focused window. */
+function trackAppActive(window: BaseWindow): void {
+  if (IS_MAC) return
+  window.on('focus', () => setAppActive(true))
+  // Focus moving between Cooper's own windows blurs one before focusing the next.
+  window.on('blur', () => setTimeout(() => setAppActive(!!BaseWindow.getFocusedWindow()), 80))
+}
+
 async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promise<boolean> {
   if (!settings.pictureInPicture) return false
   finishPendingPipClose()
@@ -1675,10 +1707,7 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
   if (samePipTarget(pipTarget, target)) {
     if (trigger === 'manual') pipTrigger = 'manual'
     syncPipUi()
-    if (pipWin && !pipWin.isDestroyed() && !pipWin.isVisible()) {
-      pipWin.setOpacity(1)
-      pipWin.showInactive()
-    }
+    syncPipAppVisibility()
     return true
   }
 
@@ -1761,7 +1790,7 @@ async function openFloatingVideo(target: PipTarget, trigger: PipTrigger): Promis
     w.setOpacity(0)
     w.setBounds(startBounds, false)
     syncPipUi()
-    w.showInactive()
+    if (pipMayShow()) w.showInactive()
     changed()
 
     // Wait briefly for Chromium to paint the isolated video at PiP dimensions before fading in.
@@ -2005,6 +2034,7 @@ function isTargetAutoFloatable(target: PipTarget): boolean {
 function maybeAutoFloatTarget(target: PipTarget | null, trigger: Exclude<PipTrigger, 'manual'>): void {
   if (!target || !settings.pictureInPicture || !settings.floatingVideo || samePipTarget(target, pipTarget)) return
   if (trigger === 'tab-switch' && samePipTarget(target, activeTabTarget())) return
+  if (trigger === 'blur' && !settings.floatingVideoOverApps) return
   const view = viewOfTarget(target)
   if (!view || view.webContents.isDestroyed()) return
   const tabMuted = target.kind === 'pin' ? pinMuted.has(target.targetId) : muted.has(target.targetId)
@@ -3426,6 +3456,7 @@ function saveSettings(patch: Partial<Settings>, animatePageFrame = false): Setti
   if (pipTarget && (!settings.pictureInPicture || (!settings.floatingVideo && pipTrigger !== 'manual'))) {
     closeFloatingVideo()
   }
+  syncPipAppVisibility()
   if (settings.pageCard !== prevPageCard) {
     pageFrame.change(settings.pageCard, animatePageFrame && !reducedMotion(), paintPageFrame)
   } else if (settings.sidebarWidth !== prevWidth) {
@@ -8828,6 +8859,8 @@ app.whenReady().then(() => {
     },
     displayPasswordPrompt
   )
+  app.on('did-become-active', () => setAppActive(true))
+  app.on('did-resign-active', () => setAppActive(false))
   powerMonitor.on('lock-screen', () => passwords.lock())
   powerMonitor.on('suspend', () => passwords.lock())
   powerMonitor.on('user-did-resign-active', () => passwords.lock())
@@ -8910,6 +8943,7 @@ app.whenReady().then(() => {
     win.on('unmaximize', onWinSizeState)
     win.on('hide', hideWinControlsNow)
   }
+  trackAppActive(win)
   // A ⌘/⇧ let go of elsewhere never comes back up here.
   win.on('blur', () => {
     if (resizingVideo) return

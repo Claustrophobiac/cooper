@@ -1389,10 +1389,22 @@ export function SettingsView() {
                   </Row>
                   {s.pictureInPicture && (
                     <Row
-                      label="Float video when switching tabs or apps"
+                      label={s.floatingVideoOverApps ? 'Float video when switching tabs or apps' : 'Float video when switching tabs'}
                       keywords="open picture in picture automatically playing video"
                     >
                       <Toggle checked={s.floatingVideo} onChange={(v) => update({ floatingVideo: v })} />
+                    </Row>
+                  )}
+                  {s.pictureInPicture && (
+                    <Row
+                      label="Show over other apps"
+                      keywords="hide floating video picture in picture when another app is active in front"
+                      info="When off, the video hides while you use another app and comes back when you return to Cooper. It keeps playing."
+                    >
+                      <Toggle
+                        checked={s.floatingVideoOverApps}
+                        onChange={(v) => update({ floatingVideoOverApps: v })}
+                      />
                     </Row>
                   )}
                   <Row

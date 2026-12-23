@@ -137,6 +137,8 @@ export interface Settings {
   pictureInPicture: boolean
   /** Automatically float a playing video when leaving its tab or switching apps. */
   floatingVideo: boolean
+  /** Keep the floating video on screen while another app is in front. */
+  floatingVideoOverApps: boolean
   /** Where mailto: links open: the system mail app or a webmail compose page. */
   mailtoHandler: MailtoHandlerId
   /** Ask for confirmation before ⌘Q / Quit closes Cooper. */
@@ -284,6 +286,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shiftClickPeek: true,
   pictureInPicture: false,
   floatingVideo: true,
+  floatingVideoOverApps: true,
   mailtoHandler: 'system',
   confirmQuit: false,
   startupMode: 'restore',

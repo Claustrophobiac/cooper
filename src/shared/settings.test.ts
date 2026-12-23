@@ -33,6 +33,13 @@ describe('Picture-in-Picture settings', () => {
   })
 })
 
+describe('floating video over other apps', () => {
+  it('defaults to on and keeps an explicit choice', () => {
+    expect(normalizeSettings({}).floatingVideoOverApps).toBe(true)
+    expect(normalizeSettings({ floatingVideoOverApps: false }).floatingVideoOverApps).toBe(false)
+  })
+})
+
 describe('privacy signals', () => {
   it('defaults to off and retains saved preferences', () => {
     expect(normalizeSettings({}).globalPrivacyControl).toBe(false)
