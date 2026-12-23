@@ -2222,7 +2222,7 @@ kbd {
 .dlpage-head .settings-btn:disabled {
   opacity: 0.4;
 }
-.dlpage-search {
+.settings-search.dlpage-search {
   margin-bottom: 20px;
 }
 .dlpage-empty {
@@ -4367,7 +4367,7 @@ h2.settings-group-title {
   overflow: hidden;
   background: var(--active);
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: var(--text-2xs);
   font-weight: 800;
   margin-right: 6px;
 }
@@ -4392,7 +4392,7 @@ h2.settings-group-title {
 .link-peek-host {
   flex-shrink: 0;
   margin-left: 6px;
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .link-peek-actions {
@@ -5932,12 +5932,12 @@ h2.settings-group-title {
 
 .welcome-lead {
   margin: 10px 0 0;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   line-height: 1.5;
   color: var(--muted);
 }
 .welcome-lead-center {
-  max-width: 400px;
+  max-width: 385px;
 }
 
 .welcome-card {
@@ -5946,7 +5946,7 @@ h2.settings-group-title {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   text-align: left;
 }
@@ -5967,7 +5967,7 @@ h2.settings-group-title {
   gap: 3px;
 }
 .welcome-row-title {
-  font-size: 13.5px;
+  font-size: var(--text-md);
   font-weight: 650;
   color: var(--text);
 }
@@ -5979,7 +5979,7 @@ h2.settings-group-title {
 
 .welcome-footnote {
   margin: 12px 0 0;
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
   opacity: 0.85;
 }
@@ -6054,7 +6054,7 @@ h2.settings-group-title {
   align-items: center;
   gap: 6px;
   margin-top: 18px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   line-height: 1.5;
   font-weight: 600;
   color: var(--muted);
@@ -6074,7 +6074,7 @@ h2.settings-group-title {
 
 .welcome-select {
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   color: var(--text);
   background-color: var(--active);
   border: 0;
@@ -6132,7 +6132,7 @@ h2.settings-group-title {
   gap: 10px;
 }
 .welcome-result-text {
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--text);
   line-height: 1.4;
@@ -6175,7 +6175,7 @@ h2.settings-group-title {
   padding: 2px 8px;
   border-radius: var(--radius-sm);
   background: var(--hover);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   color: var(--text);
 }
 .welcome-ext-more {
@@ -6183,7 +6183,7 @@ h2.settings-group-title {
 }
 .welcome-ext-note {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
   line-height: 1.35;
 }
