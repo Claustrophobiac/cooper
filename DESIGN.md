@@ -23,6 +23,7 @@ Most interface color derives from two values: `--h` (the active space's hue) and
 | `--danger`, `--warning`, `--success` | Errors and deleting, things to look at, things that went well |
 
 - For a surface with no token, derive it from one: `oklch(from var(--bg) calc(l + 0.018) c h)`. Don't write a fixed gray.
+- Use `--warning-text` for amber words and numbers, and `--warning` for dots, icons and rings.
 - For a tinted fill, fade a status color: `oklch(from var(--danger) l c h / 0.1)`.
 - Separate groups by tone and space before reaching for a line or border.
 - Check light, dark and high contrast.

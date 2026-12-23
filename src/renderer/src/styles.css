@@ -71,6 +71,8 @@
   /* Status. Tint a fill from these: oklch(from var(--danger) l c h / 0.1). */
   --danger: light-dark(oklch(0.52 0.17 25), oklch(0.76 0.14 25));
   --warning: light-dark(oklch(0.62 0.14 65), oklch(0.82 0.13 75));
+  /* Amber is too pale to read as small text on a light surface. */
+  --warning-text: light-dark(oklch(0.46 0.105 60), var(--warning));
   --success: light-dark(oklch(0.55 0.12 150), oklch(0.78 0.12 150));
   --popover-inset: inset 0 0 0 1px light-dark(rgb(0 0 0 / 5%), rgb(255 255 255 / 5%));
   --popover-shadow:
@@ -2034,6 +2036,16 @@ kbd {
   font-weight: 650;
   opacity: 0.72;
   margin-left: 0.5px;
+}
+/* No room for the percentage beside another button and the update pill: just the
+   icon, still filling as it goes. The number stays in the tooltip and the list. */
+@container footer (width < 238px) {
+  * + .update-pill + .downloads-anchor:has(.downloads-pill[data-label]) {
+    inline-size: 28px;
+  }
+  * + .update-pill + .downloads-anchor .downloads-pill-pct {
+    display: none;
+  }
 }
 /* Raised: lighter than the sidebar, lifted by a soft shadow, no border. */
 .downloads-pop {
