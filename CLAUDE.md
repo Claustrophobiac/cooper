@@ -1,6 +1,6 @@
 # Cooper
 
-Electron browser that organizes pages into paths. See `README.md` for behavior, architecture and build steps.
+Electron browser that organizes pages into paths. See `docs/using-cooper.md` for behavior and `docs/development.md` for architecture and build steps.
 
 ## Scope
 

@@ -1,0 +1,46 @@
+name: Report a bug
+description: Something in Cooper isn't working the way it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected instead. You can drag in a screenshot or recording. Hide anything private first.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: List the steps, and the site's address if it only happens on one site.
+      placeholder: |
+        1. Open …
+        2. Click …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Cooper version
+      description: You can find it in Settings, under About.
+      placeholder: "0.1.37"
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your computer
+      options:
+        - Mac with Apple silicon (M-series)
+        - Mac with Intel processor
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: system-version
+    attributes:
+      label: System version
+      description: For Linux, include the distribution.
+      placeholder: macOS 26.1, Windows 11 or Ubuntu 24.04
