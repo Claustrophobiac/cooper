@@ -30,7 +30,7 @@
   background: transparent;
   color: inherit;
   padding: 4px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   font: inherit;
 }
 .command-palette button:hover {
@@ -75,7 +75,7 @@
   width: 16px;
   height: 16px;
   object-fit: contain;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
 }
 .command-dot {
   width: 10px;

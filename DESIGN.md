@@ -77,4 +77,4 @@ Use `icons.tsx`. Many icons have an outline and a solid version; shared CSS swit
 
 ## Not moved yet
 
-The sidebar and Settings are on the scale, except Settings' Passwords and Agent pages. Those two, the command palette, link preview, floating video, find bar, downloads and welcome screens still have in-between values such as 11.5px text and 7px corners. Those are leftovers, not examples to copy. Move them one screen at a time, and look at the result, since nested corners need judgment.
+The sidebar, command palette and Settings are on the scale, except Settings' Passwords and Agent pages. Those two, the link preview, floating video, find bar, downloads and welcome screens still have in-between values such as 11.5px text and 7px corners. Those are leftovers, not examples to copy. Move them one screen at a time, and look at the result, since nested corners need judgment.
