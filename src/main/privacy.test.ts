@@ -16,6 +16,7 @@ describe('Google Accounts request identity', () => {
     }
     const onBeforeSendHeaders = vi.fn()
     const session = {
+      cookies: { on: vi.fn() },
       webRequest: {
         onBeforeSendHeaders, onBeforeRequest: vi.fn(), onHeadersReceived: vi.fn(),
         onCompleted: vi.fn(), onErrorOccurred: vi.fn()

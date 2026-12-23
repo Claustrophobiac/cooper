@@ -5,6 +5,7 @@ import type { PermissionDecision, ProxySettings, Settings, SitePermissionKind } 
 import type { PrivacyStats } from '../shared/types'
 import type { AdBlock } from './adblock'
 import { GOOGLE_ACCOUNTS, restoreGoogleUserAgent } from './ua'
+import { keepYouTubeView } from './youtube-view'
 import {
   buildProxyConfig,
   isThirdPartyRequest,
@@ -212,11 +213,12 @@ export class PrivacyManager {
     this.networkObserver = networkObserver
   }
 
-  /** Hooks a session once for webRequest, permissions, adblock cosmetics, and proxy. */
+  /** Hooks a session once for webRequest, permissions, adblock cosmetics, YouTube's view choice, and proxy. */
   hookSession(ses: Session): void {
     if (this.sessions.has(ses)) return
     this.sessions.add(ses)
     this.adblock.add(ses)
+    keepYouTubeView(ses)
     const initialSettings = this.getSettings()
     if (initialSettings.proxy.mode !== 'system') {
       void ses.setProxy(buildProxyConfig(initialSettings.proxy)).catch((err) => {
