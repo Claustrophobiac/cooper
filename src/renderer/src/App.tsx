@@ -970,120 +970,120 @@ export function App() {
                   openPathMenu({ kind: 'list' })
                 }}
               >
-                <AnimatePresence initial={false}>
-                  {s.downloadsRow && (
-                    // The downloads page: a path of its own, on top, until it's closed.
-                    <m.div key="downloads" {...rowMotion} className="path-wrap">
-                      <div className="path">
-                        <div
-                          className="row node-row"
-                          data-active={s.downloadsOpen || undefined}
-                          style={{ paddingLeft: 4 }}
-                          onClick={() => api.openDownloads()}
-                          onContextMenu={(e) => {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            openPathMenu({ kind: 'downloads' })
-                          }}
-                        >
-                          <span className="chevron" aria-hidden>
-                            <span className="dot" />
-                          </span>
-                          <span className="favicon-btn downloads-path-icon" aria-hidden>
-                            <IconCircleArrowDown size={15} />
-                          </span>
-                          <span className="node-text">
-                            <span className="node-title">Downloads</span>
-                          </span>
-                          <CloseButton label="Close downloads" onClose={() => api.closeDownloads()} />
+                <div className="paths-list">
+                  <AnimatePresence initial={false}>
+                    {s.downloadsRow && (
+                      // The downloads page: a path of its own, on top, until it's closed.
+                      <m.div key="downloads" {...rowMotion} className="path-wrap">
+                        <div className="path">
+                          <div
+                            className="row node-row"
+                            data-active={s.downloadsOpen || undefined}
+                            style={{ paddingLeft: 4 }}
+                            onClick={() => api.openDownloads()}
+                            onContextMenu={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              openPathMenu({ kind: 'downloads' })
+                            }}
+                          >
+                            <span className="chevron" aria-hidden>
+                              <span className="dot" />
+                            </span>
+                            <span className="favicon-btn downloads-path-icon" aria-hidden>
+                              <IconCircleArrowDown size={15} />
+                            </span>
+                            <span className="node-text">
+                              <span className="node-title">Downloads</span>
+                            </span>
+                            <CloseButton label="Close downloads" onClose={() => api.closeDownloads()} />
+                          </div>
                         </div>
-                      </div>
-                    </m.div>
-                  )}
-                  {s.settingsRow && (
-                    // Settings, the same way.
-                    <m.div key="settings" {...rowMotion} className="path-wrap">
-                      <div className="path">
-                        <div
-                          className="row node-row"
-                          data-active={s.settingsOpen || undefined}
-                          style={{ paddingLeft: 4 }}
-                          onClick={() => api.openSettings()}
-                          onContextMenu={(e) => {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            openPathMenu({ kind: 'settings' })
-                          }}
-                        >
-                          <span className="chevron" aria-hidden>
-                            <span className="dot" />
-                          </span>
-                          <span className="favicon-btn downloads-path-icon" aria-hidden>
-                            <IconSettings size={15} />
-                          </span>
-                          <span className="node-text">
-                            <span className="node-title">Settings</span>
-                          </span>
-                          <CloseButton label="Close settings" onClose={() => api.closeSettings()} />
+                      </m.div>
+                    )}
+                    {s.settingsRow && (
+                      // Settings, the same way.
+                      <m.div key="settings" {...rowMotion} className="path-wrap">
+                        <div className="path">
+                          <div
+                            className="row node-row"
+                            data-active={s.settingsOpen || undefined}
+                            style={{ paddingLeft: 4 }}
+                            onClick={() => api.openSettings()}
+                            onContextMenu={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              openPathMenu({ kind: 'settings' })
+                            }}
+                          >
+                            <span className="chevron" aria-hidden>
+                              <span className="dot" />
+                            </span>
+                            <span className="favicon-btn downloads-path-icon" aria-hidden>
+                              <IconSettings size={15} />
+                            </span>
+                            <span className="node-text">
+                              <span className="node-title">Settings</span>
+                            </span>
+                            <CloseButton label="Close settings" onClose={() => api.closeSettings()} />
+                          </div>
                         </div>
-                      </div>
-                    </m.div>
-                  )}
-                  {topItems.map((entry) =>
-                    entry.kind === 'section' ? (
-                      <m.div key={`section:${entry.item.id}`} {...rowMotion} className="path-wrap section-wrap">
-                        <SectionRow
-                          section={entry.item}
-                          childrenItems={itemsBySection.get(entry.item.id) ?? []}
-                          pathsByFolder={pathsByFolder}
-                          ctx={ctx}
-                        />
                       </m.div>
-                    ) : entry.kind === 'folder' ? (
-                      <m.div key={`folder:${entry.item.id}`} {...rowMotion} className="path-wrap">
-                        <FolderRow
-                          folder={entry.item}
-                          paths={pathsByFolder.get(entry.item.id) ?? []}
-                          depth={0}
-                          ctx={ctx}
-                        />
-                      </m.div>
-                    ) : (
-                      <m.div key={entry.item.id} {...rowMotion} className="path-wrap">
-                        <PathRow
-                          path={entry.item}
-                          depth={0}
-                          ctx={ctx}
-                          // Paths not used today fold down to their top page.
-                          autoFold={shouldAutoFold(entry.item, s, ctx.todayMs)}
-                        />
-                      </m.div>
-                    )
-                  )}
-                </AnimatePresence>
-                {/* Last in the list, like a path; pinned above the footer once the list runs past it. */}
+                    )}
+                    {topItems.map((entry) =>
+                      entry.kind === 'section' ? (
+                        <m.div key={`section:${entry.item.id}`} {...rowMotion} className="path-wrap section-wrap">
+                          <SectionRow
+                            section={entry.item}
+                            childrenItems={itemsBySection.get(entry.item.id) ?? []}
+                            pathsByFolder={pathsByFolder}
+                            ctx={ctx}
+                          />
+                        </m.div>
+                      ) : entry.kind === 'folder' ? (
+                        <m.div key={`folder:${entry.item.id}`} {...rowMotion} className="path-wrap">
+                          <FolderRow
+                            folder={entry.item}
+                            paths={pathsByFolder.get(entry.item.id) ?? []}
+                            depth={0}
+                            ctx={ctx}
+                          />
+                        </m.div>
+                      ) : (
+                        <m.div key={entry.item.id} {...rowMotion} className="path-wrap">
+                          <PathRow
+                            path={entry.item}
+                            depth={0}
+                            ctx={ctx}
+                            // Paths not used today fold down to their top page.
+                            autoFold={shouldAutoFold(entry.item, s, ctx.todayMs)}
+                          />
+                        </m.div>
+                      )
+                    )}
+                  </AnimatePresence>
+                </div>
+                {/* Right after the last path; the list scrolls above it once it runs out of room. */}
                 {/* Hidden only while an address row has focus (see .new-path-dock in styles.css). */}
                 <div className="new-path-dock">
-                  <div className="new-path-band">
-                    <button
-                      className="row new-path-btn"
-                      title={(() => {
-                        const k = shortcutHint('newPath', s.prefs.shortcuts)
-                        return k ? `New Path (${k})` : 'New Path'
-                      })()}
-                      onClick={() => api.newTopPath()}
-                    >
-                      <span className="chevron" aria-hidden>
-                        <span className="dot" />
-                      </span>
-                      <span className="favicon-btn" aria-hidden>
-                        <IconPlus size={14} />
-                      </span>
-                      <span className="node-text">
-                        <span className="node-title">New Path</span>
-                      </span>
-                    </button>
-                  </div>
+                  <button
+                    className="row new-path-btn"
+                    title={(() => {
+                      const k = shortcutHint('newPath', s.prefs.shortcuts)
+                      return k ? `New Path (${k})` : 'New Path'
+                    })()}
+                    onClick={() => api.newTopPath()}
+                  >
+                    <span className="chevron" aria-hidden>
+                      <span className="dot" />
+                    </span>
+                    <span className="favicon-btn" aria-hidden>
+                      <IconPlus size={14} />
+                    </span>
+                    <span className="node-text">
+                      <span className="node-title">New Path</span>
+                    </span>
+                  </button>
                 </div>
               </nav>
             </SpaceSlide>

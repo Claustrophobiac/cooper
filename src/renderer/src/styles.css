@@ -266,26 +266,61 @@ button {
   display: flex;
   flex-direction: column;
 }
+/* The list, then New Path right under it, then empty room to drop into. */
 .paths {
   flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 6px;
+}
+.paths-list {
+  flex: 0 1 auto;
+  min-height: 0;
   overflow-y: auto;
   /* Native rubber-band at the ends (scrollBounce), kept to the list itself. */
   overscroll-behavior-y: contain;
   /* 4px here + 4px inside each row = content 8px in, highlight 4px in. */
-  padding: 2px 4px 64px;
+  padding: 2px 4px 0;
+  scroll-padding-block: 20px;
   scrollbar-width: none;
-  /* Paths fade out under the pinned tiles instead of being cut at their
-     edge. The fade grows in over the first 20px of scroll, so nothing is
-     dimmed at rest. (--top-fade and its keyframes are below, by Settings.) */
-  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--top-fade));
-  animation: settings-top-fade linear both;
-  animation-range: 0 20px;
+  /* Paths fade out under the pinned tiles and above New Path instead of being
+     cut at the edge. The rows themselves fade, so it works on any background,
+     the floating sidebar's blurred page included. Each fade follows the last
+     20px of scroll at its end, so nothing is dimmed at rest. (--top-fade and
+     its keyframes are below, by Settings.) */
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--top-fade),
+    #000 calc(100% - var(--bottom-fade)),
+    transparent 100%
+  );
+  animation:
+    settings-top-fade linear both,
+    paths-bottom-fade linear both;
+  animation-range:
+    0 20px,
+    calc(100% - 20px) 100%;
 }
 /* Kept in its own block so the minifier can't fold the timeline into the
    animation shorthand, which Chromium rejects outright. */
 @supports (animation-timeline: scroll()) {
-  .paths {
-    animation-timeline: scroll(self);
+  .paths-list {
+    animation-timeline: scroll(self), scroll(self);
+  }
+}
+@property --bottom-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes paths-bottom-fade {
+  from {
+    --bottom-fade: 24px;
+  }
+  to {
+    --bottom-fade: 0px;
   }
 }
 
@@ -466,7 +501,7 @@ button {
 .path-wrap + .section-wrap,
 .section-wrap + .path-wrap,
 .section-wrap + .section-wrap,
-.section-wrap + .new-path-dock {
+.paths-list:has(> .section-wrap:last-child) + .new-path-dock {
   margin-top: var(--space-gap, 14px);
 }
 :root[data-space-spacing='compact'] {
@@ -478,44 +513,26 @@ button {
 :root[data-space-spacing='spacious'] {
   --space-gap: 22px;
 }
-/* New Path: a row after the last path. It sticks to the bottom of the list
-   when the list is longer than the sidebar, on a band of the sidebar's own
-   color that fades into the paths scrolling under it. */
+/* New Path: a row after the last path. When the list is longer than the
+   sidebar, it stays put at the bottom and the list scrolls above it. */
 .new-path-dock {
-  position: sticky;
-  /* The list's bottom padding (room to drop below the last path) counts
-     against sticking: reach past it to the list's real bottom edge. */
-  bottom: -64px;
-  z-index: 1;
-  margin: 2px -4px 0;
-  container-type: scroll-state;
-}
-.new-path-band {
-  position: relative;
+  flex-shrink: 0;
+  margin-top: 2px;
   padding: 0 4px;
+  transition: opacity 150ms ease-out;
 }
 /* While an address row has focus, New Path steps back with the paths below
    it; an empty path left unfocused keeps it. */
-.new-path-dock {
-  transition: opacity 150ms ease-out;
-}
-.paths:has(.new-path:focus-within) .new-path-dock {
+.paths:has(.new-path:focus-within, .suggest-list) .new-path-dock {
   opacity: 0;
   pointer-events: none;
   transition-delay: 150ms;
 }
-@container scroll-state(stuck: bottom) {
-  /* The sidebar's own background, pinned to the window so it lines up with
-     what's around it exactly; its top 16px fade out over the paths. */
-  .new-path-band {
-    margin-top: -16px;
-    padding: 16px 4px 6px;
-    background: var(--bg-deep);
-    mask-image: linear-gradient(to bottom, transparent, #000 16px);
-  }
-  :root[data-peek] .new-path-band {
-    background: oklch(from var(--bg) calc(l + 0.025) calc(c * 0.85) calc(h + 8));
-  }
+/* The suggestions float inside the list, so it takes all the room there is,
+   once New Path has faded and can move unseen. */
+.paths:has(.new-path:focus-within, .suggest-list) .paths-list {
+  flex-grow: 1;
+  transition: flex-grow 0s 300ms;
 }
 .new-path-btn {
   width: 100%;
@@ -728,8 +745,9 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   height: 34px;
-  margin-top: 8px;
+  margin: 8px 4px 0;
   border-radius: var(--radius-md);
   background: var(--hover);
   color: var(--muted);
@@ -3908,9 +3926,9 @@ h2.settings-group-title {
 /* While the address row has focus, the paths below it step back so the list
    reads as the address bar's dropdown. */
 /* (On the inner path: Motion keeps an inline opacity on the wrapper.) */
-.paths > .path-wrap > .path,
-.paths > .path-wrap > .folder,
-.paths > .path-wrap > .section,
+.paths-list > .path-wrap > .path,
+.paths-list > .path-wrap > .folder,
+.paths-list > .path-wrap > .section,
 .folder-path-wrap > .path,
 .folder-path-wrap > .folder {
   transition: opacity 150ms ease-out;
@@ -3918,9 +3936,9 @@ h2.settings-group-title {
 /* Only what's below the address row steps back (where the list drops down);
    everything above stays put. At each level, the wrapper holding the address
    row hides its later siblings. */
-.paths > .path-wrap:has(.new-path:focus-within) ~ .path-wrap > .path,
-.paths > .path-wrap:has(.new-path:focus-within) ~ .path-wrap > .folder,
-.paths > .path-wrap:has(.new-path:focus-within) ~ .path-wrap > .section,
+.paths-list > .path-wrap:has(.new-path:focus-within) ~ .path-wrap > .path,
+.paths-list > .path-wrap:has(.new-path:focus-within) ~ .path-wrap > .folder,
+.paths-list > .path-wrap:has(.new-path:focus-within) ~ .path-wrap > .section,
 .folder-path-wrap:has(.new-path:focus-within) ~ .folder-path-wrap > .path,
 .folder-path-wrap:has(.new-path:focus-within) ~ .folder-path-wrap > .folder {
   opacity: 0;
@@ -4021,8 +4039,8 @@ h2.settings-group-title {
   color: var(--faint);
 }
 @media (prefers-reduced-motion: reduce) {
-  .paths > .path-wrap > .path,
-  .paths > .path-wrap > .folder,
+  .paths-list > .path-wrap > .path,
+  .paths-list > .path-wrap > .folder,
   .folder-path-wrap > .path {
     transition: none;
   }
