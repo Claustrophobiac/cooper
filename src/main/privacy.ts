@@ -1,6 +1,6 @@
 import { speculative } from './pin-preload'
 import { captureRequested, finishRequest, trackRequest } from './page-activity'
-import { dialog, type BaseWindow, type Session, type WebContents } from 'electron'
+import { app, dialog, type BaseWindow, type Session, type WebContents } from 'electron'
 import type { PermissionDecision, ProxySettings, Settings, SitePermissionKind } from '../shared/settings'
 import type { PrivacyStats } from '../shared/types'
 import type { AdBlock } from './adblock'
@@ -15,6 +15,7 @@ import {
 } from './privacy-rules'
 
 import { PageCompatibility, siteOrigin } from './compatibility'
+import { allowLocalRequest } from './local-files'
 
 const SAFE_AUTO_ALLOW_PERMISSIONS = new Set([
   'fullscreen',
@@ -70,8 +71,7 @@ function mapElectronPermission(permission: string, mediaTypes?: string[]): SiteP
   if (permission === 'geolocation') return ['geolocation']
   if (permission === 'notifications') return ['notifications']
   if (permission === 'clipboard-read') return ['clipboard']
-  // Unknown / low-level hardware permissions (usb, hid, serial, bluetooth, midi, openExternal) default to deny unless handled elsewhere.
-  if (permission === 'openExternal') return 'allow'
+  // Unknown / low-level hardware permissions (usb, hid, serial, bluetooth, midi) default to deny.
   return 'deny'
 }
 
@@ -105,6 +105,7 @@ export class PrivacyManager {
   private httpsUpgradedHosts = new Map<number, { host: string; originalHttpUrl: string }>()
   private httpsFailedHosts = new Set<string>()
   private pendingPrompts = new Map<string, Promise<boolean>>()
+  private externalPrompts = new WeakSet<WebContents>()
   private lastProxyJson = ''
   private lastWebrtcIpProtection: boolean | undefined = undefined
   private lastAdblockKey = ''
@@ -236,10 +237,15 @@ export class PrivacyManager {
     ses.webRequest.onCompleted({ urls: httpUrls }, finish)
     ses.webRequest.onErrorOccurred({ urls: httpUrls }, finish)
     // 1. onBeforeRequest: HTTPS-First, click-tracker stripping, and AdBlock
-    ses.webRequest.onBeforeRequest({ urls: httpUrls }, (details, callback) => {
-      trackRequest(details)
+    ses.webRequest.onBeforeRequest({ urls: [...httpUrls, 'file:///*'] }, (details, callback) => {
       const wcId = details.webContentsId
-      if (wcId !== undefined && this.ignoredWebContents.has(wcId)) {
+      const internal = wcId !== undefined && this.ignoredWebContents.has(wcId)
+      if (details.url.startsWith('file:')) {
+        callback({ cancel: !internal && !allowLocalRequest(details) })
+        return
+      }
+      trackRequest(details)
+      if (internal) {
         callback({})
         return
       }
@@ -330,6 +336,11 @@ export class PrivacyManager {
         if (allowed && permission === 'media') captureRequested.add(wc)
         respond(allowed)
       }
+      if (permission === 'openExternal') {
+        const { externalURL } = details as Electron.OpenExternalPermissionRequest
+        void this.confirmExternal(wc, externalURL ?? '', details.requestingUrl).then(callback)
+        return
+      }
       const mediaTypes = 'mediaTypes' in details && Array.isArray(details.mediaTypes) ? details.mediaTypes : undefined
       const mapped = mapElectronPermission(permission, mediaTypes)
       if (mapped === 'allow') {
@@ -398,6 +409,33 @@ export class PrivacyManager {
       this.pendingPrompts.set(key, ask)
       void ask.finally(() => this.pendingPrompts.delete(key)).then(callback)
     })
+  }
+
+  /** Asks before a page hands a link to another app. Answers aren't remembered. */
+  private async confirmExternal(wc: WebContents, url: string, requestingUrl: string): Promise<boolean> {
+    // One question at a time, and a pause after Cancel, so a page can't keep asking.
+    if (this.externalPrompts.has(wc)) return false
+    const target = app.getApplicationNameForProtocol(url)
+    if (!target) return false
+    this.externalPrompts.add(wc)
+    const win = this.getWindow()
+    const opts: Electron.MessageBoxOptions = {
+      type: 'question',
+      message: `Open “${target}”?`,
+      detail: `${hostOf(requestingUrl) || 'This page'} wants to open a ${url.split(':')[0]} link in another app.`,
+      buttons: ['Open', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    }
+    try {
+      const { response } = win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
+      if (response === 0) this.externalPrompts.delete(wc)
+      else setTimeout(() => this.externalPrompts.delete(wc), 5000).unref()
+      return response === 0
+    } catch {
+      this.externalPrompts.delete(wc)
+      return false
+    }
   }
 
   /** Registers `onBeforeSendHeaders` and `onHeadersReceived` only for the resource types enabled by settings. */

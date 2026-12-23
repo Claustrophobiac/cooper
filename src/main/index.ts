@@ -175,6 +175,7 @@ import { Store } from './store'
 import { RecentTabs, tabProfile, type TabCycle } from './tab-cycle'
 import { SPACE_HUES, PathEngine, type TabRef, type TopRef } from './paths'
 import { SidebarStream } from '../shared/sidebar-state'
+import { windowColor } from '../shared/tint'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
 import stableMacIcon from './assets/cooper.png?asset'
 import betaMacIcon from './assets/cooper-beta.png?asset'
@@ -3341,7 +3342,11 @@ function openInNewPath(input: string, engineId?: SearchEngineId): void {
   showNode(engine.addNode(path.id, null, url, { focus: true }).id, true)
 }
 
+/** Cooper's own views, the only ones allowed to call its actions. */
+const uiContents = new WeakSet<WebContents>()
+
 function loadUi(view: WebContentsView, hash?: string): void {
+  uiContents.add(view.webContents)
   privacy.ignoreWebContents(view.webContents)
   if (process.env.ELECTRON_RENDERER_URL) void view.webContents.loadURL(process.env.ELECTRON_RENDERER_URL + (hash ? `#${hash}` : ''))
   else void view.webContents.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined)
@@ -8201,6 +8206,7 @@ ipcMain.on('cooper:peek-link', (e, url: unknown) => {
 })
 
 ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
+  if (!uiContents.has(_e.sender) || _e.senderFrame !== _e.sender.mainFrame) throw new Error('Access denied')
   if (typeof name !== 'string' || !Object.hasOwn(actions, name)) throw new Error('Unknown action')
   if (signInControl(_e.sender, name, args)) return
   if (name === 'paletteTask' && (_e.sender !== palette?.webContents || _e.senderFrame !== _e.sender.mainFrame)) throw new Error('Access denied')
@@ -8910,7 +8916,7 @@ app.whenReady().then(() => {
       : IS_WIN
         ? { titleBarStyle: 'hidden' as const, autoHideMenuBar: true }
         : { frame: false, autoHideMenuBar: true }),
-    backgroundColor: '#e3e5c2'
+    backgroundColor: windowColor(engine.activeSpace, settings.colorway, nativeTheme.shouldUseDarkColors)
   })
   if (maximized) win.maximize()
   win.on('close', saveWindowState)

@@ -60,6 +60,38 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.37',
+    date: '2026-12-23',
+    spotlight: { headline: 'Important security fixes.', polish: true },
+    highlights: [
+      {
+        icon: 'shield',
+        title: 'Websites can no longer delete your files',
+        body: 'A website posing as the Chrome Web Store could remove your extensions and delete folders on your computer. Only the real store can manage extensions now. This affected every version up to 0.1.36.'
+      },
+      {
+        icon: 'lock',
+        title: 'Extensions can’t control Cooper',
+        body: 'Any extension could read your open tabs, change Cooper’s settings and save files to your computer. Saved passwords weren’t exposed. Extensions can no longer reach any of this. If you added one you don’t trust, remove it.'
+      },
+      {
+        icon: 'click',
+        title: 'Cooper asks before opening another app',
+        body: 'Websites could open other apps without asking. Now you choose each time.'
+      },
+      {
+        icon: 'window',
+        title: 'Saved web pages can’t read your documents',
+        body: 'A web page opened from your computer could read your other files. Now it can only load what it needs to display, like pictures and styles.'
+      }
+    ],
+    fixes: [
+      'Updated the browser engine with the latest security fixes.',
+      'You can report a security problem privately on Cooper’s GitHub page.',
+      'The window opens in the appearance you chose, with no color fade at launch.'
+    ]
+  },
+  {
     version: '0.1.36',
     date: '2026-12-23',
     spotlight: { headline: 'Calmer, clearer Settings.', polish: true },

@@ -101,8 +101,9 @@
   color-scheme: light;
 }
 
-/* Only the sidebar animates hue/tint changes; overlays receive the active hue on open. */
-:root[data-view='sidebar'] {
+/* Only the sidebar animates hue/tint changes; overlays receive the active hue on open.
+   data-tinted arrives with the first real color, so launch never animates. */
+:root[data-view='sidebar'][data-tinted] {
   transition:
     --h 450ms var(--ease-out),
     --tint 300ms ease;
@@ -187,8 +188,9 @@ body {
 }
 
 /* Only the docked sidebar owns the window background; overlays stay transparent
-   even before the deferred entry module sets data-view. */
-:root[data-view='sidebar']:not([data-peek]) body {
+   even before the deferred entry module sets data-view. Until the sidebar knows its
+   color, the window's own (already right) shows through. */
+:root[data-view='sidebar'][data-tinted]:not([data-peek]) body {
   background: linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%);
 }
 
