@@ -31,7 +31,7 @@ describe('Google Accounts request identity', () => {
     const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn() } as unknown as AdBlock
     new PrivacyManager(blocker, () => settings, vi.fn(), () => null, 'native').hookSession(session)
     const [filter, send] = onBeforeSendHeaders.mock.calls[0]
-    expect(filter.urls).toEqual(mask ? ['http://*/*', 'https://*/*'] : ['https://accounts.google.com/*'])
+    expect(filter.urls).toEqual(['http://*/*', 'https://*/*'])
 
     for (const [url, expected] of [
       ['https://accounts.google.com/v3/signin/identifier', 'native'],
@@ -56,6 +56,48 @@ describe('Google Accounts request identity', () => {
       }
     }
   })
+})
+
+it("sends no cookies with Cooper's own icon requests, and keeps none", () => {
+  const settings = { ...DEFAULT_SETTINGS, globalPrivacyControl: false, trimReferrer: false, blockThirdPartyCookies: false }
+  const onBeforeSendHeaders = vi.fn(), onHeadersReceived = vi.fn()
+  const session = {
+    cookies: { on: vi.fn() },
+    webRequest: { onBeforeSendHeaders, onHeadersReceived, onBeforeRequest: vi.fn(), onCompleted: vi.fn(), onErrorOccurred: vi.fn() },
+    setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler: vi.fn()
+  } as unknown as Session
+  const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn() } as unknown as AdBlock
+  const privacy = new PrivacyManager(blocker, () => settings, vi.fn(), () => null, 'native')
+  privacy.hookSession(session)
+  privacy.ignoreWebContents({ id: 7, once: vi.fn(), on: vi.fn() } as unknown as Electron.WebContents)
+  const [, send] = onBeforeSendHeaders.mock.calls[0]
+  const [filter, receive] = onHeadersReceived.mock.calls[0]
+  expect(filter.types).toContain('image')
+  const run = (hook: typeof send, details: object) => { const done = vi.fn(); hook(details, done); return done.mock.calls[0][0] }
+  const icon = { url: 'https://a.com/favicon.ico', resourceType: 'image' }
+  expect(run(send, { ...icon, webContentsId: 7, requestHeaders: { Cookie: 'login=1', Accept: 'x' } })).toEqual({ requestHeaders: { Accept: 'x' } })
+  expect(run(receive, { ...icon, webContentsId: 7, responseHeaders: { 'set-cookie': ['a=1'], Age: ['1'] } })).toEqual({ responseHeaders: { Age: ['1'] } })
+  // Pages keep theirs.
+  expect(run(send, { ...icon, webContentsId: 8, requestHeaders: { Cookie: 'login=1' } })).toEqual({})
+  expect(run(receive, { ...icon, webContentsId: 8, responseHeaders: { 'set-cookie': ['a=1'] } })).toEqual({})
+})
+
+it('asks about the camera with Block as the default', async () => {
+  electron.dialog.showMessageBox.mockReset().mockResolvedValue({ response: 1 })
+  const setPermissionRequestHandler = vi.fn()
+  const session = {
+    cookies: { on: vi.fn() },
+    webRequest: { onBeforeSendHeaders: vi.fn(), onHeadersReceived: vi.fn(), onBeforeRequest: vi.fn(), onCompleted: vi.fn(), onErrorOccurred: vi.fn() },
+    setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler
+  } as unknown as Session
+  const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn() } as unknown as AdBlock
+  new PrivacyManager(blocker, () => DEFAULT_SETTINGS, vi.fn(), () => null, 'native').hookSession(session)
+  const allowed = await new Promise(respond => setPermissionRequestHandler.mock.calls[0][0](
+    { id: 1, getURL: () => 'https://a.com/' }, 'media', respond, { mediaTypes: ['video'], requestingUrl: 'https://a.com/' }))
+  expect(allowed).toBe(false)
+  const options = electron.dialog.showMessageBox.mock.calls[0].at(-1)
+  expect(options.buttons[options.defaultId]).toBe('Block')
+  electron.dialog.showMessageBox.mockReset()
 })
 
 describe('links to other apps', () => {

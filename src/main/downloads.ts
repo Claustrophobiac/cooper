@@ -5,6 +5,7 @@ import { access } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
 import type { DownloadInfo } from '../shared/types'
+import { markDownloaded } from './mark-download'
 
 interface Entry {
   info: DownloadInfo
@@ -197,10 +198,14 @@ export class Downloads {
         this.onChange()
       }
     })
-    item.once('done', (_e, state) => {
+    item.once('done', async (_e, state) => {
+      const received = item.getReceivedBytes()
+      const savePath = item.getSavePath()
+      // Mark it before Cooper offers to open it.
+      if (state === 'completed') await markDownloaded(savePath)
       info.state = state
-      info.received = item.getReceivedBytes()
-      info.savePath = item.getSavePath()
+      info.received = received
+      info.savePath = savePath
       info.filename = basename(info.savePath) || info.filename
       delete info.missing
       // Cancelled from a save dialog before it started: don't list it.

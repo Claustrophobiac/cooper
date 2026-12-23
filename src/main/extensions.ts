@@ -16,7 +16,7 @@ import {
   unpackedPlaceholderId,
   validateUnpackedExtensionDir
 } from './extensions-unpacked'
-import { guardExtensionApis, type ExtensionGuard } from './extension-guard'
+import { describeAccess, guardExtensionApis, mayOpenExtensionPage, type ExtensionGuard } from './extension-guard'
 import { guardWebStore, isExtensionId } from './web-store-guard'
 
 export type { ContextMenuTabInfo, ExtensionMenuNode }
@@ -231,7 +231,7 @@ export class Extensions {
         // One updater is enough; every session reads the same folder.
         autoUpdate: primary,
         // Chrome asks before a store page installs anything; so do we.
-        beforeInstall: (details) => this.confirmInstall(details.localizedName, details.manifest.permissions)
+        beforeInstall: (details) => this.confirmInstall(details.localizedName, details.manifest)
       })
     } catch (err) {
       console.error('[extensions] web store setup failed', err)
@@ -310,7 +310,7 @@ export class Extensions {
       message: `Allow “${name}” additional permissions?`,
       detail: items.length ? `It wants access to: ${items.join(', ')}` : undefined,
       buttons: ['Allow', 'Deny'],
-      defaultId: 0,
+      defaultId: 1,
       cancelId: 1
     })
     return response === 0
@@ -468,17 +468,17 @@ export class Extensions {
 
   private async confirmInstall(
     name: string,
-    permissions: unknown[] | undefined
+    manifest: Parameters<typeof describeAccess>[0]
   ): Promise<{ action: 'allow' | 'deny' }> {
     // Automated end-to-end runs can't click a native dialog.
     if (process.env.COOPER_E2E === '1') return { action: 'allow' }
-    const perms = (permissions ?? []).filter((p): p is string => typeof p === 'string')
     const { response } = await dialog.showMessageBox(this.host.window(), {
       type: 'question',
       message: `Add “${name}”?`,
-      detail: perms.length ? `It can use: ${perms.join(', ')}` : undefined,
+      detail: describeAccess(manifest),
       buttons: ['Add Extension', 'Cancel'],
-      defaultId: 0,
+      // Enter must not install something by accident.
+      defaultId: 1,
       cancelId: 1
     })
     return { action: response === 0 ? 'allow' : 'deny' }
@@ -491,6 +491,14 @@ export class Extensions {
     // Native sign-in windows keep their opener and have their own active tab.
     // The extension library removes each tab when its WebContents is destroyed.
     wc.on('did-create-window', popup => this.addTab(popup.webContents, popup))
+  }
+
+  /** Whether a page may open this address. Only extension pages are restricted. */
+  mayOpen(wc: WebContents, url: string): boolean {
+    const target = URL.parse(url)
+    if (target?.protocol !== 'chrome-extension:') return true
+    const extension = wc.session.extensions.getExtension(target.hostname)
+    return !!extension && mayOpenExtensionPage(extension.manifest, extension.id, wc.getURL(), url)
   }
 
   selectTab(wc: WebContents): void {
