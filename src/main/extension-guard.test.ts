@@ -1,7 +1,7 @@
 import type { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import type { WebContents } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
-import { coversUrl, guardExtensionApis } from './extension-guard'
+import { coversUrl, describeAccess, guardExtensionApis, mayOpenExtensionPage } from './extension-guard'
 
 const A = 'a'.repeat(32)
 const B = 'b'.repeat(32)
@@ -180,4 +180,37 @@ describe('events', () => {
 
 it('stops loudly if the library changes', () => {
   expect(() => guardExtensionApis({ ctx: { router: {} }, api: { permissions: {} } } as unknown as ElectronChromeExtensions)).toThrow('update extension-guard')
+})
+
+describe('mayOpenExtensionPage', () => {
+  const site = 'https://a.com/x'
+  const page = (path: string) => `chrome-extension://${A}/${path}`
+  const v3 = (entry: object) => ({ web_accessible_resources: [entry] })
+  it.each([
+    ['nothing offered', {}, site, 'options.html', false],
+    ['its own page', {}, page('popup.html'), 'options.html', true],
+    ['V2 file', { web_accessible_resources: ['app.html'] }, site, 'app.html?x=1#y', true],
+    ['V2 other file', { web_accessible_resources: ['app.html'] }, site, 'options.html', false],
+    ['V2 dot is literal', { web_accessible_resources: ['app.html'] }, site, 'appxhtml', false],
+    ['V2 folder', { web_accessible_resources: ['/pages/*'] }, site, 'pages/a/b.html', true],
+    ['V2 climbing out of the folder', { web_accessible_resources: ['/pages/*'] }, site, 'pages/../options.html', false],
+    ['V3 matching site', v3({ resources: ['*.html'], matches: ['https://a.com/*'] }), site, 'app.html', true],
+    ['V3 other site', v3({ resources: ['*.html'], matches: ['https://b.com/*'] }), site, 'app.html', false],
+    ['V3 named extension', v3({ resources: ['*'], extension_ids: [B] }), `chrome-extension://${B}/x.html`, 'app.html', true],
+    ['V3 unnamed extension', v3({ resources: ['*'], matches: ['<all_urls>'] }), `chrome-extension://${B}/x.html`, 'app.html', false],
+    ['malformed', { web_accessible_resources: [null, 3, { resources: 'x' }] }, site, 'app.html', false]
+  ])('%s', (_name, manifest, from, path, expected) => {
+    expect(mayOpenExtensionPage(manifest, A, from, page(path))).toBe(expected)
+  })
+})
+
+describe('describeAccess', () => {
+  it.each([
+    [{ permissions: ['storage'], host_permissions: ['<all_urls>'] }, 'It can read and change everything on every website you visit.\n\nIt can use: storage'],
+    [{ content_scripts: [{ matches: ['*://*/*'] }] }, 'It can read and change everything on every website you visit.'],
+    [{ permissions: ['tabs', 'https://*.a.com/*'], content_scripts: [{ matches: ['http://a.com/x', 'https://b.com/*'] }] }, 'It can read and change your data on a.com, b.com.\n\nIt can use: tabs'],
+    [{ host_permissions: [1, 2, 3, 4, 5, 6, 7].map(n => `https://s${n}.com/*`) }, 'It can read and change your data on s1.com, s2.com, s3.com, s4.com, s5.com and 2 more.'],
+    [{ permissions: ['chrome://favicon/'] }, 'It can use: chrome://favicon/'],
+    [{}, undefined]
+  ])('%j', (manifest, text) => expect(describeAccess(manifest)).toBe(text))
 })

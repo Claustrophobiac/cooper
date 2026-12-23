@@ -76,6 +76,48 @@ function isLocalUrl(raw: unknown): boolean {
   return /^(view-source:)*file:/i.test(URL.parse(String(raw))?.href ?? '')
 }
 
+/** Whether a page may open another extension's page: only one that extension offers to that site, as in Chrome. */
+export function mayOpenExtensionPage(manifest: unknown, id: string, from: string, target: string): boolean {
+  if (extensionOf(from) === id) return true
+  const path = URL.parse(target)?.pathname
+  const listed = (manifest as { web_accessible_resources?: unknown } | undefined)?.web_accessible_resources
+  if (!path || !Array.isArray(listed)) return false
+  const covers = (resources: unknown) => Array.isArray(resources) && resources.some(resource => {
+    if (typeof resource !== 'string') return false
+    const pattern = resource.replace(/^\/*/, '/').split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')
+    return new RegExp(`^${pattern}$`).test(path)
+  })
+  return listed.some(entry => {
+    // Manifest V2 lists files that every site may open.
+    if (typeof entry === 'string') return covers([entry])
+    const { resources, matches, extension_ids: ids } = (entry ?? {}) as Record<string, unknown>
+    const caller = extensionOf(from)
+    const allowed = caller ? Array.isArray(ids) && (ids.includes('*') || ids.includes(caller)) : Array.isArray(matches) && coversUrl(matches, from)
+    return allowed && covers(resources)
+  })
+}
+
+const SITE_PATTERN = /^(<all_urls>$|(\*|https?|wss?|file):\/\/)/i
+
+/** What an extension asks for at install, in words, with website access first. */
+export function describeAccess(manifest: { permissions?: unknown; host_permissions?: unknown; content_scripts?: unknown }): string | undefined {
+  const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+  const scripts = Array.isArray(manifest.content_scripts) ? manifest.content_scripts as { matches?: unknown }[] : []
+  const named = strings(manifest.permissions)
+  const patterns = [...strings(manifest.host_permissions), ...named, ...scripts.flatMap(script => strings(script?.matches))]
+    .filter(pattern => SITE_PATTERN.test(pattern))
+  const lines: string[] = []
+  const hosts = [...new Set(patterns.map(pattern => /^[^:]+:\/\/([^/]*)/.exec(pattern)?.[1].replace(/^\*\./, '') || '*'))]
+  if (hosts.includes('*')) lines.push('It can read and change everything on every website you visit.')
+  else if (hosts.length) {
+    const shown = hosts.slice(0, 5).join(', ')
+    lines.push(`It can read and change your data on ${shown}${hosts.length > 5 ? ` and ${hosts.length - 5} more` : ''}.`)
+  }
+  const other = named.filter(permission => !SITE_PATTERN.test(permission))
+  if (other.length) lines.push(`It can use: ${other.join(', ')}`)
+  return lines.join('\n\n') || undefined
+}
+
 export function guardExtensionApis(ext: ElectronChromeExtensions): ExtensionGuard {
   const { ctx, api } = ext as unknown as {
     ctx: Context

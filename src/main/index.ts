@@ -2115,6 +2115,22 @@ function partitionFor(nodeId: string): string | undefined {
   return partition
 }
 
+/**
+ * Closes pages that moved to a profile with other cookies. They load again, signed in as that profile.
+ * True if the page on screen was one of them.
+ */
+function closeMovedViews(): boolean {
+  const showing = attached
+  for (const [nodeId, view] of [...pages]) {
+    if (!engine.node(nodeId) || !view.webContents || view.webContents.isDestroyed()) continue
+    const partition = partitionFor(nodeId)
+    if (view.webContents.session === (partition ? session.fromPartition(partition) : session.defaultSession)) continue
+    accounts.release(nodeId, true)
+    destroyView(nodeId)
+  }
+  return showing !== attached
+}
+
 function hostOf(url: string): string {
   try {
     return new URL(url).hostname
@@ -4887,7 +4903,8 @@ ipcMain.handle('cooper:workspace-history', async (event, profileId, action, id) 
         flush()
         if (archive || undo) recoverLayout(engine, store, id, undo)
         else restoreCopy(engine, store, id)
-        changed()
+        if (closeMovedViews()) refreshCurrent()
+        else changed()
       } else store.clearCheckpoints(profileId, id)
     }
   } else if (action !== 'list') throw new Error('Unknown action')
@@ -6115,6 +6132,7 @@ const actions = {
     }
   ) {
     if (engine.moveNode(nodeId, parentId, beforePathId, opts)) {
+      closeMovedViews()
       if (opts?.folderId) {
         engine.setFolderCollapsed(opts.folderId, false)
         const secId = engine.folders.get(opts.folderId)?.sectionId
@@ -6212,6 +6230,7 @@ const actions = {
   moveFolder(folderId: string, spaceId: string) {
     const wasCurrent = engine.pathsInFolder(folderId).some((t) => t.id === engine.currentPathId)
     engine.moveFolder(folderId, spaceId)
+    closeMovedViews()
     if (wasCurrent) {
       detach()
       if (engine.currentPath) showCurrent()
@@ -6269,6 +6288,7 @@ const actions = {
   moveSection(sectionId: string, spaceId: string) {
     const wasCurrent = engine.allPathsInSection(sectionId).some((t) => t.id === engine.currentPathId)
     engine.moveSection(sectionId, spaceId)
+    closeMovedViews()
     if (wasCurrent) {
       detach()
       if (engine.currentPath) refreshCurrent()
@@ -6289,7 +6309,7 @@ const actions = {
   undoSection(sectionId: string): boolean {
     const showing = engine.currentPathId
     if (!engine.undoSection(sectionId)) return false
-    if (engine.currentPathId !== showing) refreshCurrent()
+    if (closeMovedViews() || engine.currentPathId !== showing) refreshCurrent()
     else changed()
     return true
   },
@@ -6691,6 +6711,7 @@ const actions = {
       for (const node of engine.pathNodes(pathId)) accounts.release(node.id, true)
     }
     engine.movePath(pathId, spaceId)
+    closeMovedViews()
     if (wasCurrent) {
       detach()
       if (engine.currentPath) showCurrent()
@@ -7138,7 +7159,8 @@ const actions = {
       flush()
       recoverLayout(engine, store, checkpointId, true)
       refreshHistory()
-      changed()
+      if (closeMovedViews()) refreshCurrent()
+      else changed()
       command({ type: 'toast', label: 'Undid workspace changes' }, false)
       return true
     } catch {

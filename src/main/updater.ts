@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
-import { createWriteStream, existsSync, promises as fsp, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { createReadStream, createWriteStream, existsSync, promises as fsp, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { app, autoUpdater as nativeUpdater, net } from 'electron'
@@ -11,10 +12,12 @@ import {
   GITHUB_OWNER,
   GITHUB_REPO,
   isMacCodeSignatureAdHoc,
+  manifestChecksum,
   pickLinuxAsset,
   pickMacDmgAsset,
   pickNewestGitHubRelease,
   releasePageUrl,
+  updateManifestUrl,
   type GitHubReleaseAsset,
   type GitHubReleaseSummary
 } from './updater-logic'
@@ -121,6 +124,21 @@ async function fetchGitHubReleaseByVersion(version: string): Promise<GitHubRelea
   }
 }
 
+const UNVERIFIED = 'The update could not be verified, so it was not opened. Try again later.'
+
+async function fetchChecksum(version: string, name: string, signal: AbortSignal): Promise<string> {
+  const res = await net.fetch(updateManifestUrl(version, process.platform, process.arch), { headers: { 'User-Agent': githubHeaders()['User-Agent'] }, signal })
+  const checksum = res.ok ? manifestChecksum(await res.text(), name) : null
+  if (!checksum) throw new Error(UNVERIFIED)
+  return checksum
+}
+
+async function fileChecksum(path: string): Promise<string> {
+  const hash = createHash('sha512')
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+  return hash.digest('base64')
+}
+
 export interface UpdaterOptions {
   channel: ReleaseChannel
   currentVersion: string
@@ -159,6 +177,7 @@ export class Updater {
   private manualAsset: { version: string; name: string; url: string } | null = null
   private downloadedDmgPath: string | null = null
   private downloadedDmgVersion: string | null = null
+  private downloadedChecksum = ''
   private downloadAbort: AbortController | null = null
 
   constructor(opts: UpdaterOptions) {
@@ -581,18 +600,19 @@ export class Updater {
       return
     }
 
-    // Re-open already downloaded installer if it is still on disk.
+    this.setState({ status: 'downloading', progress: 0, error: null })
+    // Re-open already downloaded installer if it is still on disk and unchanged.
     if (
       this.downloadedDmgPath &&
       this.downloadedDmgVersion === version &&
-      existsSync(this.downloadedDmgPath)
+      existsSync(this.downloadedDmgPath) &&
+      (await fileChecksum(this.downloadedDmgPath).catch(() => '')) === this.downloadedChecksum
     ) {
       this.setState({ status: 'ready', progress: 100, error: null })
       await this.openPath(this.downloadedDmgPath)
       return
     }
 
-    this.setState({ status: 'downloading', progress: 0, error: null })
     const asset = await this.resolveManualAsset(version)
     if (!asset) {
       this.setState({ status: 'available', progress: null, error: null })
@@ -607,6 +627,7 @@ export class Updater {
     const partPath = `${destPath}.part`
 
     try {
+      const checksum = await fetchChecksum(version, asset.name, controller.signal)
       const res = await net.fetch(asset.url, {
         headers: { 'User-Agent': `Cooper/${app.getVersion()}` },
         signal: controller.signal
@@ -650,7 +671,9 @@ export class Updater {
         throw err
       }
 
+      if (await fileChecksum(partPath) !== checksum) throw new Error(UNVERIFIED)
       await fsp.rename(partPath, destPath)
+      this.downloadedChecksum = checksum
       if (process.platform === 'linux' && /\.AppImage$/i.test(destPath)) {
         await fsp.chmod(destPath, 0o755).catch(() => {})
       }

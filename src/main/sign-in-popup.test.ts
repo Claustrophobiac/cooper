@@ -50,7 +50,7 @@ describe('sign-in popups', () => {
     const opener = Object.assign(new EventEmitter(), { getURL: () => source })
     const policy = popupPolicy(opener as unknown as Electron.WebContents, {
       shell: vi.fn(), theme: vi.fn(), paint: vi.fn(), backdrop: vi.fn(), snapshot: vi.fn(),
-      extensions: { addTab: vi.fn(), selectTab: vi.fn() },
+      extensions: { addTab: vi.fn(), selectTab: vi.fn(), mayOpen: () => true },
       account, parent: {} as Electron.BaseWindow, attach: vi.fn(), changed: vi.fn(),
       native: () => native, hosts: () => [], path: vi.fn()
     })
@@ -70,7 +70,7 @@ describe('sign-in popups', () => {
     const path = vi.fn()
     const opener = { getURL: () => address, mainFrame: { origin: 'file://' } }
     const policy = popupPolicy(opener as unknown as Electron.WebContents,
-      { path, native: () => true, hosts: () => [] } as unknown as Parameters<typeof popupPolicy>[1])
+      { path, native: () => true, hosts: () => [], extensions: { mayOpen: () => true } } as unknown as Parameters<typeof popupPolicy>[1])
     const request = (url: string, disposition = 'new-window', postBody?: object) =>
       policy({ url, disposition, postBody } as Electron.HandlerDetails)
     expect(request('about:blank')).toEqual({ action: 'deny' })
@@ -79,5 +79,14 @@ describe('sign-in popups', () => {
     expect(request(google)).toEqual({ action: 'deny' })
     expect(path).toHaveBeenCalledWith(google)
     expect(request(google, 'foreground-tab')).toBeUndefined()
+  })
+
+  it('refuses pages an extension keeps private', () => {
+    const mayOpen = vi.fn(() => false)
+    const policy = popupPolicy({ getURL: () => source } as unknown as Electron.WebContents,
+      { native: () => true, hosts: () => [], extensions: { mayOpen } } as unknown as Parameters<typeof popupPolicy>[1])
+    const url = 'chrome-extension://' + 'a'.repeat(32) + '/options.html'
+    expect(policy({ url, disposition: 'foreground-tab' } as Electron.HandlerDetails)).toEqual({ action: 'deny' })
+    expect(mayOpen).toHaveBeenCalledWith(expect.anything(), url)
   })
 })
