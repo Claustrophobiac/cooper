@@ -316,7 +316,8 @@ describe('Extensions unpacked lifecycle', () => {
     const parent = mkdtempSync(join(tmpdir(), 'cooper-link-'))
     tempDirs.push(parent)
     const link = join(parent, 'alias')
-    symlinkSync(dir, link)
+    // Windows lets any account make a junction, but not a symlink. Other systems ignore the type.
+    symlinkSync(dir, link, 'junction')
 
     const defaultSession = new FakeSession()
     const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {

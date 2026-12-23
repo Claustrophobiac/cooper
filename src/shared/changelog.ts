@@ -60,6 +60,42 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.38',
+    date: '2026-12-23',
+    spotlight: { headline: 'Safer downloads, cleaner looks.', polish: true },
+    highlights: [
+      {
+        icon: 'shield',
+        title: 'Safer downloads',
+        body: 'Downloads are now marked as coming from the internet, so macOS and Windows can check an app and warn you before it opens.'
+      },
+      {
+        icon: 'sparkles',
+        title: 'Pure white, pure black',
+        body: 'Mono is a new profile tint with no color at all: white in light mode, black in dark mode.',
+        link: { section: 'appearance', group: 'Light and dark', row: 'Profile tint' }
+      },
+      {
+        icon: 'lock',
+        title: 'Clearer extension prompts',
+        body: 'Before you add an extension, Cooper tells you which websites it can read and change. Pressing Enter no longer adds it by accident.'
+      },
+      {
+        icon: 'profile',
+        title: 'Profiles stay separate',
+        body: 'Move an open page to a profile with its own sign-ins and it reloads there, instead of staying signed in as the old one.'
+      }
+    ],
+    fixes: [
+      'Websites can no longer open an extension’s private pages.',
+      'When a site asks for permission, pressing Enter blocks it instead of allowing it.',
+      'Cooper no longer sends your cookies when it loads site icons and artwork.',
+      'On Mac and Linux, Cooper checks that a downloaded update is complete and unchanged before opening it.',
+      'Path text stays the same size when you use taller path rows.',
+      'The fade above New Path looks right in the floating sidebar.'
+    ]
+  },
+  {
     version: '0.1.37',
     date: '2026-12-23',
     spotlight: { headline: 'Important security fixes.', polish: true },

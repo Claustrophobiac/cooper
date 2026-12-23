@@ -187,7 +187,7 @@ describe('local password vault', () => {
     } finally {
       rmSync(folder, { recursive: true, force: true })
     }
-  })
+  }, 20_000) // Four slow key derivations can pass 5 seconds on a busy PC.
 
   it('checks optional per-fill verification and configurable inactivity expiry', async () => {
     settings.passwordLockMinutes = 1
