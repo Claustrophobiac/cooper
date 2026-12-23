@@ -412,7 +412,7 @@ export class PrivacyManager {
   }
 
   /** Asks before a page hands a link to another app. Answers aren't remembered. */
-  private async confirmExternal(wc: WebContents, url: string, requestingUrl: string): Promise<boolean> {
+  async confirmExternal(wc: WebContents, url: string, requestingUrl: string): Promise<boolean> {
     // One question at a time, and a pause after Cancel, so a page can't keep asking.
     if (this.externalPrompts.has(wc)) return false
     const target = app.getApplicationNameForProtocol(url)

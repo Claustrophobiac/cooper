@@ -16,6 +16,7 @@ import {
   unpackedPlaceholderId,
   validateUnpackedExtensionDir
 } from './extensions-unpacked'
+import { guardExtensionApis, type ExtensionGuard } from './extension-guard'
 import { guardWebStore, isExtensionId } from './web-store-guard'
 
 export type { ContextMenuTabInfo, ExtensionMenuNode }
@@ -117,6 +118,7 @@ interface UnpackedRecord {
  */
 export class Extensions {
   private bySession = new Map<Session, ElectronChromeExtensions>()
+  private guards = new Map<Session, ExtensionGuard>()
   private extensionWindows = new WeakSet<BaseWindow>()
   private unpacked = new Map<string, UnpackedRecord>()
   private loading = new WeakMap<Session, Map<string, Promise<Electron.Extension>>>()
@@ -143,7 +145,8 @@ export class Extensions {
         url: wc.getURL(),
         title: wc.getTitle(),
         active: true
-      }
+      },
+      (session, extensionId, wc) => this.guards.get(session)?.useOnTab(extensionId, wc)
     )
   }
 
@@ -175,6 +178,7 @@ export class Extensions {
       requestPermissions: (extension, permissions) => this.confirmPermissions(extension.name, permissions)
     })
     supportWildcardHosts(ext)
+    this.guards.set(session, guardExtensionApis(ext))
     this.registerBrowserAliasPreload(session)
     this.contextMenus.attachSession(session)
     this.bySession.set(session, ext)

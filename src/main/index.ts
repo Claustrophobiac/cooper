@@ -2131,11 +2131,13 @@ function applyZoom(wc: WebContents, url: string): void {
   wc.setZoomLevel(settings.zoom[hostOf(url)] ?? zoomLevelForPct(settings.defaultZoom))
 }
 
-function handleMailto(url: string): boolean {
+/** Opens a mail link. Pass the page when a page followed it, or null when the person chose to write an email. */
+function handleMailto(url: string, page: WebContents | null): boolean {
   if (!/^mailto:/i.test(url)) return false
   const webmail = resolveMailto(url, settings.mailtoHandler)
   if (webmail) openInNewPath(webmail)
-  else void shell.openExternal(url)
+  else if (!page) void shell.openExternal(url)
+  else void privacy.confirmExternal(page, url, page.getURL()).then(ok => { if (ok) void shell.openExternal(url) })
   return true
 }
 
@@ -2253,7 +2255,7 @@ function createPage(nodeId: string): WebContentsView {
 
   wc.on('will-navigate', (e, url) => {
     if (switchMailboxLink(wc, url)) { e.preventDefault(); return }
-    if (handleMailto(url)) e.preventDefault()
+    if (handleMailto(url, wc)) e.preventDefault()
   })
   wc.on('did-navigate', (_e, url) => {
     if (pages.get(meta.nodeId) !== view) return
@@ -2342,7 +2344,7 @@ function createPage(nodeId: string): WebContentsView {
     const decision = handlePopup(details)
     if (decision) return decision
     const { url, disposition } = details
-    if (handleMailto(url)) return { action: 'deny' }
+    if (handleMailto(url, wc)) return { action: 'deny' }
     if (disposition === 'new-window') {
       if (settings.shiftClickPeek && shiftHeld) {
         openLinkPeek(url, meta.nodeId)
@@ -2744,7 +2746,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
       return
     }
     if (switchMailboxLink(wc, url)) { e.preventDefault(); return }
-    if (handleMailto(url)) {
+    if (handleMailto(url, wc)) {
       e.preventDefault()
       return
     }
@@ -2857,7 +2859,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     const decision = handlePopup(details)
     if (decision) return decision
     const { url, disposition } = details
-    if (handleMailto(url)) return { action: 'deny' }
+    if (handleMailto(url, wc)) return { action: 'deny' }
     if (disposition === 'new-window') {
       if (settings.shiftClickPeek && shiftHeld) {
         openLinkPeek(url)
@@ -3972,7 +3974,7 @@ function detachPeekShell(): void {
 
 function openLinkPeek(url: string, fromNodeId?: string): void {
   if (!url) return
-  if (handleMailto(url)) return
+  if (/^mailto:/i.test(url)) return
   setShiftHeld(false)
   closePalette()
   closeFind()
@@ -4095,7 +4097,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
     const decision = handlePopup(details)
     if (decision) return decision
     const { url: nextUrl, disposition } = details
-    if (handleMailto(nextUrl)) return { action: 'deny' }
+    if (handleMailto(nextUrl, wc)) return { action: 'deny' }
     if (disposition === 'new-window') return { action: 'allow' }
     void wc.loadURL(nextUrl)
     return { action: 'deny' }
@@ -4509,7 +4511,7 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
       }
     },
     openInNewPath: (input) => openInNewPath(input),
-    openMailto: (url) => { handleMailto(url) },
+    openMailto: (url) => { handleMailto(url, null) },
     downloadUrl: (url) => downloads.downloadURL(wc, url),
     saveUrlAs: (url) => downloads.downloadURL(wc, url, { ask: true }),
     savePageAs: () => { void savePageAs(wc) },

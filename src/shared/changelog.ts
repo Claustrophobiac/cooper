@@ -72,7 +72,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         icon: 'lock',
         title: 'Extensions can’t control Cooper',
-        body: 'Any extension could read your open tabs, change Cooper’s settings and save files to your computer. Saved passwords weren’t exposed. Extensions can no longer reach any of this. If you added one you don’t trust, remove it.'
+        body: 'Any extension could read your open tabs and sign-in cookies, change Cooper’s settings and save files to your computer. Now each one only gets the access it was given. Saved passwords weren’t exposed. If you added one you don’t trust, remove it.'
       },
       {
         icon: 'click',
