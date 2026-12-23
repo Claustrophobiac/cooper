@@ -71,6 +71,20 @@
     0 2px 6px -2px light-dark(rgb(0 0 0 / 7%), rgb(0 0 0 / 12%)),
     0 8px 20px -6px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 16%)),
     0 16px 44px -12px light-dark(rgb(0 0 0 / 13%), rgb(0 0 0 / 24%));
+  /* Text sizes. */
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 20px;
+  /* Corners. A shape nested in another takes the outer radius minus the gap between them. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-full: 999px;
   color-scheme: light;
 }
 
@@ -151,7 +165,7 @@ body,
 body {
   background: transparent;
   color: var(--text);
-  font: 13px/1.3 'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  font: var(--text-md)/1.3 'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   font-weight: 500;
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -210,7 +224,7 @@ button {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--icon);
   transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
 }
@@ -301,7 +315,7 @@ button {
   align-items: center;
   gap: 6px;
   padding: 0 7px 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--text);
   font: inherit;
   font-weight: 600;
@@ -359,7 +373,7 @@ button {
   bottom: calc(100% + 6px);
   width: min(224px, calc(var(--sidebar-w, 280px) - 16px));
   padding: 5px;
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   /* Raised, like the downloads list: lighter than the sidebar, lifted by a
      soft shadow, no border. */
   background: oklch(from var(--bg) calc(l + 0.045) c h);
@@ -416,12 +430,12 @@ button {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
 }
 .space-option-path kbd {
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -533,7 +547,7 @@ button {
 .folder-count {
   position: absolute;
   right: 10px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
@@ -570,7 +584,7 @@ button {
   z-index: 60;
   width: min(224px, calc(var(--sidebar-w, 280px) - 16px));
   padding: 8px;
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   background: oklch(from var(--bg) calc(l + 0.045) c h);
   box-shadow: var(--popover-shadow);
   display: flex;
@@ -579,7 +593,7 @@ button {
 }
 .icon-picker-label {
   padding: 0 4px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 700;
   color: var(--muted);
 }
@@ -605,7 +619,7 @@ button {
   color: var(--text);
 }
 .icon-picker-emoji {
-  font-size: 15px;
+  font-size: var(--text-lg);
   line-height: 1;
 }
 .icon-picker-input {
@@ -617,7 +631,7 @@ button {
   background: var(--active);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   outline: none;
 }
 .icon-picker-input:focus {
@@ -635,9 +649,9 @@ button {
   align-items: center;
   padding-left: 44px;
   padding-right: 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--faint);
-  font-size: 12px;
+  font-size: var(--text-sm);
   transition: background-color 120ms ease, height 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 /* The downloads page's own path: its icon reads like a favicon. */
@@ -702,10 +716,10 @@ button {
   justify-content: center;
   height: 34px;
   margin-top: 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--hover);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -805,7 +819,7 @@ button {
   gap: 6px;
   height: 30px;
   padding-right: 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   transition: background-color 120ms ease;
 }
 /* Path rows: the hover/active background reaches 4px further out on both
@@ -905,10 +919,10 @@ button {
   gap: 6px;
   margin: 0 8px 4px;
   padding: 2px 2px 2px 11px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: light-dark(var(--pin-raised), color-mix(in oklab, var(--text) 10%, var(--bg)));
   box-shadow: 0 2px 6px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 30%));
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text);
 }
 .selection-bar > svg {
@@ -1133,7 +1147,7 @@ button {
   border-radius: 5px;
   background: var(--active);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   font-weight: 800;
 }
 .path-title {
@@ -1150,7 +1164,7 @@ button {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--muted);
 }
 .chevron:hover:not(:disabled) {
@@ -1177,11 +1191,11 @@ button {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   overflow: hidden;
   /* No tile behind it: a site without an icon shows its letter bare, so a
      touch larger than it was on the tile. */
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 800;
   color: var(--muted);
 }
@@ -1232,10 +1246,10 @@ button {
 .detour-badge {
   flex-shrink: 0;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--active);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
@@ -1368,7 +1382,7 @@ button:focus-visible {
   align-items: center;
   gap: 6px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   font-weight: 700;
   color: var(--focus);
   transition: background-color 120ms ease, transform 100ms ease;
@@ -1381,7 +1395,7 @@ button:focus-visible {
 }
 .spacebar-toast-undo kbd {
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--faint);
 }
@@ -1392,7 +1406,7 @@ button:focus-visible {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--muted);
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -1459,7 +1473,7 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   max-height: min(520px, 70vh);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   /* Raised like the other popovers (Downloads, the space menu): lighter than
      the sidebar, lifted by a soft shadow, no outline. */
   background: oklch(from var(--bg) calc(l + 0.045) c h);
@@ -1483,7 +1497,7 @@ button:focus-visible {
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: -0.005em;
   user-select: text;
@@ -1537,7 +1551,7 @@ button:focus-visible {
 }
 .palette-list::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: oklch(from var(--text) l c h / 0.14) padding-box;
 }
 .palette-list::-webkit-scrollbar-thumb:hover {
@@ -1558,7 +1572,7 @@ button:focus-visible {
   gap: 8px;
   height: 30px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 .palette-row[aria-selected='true'] {
   background: var(--active);
@@ -1584,7 +1598,7 @@ button:focus-visible {
 .palette-meta {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1593,7 +1607,7 @@ button:focus-visible {
 .palette-space {
   flex-shrink: 0;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   font-size: 10.5px;
   font-weight: 700;
   line-height: 16px;
@@ -1613,7 +1627,7 @@ button:focus-visible {
   flex-shrink: 0;
   background: oklch(from var(--text) l c h / 0.03);
   color: color-mix(in oklab, var(--text) 76%, var(--bg));
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 15px;
 }
 .shortcut-hint,
@@ -1637,11 +1651,11 @@ button:focus-visible {
   border-radius: 5px;
   background: light-dark(oklch(from var(--text) l c h / 0.09), oklch(from var(--text) l c h / 0.12));
   box-shadow: inset 0 -1px oklch(from var(--text) l c h / 0.17);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 14px;
 }
 .shortcut-keys .named-key {
-  font-size: 10px;
+  font-size: var(--text-2xs);
 }
 
 kbd {
@@ -1732,7 +1746,7 @@ kbd {
   overflow: hidden;
   margin: 8px 0 8px 8px;
   height: calc(100% - 16px);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   /* Blur samples transparent pixels beyond the captured page. Back it with
      an opaque color so the sharp live page cannot show through at the edges. */
   background: var(--bg);
@@ -1815,10 +1829,10 @@ kbd {
   align-items: center;
   justify-content: center;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: color-mix(in oklch, var(--focus) 15%, transparent);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 650;
   letter-spacing: -0.005em;
   white-space: nowrap;
@@ -1841,7 +1855,7 @@ kbd {
   width: 46px;
   height: 28px;
   padding: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: color-mix(in oklch, var(--focus) 11%, transparent);
   cursor: default;
 }
@@ -1928,12 +1942,12 @@ kbd {
 }
 .update-pill:not([data-busy]):has(+ .downloads-anchor) {
   height: 28px;
-  border-start-end-radius: 4px;
-  border-end-end-radius: 4px;
+  border-start-end-radius: var(--radius-xs);
+  border-end-end-radius: var(--radius-xs);
 }
 .update-pill:not([data-busy]) + .downloads-anchor .downloads-pill {
-  border-start-start-radius: 4px;
-  border-end-start-radius: 4px;
+  border-start-start-radius: var(--radius-xs);
+  border-end-start-radius: var(--radius-xs);
 }
 .update-pill:not([data-busy]) + .downloads-anchor .downloads-pill:where(:not(:hover, [aria-expanded='true'])) {
   background: color-mix(in oklch, var(--focus) 10%, transparent);
@@ -1964,7 +1978,7 @@ kbd {
   justify-content: center;
   gap: 6px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--icon);
   font-weight: 600;
   transition: background-color 120ms ease-out, color 120ms ease-out;
@@ -2018,7 +2032,7 @@ kbd {
   /* Fits inside even the narrowest sidebar. */
   width: min(264px, calc(var(--sidebar-w, 280px) - 16px));
   padding: 6px;
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   background: oklch(from var(--bg) calc(l + 0.045) c h);
   box-shadow: var(--popover-shadow);
   transform-origin: bottom right;
@@ -2035,11 +2049,11 @@ kbd {
 }
 .downloads-head h2 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 700;
 }
 .downloads-count {
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -2103,7 +2117,7 @@ kbd {
   text-overflow: ellipsis;
 }
 .download-status {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2131,7 +2145,7 @@ kbd {
   justify-items: end;
 }
 .download-brief {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   transition: opacity 100ms ease;
@@ -2181,7 +2195,7 @@ kbd {
 }
 .dlpage::-webkit-scrollbar-thumb {
   border: 4px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: oklch(from var(--text) l c h / 0.16) padding-box;
 }
 .dlpage-inner {
@@ -2198,7 +2212,7 @@ kbd {
 }
 .dlpage-head h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--text-xl);
   font-weight: 700;
 }
 .dlpage-spacer {
@@ -2220,7 +2234,7 @@ kbd {
 }
 .dlpage-group h2 {
   margin: 0 0 6px 10px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 700;
   color: var(--muted);
 }
@@ -2257,7 +2271,7 @@ kbd {
   align-items: center;
   gap: 2px;
   padding: 0 6px 0 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--bg);
   color: var(--text);
   box-shadow:
@@ -2282,7 +2296,7 @@ kbd {
 .findbar-count {
   padding: 0 6px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -2331,7 +2345,7 @@ kbd {
   gap: 7px;
   padding: 0 10px;
   margin-bottom: 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--icon);
   background: var(--hover);
   transition: background-color 120ms ease, color 120ms ease;
@@ -2364,7 +2378,7 @@ kbd {
   align-items: center;
   gap: 9px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-weight: 600;
   color: var(--muted);
   text-align: left;
@@ -2403,8 +2417,8 @@ kbd {
   padding: 0 5px;
   display: inline-grid;
   place-items: center;
-  border-radius: 9px;
-  font-size: 11px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -2429,7 +2443,7 @@ kbd {
 }
 .settings-head h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--text-xl);
   font-weight: 700;
 }
 .settings-body {
@@ -2477,7 +2491,7 @@ kbd {
 }
 .settings-page-title {
   margin: 0 0 -12px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2489,7 +2503,7 @@ kbd {
 }
 .settings-crumb-wrap {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: normal;
   text-transform: none;
@@ -2502,7 +2516,7 @@ kbd {
   max-width: 100%;
   padding: 2px 6px;
   margin-left: -6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font: inherit;
   letter-spacing: inherit;
   text-transform: inherit;
@@ -2559,7 +2573,7 @@ kbd {
 }
 .settings::-webkit-scrollbar-thumb {
   border: 4px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: oklch(from var(--text) l c h / 0.16) padding-box;
 }
 .settings::-webkit-scrollbar-thumb:hover {
@@ -2575,7 +2589,7 @@ kbd {
 }
 .settings-group-title {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 700;
 }
 h2.settings-group-title {
@@ -2590,7 +2604,7 @@ h2.settings-group-title {
   align-self: flex-start;
   padding: 2px 6px 2px 2px;
   margin-left: -2px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
 }
 .settings-group-toggle:hover {
@@ -2600,7 +2614,7 @@ h2.settings-group-title {
   color: var(--muted);
 }
 .settings-group-count {
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -2610,7 +2624,7 @@ h2.settings-group-title {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 .settings-row,
@@ -2662,7 +2676,7 @@ h2.settings-group-title {
 }
 .settings-row-detail,
 .settings-row-hint {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2701,10 +2715,10 @@ h2.settings-group-title {
   width: max-content;
   max-width: 260px;
   padding: 6px 9px;
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   background: var(--toast-bg);
   color: var(--toast-text);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1.4;
   pointer-events: none;
@@ -2738,7 +2752,7 @@ h2.settings-group-title {
 .settings-hint {
   margin: 0;
   padding: 0 2px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   line-height: 1.4;
 }
@@ -2752,7 +2766,7 @@ h2.settings-group-title {
   color: var(--text);
   background-color: var(--active);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   padding: 5px 8px;
   outline: none;
 }
@@ -2787,7 +2801,7 @@ h2.settings-group-title {
   overscroll-behavior: contain;
   padding: 5px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: oklch(from var(--bg) calc(l + 0.045) c h);
   color: var(--text);
   box-shadow: var(--popover-shadow);
@@ -2797,7 +2811,7 @@ h2.settings-group-title {
   min-height: 30px;
   padding: 6px 9px;
   gap: 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   white-space: normal;
   overflow-wrap: anywhere;
@@ -2820,7 +2834,7 @@ h2.settings-group-title {
   flex: 1;
   resize: vertical;
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .settings select:hover,
 .settings select:focus-visible {
@@ -2829,7 +2843,7 @@ h2.settings-group-title {
 .settings-btn {
   flex-shrink: 0;
   padding: 5px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--active);
   font-weight: 600;
 }
@@ -2859,10 +2873,10 @@ h2.settings-group-title {
 .settings-kbd {
   flex-shrink: 0;
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--active);
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.02em;
@@ -2929,7 +2943,7 @@ h2.settings-group-title {
   color: var(--text);
 }
 .visual-label {
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .visual-choice[aria-checked='true'] .visual-label {
@@ -2939,7 +2953,7 @@ h2.settings-group-title {
   position: relative;
   width: 82px;
   height: 52px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   display: block;
   box-shadow: inset 0 0 0 1px oklch(from var(--text) l c h / 0.14);
   transition: box-shadow 120ms ease, transform 120ms ease;
@@ -3078,14 +3092,14 @@ h2.settings-group-title {
   flex-shrink: 0;
   display: inline-flex;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--active);
   gap: 2px;
 }
 .settings-seg-btn {
   padding: 4px 10px;
-  border-radius: 6px;
-  font-size: 12.5px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--muted);
   transition: background-color 120ms ease, color 120ms ease;
@@ -3105,7 +3119,7 @@ h2.settings-group-title {
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--active);
 }
 .settings-step-btn {
@@ -3113,7 +3127,7 @@ h2.settings-group-title {
   height: 24px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--text);
   transition: background-color 120ms ease;
 }
@@ -3127,8 +3141,8 @@ h2.settings-group-title {
   min-width: 44px;
   height: 24px;
   padding: 0 4px;
-  border-radius: 999px;
-  font-size: 12.5px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-md);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -3147,11 +3161,11 @@ h2.settings-group-title {
   height: 28px;
   padding: 0 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   background: var(--active);
   color: var(--text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   outline: none;
 }
 .shortcut-input:focus {
@@ -3169,14 +3183,14 @@ h2.settings-group-title {
 }
 .settings-value {
   flex-shrink: 0;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 /* About: the masthead card (logotype over a hairline, then the update status). */
 .about-card {
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   background: oklch(from var(--bg) calc(l + 0.03) c h);
 }
@@ -3198,19 +3212,19 @@ h2.settings-group-title {
 .about-channel {
   align-self: flex-start;
   margin: -2px 0 0 -7px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1;
   color: var(--muted);
 }
 .about-creator {
   margin-left: auto;
-  font-size: 13px;
+  font-size: var(--text-md);
   color: var(--muted);
   white-space: nowrap;
 }
 .about-creator-link {
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   font-weight: 600;
   color: var(--text);
   text-decoration: underline;
@@ -3282,8 +3296,8 @@ h2.settings-group-title {
   flex-shrink: 0;
   margin: -2px -5px;
   padding: 2px 5px;
-  border-radius: 5px;
-  font-size: 13.5px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   transition: background-color 120ms ease;
@@ -3299,7 +3313,7 @@ h2.settings-group-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -3313,7 +3327,7 @@ h2.settings-group-title {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--active);
   color: var(--text);
 }
@@ -3323,9 +3337,9 @@ h2.settings-group-title {
 }
 .about-credits {
   padding: 14px 18px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: oklch(from var(--bg) calc(l + 0.03) c h);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   line-height: 1.6;
   color: var(--muted);
   user-select: text;
@@ -3355,7 +3369,7 @@ h2.settings-group-title {
   width: 32px;
   height: 20px;
   padding: 2px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--active);
   transition: background-color 150ms ease;
 }
@@ -3407,7 +3421,7 @@ h2.settings-group-title {
   color: var(--text);
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   outline: none;
 }
 .profile-name:hover {
@@ -3472,7 +3486,7 @@ h2.settings-group-title {
 .tint-track {
   height: 22px;
   padding: 0 11px;
-  border-radius: 11px;
+  border-radius: var(--radius-full);
   touch-action: none;
   outline: none;
   box-shadow: inset 0 0 0 1px oklch(from var(--text) l c h / 0.08);
@@ -3513,7 +3527,7 @@ h2.settings-group-title {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .tint-note {
@@ -3533,7 +3547,7 @@ h2.settings-group-title {
   z-index: 50;
   width: 264px;
   padding: 12px;
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   background: oklch(from var(--bg) calc(l + 0.045) c h);
   box-shadow: var(--popover-shadow);
   transform-origin: calc(100% - 18px) -6px;
@@ -3548,7 +3562,7 @@ h2.settings-group-title {
   font-weight: 700;
 }
 .color-pop-value {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -3557,7 +3571,7 @@ h2.settings-group-title {
   position: relative;
   width: 240px;
   height: 132px;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   touch-action: none;
   cursor: crosshair;
   box-shadow: 0 0 0 1px oklch(from var(--text) l c h / 0.1);
@@ -3592,7 +3606,7 @@ h2.settings-group-title {
   display: flex;
   justify-content: space-between;
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 .color-meter {
@@ -3602,7 +3616,7 @@ h2.settings-group-title {
   gap: 8px;
   margin-top: 10px;
   padding: 8px 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   background: linear-gradient(var(--bg), var(--bg-deep));
   box-shadow: inset 0 0 0 1px oklch(from var(--text) l c h / 0.08);
 }
@@ -3616,8 +3630,8 @@ h2.settings-group-title {
 }
 .color-meter-badge {
   padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 11px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   background: var(--input-bg);
@@ -3629,8 +3643,8 @@ h2.settings-group-title {
 }
 .color-pop-link {
   padding: 2px 4px;
-  border-radius: 4px;
-  font-size: 12px;
+  border-radius: var(--radius-xs);
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .color-pop-link:hover:not(:disabled) {
@@ -3652,10 +3666,10 @@ h2.settings-group-title {
   align-items: center;
   margin-left: 2px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--active);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   vertical-align: 1px;
@@ -3685,9 +3699,9 @@ h2.settings-group-title {
   gap: 5px;
   height: 24px;
   padding: 0 5px 0 9px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--active);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text);
 }
@@ -3696,7 +3710,7 @@ h2.settings-group-title {
   height: 16px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--muted);
 }
 .privacy-chip-remove:hover {
@@ -3718,7 +3732,7 @@ h2.settings-group-title {
   width: 96px;
   max-width: none !important;
   height: 28px;
-  font-size: 12.5px !important;
+  font-size: var(--text-md) !important;
   padding-top: 0 !important;
   padding-bottom: 0 !important;
 }
@@ -3768,14 +3782,14 @@ h2.settings-group-title {
   top: 4px;
   right: 4px;
   bottom: 4px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
 }
 /* Behind Settings and Downloads: their colour, in case one drops out for a frame. */
 .page-well[data-overlay] {
   background: var(--bg);
 }
 :root:is([data-platform='win32'], [data-platform='linux']) .page-well[data-card] {
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 /* Once the floating card is lifted over the page, this view is just the card
    and its margins: the well (and a parked page's placeholder) would paint an
@@ -3819,7 +3833,7 @@ h2.settings-group-title {
   margin-top: 10px;
   padding: 6px 14px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--active);
   color: var(--text);
   font: inherit;
@@ -3851,7 +3865,7 @@ h2.settings-group-title {
   /* A raised pill, like the other popovers; the shadow stays small enough to
      fit the hint's little view. */
   padding: 5px 11px 5px 9px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: oklch(from var(--bg) calc(l + 0.045) c h);
   box-shadow:
     var(--popover-inset),
@@ -3864,7 +3878,7 @@ h2.settings-group-title {
 .resize-tip {
   padding: 5px 9px;
   border-radius: 7px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 16px;
   white-space: nowrap;
   color: var(--text);
@@ -3931,7 +3945,7 @@ h2.settings-group-title {
   content: '';
   width: 16px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--text);
   opacity: 0;
   scale: 0.8;
@@ -3988,7 +4002,7 @@ h2.settings-group-title {
 .suggest-hint {
   flex-shrink: 0;
   padding-right: 8px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -4044,7 +4058,7 @@ h2.settings-group-title {
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: none;
   color: var(--muted);
 }
@@ -4218,7 +4232,7 @@ h2.settings-group-title {
 }
 .link-peek-frame {
   position: fixed;
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   overflow: hidden;
   background: var(--bg);
   box-shadow:
@@ -4244,10 +4258,10 @@ h2.settings-group-title {
   height: 32px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--active);
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 800;
 }
 .link-peek-placeholder-fav img {
@@ -4260,7 +4274,7 @@ h2.settings-group-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .link-peek-copy-icon {
@@ -4288,7 +4302,7 @@ h2.settings-group-title {
   height: 30px;
   display: inline-flex;
   align-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: oklch(from var(--bg) calc(l + 0.04) c h / 0.96);
   color: var(--text);
   box-shadow:
@@ -4324,7 +4338,7 @@ h2.settings-group-title {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--muted);
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -4348,7 +4362,7 @@ h2.settings-group-title {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   overflow: hidden;
   background: var(--active);
   color: var(--muted);
@@ -4370,7 +4384,7 @@ h2.settings-group-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text);
 }
@@ -4403,7 +4417,7 @@ h2.settings-group-title {
 .link-peek-expand {
   padding: 0 11px;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text);
   transition: background-color 120ms ease, transform 120ms ease;
@@ -4422,7 +4436,7 @@ h2.settings-group-title {
 }
 .pin-bar[data-drop] .pin-grid {
   /* The spread paints the same tint into the grid's margin, past the tiles. */
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: color-mix(in oklch, var(--focus) 12%, transparent);
   box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus) 12%, transparent);
 }
@@ -4441,7 +4455,7 @@ h2.settings-group-title {
   height: 34px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: oklch(from var(--text) l c h / 0.045);
   overflow: hidden;
   transition: background-color 120ms ease, box-shadow 120ms ease, opacity 160ms ease, transform 100ms ease-out;
@@ -4501,9 +4515,9 @@ h2.settings-group-title {
   height: 16px;
   display: grid;
   place-items: center;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   overflow: hidden;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 800;
   color: var(--muted);
   transition: opacity 200ms ease, filter 200ms ease;
@@ -4515,7 +4529,7 @@ h2.settings-group-title {
   padding: 0 3px;
   border-radius: 9px 9px 9px 3px;
   color: white;
-  font-size: 10px;
+  font-size: var(--text-2xs);
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -4641,7 +4655,7 @@ h2.settings-group-title {
   flex-shrink: 0;
   margin-right: -3px;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: oklch(from var(--toast-text) l c h / 0.1);
   font: inherit;
   font-size: 10.5px;
@@ -4660,7 +4674,7 @@ h2.settings-group-title {
   height: 36px;
   display: grid;
   place-items: center;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--hover);
   font-size: 11.5px;
   font-weight: 600;
@@ -4676,7 +4690,7 @@ h2.settings-group-title {
   align-items: center;
   gap: 8px;
   padding: 0 12px 0 11px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--pin-raised);
   box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
   animation: pin-address-in 200ms cubic-bezier(0.23, 1, 0.32, 1);
@@ -4714,7 +4728,7 @@ h2.settings-group-title {
   display: flex;
   gap: 10px;
   padding: 7px 4px 0;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--muted);
   white-space: nowrap;
   animation: pin-address-hint-in 150ms ease-out 80ms both;
@@ -4731,10 +4745,10 @@ h2.settings-group-title {
   height: 16px;
   padding: 0 3px;
   margin: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--hover);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   font-weight: 600;
 }
 .pin-address-hint-end {
@@ -4765,9 +4779,9 @@ h2.settings-group-title {
 .pin-editor .inline-input {
   height: 24px;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--field-focus);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 /* ── Playing: one path-style row per playing tab, above the footer ── */
@@ -4832,7 +4846,7 @@ h2.settings-group-title {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   overflow: hidden;
 }
 .media-art img {
@@ -4902,7 +4916,7 @@ h2.settings-group-title {
 }
 .media-row-sub {
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .media-row-time {
@@ -4940,7 +4954,7 @@ h2.settings-group-title {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--muted);
   transition: background-color 120ms ease, color 120ms ease, transform 100ms ease;
 }
@@ -4982,17 +4996,17 @@ h2.settings-group-title {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--active);
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   font-weight: 800;
 }
 .settings-ext-letter {
   width: 24px;
   height: 24px;
-  border-radius: 6px;
-  font-size: 11px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
   color: var(--text);
 }
 .settings-ext-icon {
@@ -5054,7 +5068,7 @@ h2.settings-group-title {
 .settings-list-meta {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -5069,7 +5083,7 @@ h2.settings-group-title {
   margin-left: -6px;
   padding: 0 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -5087,7 +5101,7 @@ h2.settings-group-title {
   flex: none;
 }
 .settings-list-note {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .settings-list-form {
@@ -5112,7 +5126,7 @@ h2.settings-group-title {
   height: 24px;
   margin-right: -8px;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   font-weight: 600;
   color: var(--text);
   transition: background-color 120ms ease;
@@ -5171,7 +5185,7 @@ h2.settings-group-title {
   display: block;
   width: 100%;
   min-height: 92px;
-  font: 12px/1.55 ui-monospace, 'SF Mono', Menlo, monospace;
+  font: var(--text-sm)/1.55 ui-monospace, 'SF Mono', Menlo, monospace;
 }
 /* A row's ⋯ menu, portalled so the rounded row list can't clip it. */
 .settings-menu {
@@ -5180,7 +5194,7 @@ h2.settings-group-title {
   min-width: 184px;
   max-width: 280px;
   padding: 4px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: oklch(from var(--bg) calc(l + 0.045) c h);
   color: var(--text);
   box-shadow: var(--popover-shadow);
@@ -5208,7 +5222,7 @@ h2.settings-group-title {
   align-items: center;
   gap: 9px;
   padding: 0 9px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   font-weight: 600;
   white-space: nowrap;
   text-align: left;
@@ -5242,7 +5256,7 @@ h2.settings-group-title {
 .settings-menu-state {
   margin-left: auto;
   padding-left: 18px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--muted);
 }
@@ -5253,7 +5267,7 @@ h2.settings-group-title {
 .settings-menu-meta {
   margin: 0;
   padding: 5px 9px 6px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .settings-menu-path {
@@ -5353,7 +5367,7 @@ h2.settings-group-title {
   border-radius: 5px;
   background: var(--active);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 700;
 }
 .ext-icon:has(img) {
@@ -5436,7 +5450,7 @@ h2.settings-group-title {
   top: 6px;
   display: flex;
   padding: 2px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   transform: translateY(-4px);
 }
 /* Back to tab and Close sit apart, one in each top corner. */
@@ -5456,7 +5470,7 @@ h2.settings-group-title {
   align-items: center;
   gap: 7px;
   padding: 0 5px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   isolation: isolate;
   transform: translateY(4px);
@@ -5496,7 +5510,7 @@ h2.settings-group-title {
   font-weight: 600;
 }
 .pip-dock-sub {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--pip-muted);
 }
 .pip-dock-time {
@@ -5512,7 +5526,7 @@ h2.settings-group-title {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--pip-muted);
   transition:
     background-color 120ms ease,
@@ -5590,7 +5604,7 @@ h2.settings-group-title {
   position: absolute;
   display: grid;
   place-items: center;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: rgb(12 12 12);
 }
 .pip-placeholder-hole[data-centered] {
@@ -5607,7 +5621,7 @@ h2.settings-group-title {
   position: relative;
   width: 64px;
   height: 40px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   border: 1.5px solid rgb(255 255 255 / 0.35);
 }
 .pip-placeholder-hole[data-centered] .pip-placeholder-corner {
@@ -5636,7 +5650,7 @@ h2.settings-group-title {
   gap: 8px;
   height: 34px;
   padding: 0 5px 0 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--toast-bg);
   color: var(--toast-text);
   font-size: 12.5px;
@@ -5652,10 +5666,10 @@ h2.settings-group-title {
 .pip-placeholder-bar button {
   height: 24px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: rgb(255 255 255 / 0.14);
   color: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   transition: background-color 120ms ease, transform 100ms ease;
 }
@@ -5755,7 +5769,7 @@ h2.settings-group-title {
   flex: none;
   margin-left: 12px;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--faint);
 }
@@ -5957,7 +5971,7 @@ h2.settings-group-title {
   color: var(--text);
 }
 .welcome-row-sub {
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.4;
   color: var(--muted);
 }
@@ -5979,13 +5993,13 @@ h2.settings-group-title {
 .welcome-colorways .visual-thumb {
   width: 120px;
   height: 76px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
 }
 .welcome-colorways .thumb-side {
   width: 32px;
 }
 .welcome-colorways .visual-label {
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 /* Step 1: how same-site links open. Larger drawings, sidebar lines drawn as
@@ -6063,7 +6077,7 @@ h2.settings-group-title {
   color: var(--text);
   background-color: var(--active);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 5px 26px 5px 10px;
   outline: none;
   appearance: none;
@@ -6083,10 +6097,10 @@ h2.settings-group-title {
   justify-content: center;
   gap: 6px;
   padding: 8px 18px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--toast-bg);
   color: var(--toast-text);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 660;
   letter-spacing: -0.005em;
   transition: opacity 120ms ease, transform 120ms ease;
@@ -6104,7 +6118,7 @@ h2.settings-group-title {
 .welcome-result {
   margin-top: 16px;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: oklch(from var(--bg) calc(l + 0.03) c h);
   display: flex;
   flex-direction: column;
@@ -6130,7 +6144,7 @@ h2.settings-group-title {
   gap: 10px;
   padding-top: 8px;
   border-top: 1px solid var(--hover);
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   line-height: 1.4;
 }
@@ -6147,7 +6161,7 @@ h2.settings-group-title {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text);
 }
@@ -6158,7 +6172,7 @@ h2.settings-group-title {
 }
 .welcome-ext-chip {
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--hover);
   font-size: 11.5px;
   color: var(--text);
@@ -6188,7 +6202,7 @@ h2.settings-group-title {
 }
 .welcome-default-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   line-height: 1.4;
 }
@@ -6230,7 +6244,7 @@ h2.settings-group-title {
 }
 .welcome-link-btn {
   padding: 6px 4px;
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--muted);
   transition: color 120ms ease;
@@ -6239,7 +6253,7 @@ h2.settings-group-title {
   color: var(--text);
 }
 .welcome-footer-note {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   opacity: 0.85;
 }
@@ -6260,7 +6274,7 @@ h2.settings-group-title {
   display: flex;
   justify-content: space-between;
   padding: 12px 16px 9px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -6290,7 +6304,7 @@ h2.settings-group-title {
   background: oklch(from var(--bg) calc(l + 0.045) c h);
   color: var(--text);
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   box-shadow: var(--popover-shadow);
   font-size: 12.5px;
   overflow: hidden;
@@ -6345,7 +6359,7 @@ h2.settings-group-title {
   width: 100%;
   height: 34px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   text-align: left;
 }
 .auto-file-list > button[data-active] { background: var(--hover); }
@@ -6360,7 +6374,7 @@ h2.settings-group-title {
   flex-shrink: 0;
   width: 18px;
   height: 18px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 .auto-file-box {
   box-shadow: inset 0 0 0 1.5px var(--faint);
@@ -6410,7 +6424,7 @@ h2.settings-group-title {
 .auto-file .auto-file-actions button {
   height: 28px;
   padding: 0 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-weight: 700;
   transition: background-color 150ms ease-out, opacity 150ms ease-out, transform 120ms ease-out;
 }
@@ -6432,7 +6446,7 @@ h2.settings-group-title {
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  border-bottom-left-radius: 8px;
+  border-bottom-left-radius: var(--radius-md);
   border-left: 1px solid light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 10%));
   border-bottom: 1px solid light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 10%));
   overflow: hidden;
@@ -6498,7 +6512,7 @@ h2.settings-group-title {
   gap: 8px;
 }
 .release-date {
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--muted);
 }
@@ -6516,7 +6530,7 @@ h2.settings-group-title {
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--hover);
   color: var(--muted);
 }
@@ -6525,7 +6539,7 @@ h2.settings-group-title {
   padding-top: 1px;
 }
 .release-body {
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--muted);
   text-wrap: pretty;
@@ -6564,7 +6578,7 @@ h2.settings-group-title {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--muted);
   text-wrap: pretty;
@@ -6666,9 +6680,9 @@ h2.settings-group-title {
   top: calc(100% + 6px);
   translate: -50% 0;
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 16px;
   font-weight: 500;
   background: var(--text);
@@ -6734,7 +6748,7 @@ h2.settings-group-title {
   align-items: center;
   height: 20px;
   padding: 0 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: oklch(from var(--focus) l c h / 0.14);
   color: var(--focus);
   font-size: 11.5px;
@@ -6746,7 +6760,7 @@ h2.settings-group-title {
   width: 24px;
   height: 24px;
   margin-left: auto;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--muted);
   transition: background-color 120ms ease, color 120ms ease, transform 100ms ease-out;
 }
@@ -6781,7 +6795,7 @@ h2.settings-group-title {
   position: relative;
   height: 118px;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--bg-deep) center / cover no-repeat;
   isolation: isolate;
 }

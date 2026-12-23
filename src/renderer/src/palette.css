@@ -10,7 +10,7 @@
   gap: 10px;
 }
 .command-palette .palette-label {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.065em;
   text-transform: uppercase;
   padding: 10px 9px 5px;
@@ -20,7 +20,7 @@
 }
 .command-palette .palette-empty {
   padding: 8px 16px 16px;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .command-palette button {
   display: inline-flex;
@@ -45,7 +45,7 @@
   align-items: center;
   gap: 6px;
   padding: 10px 12px 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 700;
 }
 .command-context span,
@@ -69,7 +69,7 @@
   place-items: center;
   width: 18px;
   flex: none;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .command-icon img {
   width: 16px;
@@ -87,7 +87,7 @@
 .command-switch,
 .command-palette .command-browse {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .command-detail {
   max-width: 38%;
@@ -102,7 +102,7 @@
 .command-browse kbd {
   font: inherit;
   border: 1px solid color-mix(in oklab, currentColor 25%, transparent);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: 0 4px;
 }
 .command-palette .palette-foot {

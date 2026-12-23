@@ -4,7 +4,7 @@
 .agent-manager p, .agent-heading span, .agent-manual-links span, .agent-manager .agent-seen {
   margin: 0;
   color: color-mix(in oklch, var(--text) 55%, var(--muted));
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 17px;
   overflow-wrap: anywhere;
 }
@@ -12,7 +12,7 @@
   font-variant-numeric: tabular-nums;
 }
 .agent-status-live {
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 17px;
   color: var(--text);
 }
@@ -35,7 +35,7 @@
   justify-content: space-between;
 }
 .agent-list {
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: oklch(from var(--bg) calc(l + 0.03) c h);
   padding: 4px 12px;
 }
@@ -91,10 +91,10 @@
 .agent-activity li + li { border-top: 1px solid var(--active); }
 .agent-activity li > div { display: grid; gap: 1px; min-width: 0; }
 .agent-activity-what { color: var(--text); font-variant-numeric: tabular-nums; }
-.agent-activity-what em { margin-inline-start: 8px; font-style: normal; font-size: 12px; font-weight: 600; }
+.agent-activity-what em { margin-inline-start: 8px; font-style: normal; font-size: var(--text-sm); font-weight: 600; }
 .agent-activity-who, .agent-activity time {
   color: color-mix(in oklch, var(--text) 55%, var(--muted));
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 17px;
 }
 .agent-activity-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -105,7 +105,7 @@
   background: transparent;
   color: color-mix(in oklch, var(--text) 65%, var(--muted));
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   cursor: pointer;
 }
@@ -127,7 +127,7 @@
   background: transparent;
   color: color-mix(in oklch, var(--text) 60%, var(--muted));
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 .agent-link-btn:hover { color: var(--text); text-decoration: underline; }
@@ -168,10 +168,10 @@
 .agent-setup pre {
   margin: 0;
   padding: 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--bg);
   color: var(--text);
-  font: 12px/1.6 ui-monospace, monospace;
+  font: var(--text-sm)/1.6 ui-monospace, monospace;
   max-height: min(200px, 32vh);
   overflow: auto;
   white-space: pre-wrap;
