@@ -46,7 +46,7 @@ interface Host {
   snapshot(view: WebContentsView, width: number): Promise<string | null>
   backdrop(owner: WebContents): Promise<string | null>
   parent: BaseWindow
-  extensions: { addTab(page: WebContents): void; selectTab(page: WebContents): void }
+  extensions: { addTab(page: WebContents): void; selectTab(page: WebContents): void; mayOpen(page: WebContents, url: string): boolean }
   attach(view: WebContentsView): void
   changed(): void
   account(url: string): void
@@ -351,6 +351,7 @@ function showsLocalFile(wc: WebContents): boolean {
 
 export function popupPolicy(opener: WebContents, host: Host) {
   return ({ url, disposition, postBody }: Electron.HandlerDetails): WindowOpenHandlerResponse | undefined => {
+    if (!host.extensions.mayOpen(opener, url)) return { action: 'deny' }
     if (showsLocalFile(opener)) {
       if (!postBody && disposition !== 'new-window') return
       // A local page and its popup could send each other to other files and read them.

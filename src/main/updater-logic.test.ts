@@ -4,10 +4,12 @@ import {
   detectReleaseChannel,
   friendlyUpdateError,
   isMacCodeSignatureAdHoc,
+  manifestChecksum,
   pickLinuxAsset,
   pickMacDmgAsset,
   pickNewestGitHubRelease,
   releasePageUrl,
+  updateManifestUrl,
   type GitHubReleaseAsset,
   type GitHubReleaseSummary
 } from './updater-logic'
@@ -155,5 +157,34 @@ describe('releasePageUrl & friendlyUpdateError', () => {
     expect(friendlyUpdateError(new Error('Cannot find latest-linux-arm64.yml in the latest release artifacts'))).toContain(
       'update metadata'
     )
+  })
+})
+
+describe('installer checksum', () => {
+  const manifest = `version: 0.1.37
+files:
+  - url: Cooper-0.1.37-arm64.zip
+    sha512: zip+/=
+    size: 1
+  - url: Cooper-0.1.37-arm64.dmg
+    sha512: dmg+/==
+    size: 2
+path: Cooper-0.1.37-x64.dmg
+sha512: top==
+`
+  it('reads the checksum listed for that file only', () => {
+    expect(manifestChecksum(manifest, 'Cooper-0.1.37-arm64.dmg')).toBe('dmg+/==')
+    expect(manifestChecksum(manifest.replace(/\n/g, '\r\n'), 'Cooper-0.1.37-arm64.zip')).toBe('zip+/=')
+    expect(manifestChecksum(manifest, 'Cooper-0.1.37-x64.dmg')).toBeNull()
+    expect(manifestChecksum('<html>', 'Cooper-0.1.37-arm64.dmg')).toBeNull()
+  })
+
+  it.each([
+    ['0.1.37', 'darwin', 'arm64', 'v0.1.37/latest-mac.yml'],
+    ['0.1.37', 'linux', 'x64', 'v0.1.37/latest-linux.yml'],
+    ['0.1.37', 'linux', 'arm64', 'v0.1.37/latest-linux-arm64.yml'],
+    ['0.1.38-beta.1', 'darwin', 'x64', 'v0.1.38-beta.1/beta-mac.yml']
+  ] as const)('%s on %s %s', (version, platform, arch, end) => {
+    expect(updateManifestUrl(version, platform, arch)).toMatch(new RegExp(`/releases/download/${end}$`))
   })
 })

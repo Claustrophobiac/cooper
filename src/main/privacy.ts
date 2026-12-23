@@ -4,7 +4,7 @@ import { app, dialog, type BaseWindow, type Session, type WebContents } from 'el
 import type { PermissionDecision, ProxySettings, Settings, SitePermissionKind } from '../shared/settings'
 import type { PrivacyStats } from '../shared/types'
 import type { AdBlock } from './adblock'
-import { GOOGLE_ACCOUNTS, restoreGoogleUserAgent } from './ua'
+import { restoreGoogleUserAgent } from './ua'
 import { keepYouTubeView } from './youtube-view'
 import {
   buildProxyConfig,
@@ -50,6 +50,10 @@ const HTTPS_FALLBACK_ERRORS = new Set([
   -207, // ERR_CERT_INVALID
   -210 // ERR_CERT_NON_UNIQUE_NAME
 ])
+
+function withoutHeader<T>(headers: Record<string, T>, name: string): Record<string, T> {
+  return Object.fromEntries(Object.entries(headers).filter(([key]) => key.toLowerCase() !== name))
+}
 
 function hostOf(rawUrl: string): string {
   try {
@@ -391,7 +395,8 @@ export class PrivacyManager {
           message: `Allow “${hostLabel}” to use ${formatKindsLabel(mapped)}?`,
           detail: 'You can change or forget site permissions anytime in Settings → Privacy.',
           buttons: ['Allow', 'Block', 'Allow Once'],
-          defaultId: 0,
+          // A page can time this against typing, so Enter must not allow it.
+          defaultId: 1,
           cancelId: 1
         }
         const { response } = win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
@@ -438,18 +443,15 @@ export class PrivacyManager {
     }
   }
 
-  /** Registers `onBeforeSendHeaders` and `onHeadersReceived` only for the resource types enabled by settings. */
+  /** Registers `onBeforeSendHeaders`, and `onHeadersReceived` for the resource types the settings need. */
   private syncHeaderHooks(ses: Session): void {
     const s0 = this.getSettings()
     const httpUrls = ['http://*/*', 'https://*/*']
 
-    // 2. Keep Google sign-in working even when all outgoing privacy controls are off.
-    const urls = s0.globalPrivacyControl || s0.blockThirdPartyCookies || s0.trimReferrer
-      ? httpUrls
-      : [`${GOOGLE_ACCOUNTS}*`]
-    ses.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
+    // 2. Outgoing headers. Cooper's own views load icons and artwork for every profile, so they never send cookies.
+    ses.webRequest.onBeforeSendHeaders({ urls: httpUrls }, (details, callback) => {
       if (details.webContentsId !== undefined && this.ignoredWebContents.has(details.webContentsId)) {
-        callback({})
+        callback({ requestHeaders: withoutHeader(details.requestHeaders, 'cookie') })
         return
       }
       const s = this.getSettings()
@@ -505,7 +507,7 @@ export class PrivacyManager {
     {
       const filter = s0.blockThirdPartyCookies
         ? { urls: httpUrls }
-        : { urls: httpUrls, types: ['mainFrame' as const, 'subFrame' as const] }
+        : { urls: httpUrls, types: ['mainFrame' as const, 'subFrame' as const, 'image' as const] }
       ses.webRequest.onHeadersReceived(filter, (details, callback) => {
         const defer = details.webContents && speculative.get(details.webContents)
         if (defer && Object.entries(details.responseHeaders ?? {}).some(([name, values]) =>
@@ -515,7 +517,7 @@ export class PrivacyManager {
           return
         }
         if (details.webContentsId !== undefined && this.ignoredWebContents.has(details.webContentsId)) {
-          callback({})
+          callback(details.responseHeaders ? { responseHeaders: withoutHeader(details.responseHeaders, 'set-cookie') } : {})
           return
         }
         const s = this.getSettings()

@@ -147,6 +147,24 @@ export function pickLinuxAsset(
   return null
 }
 
+/** The update file that lists this installer's checksum, next to it in the same release. */
+export function updateManifestUrl(version: string, platform: NodeJS.Platform, arch: string): string {
+  const channel = /-beta(?:\.|$)/i.test(version) ? 'beta' : 'latest'
+  const suffix = platform === 'darwin' ? '-mac' : platform === 'linux' ? (arch === 'arm64' ? '-linux-arm64' : '-linux') : ''
+  return `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${version.replace(/^v/i, '')}/${channel}${suffix}.yml`
+}
+
+/** Reads one file's SHA-512 from an electron-builder update file. */
+export function manifestChecksum(manifest: string, name: string): string | null {
+  let current = ''
+  for (const line of manifest.split(/\r?\n/)) {
+    const [, key, value] = /^\s*(?:- )?(url|sha512):\s*['"]?([^'"\s]+)['"]?\s*$/.exec(line) ?? []
+    if (key === 'url') current = value
+    else if (key === 'sha512' && current === name && /^\s/.test(line)) return value
+  }
+  return null
+}
+
 /** Pick the newest matching GitHub release for a channel when falling back to the Releases API. */
 export function pickNewestGitHubRelease(
   releases: GitHubReleaseSummary[],

@@ -1,8 +1,13 @@
 import { EventEmitter } from 'node:events'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 
+let fetchUrl = async (_url: string): Promise<Response> => new Response('', { status: 404 })
 const nativeUpdater = new EventEmitter()
-vi.mock('electron', () => ({ autoUpdater: nativeUpdater, app: { isPackaged: true }, net: {} }))
+vi.mock('electron', () => ({ autoUpdater: nativeUpdater, app: { isPackaged: true, getVersion: () => '1.0.0' }, net: { fetch: (url: string) => fetchUrl(url) } }))
 vi.mock('electron-updater', () => ({ autoUpdater: backend }))
 
 const backend = Object.assign(new EventEmitter(), {
@@ -277,4 +282,52 @@ it('cancels the restart if the replacement download fails', async () => {
   await updater.installUpdate()
   backend.emit('update-downloaded', newer)
   expect(backend.quitAndInstall).not.toHaveBeenCalled()
+})
+
+it('opens a Mac update only when it matches the published checksum', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cooper-update-'))
+  try {
+    const name = 'Cooper-1.1.0-arm64.dmg'
+    const good = createHash('sha512').update('installer').digest('base64')
+    let manifest = '', downloads = 0
+    fetchUrl = async url => {
+      if (url.endsWith('/latest-mac.yml')) return manifest ? new Response(manifest) : new Response('', { status: 404 })
+      if (url.endsWith('.dmg')) { downloads++; return new Response('installer') }
+      return new Response(JSON.stringify({ tag_name: 'v1.1.0', assets: [{ name, browser_download_url: `https://github.com/x/${name}` }] }))
+    }
+    vi.stubGlobal('process', Object.create(process, { platform: { value: 'darwin' }, arch: { value: 'arm64' } }))
+    const { Updater } = await import('./updater')
+    backend.checkForUpdates.mockImplementation(async () => { backend.emit('update-available', release); return { downloadPromise: null } })
+    const openPath = vi.fn()
+    updater = new Updater({
+      channel: 'stable', currentVersion: '1.0.0', onChange: vi.fn(), onBeforeInstall: vi.fn(),
+      openExternal: vi.fn(), openPath, downloadsDir: () => dir
+    })
+    updater.start()
+    await updater.checkForUpdates()
+    const install = async (status: string) => {
+      await updater.installUpdate()
+      await vi.waitFor(() => expect(updater.getState().status).toBe(status))
+    }
+    const entry = (sum: string) => `files:\n  - url: ${name}\n    sha512: ${sum}\n`
+
+    await install('error')
+    expect(downloads).toBe(0)
+    manifest = entry('wrong==')
+    await install('error')
+    expect(updater.getState().error).toMatch(/could not be verified/)
+    expect(openPath).not.toHaveBeenCalled()
+    expect(readdirSync(dir)).toEqual([])
+
+    manifest = entry(good)
+    await install('ready')
+    expect(openPath).toHaveBeenCalledTimes(1)
+    // Changed on disk since: downloaded again, not opened as it is.
+    writeFileSync(join(dir, name), 'swapped')
+    await install('ready')
+    await vi.waitFor(() => expect(openPath).toHaveBeenCalledTimes(2))
+    expect(downloads).toBe(3)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
