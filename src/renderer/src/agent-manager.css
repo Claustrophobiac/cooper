@@ -36,11 +36,11 @@
 }
 .agent-list {
   border-radius: var(--radius-lg);
-  background: oklch(from var(--bg) calc(l + 0.03) c h);
+  background: var(--surface-card);
   padding: 4px 12px;
 }
 .agent-apps { outline: none; }
-.agent-apps > div { background: oklch(from var(--bg) calc(l + 0.03) c h); }
+.agent-apps > div { background: var(--surface-card); }
 .agent-apps .settings-row { min-height: 50px; gap: 10px; }
 .agent-manager img { width: 22px; height: 22px; object-fit: contain; }
 .agent-manager .agent-dark, .agent-manager .agent-light { padding: 1px 3px; }
@@ -153,7 +153,7 @@
   border: 0;
   border-radius: var(--radius-xl);
   color: var(--text);
-  background: oklch(from var(--bg) calc(l + 0.045) c h);
+  background: var(--surface-popover);
   box-shadow: var(--popover-shadow);
   -webkit-app-region: no-drag;
 }

@@ -18,9 +18,12 @@ Most interface color derives from two values: `--h` (the active space's hue) and
 | `--hover`, `--active` | Row and control fills. `--active` is also the resting fill of buttons |
 | `--input-bg`, `--field-focus` | A field at rest and while typing |
 | `--focus` | Keyboard focus rings and accents |
-| `--popover-shadow` | Anything that floats: menus, popovers, dropdowns |
+| `--surface-card` | Cards and groups of rows |
+| `--surface-popover`, `--popover-shadow` | Anything that floats: menus, popovers, dropdowns |
+| `--danger`, `--warning`, `--success` | Errors and deleting, things to look at, things that went well |
 
-- For a surface with no token, derive it from one: `oklch(from var(--bg) calc(l + 0.045) c h)`. Don't write a fixed gray.
+- For a surface with no token, derive it from one: `oklch(from var(--bg) calc(l + 0.018) c h)`. Don't write a fixed gray.
+- For a tinted fill, fade a status color: `oklch(from var(--danger) l c h / 0.1)`.
 - Separate groups by tone and space before reaching for a line or border.
 - Check light, dark and high contrast.
 
@@ -58,12 +61,17 @@ Show hierarchy with weight and color before size: 600 for labels and controls, 7
 
 ## Motion
 
-- Hover and press color changes: `120ms ease`.
-- Things that enter or move: 150–250ms on `cubic-bezier(0.23, 1, 0.32, 1)`. Exits are quicker.
+| Token | Value | Use |
+|---|---|---|
+| `--duration-fast` | 120ms | Hover and press. The default |
+| `--duration-slow` | 250ms | Gentler hovers, such as Settings choices and filled buttons |
+| `--ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` | Things that enter or move |
+
+- Hover and press color changes: `var(--duration-fast) ease`. The gentler ones pair `--duration-slow` with `--ease-out`.
+- Things that enter or move: 150–250ms on `--ease-out`. Exits are quicker. These durations have no tokens; pick what suits the distance.
+- JavaScript animations can't read the tokens, so they repeat the same numbers.
 - Animate `transform` and `opacity`. Grow popovers from their trigger, starting near 0.96 scale rather than 0.
 - Respect both `prefers-reduced-motion` and Cooper's own setting, `:root[data-reduce-motion]`.
-
-These have no tokens yet.
 
 ## Icons
 
@@ -71,10 +79,10 @@ Use `icons.tsx`. Many icons have an outline and a solid version; shared CSS swit
 
 ## Rules
 
-- Use a token for every text size and corner. If none fits, pick the nearest.
+- Use a token for every text size, corner and status color. If none fits, pick the nearest.
 - Look for an existing class before writing a new control. Settings has buttons, switches, segmented controls, steppers, fields and menus (`.settings-btn`, `.settings-toggle`, `.settings-segmented`, `.settings-stepper`, `.settings-menu`).
 - Artwork and showcase pieces can use their own values: preview drawings, logos, app icon frames, the What's New card, and one-off display text such as the welcome headline.
 
 ## Exceptions
 
-Every screen is on the scale. The raw values that remain are deliberate: artwork and display text (see Rules), joined pill shapes, very small details such as hairlines, and the roomy path rows' 13.5px text. The main process can't read these tokens, so corners it sets itself, such as `PIP_RADIUS` for the floating video, repeat the number in `src/main/index.ts`. Change both places together.
+Every screen is on the scale. The raw values that remain are deliberate: artwork and display text (see Rules), joined pill shapes, very small details such as hairlines, and the roomy path rows' 13.5px text. The red Windows close button follows Windows. The main process can't read these tokens, so corners it sets itself, such as `PIP_RADIUS` for the floating video, repeat the number in `src/main/index.ts`. Change both places together.
