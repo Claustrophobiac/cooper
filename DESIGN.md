@@ -1,0 +1,80 @@
+# Cooper design
+
+How Cooper's interface is styled. Read it before adding or changing UI. The tokens are defined at the top of `src/renderer/src/styles.css`; that file is the source of truth for their values.
+
+This covers the app's own interface in `src/renderer`. The marketing site (`site/`) and reader mode (`src/preload/reader.css`) have their own styles.
+
+## Color
+
+Most interface color derives from two values: `--h` (the active space's hue) and `--tint` (how strong it is). Use the tokens below so a surface follows the space, the colorway and dark mode.
+
+| Token | Use |
+|---|---|
+| `--bg`, `--bg-deep` | Window and sidebar background |
+| `--text` | Primary text |
+| `--muted` | Secondary text |
+| `--faint` | Tertiary text, such as counts |
+| `--icon` | Icons at rest in the sidebar and footer |
+| `--hover`, `--active` | Row and control fills. `--active` is also the resting fill of buttons |
+| `--input-bg`, `--field-focus` | A field at rest and while typing |
+| `--focus` | Keyboard focus rings and accents |
+| `--popover-shadow` | Anything that floats: menus, popovers, dropdowns |
+
+- For a surface with no token, derive it from one: `oklch(from var(--bg) calc(l + 0.045) c h)`. Don't write a fixed gray.
+- Separate groups by tone and space before reaching for a line or border.
+- Check light, dark and high contrast.
+
+## Text
+
+The typeface is Inter. Body text is `--text-md`.
+
+| Token | Size | Use |
+|---|---|---|
+| `--text-2xs` | 10px | Letters inside small tiles, tiny key hints |
+| `--text-xs` | 11px | Badges, counts, captions |
+| `--text-sm` | 12px | Hints, secondary lines, shortcut keys |
+| `--text-md` | 13px | Body, rows, buttons, fields |
+| `--text-lg` | 15px | Popover and dialog titles, large inputs |
+| `--text-xl` | 20px | Page titles |
+
+`--text` is a color; `--text-sm` and the rest are sizes.
+
+Show hierarchy with weight and color before size: 600 for labels and controls, 700 for headings, 500 for quieter text. Use `font-variant-numeric: tabular-nums` for numbers that change.
+
+## Corners
+
+| Token | Radius | Use |
+|---|---|---|
+| `--radius-xs` | 4px | Tiny tiles and marks |
+| `--radius-sm` | 6px | Menu items, segments, shortcut keys |
+| `--radius-md` | 8px | Fields, selects, tooltips, sidebar rows |
+| `--radius-lg` | 10px | Menus, dropdowns, groups of rows |
+| `--radius-xl` | 14px | Large popovers and floating cards |
+| `--radius-full` | 999px | Buttons, badges, switches, tracks |
+
+- A shape nested close inside another takes the outer radius minus the gap. A menu is 10px with 4px padding, so its items are 6px.
+- Surfaces of the same kind on one page share a radius.
+- Use `50%` for circles and `inherit` for a layer that fills its parent.
+
+## Motion
+
+- Hover and press color changes: `120ms ease`.
+- Things that enter or move: 150–250ms on `cubic-bezier(0.23, 1, 0.32, 1)`. Exits are quicker.
+- Animate `transform` and `opacity`. Grow popovers from their trigger, starting near 0.96 scale rather than 0.
+- Respect both `prefers-reduced-motion` and Cooper's own setting, `:root[data-reduce-motion]`.
+
+These have no tokens yet.
+
+## Icons
+
+Use `icons.tsx`. Many icons have an outline and a solid version; shared CSS switches to solid when a control is pressed or selected, so don't swap them by hand.
+
+## Rules
+
+- Use a token for every text size and corner. If none fits, pick the nearest.
+- Look for an existing class before writing a new control. Settings has buttons, switches, segmented controls, steppers, fields and menus (`.settings-btn`, `.settings-toggle`, `.settings-segmented`, `.settings-stepper`, `.settings-menu`).
+- Artwork can use its own values: preview drawings, logos, app icon frames, and one-off display text such as the welcome headline.
+
+## Not moved yet
+
+Settings is on the scale, except its Passwords and Agent pages. Those two, the sidebar, command palette, find bar, downloads and welcome screens still have in-between values such as 11.5px text and 7px corners. Those are leftovers, not examples to copy. Move them one screen at a time, and look at the result, since nested corners need judgment.

@@ -15,6 +15,7 @@ Electron browser that organizes pages into paths. See `README.md` for behavior, 
 
 ## Visual work
 
+- Before adding or changing app UI, read `DESIGN.md`. Use its text size and corner tokens instead of raw pixel values.
 - For UI, motion and site changes, look at the rendered result, critique it and refine it before presenting it. Two rounds at most.
 
 ## Dev build
