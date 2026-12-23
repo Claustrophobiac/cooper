@@ -2288,7 +2288,7 @@ kbd {
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-lg);
   user-select: text;
 }
 .findbar-input::placeholder {
