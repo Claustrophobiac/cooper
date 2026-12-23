@@ -75,6 +75,6 @@ Use `icons.tsx`. Many icons have an outline and a solid version; shared CSS swit
 - Look for an existing class before writing a new control. Settings has buttons, switches, segmented controls, steppers, fields and menus (`.settings-btn`, `.settings-toggle`, `.settings-segmented`, `.settings-stepper`, `.settings-menu`).
 - Artwork and showcase pieces can use their own values: preview drawings, logos, app icon frames, the What's New card, and one-off display text such as the welcome headline.
 
-## Not moved yet
+## Exceptions
 
-The sidebar, command palette, passwords, downloads, find bar, welcome, link preview and Settings are on the scale, except Settings' Agent page. That page and the floating video still have in-between values such as 11.5px text and 7px corners. Those are leftovers, not examples to copy. Move them one screen at a time, and look at the result, since nested corners need judgment.
+Every screen is on the scale. The raw values that remain are deliberate: artwork and display text (see Rules), joined pill shapes, very small details such as hairlines, and the roomy path rows' 13.5px text. The floating video window's 12px corners are also set in `src/main/index.ts`, so change both places together.
