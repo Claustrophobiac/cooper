@@ -73,8 +73,8 @@ Use `icons.tsx`. Many icons have an outline and a solid version; shared CSS swit
 
 - Use a token for every text size and corner. If none fits, pick the nearest.
 - Look for an existing class before writing a new control. Settings has buttons, switches, segmented controls, steppers, fields and menus (`.settings-btn`, `.settings-toggle`, `.settings-segmented`, `.settings-stepper`, `.settings-menu`).
-- Artwork can use its own values: preview drawings, logos, app icon frames, and one-off display text such as the welcome headline.
+- Artwork and showcase pieces can use their own values: preview drawings, logos, app icon frames, the What's New card, and one-off display text such as the welcome headline.
 
 ## Not moved yet
 
-Settings is on the scale, except its Passwords and Agent pages. Those two, the sidebar, command palette, find bar, downloads and welcome screens still have in-between values such as 11.5px text and 7px corners. Those are leftovers, not examples to copy. Move them one screen at a time, and look at the result, since nested corners need judgment.
+The sidebar and Settings are on the scale, except Settings' Passwords and Agent pages. Those two, the command palette, link preview, floating video, find bar, downloads and welcome screens still have in-between values such as 11.5px text and 7px corners. Those are leftovers, not examples to copy. Move them one screen at a time, and look at the result, since nested corners need judgment.
