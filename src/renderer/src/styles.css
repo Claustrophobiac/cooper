@@ -136,17 +136,132 @@
   }
 }
 
+/* Mono colorway: pure white in light mode, pure black in dark mode, with
+   neutral elevated surfaces so cards, fields, and popovers stay distinct. */
+:root[data-colorway='mono'] {
+  --bg: #ffffff;
+  --bg-deep: #ffffff;
+  --text: #000000;
+  --muted: oklch(0.46 0 0);
+  --faint: oklch(0.64 0 0);
+  --icon: oklch(0.56 0 0);
+  --hover: rgb(0 0 0 / 0.055);
+  --active: rgb(0 0 0 / 0.1);
+  --pin-raised: #ffffff;
+  --pin-raised-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 0.5px rgb(0 0 0 / 0.14);
+  --input-bg: rgb(0 0 0 / 0.05);
+  --field-focus: rgb(0 0 0 / 0.08);
+  --focus: #000000;
+  --toast-bg: #000000;
+  --toast-text: #ffffff;
+  --toast-accent: oklch(0.78 0 0);
+  --surface-card: oklch(0.965 0 0);
+  --surface-popover: #ffffff;
+  --popover-inset: inset 0 0 0 1px rgb(0 0 0 / 0.09);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-colorway='mono']:not([data-theme='light']) {
+    --bg: #000000;
+    --bg-deep: #000000;
+    --text: #ffffff;
+    --muted: oklch(0.68 0 0);
+    --faint: oklch(0.46 0 0);
+    --icon: oklch(0.56 0 0);
+    --hover: rgb(255 255 255 / 0.08);
+    --active: rgb(255 255 255 / 0.14);
+    --pin-raised: oklch(0.22 0 0);
+    --pin-raised-shadow: 0 1px 2px rgb(0 0 0 / 0.6), inset 0 0.5px 0 rgb(255 255 255 / 0.18);
+    --input-bg: rgb(255 255 255 / 0.08);
+    --field-focus: rgb(255 255 255 / 0.15);
+    --focus: #ffffff;
+    --toast-bg: #ffffff;
+    --toast-text: #000000;
+    --toast-accent: oklch(0.42 0 0);
+    --surface-card: oklch(0.175 0 0);
+    --surface-popover: oklch(0.195 0 0);
+    --popover-inset: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+  }
+}
+
 /* ── Appearance preferences on <html> ── */
 :root[data-high-contrast] {
   --text: #111;
   --muted: oklch(0.42 calc(0.02 * var(--tint)) var(--h));
   --icon: var(--muted);
 }
+:root[data-colorway='mono'][data-high-contrast] {
+  --text: #000000;
+}
 @media (prefers-color-scheme: dark) {
   :root[data-high-contrast]:not([data-theme='light']) {
     --text: #fff;
     --muted: oklch(0.78 calc(0.02 * var(--tint)) var(--h));
     --icon: var(--muted);
+  }
+}
+
+/* Mono surface adjustments where relative oklch(from var(--bg) calc(l + ...))
+   would clamp at pure white (L=1) or stay near-black at pure black (L=0). */
+:root[data-colorway='mono'] .settings-search:focus-within {
+  background: var(--field-focus);
+}
+:root[data-colorway='mono'] :is(.settings-row-sub, .settings-list-row[data-sub], .settings-add-row) {
+  background: oklch(0.982 0 0);
+}
+:root[data-colorway='mono'] .settings-add-row:hover:not(:disabled) {
+  background: var(--surface-card);
+}
+:root[data-colorway='mono'] .page-well {
+  background: oklch(0.975 0 0);
+}
+:root[data-colorway='mono'] .page-well[data-overlay] {
+  background: var(--bg);
+}
+:root[data-colorway='mono'] .pin-editor {
+  background: var(--surface-card);
+}
+:root[data-colorway='mono'][data-peek] .sidebar::before {
+  background: rgb(255 255 255 / 0.94);
+}
+:root[data-colorway='mono'][data-peek] .sidebar:has(.peek-backdrop)::before {
+  background: rgb(255 255 255 / 0.72);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-colorway='mono']:not([data-theme='light']) :is(.settings-row-sub, .settings-list-row[data-sub], .settings-add-row) {
+    background: oklch(0.13 0 0);
+  }
+  :root[data-colorway='mono']:not([data-theme='light']) .settings-add-row:hover:not(:disabled) {
+    background: var(--surface-card);
+  }
+  :root[data-colorway='mono']:not([data-theme='light']) .settings-seg-btn[aria-checked='true'] {
+    background: oklch(0.24 0 0);
+  }
+  :root[data-colorway='mono']:not([data-theme='light']) .page-well {
+    background: oklch(0.12 0 0);
+  }
+  :root[data-colorway='mono']:not([data-theme='light']) .page-well[data-overlay] {
+    background: var(--bg);
+  }
+  :root[data-colorway='mono']:not([data-theme='light']) .link-peek-pill {
+    background: oklch(0.195 0 0 / 0.96);
+  }
+  :root[data-colorway='mono']:not([data-theme='light']) :is(.link-peek-action, .link-peek-expand):hover {
+    background: oklch(0.25 0 0 / 0.98);
+  }
+  :root[data-colorway='mono']:not([data-theme='light']) .whats-new-card {
+    --card-bg: var(--surface-card);
+  }
+  :root[data-colorway='mono'][data-peek]:not([data-theme='light']) .sidebar {
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.14),
+      0 0 0 1px rgb(0 0 0 / 0.5),
+      0 18px 44px -10px rgb(0 0 0 / 0.7);
+  }
+  :root[data-colorway='mono'][data-peek]:not([data-theme='light']) .sidebar::before {
+    background: rgb(0 0 0 / 0.94);
+  }
+  :root[data-colorway='mono'][data-peek]:not([data-theme='light']) .sidebar:has(.peek-backdrop)::before {
+    background: rgb(0 0 0 / 0.72);
   }
 }
 :root[data-roomy] .paths .row {
@@ -3044,6 +3159,40 @@ h2.settings-group-title {
     --t-page-ink: oklch(0.88 calc(0.01 * var(--tint)) var(--h));
     --t-edge: oklch(1 0 0 / 0.09);
     --t-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  }
+}
+.thumb-scheme-light[data-colorway='mono'],
+.thumb-scheme-current[data-colorway='mono'],
+:root[data-colorway='mono'] .thumb-scheme-light:not([data-colorway]),
+:root[data-colorway='mono'] .thumb-scheme-current:not([data-colorway]) {
+  --t-bg: #ffffff;
+  --t-deep: #ffffff;
+  --t-ink: #000000;
+  --t-page: #ffffff;
+  --t-page-ink: #000000;
+  --t-edge: rgb(0 0 0 / 0.16);
+  --t-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+.thumb-scheme-dark[data-colorway='mono'],
+:root[data-colorway='mono'] .thumb-scheme-dark:not([data-colorway]) {
+  --t-bg: #000000;
+  --t-deep: #000000;
+  --t-ink: #ffffff;
+  --t-page: #0a0a0a;
+  --t-page-ink: #ffffff;
+  --t-edge: rgb(255 255 255 / 0.18);
+  --t-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .thumb-scheme-current[data-colorway='mono'],
+  :root[data-colorway='mono']:not([data-theme='light']) .thumb-scheme-current:not([data-colorway]) {
+    --t-bg: #000000;
+    --t-deep: #000000;
+    --t-ink: #ffffff;
+    --t-page: #0a0a0a;
+    --t-page-ink: #ffffff;
+    --t-edge: rgb(255 255 255 / 0.18);
+    --t-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
   }
 }
 .thumb-drawing {
@@ -6013,18 +6162,18 @@ h2.settings-group-title {
 .welcome-colorways {
   margin: 28px 0 14px;
   justify-content: center;
-  gap: 18px;
+  gap: 14px;
 }
 .welcome-colorways .visual-choice {
   gap: 8px;
 }
 .welcome-colorways .visual-thumb {
-  width: 120px;
-  height: 76px;
+  width: 106px;
+  height: 68px;
   border-radius: var(--radius-lg);
 }
 .welcome-colorways .thumb-side {
-  width: 32px;
+  width: 28px;
 }
 .welcome-colorways .visual-label {
   font-size: var(--text-md);

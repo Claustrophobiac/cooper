@@ -12,4 +12,5 @@ export function paintRoot(hue: number, colorway: Colorway = DEFAULT_SETTINGS.col
   const t = colorwayTint(hue, colorway, vivid)
   root.style.setProperty('--h', String(t.hue))
   root.style.setProperty('--tint', String(t.tint))
+  root.setAttribute('data-colorway', colorway)
 }

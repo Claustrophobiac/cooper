@@ -502,6 +502,7 @@ export function WelcomeView() {
                           <span className="visual-thumb" aria-hidden>
                             <ThumbDrawing
                               scheme="current"
+                              colorway={opt.id}
                               {...colorwayTint(shownSpace?.hue ?? GRAPHITE_HUE, opt.id, shownSpace?.vivid)}
                             />
                           </span>

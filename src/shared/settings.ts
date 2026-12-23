@@ -12,8 +12,8 @@ export const SEARCH_ENGINES = {
 
 export type SearchEngineId = keyof typeof SEARCH_ENGINES
 export type ThemeMode = 'system' | 'light' | 'dark'
-/** How strongly the space's hue tints the UI. Hue stays per space, except graphite: one cool gray everywhere. */
-export type Colorway = 'soft' | 'vivid' | 'graphite'
+/** How strongly the space's hue tints the UI. Hue stays per space, except graphite (cool gray) and mono (pure white and black). */
+export type Colorway = 'soft' | 'vivid' | 'graphite' | 'mono'
 /** Running app icon (macOS Dock and Windows/Linux window icon). */
 export type AppIcon = 'default' | 'chrome' | 'liquid'
 export const APP_ICON_CHOICES: readonly { id: AppIcon; label: string }[] = [
@@ -427,7 +427,9 @@ export function normalizeSettings(raw: unknown): Settings {
     s.downloadsClickMode = DEFAULT_SETTINGS.downloadsClickMode
   }
   if (s.theme !== 'system' && s.theme !== 'light' && s.theme !== 'dark') s.theme = DEFAULT_SETTINGS.theme
-  if (s.colorway !== 'vivid' && s.colorway !== 'soft' && s.colorway !== 'graphite') s.colorway = DEFAULT_SETTINGS.colorway
+  if (s.colorway !== 'vivid' && s.colorway !== 'soft' && s.colorway !== 'graphite' && s.colorway !== 'mono') {
+    s.colorway = DEFAULT_SETTINGS.colorway
+  }
   if (s.appIcon !== 'default' && s.appIcon !== 'chrome' && s.appIcon !== 'liquid') s.appIcon = DEFAULT_SETTINGS.appIcon
   if (s.pathIcons !== 'favicons' && s.pathIcons !== 'letters') s.pathIcons = DEFAULT_SETTINGS.pathIcons
   if (!Array.isArray(s.signInHosts)) s.signInHosts = []

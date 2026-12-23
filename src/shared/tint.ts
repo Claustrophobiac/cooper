@@ -1,23 +1,29 @@
 import { DEFAULT_SETTINGS, type Colorway } from './settings'
 
 /** How much each colorway scales the tint's chroma. */
-export const COLORWAY_TINT: Record<Colorway, number> = { soft: 0.3, vivid: 1, graphite: 0.08 }
+export const COLORWAY_TINT: Record<Colorway, number> = { soft: 0.3, vivid: 1, graphite: 0.08, mono: 0 }
 
 /** Graphite ignores each space's hue: the beta icon's cool gray, leaning faintly blue-violet. */
 export const GRAPHITE_HUE = 285
 
+/** Whether a colorway tints the interface with each space's own hue and vividness. */
+export function colorwayUsesHue(colorway: Colorway): boolean {
+  return colorway === 'soft' || colorway === 'vivid'
+}
+
 /** The colorways in the order they're offered, with how each one's preview is drawn. */
 export const COLORWAY_CHOICES: readonly { id: Colorway; label: string; tint: number; hue?: number }[] = [
   { id: 'graphite', label: 'Graphite', tint: COLORWAY_TINT.graphite, hue: GRAPHITE_HUE },
+  { id: 'mono', label: 'Mono', tint: COLORWAY_TINT.mono, hue: 0 },
   { id: 'soft', label: 'Soft', tint: COLORWAY_TINT.soft },
   { id: 'vivid', label: 'Vivid', tint: COLORWAY_TINT.vivid }
 ]
 
 /** The hue and tint a colorway actually paints for a space. */
 export function colorwayTint(hue: number, colorway: Colorway = DEFAULT_SETTINGS.colorway, vivid = 1): { hue: number; tint: number } {
-  return colorway === 'graphite'
-    ? { hue: GRAPHITE_HUE, tint: COLORWAY_TINT.graphite }
-    : { hue, tint: COLORWAY_TINT[colorway] * vivid }
+  if (colorway === 'graphite') return { hue: GRAPHITE_HUE, tint: COLORWAY_TINT.graphite }
+  if (colorway === 'mono') return { hue: 0, tint: 0 }
+  return { hue, tint: COLORWAY_TINT[colorway] * vivid }
 }
 
 const HUE_NAMES: readonly [below: number, name: string][] = [
@@ -72,7 +78,8 @@ function luminance(c: [number, number, number]): number {
  * WCAG contrast of sidebar text on the sidebar, from the same formulas as
  * --text and --bg in styles.css. Keep the two in step.
  */
-export function sidebarTextContrast(hue: number, tint: number, dark: boolean): number {
+export function sidebarTextContrast(hue: number, tint: number, dark: boolean, colorway?: Colorway): number {
+  if (colorway === 'mono') return 21
   const bg = dark ? oklchToLinearRgb(0.255, 0.018 * tint, hue) : oklchToLinearRgb(0.915, 0.055 * tint, hue)
   const fg = dark ? oklchToLinearRgb(0.93, 0.03 * tint, hue) : oklchToLinearRgb(0.27, 0.025 * tint, hue)
   const [x, y] = [luminance(bg), luminance(fg)]
@@ -81,6 +88,7 @@ export function sidebarTextContrast(hue: number, tint: number, dark: boolean): n
 
 /** The window's own color behind the sidebar: midway between --bg and --bg-deep in styles.css. */
 export function windowColor(space: { hue: number; vivid: number }, colorway: Colorway, dark: boolean): string {
+  if (colorway === 'mono') return dark ? '#000000' : '#ffffff'
   const { hue, tint } = colorwayTint(space.hue, colorway, space.vivid)
   return dark ? oklchToHex(0.24, 0.017 * tint, hue) : oklchToHex(0.9, 0.0575 * tint, hue)
 }

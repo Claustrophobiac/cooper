@@ -135,7 +135,7 @@ import devAppIcon from '../../main/assets/cooper-dev-win.png'
 import chromeAppIcon from '../../main/assets/cooper-chrome.png'
 import liquidAppIcon from '../../main/assets/cooper-liquid.png'
 import { SpaceOrb } from './SpaceOrb'
-import { COLORWAY_CHOICES, COLORWAY_TINT, GRAPHITE_HUE, colorwayTint, hueName, oklchToHex, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
+import { COLORWAY_CHOICES, COLORWAY_TINT, GRAPHITE_HUE, colorwayTint, colorwayUsesHue, hueName, oklchToHex, oklchToSrgb, paintRoot, sidebarTextContrast } from './tint'
 import { ThumbDrawing } from './ThumbDrawing'
 
 const api = window.cooper
@@ -2548,7 +2548,7 @@ function ColorField({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const dark = matchMedia('(prefers-color-scheme: dark)').matches
   const painted = colorwayTint(hue, colorway, vivid)
-  const contrast = sidebarTextContrast(painted.hue, painted.tint, dark)
+  const contrast = sidebarTextContrast(painted.hue, painted.tint, dark, colorway)
 
   // Re-tinting every window on each pixel of drag is wasteful; settle first.
   const commit = (h: number, v: number) => {
@@ -2703,7 +2703,7 @@ function ColorField({
 
 /**
  * How strongly profiles tint Cooper, and, where the tint shows, the active
- * profile's own color. Graphite ignores that color, so the sliders fold away.
+ * profile's own color. Graphite and Mono ignore that color, so the sliders fold away.
  */
 function ProfileTint({
   space,
@@ -2721,9 +2721,9 @@ function ProfileTint({
   const [vivid, setVivid] = useState(space?.vivid ?? 1)
   const pending = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void } | null>(null)
   const dragging = useRef(false)
-  // The tracks keep their strength while they fold away for Graphite.
+  // The tracks keep their strength while they fold away for Graphite and Mono.
   const strength = useRef(COLORWAY_TINT.soft)
-  if (colorway !== 'graphite') strength.current = COLORWAY_TINT[colorway]
+  if (colorwayUsesHue(colorway)) strength.current = COLORWAY_TINT[colorway]
 
   const flush = () => {
     if (!pending.current) return
@@ -2761,7 +2761,7 @@ function ProfileTint({
   return (
     <VisualRow
       label="Profile tint"
-      keywords={`colorway strength profile color tint cool gray hue vividness ${space?.name ?? ''}`}
+      keywords={`colorway strength profile color tint cool gray mono monochrome black white pure oled hue vividness ${space?.name ?? ''}`}
     >
       <div className="visual-choices" role="radiogroup" aria-label="Profile tint">
         {COLORWAY_CHOICES.map((opt) => (
@@ -2776,13 +2776,13 @@ function ProfileTint({
             }}
           >
             <span className="visual-thumb" aria-hidden>
-              <ThumbDrawing scheme="current" {...colorwayTint(hue, opt.id, vivid)} />
+              <ThumbDrawing scheme="current" colorway={opt.id} {...colorwayTint(hue, opt.id, vivid)} />
             </span>
             <span className="visual-label">{opt.label}</span>
           </button>
         ))}
       </div>
-      <Reveal show={!!space && colorway !== 'graphite'} gap={12}>
+      <Reveal show={!!space && colorwayUsesHue(colorway)} gap={12}>
         <div className="tint-sliders">
           <span className="tint-label">Color</span>
           <TintTrack

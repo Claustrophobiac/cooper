@@ -1,13 +1,27 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeSettings } from './settings'
+import { COLORWAY_CHOICES, colorwayTint, colorwayUsesHue, sidebarTextContrast, windowColor } from './tint'
 
 describe('profile colorway', () => {
   it('defaults to Graphite and keeps saved colorways', () => {
     expect(normalizeSettings({}).colorway).toBe('graphite')
     expect(normalizeSettings({ colorway: 'unknown' }).colorway).toBe('graphite')
-    for (const colorway of ['graphite', 'soft', 'vivid']) {
+    for (const colorway of ['graphite', 'mono', 'soft', 'vivid']) {
       expect(normalizeSettings({ colorway }).colorway).toBe(colorway)
     }
+  })
+
+  it('offers Mono with pure white/black window colors and no profile hue', () => {
+    expect(COLORWAY_CHOICES.map((c) => c.id)).toEqual(['graphite', 'mono', 'soft', 'vivid'])
+    expect(colorwayUsesHue('mono')).toBe(false)
+    expect(colorwayUsesHue('graphite')).toBe(false)
+    expect(colorwayUsesHue('soft')).toBe(true)
+    expect(colorwayUsesHue('vivid')).toBe(true)
+    expect(colorwayTint(210, 'mono', 1.4)).toEqual({ hue: 0, tint: 0 })
+    expect(windowColor({ hue: 210, vivid: 1.4 }, 'mono', false)).toBe('#ffffff')
+    expect(windowColor({ hue: 210, vivid: 1.4 }, 'mono', true)).toBe('#000000')
+    expect(sidebarTextContrast(0, 0, false, 'mono')).toBe(21)
+    expect(sidebarTextContrast(0, 0, true, 'mono')).toBe(21)
   })
 })
 

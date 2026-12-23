@@ -652,7 +652,13 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
       ['system', 'light', 'dark'],
       'theme|dark mode|night mode|light mode|system theme'
     ),
-    choice('colorway', 'Change Colorway', COLORWAY_CHOICES.map(({ id }) => id), 'tint|soft|vivid|graphite|gray|grey'),
+    choice(
+      'colorway',
+      'Change Colorway',
+      COLORWAY_CHOICES.map(({ id }) => id),
+      'tint|soft|vivid|graphite|gray|grey|mono|monochrome|black|white|pure|oled',
+      (v) => COLORWAY_CHOICES.find((c) => c.id === v)?.label ?? titleCase(v)
+    ),
     choice(
       'appIcon',
       'Change App Icon',
