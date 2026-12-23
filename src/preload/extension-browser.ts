@@ -1,7 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
+type MenuCall = 'create' | 'update' | 'remove' | 'remove-all'
+
+// Extension code can reach this bridge, so it must never pass a channel name through.
 interface CooperCrxBridge {
-  invoke(channel: string, ...args: unknown[]): Promise<unknown>
+  menu(call: MenuCall, extensionId: string, ...args: unknown[]): Promise<unknown>
   listen(extensionId: string, eventName: string, handler: (...args: unknown[]) => void): void
   unlisten(extensionId: string, eventName: string): void
 }
@@ -154,7 +157,7 @@ function patchExtensionGlobals(): void {
           onclickMap.set(String(id), props.onclick as (info: unknown, tab?: unknown) => void)
           delete props.onclick
         }
-        const p = bridge.invoke('cooper-crx-cm-create', extensionId, props)
+        const p = bridge.menu('create', extensionId, props)
         if (typeof callback === 'function') {
           void p.then(
             () => callback(),
@@ -171,17 +174,17 @@ function patchExtensionGlobals(): void {
           onclickMap.set(String(id), props.onclick as (info: unknown, tab?: unknown) => void)
           delete props.onclick
         }
-        return callOrPromise(bridge.invoke('cooper-crx-cm-update', extensionId, id, props), callback)
+        return callOrPromise(bridge.menu('update', extensionId, id, props), callback)
       }
 
       cm.remove = (id: string | number, callback?: () => void) => {
         onclickMap.delete(String(id))
-        return callOrPromise(bridge.invoke('cooper-crx-cm-remove', extensionId, id), callback)
+        return callOrPromise(bridge.menu('remove', extensionId, id), callback)
       }
 
       cm.removeAll = (callback?: () => void) => {
         onclickMap.clear()
-        return callOrPromise(bridge.invoke('cooper-crx-cm-remove-all', extensionId), callback)
+        return callOrPromise(bridge.menu('remove-all', extensionId), callback)
       }
 
       cm.onClicked = onClicked
@@ -224,6 +227,8 @@ function patchExtensionGlobals(): void {
   }
 }
 
+const MENU_CALLS: MenuCall[] = ['create', 'update', 'remove', 'remove-all']
+
 const isExtensionContext =
   (process.type as string) === 'service-worker' ||
   (typeof location !== 'undefined' && location.href.startsWith('chrome-extension://'))
@@ -232,7 +237,10 @@ if (isExtensionContext) {
   const activeHandlers = new Map<string, (_event: Electron.IpcRendererEvent, ...args: unknown[]) => void>()
 
   const bridge: CooperCrxBridge = {
-    invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+    menu: (call, extensionId, ...args) => {
+      if (!MENU_CALLS.includes(call)) return Promise.reject(new Error('Unknown menu call'))
+      return ipcRenderer.invoke(`cooper-crx-cm-${call}`, extensionId, ...args)
+    },
     listen: (extensionId, eventName, handler) => {
       const channel = `cooper-crx-evt:${eventName}`
       const prev = activeHandlers.get(channel)

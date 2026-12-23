@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, screen } from 'electron'
+import { BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import type { BaseWindow, ContextMenuParams, MenuItem, Session, WebContents } from 'electron'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { extname, join } from 'node:path'
@@ -16,6 +16,7 @@ import {
   unpackedPlaceholderId,
   validateUnpackedExtensionDir
 } from './extensions-unpacked'
+import { guardWebStore, isExtensionId } from './web-store-guard'
 
 export type { ContextMenuTabInfo, ExtensionMenuNode }
 
@@ -133,6 +134,7 @@ export class Extensions {
     private defaultSession: Session,
     private unpackedStore?: UnpackedExtensionStore
   ) {
+    guardWebStore(ipcMain)
     this.contextMenus = new ExtensionContextMenus(
       extensionsPath ? join(extensionsPath, 'cooper-context-menus.json') : undefined,
       (wc) => host.tabInfo?.(wc) ?? {
@@ -704,6 +706,7 @@ export class Extensions {
         /* not loaded there */
       }
     }
+    if (!isExtensionId(id)) return
     await uninstallExtension(id, { session: this.defaultSession, extensionsPath: this.extensionsPath })
   }
 }

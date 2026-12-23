@@ -4,7 +4,11 @@ import { DEFAULT_SETTINGS } from '../shared/settings'
 import type { AdBlock } from './adblock'
 import { PrivacyManager } from './privacy'
 
-vi.mock('electron', () => ({ dialog: {} }))
+const electron = vi.hoisted(() => ({
+  dialog: { showMessageBox: vi.fn() },
+  app: { getApplicationNameForProtocol: vi.fn(() => 'Zoom') }
+}))
+vi.mock('electron', () => electron)
 
 describe('Google Accounts request identity', () => {
   it.each([0, 1, 2, 3, 4, 5, 6, 7])('preserves privacy settings (mask %i)', mask => {
@@ -51,5 +55,46 @@ describe('Google Accounts request identity', () => {
         })
       }
     }
+  })
+})
+
+describe('links to other apps', () => {
+  function ask() {
+    const setPermissionRequestHandler = vi.fn()
+    const session = {
+      webRequest: {
+        onBeforeSendHeaders: vi.fn(), onBeforeRequest: vi.fn(), onHeadersReceived: vi.fn(),
+        onCompleted: vi.fn(), onErrorOccurred: vi.fn()
+      },
+      cookies: { on: vi.fn() }, setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler
+    } as unknown as Session
+    const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn() } as unknown as AdBlock
+    new PrivacyManager(blocker, () => DEFAULT_SETTINGS, vi.fn(), () => null, 'native').hookSession(session)
+    const wc = { id: 1 }
+    return () => new Promise<boolean>(respond => setPermissionRequestHandler.mock.calls[0][0](
+      wc, 'openExternal', respond, { externalURL: 'zoommtg://join', requestingUrl: 'https://zoom.us/j/1' }))
+  }
+
+  it('opens the app only after the person agrees', async () => {
+    const request = ask()
+    electron.dialog.showMessageBox.mockResolvedValue({ response: 0 })
+    expect(await request()).toBe(true)
+    expect(await request()).toBe(true)
+    expect(electron.dialog.showMessageBox).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops a page asking again right after Cancel', async () => {
+    const request = ask()
+    electron.dialog.showMessageBox.mockReset().mockResolvedValue({ response: 1 })
+    expect(await request()).toBe(false)
+    expect(await request()).toBe(false)
+    expect(electron.dialog.showMessageBox).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses when no app handles the link', async () => {
+    electron.app.getApplicationNameForProtocol.mockReturnValueOnce('')
+    electron.dialog.showMessageBox.mockReset()
+    expect(await ask()()).toBe(false)
+    expect(electron.dialog.showMessageBox).not.toHaveBeenCalled()
   })
 })
