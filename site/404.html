@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found · Cooper browser</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/* Colors and type match index.html. Paths are absolute because this page is served at any address. */
+@font-face { font-family: 'Inter'; font-weight: 400 700; font-display: swap; src: url(/assets/fonts/inter-latin.woff2) format('woff2'); }
+:root {
+  --bg: oklch(0.915 0.0044 285);
+  --bg-deep: oklch(0.885 0.0048 285);
+  --text: oklch(0.27 0.002 285);
+  --text-2: oklch(0.4 0.0028 285);
+  --muted: oklch(0.46 0.0036 285);
+  --active: oklch(0.35 0.0048 285 / 0.11);
+  --focus: oklch(0.52 0.0104 285);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg-deep); }
+body {
+  margin: 0; min-height: 100svh;
+  background: linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%);
+  color: var(--text-2);
+  font: 400 15px/25px 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+}
+h1, p, ul { margin: 0; padding: 0; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+.shell { width: min(640px, 100%); margin: 0 auto; padding: 40px 24px 24px; }
+.brand { display: inline-flex; color: var(--text); }
+.brand svg { height: 20px; width: auto; display: block; }
+main { display: grid; gap: 16px; padding-top: 72px; }
+h1 { font: inherit; font-weight: 500; color: var(--text); }
+main p { max-width: 540px; }
+.path { width: min(300px, 100%); margin: 0 0 16px -12px; list-style: none; font-size: 14px; line-height: 20px; }
+.path li { display: flex; align-items: center; gap: 10px; border-radius: 8px; }
+.path span { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 12px; }
+.path i { width: 16px; height: 16px; flex-shrink: 0; border-radius: 5px; background: var(--muted); }
+.path .here { background: var(--active); color: var(--text); font-weight: 500; }
+.path .here span { padding-left: 32px; }
+.path .here i { background: none; border: 1.5px dashed var(--muted); }
+.btn {
+  justify-self: start; margin-top: 8px; padding: 8px 18px; border-radius: 999px;
+  background: var(--text); color: oklch(0.98 0.0016 285);
+  font-size: 13px; font-weight: 560; line-height: 18px;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.btn:hover { opacity: .92; }
+.btn:active { transform: scale(.97); }
+@media (max-width: 480px) { .shell { padding-inline: 16px; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header><a class="brand" href="/" aria-label="Cooper home"><svg viewBox="0 0 358.63 193.66" aria-hidden="true"><path d="M179.722 43.035C212.138 43.035 239.127 53.044 247.872 67.671C249.380 70.077 250.284 72.578 250.284 74.599C250.284 81.528 241.840 85.569 231.437 85.569C222.692 85.569 217.415 83.356 212.892 78.256C204.901 69.210 195.101 65.072 181.079 65.072C158.765 65.072 145.044 76.812 145.044 96.732C145.044 117.037 158.765 128.586 180.778 128.586C196.156 128.586 205.655 123.774 212.439 116.461C218.320 110.591 223.145 108.184 232.493 108.184C242.745 108.184 251.038 112.515 251.038 119.444C251.038 121.657 250.133 123.966 248.174 126.757C238.524 140.807 210.932 150.623 180.023 150.623C131.324 150.623 100.415 130.221 100.415 96.829C100.415 63.821 131.173 43.035 179.722 43.035Z" fill-rule="nonzero" fill="currentColor"/><path d="M179.313 0.000C278.345 0.000 358.626 43.352 358.626 96.829C358.626 150.306 278.345 193.658 179.313 193.658C80.281 193.658 0.000 150.306 0.000 96.829C0.000 43.352 80.281 0.000 179.313 0.000ZM179.313 28.690C115.933 28.690 64.553 59.197 64.553 96.829C64.553 134.461 115.933 164.968 179.313 164.968C242.693 164.968 294.073 134.461 294.073 96.829C294.073 59.197 242.693 28.690 179.313 28.690Z" fill-rule="evenodd" fill="currentColor"/></svg></a></header>
+  <main>
+    <ul class="path" aria-hidden="true">
+      <li><span><i></i>Home</span></li>
+      <li class="here"><span><i></i>Page not found</span></li>
+    </ul>
+    <h1>This path doesn’t go anywhere.</h1>
+    <p>The page may have moved, or the link may be wrong.</p>
+    <a class="btn" href="/">Back to Cooper</a>
+  </main>
+</div>
+</body>
+</html>
