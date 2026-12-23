@@ -151,8 +151,6 @@
 }
 :root[data-roomy] .paths .row {
   height: 36px;
-  /* Between two text sizes on purpose: taller rows carry slightly larger text. */
-  font-size: 13.5px;
 }
 :root[data-roomy] .folder-empty {
   height: 32px;
@@ -864,12 +862,11 @@ button {
 .paths .row {
   --fade: 20px;
   --clear: 0px;
-  /* Height and font size glide when "Use taller path rows" is switched. */
+  /* Height glides when "Use taller path rows" is switched. */
   transition:
     background-color var(--duration-fast) ease,
     --clear 150ms ease,
-    height 220ms var(--ease-out),
-    font-size 220ms var(--ease-out);
+    height 220ms var(--ease-out);
 }
 .paths .row:hover,
 .paths .row:focus-within,

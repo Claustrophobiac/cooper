@@ -86,4 +86,4 @@ Use `icons.tsx`. Many icons have an outline and a solid version; shared CSS swit
 
 ## Exceptions
 
-Every screen is on the scale. The raw values that remain are deliberate: artwork and display text (see Rules), joined pill shapes, very small details such as hairlines, and the roomy path rows' 13.5px text. The red Windows close button follows Windows. The main process can't read these tokens, so corners it sets itself, such as `PIP_RADIUS` for the floating video, repeat the number in `src/main/index.ts`. Change both places together.
+Every screen is on the scale. The raw values that remain are deliberate: artwork and display text (see Rules), joined pill shapes, and very small details such as hairlines. The red Windows close button follows Windows. The main process can't read these tokens, so corners it sets itself, such as `PIP_RADIUS` for the floating video, repeat the number in `src/main/index.ts`. Change both places together.

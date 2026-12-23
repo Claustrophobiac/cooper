@@ -216,7 +216,7 @@ export interface Settings {
   automaticUpdates: boolean
   /** Inset the page with rounded corners as a card, or run it edge to edge. */
   pageCard: boolean
-  /** Taller path rows and slightly larger titles in the sidebar. */
+  /** Taller path rows in the sidebar. */
   roomierPaths: boolean
   /** Crisp black or white path text instead of softly tinted text. */
   highContrastText: boolean

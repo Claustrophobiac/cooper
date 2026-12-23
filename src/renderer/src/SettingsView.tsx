@@ -1068,7 +1068,7 @@ export function SettingsView() {
                 <Group title="Sidebar" keywords="paths spaces spacing count roomier taller rows high contrast text black white letters site icons favicons">
                   <Row
                     label="Use taller path rows"
-                    keywords="roomier paths taller sidebar rows larger titles"
+                    keywords="roomier paths taller sidebar rows"
                   >
                     <Toggle checked={s.roomierPaths} onChange={(v) => update({ roomierPaths: v })} />
                   </Row>
