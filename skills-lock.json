@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "drag-physics": {
+      "commit": "96a4e4fb39fdf1f24b6cceb6088de88f92bc6476",
+      "computedHash": "6c52673c3724f9eff7c2cbaf1c37c2aaafa05128a3b3fcef7a08ff88af836c79",
+      "skillPath": "skills/drag-physics/SKILL.md",
+      "source": "batuhankarasakal/Skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
