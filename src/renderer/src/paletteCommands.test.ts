@@ -143,14 +143,14 @@ describe('palette search and command registry', () => {
     expect(rows('turn off autofill passwords')[0].id).toBe('autofillPasswords')
     expect(c.update).not.toHaveBeenCalled()
   })
-  it('keeps both PiP preferences available without a video and respects explicit direction', () => {
+  it('keeps every PiP preference available without a video and respects explicit direction', () => {
     const { c, rows } = setup()
     c.prefs = { ...c.prefs, pictureInPicture: false, floatingVideo: false }
     expect(
       rows('pip')
         .filter((r) => r.value !== undefined)
         .map((r) => r.id)
-    ).toEqual(['pictureInPicture', 'floatingVideo'])
+    ).toEqual(['pictureInPicture', 'floatingVideo', 'floatingVideoOverApps'])
     rows('turn off auto pip')[0].run()
     expect(c.update).toHaveBeenLastCalledWith({ floatingVideo: false })
     rows('enable picture in picture')[0].run()

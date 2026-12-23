@@ -60,6 +60,44 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.36',
+    date: '2026-12-23',
+    spotlight: { headline: 'Calmer, clearer Settings.', polish: true },
+    highlights: [
+      {
+        icon: 'sparkles',
+        title: 'Settings you can undo',
+        body: 'Spaces, site shortcuts and saved permissions share one simple list. Remove or move something and you have a few seconds to undo it.',
+        link: { section: 'profiles' }
+      },
+      {
+        icon: 'profile',
+        title: 'Tune your profile’s color',
+        body: 'With the Soft or Vivid tint, sliders let you set the exact color and strength for the profile you’re in.',
+        link: { section: 'appearance', group: 'Light and dark', row: 'Profile tint' }
+      },
+      {
+        icon: 'pip',
+        title: 'Keep floating video inside Cooper',
+        body: 'Turn off Show over other apps to hide the video while you use another app. It keeps playing, and comes back when you do.',
+        link: { section: 'browsing', group: 'Video' }
+      },
+      {
+        icon: 'click',
+        title: 'Double-click to edit an address',
+        body: 'Double-click a page in the sidebar to change its address in place. To rename a path, right-click it.'
+      }
+    ],
+    fixes: [
+      'Text sizes, corners and colors now match across the app.',
+      'Error and warning text is easier to read, including failed downloads in light mode.',
+      'YouTube remembers theater or default view after you restart Cooper.',
+      'Turning off Agent Access tells you which agents and tabs it stopped.',
+      'You can send feedback from About.',
+      'The download percentage no longer gets cut off in a narrow sidebar while an update is waiting.'
+    ]
+  },
+  {
     version: '0.1.35',
     date: '2026-12-22',
     spotlight: { headline: 'Your agents can use Cooper.', agent: true },

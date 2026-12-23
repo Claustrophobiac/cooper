@@ -609,7 +609,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
     return row(key, name, IconSettings, () => c.update({ [key]: target ?? !prefs[key] }), {
       aliases,
       value: prefs[key],
-      detail: key === 'floatingVideo' && !prefs.pictureInPicture ? 'Requires PiP' : undefined,
+      detail: (key === 'floatingVideo' || key === 'floatingVideoOverApps') && !prefs.pictureInPicture ? 'Requires PiP' : undefined,
       score: direction ? matchScore(settingQuery, label, aliases) : undefined,
       group: 'Settings'
     })
@@ -784,6 +784,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
       'auto picture in picture|automatic picture in picture|auto picture-in-picture|automatic picture-in-picture|' +
         'auto pip|automatic pip|auto floating video|automatically float video|open picture in picture automatically'
     ),
+    toggle('floatingVideoOverApps', 'show video over other apps|hide floating video|hide picture in picture|hide pip'),
     toggle('searchSuggestions', 'suggestions from your search engine'),
     toggle('confirmQuit'),
     toggle('alwaysShowDownloadsButton'),
