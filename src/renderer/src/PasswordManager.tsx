@@ -168,7 +168,7 @@ function Tile({ entry, icon, size }: { entry: SavedPasswordSummary; icon?: strin
     <span
       className="pm-tile"
       data-icon={icon ? '' : undefined}
-      style={{ '--th': hue(entry.host), width: size, height: size, borderRadius: size >= 40 ? 10 : 7, fontSize: Math.round(size * 0.42) } as CSSProperties}
+      style={{ '--th': hue(entry.host), width: size, height: size, borderRadius: size >= 40 ? 'var(--radius-lg)' : 'var(--radius-md)', fontSize: Math.round(size * 0.42) } as CSSProperties}
     >
       {icon ? <img src={icon} alt="" /> : entry.host[0].toUpperCase()}
     </span>
