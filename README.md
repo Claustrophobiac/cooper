@@ -119,7 +119,8 @@ Use a new version for each release. Never reuse a published version.
 | Drag a path's top page onto another path's top edge | Reorders paths. A lower page dropped there becomes a new path at that spot; the open space below the paths means "last" |
 | Middle-click a page in the sidebar | Unloads it to free memory, even the page on screen (click it or ⌘R to reload) |
 | ⇧⌘T / toast "Undo" | Reopens the last closed page or path |
-| Double-click a path title | Renames it. Clear the name to go back to auto-naming |
+| Double-click a page in the sidebar | Edits its address in place |
+| Right-click a page → Rename Path… | Names its path. Clear the name to go back to auto-naming |
 | ⌘S | Toggles the sidebar. When hidden, hover the left edge to peek |
 | ⌘K | Searches every page in every path and space |
 | ⌘F / ⌘G | Find in page / next match |

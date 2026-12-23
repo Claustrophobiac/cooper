@@ -3047,14 +3047,20 @@ function NodeRow({
             initial={node.url}
             onSubmit={(v) => {
               setEditing(null)
-              void api.navigateNode(node.id, v)
+              // Unchanged: leave the page be, a reload could lose what's typed in it.
+              if (v.trim() !== node.url) void api.navigateNode(node.id, v)
             }}
             onCancel={() => setEditing(null)}
           />
         ) : (
           <span
             className="node-text"
-            onDoubleClick={isTop ? () => setEditing({ kind: 'rename', pathId: path.id }) : undefined}
+            onDoubleClick={(e) => {
+              // Modified clicks select rows.
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+              leaveRowCard(true)
+              setEditing({ kind: 'node', nodeId: node.id })
+            }}
           >
             <span className="node-title">{main}</span>
           </span>
