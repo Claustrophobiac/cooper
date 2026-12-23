@@ -15,6 +15,7 @@ type AnyIpcEvent = IpcMainEvent | IpcMainServiceWorkerEvent
 type AnyIpcInvokeEvent = IpcMainInvokeEvent | IpcMainServiceWorkerInvokeEvent
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, normalize } from 'node:path'
+import { callingExtension } from './extension-guard'
 
 export type ChromeContextType =
   | 'all'
@@ -255,7 +256,9 @@ function resolveExtensionIconPath(extension: Electron.Extension): string | null 
   return existsSync(full) ? full : null
 }
 
-function getEventSession(event: AnyIpcEvent | AnyIpcInvokeEvent): Session | null {
+/** The session a message came from, or null if it carries another extension's ID. */
+function getEventSession(event: AnyIpcEvent | AnyIpcInvokeEvent, extensionId: string): Session | null {
+  if (!extensionId || callingExtension(event) !== extensionId) return null
   const anyEvt = event as unknown as { type?: string; session?: Session; sender?: WebContents }
   if (anyEvt.type === 'service-worker') return anyEvt.session ?? null
   return anyEvt.sender?.session ?? null
@@ -285,7 +288,8 @@ export class ExtensionContextMenus {
 
   constructor(
     private storagePath?: string,
-    private getTabInfo?: (wc: WebContents) => ContextMenuTabInfo
+    private getTabInfo?: (wc: WebContents) => ContextMenuTabInfo,
+    private onUse?: (session: Session, extensionId: string, wc: WebContents) => void
   ) {
     this.loadPersisted()
   }
@@ -544,7 +548,7 @@ export class ExtensionContextMenus {
   }
 
   private onCreate = (event: AnyIpcInvokeEvent, extensionId: string, props: Record<string, unknown>): void => {
-    const session = getEventSession(event)
+    const session = getEventSession(event, extensionId)
     if (!session || typeof extensionId !== 'string' || !props || typeof props !== 'object') return
     this.create(session, extensionId, props)
   }
@@ -555,25 +559,25 @@ export class ExtensionContextMenus {
     id: string | number,
     props: Record<string, unknown>
   ): void => {
-    const session = getEventSession(event)
+    const session = getEventSession(event, extensionId)
     if (!session || typeof extensionId !== 'string' || !props || typeof props !== 'object') return
     this.update(session, extensionId, id, props)
   }
 
   private onRemove = (event: AnyIpcInvokeEvent, extensionId: string, id: string | number): void => {
-    const session = getEventSession(event)
+    const session = getEventSession(event, extensionId)
     if (!session || typeof extensionId !== 'string') return
     this.remove(session, extensionId, id)
   }
 
   private onRemoveAll = (event: AnyIpcInvokeEvent, extensionId: string): void => {
-    const session = getEventSession(event)
+    const session = getEventSession(event, extensionId)
     if (!session || typeof extensionId !== 'string') return
     this.removeAll(session, extensionId)
   }
 
   private onListen = (event: AnyIpcEvent, extensionId: string, eventName: LifecycleEventName): void => {
-    const session = getEventSession(event)
+    const session = getEventSession(event, extensionId)
     if (!session || typeof extensionId !== 'string') return
     const anyEvt = event as unknown as { type?: string; sender?: WebContents }
     const target: EventTarget =
@@ -618,7 +622,7 @@ export class ExtensionContextMenus {
   }
 
   private onUnlisten = (event: AnyIpcEvent, extensionId: string, eventName: LifecycleEventName): void => {
-    const session = getEventSession(event)
+    const session = getEventSession(event, extensionId)
     if (!session || typeof extensionId !== 'string') return
     const anyEvt = event as unknown as { type?: string; sender?: WebContents }
     const byExt = this.listeners.get(session)?.get(eventName)
@@ -919,6 +923,7 @@ export class ExtensionContextMenus {
 
     let tab: Record<string, unknown> | undefined
     if (wc && !wc.isDestroyed()) {
+      this.onUse?.(session, extensionId, wc)
       const t = this.getTabInfo?.(wc)
       tab = {
         id: t?.id ?? wc.id,

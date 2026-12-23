@@ -344,8 +344,19 @@ class SignIn {
   }
 }
 
+/** Whether a view shows a file from the computer, including pages that file made itself. */
+function showsLocalFile(wc: WebContents): boolean {
+  return /^(blob:)?file:/i.test(wc.getURL()) || wc.mainFrame?.origin === 'file://'
+}
+
 export function popupPolicy(opener: WebContents, host: Host) {
   return ({ url, disposition, postBody }: Electron.HandlerDetails): WindowOpenHandlerResponse | undefined => {
+    if (showsLocalFile(opener)) {
+      if (!postBody && disposition !== 'new-window') return
+      // A local page and its popup could send each other to other files and read them.
+      if (/^(https?|file):/i.test(url)) host.path(url)
+      return { action: 'deny' }
+    }
     if (disposition !== 'background-tab') {
       const target = !postBody && inboxTarget(opener.getURL(), url)
       if (target) {

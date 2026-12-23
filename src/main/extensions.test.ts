@@ -36,6 +36,11 @@ vi.mock('electron', () => ({
 vi.mock('electron-chrome-extensions', () => {
   class MockECE {
     static handleCRXProtocol = mocks.handleCRXProtocol
+    ctx: unknown
+    api = { permissions: { permissionMap: new Map() } }
+    constructor({ session }: { session: unknown }) {
+      this.ctx = { session, router: { listeners: new Map(), onExtensionMessage: vi.fn(), addListener: vi.fn(), sendEvent: vi.fn() } }
+    }
     on = mocks.on
     addTab = vi.fn()
     selectTab = vi.fn()

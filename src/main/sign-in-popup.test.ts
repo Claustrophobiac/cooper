@@ -65,4 +65,19 @@ describe('sign-in popups', () => {
     native = true
     expect(request(google)).toEqual({ action: 'allow' })
   })
+
+  it.each(['file:///Users/me/page.html', 'blob:file:///7c1d', 'about:blank'])('never gives a local page a popup it controls (%s)', address => {
+    const path = vi.fn()
+    const opener = { getURL: () => address, mainFrame: { origin: 'file://' } }
+    const policy = popupPolicy(opener as unknown as Electron.WebContents,
+      { path, native: () => true, hosts: () => [] } as unknown as Parameters<typeof popupPolicy>[1])
+    const request = (url: string, disposition = 'new-window', postBody?: object) =>
+      policy({ url, disposition, postBody } as Electron.HandlerDetails)
+    expect(request('about:blank')).toEqual({ action: 'deny' })
+    expect(request('about:blank', 'foreground-tab', {})).toEqual({ action: 'deny' })
+    expect(path).not.toHaveBeenCalled()
+    expect(request(google)).toEqual({ action: 'deny' })
+    expect(path).toHaveBeenCalledWith(google)
+    expect(request(google, 'foreground-tab')).toBeUndefined()
+  })
 })
