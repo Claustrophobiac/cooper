@@ -42,7 +42,7 @@ import type {
 import { applySidebarUpdate } from '../../shared/sidebar-state'
 import { DEFAULT_SETTINGS, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_TOGGLE_MS, type SearchEngineId } from '../../shared/settings'
 import { LoadLayer } from './LoadLayer'
-import { colorwayTint, oklchToHex, paintRoot } from './tint'
+import { paintRoot, windowColor } from './tint'
 import { altClickLabel, isMac, modClickLabel } from '../../shared/platform'
 import { shortcutHint } from '../../shared/shortcuts'
 import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
@@ -387,15 +387,8 @@ export function App() {
   useEffect(() => {
     if (!activeSpace) return
     const colorway = s?.prefs.colorway ?? DEFAULT_SETTINGS.colorway
-    const { hue, tint } = colorwayTint(activeSpace.hue, colorway, activeSpace.vivid)
     const dark = matchMedia('(prefers-color-scheme: dark)')
-    // Matches `color-mix(in oklab, var(--bg), var(--bg-deep))` in styles.css without DOM/canvas probes.
-    const sync = () => {
-      const hex = dark.matches
-        ? oklchToHex(0.24, 0.017 * tint, hue)
-        : oklchToHex(0.9, 0.0575 * tint, hue)
-      api.setWindowColor(hex)
-    }
+    const sync = () => void api.setWindowColor(windowColor(activeSpace, colorway, dark.matches))
     sync()
     dark.addEventListener('change', sync)
     return () => dark.removeEventListener('change', sync)
@@ -403,7 +396,13 @@ export function App() {
 
   // The whole sidebar is tinted by the active space's hue.
   useLayoutEffect(() => {
-    if (activeSpace) paintRoot(activeSpace.hue, s?.prefs.colorway, activeSpace.vivid)
+    if (!activeSpace) return
+    paintRoot(activeSpace.hue, s?.prefs.colorway, activeSpace.vivid)
+    const root = document.documentElement
+    if (root.hasAttribute('data-tinted')) return
+    // Settle on the first color before transitions turn on, so launch doesn't fade in from the default.
+    void getComputedStyle(root).getPropertyValue('--h')
+    root.setAttribute('data-tinted', '')
   }, [activeSpace?.hue, activeSpace?.vivid, s?.prefs.colorway])
 
   // Sync sidebar appearance toggles onto <html>.

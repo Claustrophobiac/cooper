@@ -175,6 +175,7 @@ import { Store } from './store'
 import { RecentTabs, tabProfile, type TabCycle } from './tab-cycle'
 import { SPACE_HUES, PathEngine, type TabRef, type TopRef } from './paths'
 import { SidebarStream } from '../shared/sidebar-state'
+import { windowColor } from '../shared/tint'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
 import stableMacIcon from './assets/cooper.png?asset'
 import betaMacIcon from './assets/cooper-beta.png?asset'
@@ -8910,7 +8911,7 @@ app.whenReady().then(() => {
       : IS_WIN
         ? { titleBarStyle: 'hidden' as const, autoHideMenuBar: true }
         : { frame: false, autoHideMenuBar: true }),
-    backgroundColor: '#e3e5c2'
+    backgroundColor: windowColor(engine.activeSpace, settings.colorway, nativeTheme.shouldUseDarkColors)
   })
   if (maximized) win.maximize()
   win.on('close', saveWindowState)
