@@ -60,6 +60,23 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.40',
+    date: '2026-12-24',
+    spotlight: { headline: 'A warmer welcome.', polish: true },
+    highlights: [
+      {
+        icon: 'sparkles',
+        title: 'A calmer welcome',
+        body: 'Setting up Cooper is simpler. You see how paths look before you choose, pick a color and decide on ad blocking, one step at a time. To see it again, open Help › Welcome to Cooper from the menu.'
+      },
+      {
+        icon: 'lock',
+        title: 'A clear privacy policy',
+        body: 'It says what stays on your computer and what Cooper connects to. You can find it at cooperbrowser.com.'
+      }
+    ]
+  },
+  {
     version: '0.1.39',
     date: '2026-12-24',
     spotlight: { headline: 'Updates you can trust.', polish: true },
