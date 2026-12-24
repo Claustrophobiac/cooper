@@ -50,6 +50,7 @@ Cooper checks for updates and shows an **Update** button in the sidebar when one
 
 - [Using Cooper](docs/using-cooper.md): shortcuts, how links open, and memory settings
 - [Agent access](docs/agent-access.md): connect an agent and see what it can do
+- [Privacy](PRIVACY.md): what stays on your computer and what Cooper connects to
 - [Developing Cooper](docs/development.md): run it from source, build installers, and how the code is organized
 
 ## Help and feedback
