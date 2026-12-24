@@ -60,6 +60,23 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.39',
+    date: '2026-12-24',
+    spotlight: { headline: 'Updates you can trust.', polish: true },
+    highlights: [
+      {
+        icon: 'shield',
+        title: 'Every update is signed',
+        body: 'From this version on, Cooper only installs an update that carries our signature. A fake one is refused, even if someone breaks into the page we publish on.'
+      },
+      {
+        icon: 'lock',
+        title: 'Extensions are checked first',
+        body: 'Cooper adds or updates a Chrome Web Store extension only if its maker and the store both signed it. If anything in it was changed, it’s refused.'
+      }
+    ]
+  },
+  {
     version: '0.1.38',
     date: '2026-12-23',
     spotlight: { headline: 'Safer downloads, cleaner looks.', polish: true },
