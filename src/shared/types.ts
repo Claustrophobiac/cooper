@@ -701,7 +701,7 @@ export type UiCommand =
   | { type: 'shift-held'; held: boolean }
   /** Swipe back/forward, for the bubble: the swipe's travel (progress 1 =
    *  letting go will go) and its end (go: it went). */
-  | { type: 'swipe'; phase: 'move'; dir: 'back' | 'forward'; progress: number; hue?: number; vivid?: number; colorway?: Colorway }
+  | { type: 'swipe'; phase: 'move'; dir: 'back' | 'forward'; progress: number; reduceMotion?: boolean; hue?: number; vivid?: number; colorway?: Colorway }
   | { type: 'swipe'; phase: 'end'; go: boolean }
   | {
       type: 'win-controls'

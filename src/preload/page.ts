@@ -232,14 +232,17 @@ window.addEventListener(
 
 /**
  * Two-finger swipe left/right goes back/forward, like Chrome and Safari.
- * The page passes a sideways swipe's movement on to Cooper, which slides
- * the page aside and decides when the fingers lift whether it goes.
+ * The page passes a sideways swipe's movement on to Cooper, which brings in
+ * a bubble and decides when the fingers lift whether it goes.
  * Not when something under the pointer can scroll that way (a carousel, a
  * wide table) or the page took the wheel itself (maps, editors).
  */
 let swipeOn = false
 let swipeBlocked = false
 let lastWheelTs = 0
+// Movement so far while it's unclear which way the gesture is headed.
+let swipeX = 0
+let swipeY = 0
 
 function canScrollX(from: EventTarget | null, dx: number): boolean {
   for (let el = from instanceof Element ? from : null; el; el = el.parentElement) {
@@ -259,20 +262,25 @@ window.addEventListener(
     if (now - lastWheelTs > 160) {
       swipeOn = false
       swipeBlocked = false
+      swipeX = swipeY = 0
     }
     lastWheelTs = now
     if (swipeBlocked) return
     if (!swipeOn) {
-      const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.5
-      if (!sideways) {
+      swipeX += e.deltaX
+      swipeY += Math.abs(e.deltaY)
+      if (Math.abs(swipeX) <= swipeY * 1.5) {
         // A mostly vertical gesture never turns into a swipe.
-        if (Math.abs(e.deltaY) > 4) swipeBlocked = true
+        if (swipeY > 4) swipeBlocked = true
         return
       }
-      if (e.defaultPrevented || canScrollX(e.target, e.deltaX)) {
+      // Check from the first step: a carousel may reach its end before it's clear.
+      if (e.defaultPrevented || canScrollX(e.target, swipeX)) {
         swipeBlocked = true
         return
       }
+      // A stray sideways pixel at the start of a vertical scroll isn't a swipe.
+      if (Math.abs(swipeX) < 6) return
       swipeOn = true
     }
     ipcRenderer.send('cooper:swipe', e.deltaX)

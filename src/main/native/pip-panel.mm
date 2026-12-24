@@ -1,6 +1,9 @@
-// Minimal macOS N-API addon that marks Electron's floating PiP panel window
-// non-activating so clicking its controls (e.g. Close) never brings Cooper's
-// main window forward over other apps on macOS 27+ (electron/electron#53889).
+// Minimal macOS N-API addon for two things Electron doesn't offer:
+// - setPreventsActivation marks the floating PiP panel window non-activating so
+//   clicking its controls (e.g. Close) never brings Cooper's main window
+//   forward over other apps on macOS 27+ (electron/electron#53889).
+// - watchScrollTouch reports fingers landing on and leaving the trackpad while
+//   scrolling, so a swipe is decided on the real lift.
 #include <node_api.h>
 #import <Cocoa/Cocoa.h>
 
@@ -49,10 +52,63 @@ static napi_value SetPreventsActivation(napi_env env, napi_callback_info info) {
   return result;
 }
 
+// What a scroll event says about the fingers. Momentum says nothing new.
+enum ScrollTouch { kLifted = 0, kTouching = 1, kNoTouch = 2 };
+
+static id scrollMonitor = nil;
+static napi_threadsafe_function scrollCallback = nullptr;
+
+static void CallScrollTouch(napi_env env, napi_value fn, void*, void* data) {
+  if (!env || !fn) return;
+  napi_value undefined, arg;
+  napi_get_undefined(env, &undefined);
+  napi_create_int32(env, static_cast<int32_t>(reinterpret_cast<intptr_t>(data)), &arg);
+  napi_call_function(env, undefined, fn, 1, &arg, nullptr);
+}
+
+static void StopScrollTouch(void*) {
+  if (scrollMonitor) [NSEvent removeMonitor:scrollMonitor];
+  scrollMonitor = nil;
+  scrollCallback = nullptr;
+}
+
+// watchScrollTouch(callback): 1 fingers down, 0 lifted, 2 a device without touch.
+// Only sees Cooper's own events, and calls back only when the answer changes.
+static napi_value WatchScrollTouch(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value fn, name, result;
+  napi_get_boolean(env, false, &result);
+  if (scrollMonitor || napi_get_cb_info(env, info, &argc, &fn, nullptr, nullptr) != napi_ok || argc < 1) return result;
+  napi_create_string_utf8(env, "cooper-scroll-touch", NAPI_AUTO_LENGTH, &name);
+  if (napi_create_threadsafe_function(env, fn, nullptr, name, 0, 1, nullptr, nullptr, nullptr, CallScrollTouch,
+                                      &scrollCallback) != napi_ok) return result;
+  napi_unref_threadsafe_function(env, scrollCallback);
+  napi_add_env_cleanup_hook(env, StopScrollTouch, nullptr);
+
+  __block int last = -1;
+  scrollMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskScrollWheel handler:^NSEvent*(NSEvent* event) {
+    int touch = -1;
+    if (event.phase & NSEventPhaseBegan) touch = kTouching;
+    else if (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) touch = kLifted;
+    else if (event.phase == NSEventPhaseNone && event.momentumPhase == NSEventPhaseNone) touch = kNoTouch;
+    // A second landing always counts, even if the lift before it was missed.
+    if (touch >= 0 && (touch != last || touch == kTouching) && scrollCallback) {
+      last = touch;
+      napi_call_threadsafe_function(scrollCallback, reinterpret_cast<void*>(static_cast<intptr_t>(touch)),
+                                    napi_tsfn_nonblocking);
+    }
+    return event;
+  }];
+  napi_get_boolean(env, scrollMonitor != nil, &result);
+  return result;
+}
+
 static napi_value Init(napi_env env, napi_value exports) {
   napi_value fn;
   napi_create_function(env, "setPreventsActivation", NAPI_AUTO_LENGTH, SetPreventsActivation, nullptr, &fn);
   napi_set_named_property(env, exports, "setPreventsActivation", fn);
+  napi_create_function(env, "watchScrollTouch", NAPI_AUTO_LENGTH, WatchScrollTouch, nullptr, &fn);
+  napi_set_named_property(env, exports, "watchScrollTouch", fn);
   return exports;
 }
 

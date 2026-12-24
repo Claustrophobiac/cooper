@@ -4337,7 +4337,7 @@ h2.settings-group-title {
   outline-offset: 1px;
 }
 
-/* Swipe back/forward: the page's snapshot slides off a darker well, uncovering a chevron. */
+/* Swipe back/forward: a bubble with a chevron comes in from the side. */
 .swipe-bubble-view {
   position: fixed;
   inset: 0;
@@ -4361,31 +4361,53 @@ h2.settings-group-title {
   height: 40px;
   border-radius: 50%;
   color: var(--muted);
-  background: var(--bg);
+  background: var(--surface-popover);
+  /* The ring keeps its edge on a page of the same tone. */
   box-shadow:
-    0 0 0 1px var(--active),
+    0 0 0 1px oklch(from var(--text) l c h / 0.18),
     0 6px 16px -6px rgb(0 0 0 / 0.45);
   opacity: 0;
+  /* Position follows the fingers; only the fill eases. */
+  transition:
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
 }
 .swipe-bubble-view[data-side='forward'] svg {
   transform: scaleX(-1);
 }
 .swipe-bubble[data-exit='commit'] {
-  transition: opacity 100ms var(--ease-out);
+  transition:
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform 160ms var(--ease-out),
+    scale 160ms var(--ease-out),
+    opacity 140ms ease 160ms;
 }
 .swipe-bubble[data-exit='cancel'] {
   transition:
-    transform 160ms var(--ease-out),
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform 200ms var(--ease-out),
+    scale 200ms var(--ease-out),
     opacity 160ms var(--ease-out);
 }
-@media (prefers-reduced-motion: reduce) {
-  .swipe-bubble {
-    transform: none !important;
-  }
+/* Reduced motion: it fades in place. */
+:root[data-reduce-motion] .swipe-bubble {
+  transform: none !important;
+  scale: 1 !important;
+}
+:root[data-reduce-motion] .swipe-bubble[data-exit] {
+  transition-duration: 140ms !important;
 }
 .swipe-bubble[data-armed] {
   color: var(--bg);
   background: var(--text);
+  box-shadow:
+    0 0 0 1px oklch(from var(--bg) l c h / 0.18),
+    0 6px 16px -6px rgb(0 0 0 / 0.45);
 }
 
 /* ── Arc-style Shift+Click Link Peek (scoped to the site view only) ── */

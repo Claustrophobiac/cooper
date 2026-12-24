@@ -40,6 +40,7 @@ import { budget, eligible, rankedPins, speculative, weight, type PinUsage } from
 import { PinActivity } from './pin-activity'
 import { evictionBatch, pressureLevel, type Pressure, type Candidate } from './memory'
 import { insertionIndex, VIEW_LAYER } from './view-stack'
+import { createSpentSwipe, SWIPE_GO, swipeCoast, swipeThrow, swipeTravel, type SwipeStep } from './swipe-gesture'
 import {
   initialWinControlsState,
   stepWinControls,
@@ -1443,28 +1444,35 @@ function rememberPipPosition(): void {
   }
 }
 
-type MacPipPanelAddon = { setPreventsActivation: (handle: Buffer, prevents?: boolean) => boolean }
-let macPipPanelAddon: MacPipPanelAddon | null | undefined
+type MacAddon = {
+  setPreventsActivation: (handle: Buffer, prevents?: boolean) => boolean
+  watchScrollTouch: (cb: (touch: number) => void) => boolean
+}
+let macAddonLoaded: Partial<MacAddon> | null | undefined
 
-function preventMacPipActivation(window: BaseWindow): void {
-  if (!IS_MAC) return
-  if (macPipPanelAddon === undefined) {
-    macPipPanelAddon = null
+/** Cooper's native helper (native/pip-panel.mm). Optional: everything using it has a fallback. */
+function macAddon(): Partial<MacAddon> | null {
+  if (!IS_MAC) return null
+  if (macAddonLoaded === undefined) {
+    macAddonLoaded = null
     const addonPath = join(app.isPackaged ? process.resourcesPath : __dirname, 'pip-panel.node')
     if (existsSync(addonPath)) {
       try {
-        const mod = { exports: {} as Partial<MacPipPanelAddon> }
+        const mod = { exports: {} as Partial<MacAddon> }
         process.dlopen(mod, addonPath)
-        if (typeof mod.exports.setPreventsActivation === 'function') {
-          macPipPanelAddon = mod.exports as MacPipPanelAddon
-        }
+        macAddonLoaded = mod.exports
       } catch {
-        // Optional native helper; falls back to Electron's type: 'panel'.
+        // Left out.
       }
     }
   }
+  return macAddonLoaded
+}
+
+function preventMacPipActivation(window: BaseWindow): void {
   try {
-    macPipPanelAddon?.setPreventsActivation(window.getNativeWindowHandle(), true)
+    // Without it, Electron's type: 'panel' has to do.
+    macAddon()?.setPreventsActivation?.(window.getNativeWindowHandle(), true)
   } catch {
     /* ignore */
   }
@@ -7963,10 +7971,11 @@ function syncLinkHint(): void {
 // A two-finger swipe's movement arrives from the page (preload/page.ts). The
 // page stays put; a bubble with a chevron comes in from the side it's going,
 // in its own small view over the page, and fills in past the threshold.
-// It's decided when the fingers lift: Chromium ends the scroll gesture then
-// (or once the momentum dies), and momentum is smooth where fingers aren't,
-// so the first few frames of it are a lift too. Past the threshold, or
-// thrown hard enough to get there, it goes; short of it, nothing happens.
+// It's decided when the fingers lift, which macOS reports (swipeTouch). Where
+// nothing does, Chromium's end of the scroll gesture is a lift, and so are a
+// few frames of momentum: smooth where fingers usually aren't. Past the
+// threshold, or thrown hard enough to get there, it goes; short of it,
+// nothing happens.
 // Load once outside the wheel handler so the first threshold crossing stays responsive.
 function loadSwipeHaptic(): (() => void) | undefined {
   if (process.platform !== 'darwin') return
@@ -7978,7 +7987,7 @@ function loadSwipeHaptic(): (() => void) | undefined {
   }
 }
 const swipeHaptic = loadSwipeHaptic()
-const SWIPE_GO = 160 // travel (px of wheel delta) that commits
+const SWIPE_REST = 2000 // ms without movement before a held swipe is dropped
 const SWIPE_VIEW = { width: 72, height: 72 }
 let swipe: {
   nodeId: string
@@ -7987,12 +7996,36 @@ let swipe: {
   dx: number
   haptic: (() => void) | undefined
   side: 'back' | 'forward' | null
-  recent: number[]
+  recent: SwipeStep[]
   fallback: ReturnType<typeof setTimeout> | null
+  lift: ReturnType<typeof setTimeout> | null
 } | null = null
 // After a swipe is decided, the rest of that gesture (momentum mostly) is spent.
-let swipeSpent = false
-let lastWheelAt = 0
+const spentSwipe = createSpentSwipe()
+// The page's last steps arrive a little after the lift does.
+const SWIPE_LATE = 32 // ms
+/** Whether fingers are on the trackpad; null when the device doesn't say. */
+let swipeTouch: boolean | null = null
+
+function swipeLifted(): void {
+  if (!swipe || swipe.lift) return
+  const at = Date.now()
+  swipe.lift = setTimeout(() => finishSwipe(swipe ? swipeThrow(swipe.recent, at) : 0), SWIPE_LATE)
+}
+
+try {
+  macAddon()?.watchScrollTouch?.((touch) => {
+    swipeTouch = touch === 2 ? null : touch === 1
+    if (touch === 0) swipeLifted()
+    if (touch === 1) {
+      // Down again before the last one was settled: settle it, then start clean.
+      if (swipe) finishSwipe(swipe.lift ? swipeThrow(swipe.recent, Date.now()) : 0, !swipe.lift)
+      spentSwipe.reset()
+    }
+  })
+} catch {
+  // Swipes fall back to Chromium's gesture end.
+}
 let swipeViewOpen = false
 let swipeViewClose: ReturnType<typeof setTimeout> | null = null
 
@@ -8019,11 +8052,9 @@ function placeSwipeView(dir: 'back' | 'forward'): void {
 
 function swipeMoved(d: number): void {
   if (!settings.swipeNavigation || !attached || !d) return
-  const now = Date.now()
-  // A pause between horizontal wheel events means a new gesture.
-  if (swipeSpent && now - lastWheelAt > 140) swipeSpent = false
-  lastWheelAt = now
-  if (swipeSpent) return
+  // Another tab came up mid-swipe: what's left of the gesture isn't for it.
+  if (swipe && swipe.nodeId !== attached) finishSwipe()
+  if (spentSwipe.swallows(d, Date.now())) return
   if (!swipe) {
     // Fingers moving right scroll content right (d < 0): back.
     if (!canSwipe(d < 0 ? 'back' : 'forward')) return
@@ -8032,53 +8063,52 @@ function swipeMoved(d: number): void {
     // Attach `input-event` only for the duration of an active swipe so normal
     // mousemove/typing never crosses C++→JS into the main process.
     const onInput = (_e: Electron.Event, ev: Electron.InputEvent) => {
-      if (ev.type === 'gestureScrollEnd') finishSwipe()
+      // Chromium can end its gesture early; the trackpad knows better.
+      if (ev.type === 'gestureScrollEnd' && swipeTouch === null) finishSwipe()
     }
     wc.on('input-event', onInput)
-    swipe = { nodeId: attached, wc, onInput, dx: 0, haptic: swipeHaptic, side: null, recent: [], fallback: null }
+    swipe = { nodeId: attached, wc, onInput, dx: 0, haptic: swipeHaptic, side: null, recent: [], fallback: null, lift: null }
   }
-  swipe.dx += d
-  const dir = swipe.dx < 0 ? 'back' : 'forward'
-  const able = canSwipe(dir)
-  if (able && swipe.side !== dir) {
+  swipe.dx = swipeTravel(swipe.dx, d, canSwipe('back'), canSwipe('forward'))
+  const dir = swipe.dx ? (swipe.dx < 0 ? 'back' : 'forward') : (swipe.side ?? (d < 0 ? 'back' : 'forward'))
+  if (swipe.side !== dir) {
     swipe.side = dir
     placeSwipeView(dir)
   }
-  const progress = able ? Math.abs(swipe.dx) / SWIPE_GO : 0
-  swipeSend({ type: 'swipe', phase: 'move', dir, progress, ...activeTint() })
+  const progress = Math.abs(swipe.dx) / SWIPE_GO
+  swipeSend({ type: 'swipe', phase: 'move', dir, progress, reduceMotion: reducedMotion(), ...activeTint() })
   // Tick once as the arrow fills, even if the fingers cross the threshold again.
   if (progress >= 1 && swipe.haptic) {
     swipe.haptic()
     swipe.haptic = undefined
   }
-  // Nothing more for a while (fingers resting, or an end that never came): settle it.
+  // Resting fingers can take their time. If the end never comes, put the
+  // bubble away without going anywhere: nobody let go.
   if (swipe.fallback) clearTimeout(swipe.fallback)
-  swipe.fallback = setTimeout(finishSwipe, 600)
-  // Momentum: each step a steady fraction smaller than the last, in the same
-  // direction. Fingers are never that smooth, so they've lifted.
-  const r = swipe.recent
-  r.push(d)
-  if (r.length > 6) r.shift()
-  const a = r.map(Math.abs)
-  const smooth = a.every((v, i) => i === 0 || (Math.sign(r[i]) === Math.sign(r[0]) && v <= a[i - 1] && v >= a[i - 1] * 0.75))
-  if (r.length === 6 && a[0] >= 4 && smooth && a[5] <= a[0] * 0.85 && a.filter((v, i) => i > 0 && v < a[i - 1]).length >= 3) {
-    // Where it would coast to, had it been left to run out.
-    const ratio = Math.min(0.95, (a[5] / a[0]) ** (1 / 5))
-    finishSwipe(swipe.dx + (d * ratio) / (1 - ratio))
+  swipe.fallback = setTimeout(() => finishSwipe(0, true), SWIPE_REST)
+  swipe.recent.push({ d, at: Date.now() })
+  if (swipe.recent.length > 12) swipe.recent.shift()
+  if (swipeTouch === null) {
+    const coast = swipeCoast(swipe.recent.map((s) => s.d))
+    if (coast !== null) finishSwipe(coast)
+  } else if (!swipeTouch) {
+    // A busy page passed the swipe on after the fingers had already left.
+    swipeLifted()
   }
 }
 
-function finishSwipe(projected?: number): void {
+/** Decide the swipe. `coast` is how much further its momentum would carry it. */
+function finishSwipe(coast = 0, abandoned = false): void {
   const s = swipe
   swipe = null
   if (!s) return
   if (!s.wc.isDestroyed()) s.wc.off('input-event', s.onInput)
   if (s.fallback) clearTimeout(s.fallback)
-  swipeSpent = true
-  lastWheelAt = Date.now()
+  if (s.lift) clearTimeout(s.lift)
+  spentSwipe.spend(Date.now())
   const dir = s.dx < 0 ? 'back' : 'forward'
-  const reach = projected !== undefined && Math.sign(projected) === Math.sign(s.dx) ? projected : s.dx
-  const go = Math.abs(reach) >= SWIPE_GO && canSwipe(dir)
+  const reach = (s.dx + coast) * Math.sign(s.dx)
+  const go = !abandoned && s.nodeId === attached && reach >= SWIPE_GO && canSwipe(dir)
   swipeSend({ type: 'swipe', phase: 'end', go })
   if (go) {
     if (dir === 'back') actions.back()
@@ -8090,7 +8120,7 @@ function finishSwipe(projected?: number): void {
     swipeViewClose = null
     if (swipeViewOpen && swipeView) win.contentView.removeChildView(swipeView)
     swipeViewOpen = false
-  }, 260)
+  }, 340)
 }
 
 ipcMain.on('cooper:swipe', (e, d: unknown) => {
