@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { build } from 'vite'
+import { build, type Plugin } from 'vite'
 import { defineConfig } from 'electron-vite'
 
 function findNodeIncludeDir(): string {
@@ -61,11 +61,31 @@ function compileMacPipPanel(sourcePath: string): Buffer {
   }
 }
 
+/** Makes electron-chrome-web-store check signatures, which it has no option for. Fails the build if its code changes. */
+function checkExtensionSignatures(): Plugin {
+  const call = 'return parseCrx(crxBuffer);'
+  let done = false
+  return {
+    name: 'cooper-extension-signatures',
+    transform(code, id) {
+      if (!/electron-chrome-web-store\/dist\/(esm|cjs)\/browser\/index\.m?js$/.test(id.replaceAll('\\', '/'))) return
+      if (code.split(call).length !== 2) this.error('electron-chrome-web-store changed how it reads extensions')
+      done = true
+      const reader = JSON.stringify(resolve(__dirname, 'src/main/crx.ts'))
+      return { code: `import { readSignedCrx } from ${reader};\n${code.replace(call, 'return readSignedCrx(crxBuffer);')}`, map: null }
+    },
+    generateBundle() {
+      if (!done) this.error('Extension signature checks are missing from the build')
+    }
+  }
+}
+
 export default defineConfig({
   main: {
     // The optional trackpad binding is only installed on macOS.
-    build: { rollupOptions: { external: ['macos-haptics'] } },
-    plugins: [{
+    // electron-chrome-web-store is bundled so its signature check can be added.
+    build: { externalizeDeps: { exclude: ['electron-chrome-web-store'] }, rollupOptions: { external: ['macos-haptics'] } },
+    plugins: [checkExtensionSignatures(), {
       name: 'cooper-macos-pip-panel',
       generateBundle() {
         if (process.platform !== 'darwin') return

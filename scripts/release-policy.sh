@@ -27,6 +27,8 @@ case "$GITHUB_EVENT_NAME" in
 esac
 
 if [[ $publish == always ]]; then
+  # Without a key, installed copies could not check later updates.
+  [[ $(node -p "require('./src/main/update-keys.json').length") -gt 0 ]] || fail "No update key. Run npm run release:key first"
   if [[ $channel == stable ]]; then
     git merge-base --is-ancestor HEAD refs/remotes/origin/main || fail "Stable releases require a commit on origin/main"
   fi

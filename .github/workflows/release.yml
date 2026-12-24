@@ -211,7 +211,8 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release
+      # Stays a draft until scripts/sign-release.mjs signs it on the maintainer's Mac and publishes it.
+      - name: Create draft GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHANNEL: ${{ needs.verify.outputs.channel }}
@@ -231,7 +232,7 @@ jobs:
             TITLE="[Security] $TITLE"
             find release-assets -name '*.yml' -exec sh -c 'printf "\ncooperCritical: true\n" >> "$1"' _ {} \;
           fi
-          FLAGS=(--title "$TITLE" --generate-notes)
+          FLAGS=(--draft --title "$TITLE" --generate-notes)
           if [[ "$CHANNEL" == "beta" ]]; then
             FLAGS+=(--prerelease)
           fi

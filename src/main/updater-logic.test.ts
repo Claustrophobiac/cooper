@@ -1,9 +1,11 @@
+import { generateKeyPairSync, sign } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
   compareSemver,
   detectReleaseChannel,
   friendlyUpdateError,
   isMacCodeSignatureAdHoc,
+  isSignedManifest,
   manifestChecksum,
   pickLinuxAsset,
   pickMacDmgAsset,
@@ -187,4 +189,20 @@ sha512: top==
   ] as const)('%s on %s %s', (version, platform, arch, end) => {
     expect(updateManifestUrl(version, platform, arch)).toMatch(new RegExp(`/releases/download/${end}$`))
   })
+})
+
+it('accepts an update file only from a trusted key, unchanged and for that version', () => {
+  const pair = () => {
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+    return { key: publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), sign: (text: string) => sign(null, Buffer.from(text), privateKey).toString('base64') + '\n' }
+  }
+  const ours = pair(), next = pair(), other = pair()
+  const text = 'version: 1.2.0\nfiles:\n  - url: a.dmg\n    sha512: x==\n'
+  expect(isSignedManifest(text, ours.sign(text), '1.2.0', [ours.key])).toBe(true)
+  expect(isSignedManifest(text, next.sign(text), '1.2.0', [ours.key, next.key])).toBe(true)
+  expect(isSignedManifest(text, other.sign(text), '1.2.0', [ours.key])).toBe(false)
+  expect(isSignedManifest(text.replace('x==', 'y=='), ours.sign(text), '1.2.0', [ours.key])).toBe(false)
+  expect(isSignedManifest(text, ours.sign(text), '1.3.0', [ours.key])).toBe(false)
+  expect(isSignedManifest(text, '', '1.2.0', [ours.key])).toBe(false)
+  expect(isSignedManifest(text, '<html>', '1.2.0', [ours.key])).toBe(false)
 })

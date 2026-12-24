@@ -9,6 +9,8 @@ git -c user.name=test -c user.email=test@example.org commit -qm main --allow-emp
 git update-ref refs/remotes/origin/main HEAD
 git tag v1.0.0-beta.1
 export GITHUB_EVENT_NAME=workflow_dispatch REQUEST_CHANNEL=stable REQUEST_PUBLISH=true
+mkdir -p src/main
+echo '[]' > src/main/update-keys.json
 check() {
   echo "{\"version\":\"$1\"}" > package.json
   if output=$(bash "$policy" 2>&1); then
@@ -17,6 +19,8 @@ check() {
     [[ $2 == reject && $output == *"::error::"* ]] || { echo "$output"; exit 1; }
   fi
 }
+check 1.0.0 reject
+echo '["key"]' > src/main/update-keys.json
 check 1.0.0 always
 check 1.0.0-beta.1 reject
 check 1.0.0-rc.1 reject
