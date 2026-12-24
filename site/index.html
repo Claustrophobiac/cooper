@@ -20,7 +20,7 @@
 <meta property="og:image:alt" content="A Cooper window. The sidebar shows one path: Too many tabs, A better browser, Cooper. The page reads: Forty tabs open. Which one led you here?">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" as="image" href="assets/shots/logosystem.webp" fetchpriority="high">
+<link rel="preload" as="image" href="assets/shots/stripepress.webp" fetchpriority="high">
 <script>
 if ('IntersectionObserver' in window) document.documentElement.classList.add('defer-backgrounds');
 (() => {
@@ -169,6 +169,9 @@ section + section { padding-top: 88px; }
 .stage.hero-stage { margin-top: 64px; padding: 18px; }
 .hero-stage .window { max-width: none; aspect-ratio: 1008 / 640; }
 .hero-stage .app, .hero-stage .app * { pointer-events: none; }
+/* The book on the first page answers the visitor's own pointer. */
+.hero-stage #demo[data-book] .shot { pointer-events: auto; }
+.hero-stage #demo[data-book='hover'] .shot { cursor: pointer; }
 .stage-note {
   position: absolute; left: 20px; bottom: 16px; z-index: 2;
   display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 10px; border-radius: 999px;
@@ -282,13 +285,18 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .app .new-path-btn .favicon-btn { color: inherit; }
 .app .new-path-btn .dot { visibility: hidden; }
 
+/* Sample site icons: small light and dark app tiles, like the ones on the share card and in the app's welcome. */
 .fv {
-  width: 16px; height: 16px; flex-shrink: 0; display: grid; place-items: center;
-  border-radius: 4px; background: oklch(0.62 0.14 var(--fh, 250));
-  color: #fff; font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: -0.02em;
+  width: 18px; height: 18px; margin: -1px; flex-shrink: 0; display: block; border-radius: 4px;
+  color: #333336; background: linear-gradient(#fff, #dcdce0);
+  box-shadow: inset 0 1px #fff, 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 1px 2px rgb(0 0 0 / 0.18);
 }
-.fv.round { border-radius: 50%; }
-.fv.ink { background: oklch(0.3 0.02 var(--fh, 250)); }
+.fv.ink {
+  color: #f1f1f4; background: linear-gradient(#6c6c72, #38383c);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.22), 0 0 0 0.5px rgb(0 0 0 / 0.3), 0 1px 2px rgb(0 0 0 / 0.22);
+}
+.app .fv svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.app .pin-tile .fv { width: 20px; height: 20px; margin: 0; border-radius: 5px; }
 
 .app .spacebar { position: relative; display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 8px 2px; flex-shrink: 0; }
 .app .spacebar-end { margin-left: auto; display: flex; align-items: center; gap: 2px; }
@@ -309,6 +317,10 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .app .shot { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #fff; }
 .app .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; transition: opacity 220ms ease; }
 .app .shot img[data-hidden] { opacity: 0; }
+.app .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; opacity: 0; transition: opacity 320ms ease; }
+.app .shot video[data-on] { opacity: 1; }
+.app .book-tip { position: absolute; z-index: 4; padding: 5px 11px; border-radius: 999px; background: #e2e9f0; color: #1c1b19; font-size: 12px; font-weight: 500; line-height: 16px; white-space: nowrap; pointer-events: none; opacity: 0; translate: -50% calc(-100% - 10px); transition: opacity 160ms ease; }
+.app .book-tip[data-on] { opacity: 1; }
 .app .cursor { position: absolute; left: 70%; top: 60%; width: 20px; height: 20px; pointer-events: none; opacity: 0; z-index: 5; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.35));
   transition: opacity 200ms ease, left 700ms cubic-bezier(.45,0,.2,1), top 700ms cubic-bezier(.45,0,.2,1), transform 120ms ease; }
 .app .cursor.on { opacity: 1; }
@@ -460,8 +472,24 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 @keyframes toast-ring { to { stroke-dashoffset: 62.83; } }
 @media (prefers-reduced-motion: reduce) { .app .spacebar-toast-ring circle { animation: none; stroke-dashoffset: 24; } }
 .app .row.heir { background: oklch(from var(--focus) l c h / 0.12); }
-.closing-panel { padding-bottom: 0; }
-.closing-panel .rows { padding: 0 2px 8px; }
+.closing-panel { position: relative; padding-bottom: 0; }
+.closing-panel .rows { min-height: 188px; padding: 0 2px 8px; }
+.closing-panel .row { transition: background-color 120ms ease, padding-left 320ms cubic-bezier(0.23, 1, 0.32, 1); }
+.closing-panel .row[data-hover] { --clear: 26px; }
+.closing-panel .row[data-hover] .close-btn { opacity: 1; }
+.closing-panel .row[data-hover] .close-btn[data-hot] { background: var(--active); color: var(--text); }
+/* As in the app, the undo bar takes the footer's place for a moment. */
+.closing-foot { position: relative; height: 44px; overflow: hidden; }
+.closing-foot > * { position: absolute !important; inset: 0; transition: opacity 180ms ease, transform 260ms cubic-bezier(0.23, 1, 0.32, 1); }
+.closing-panel:not([data-closed]) .spacebar-toast, .closing-panel[data-closed] .spacebar { opacity: 0; pointer-events: none; }
+.closing-panel:not([data-closed]) .spacebar-toast { transform: translateY(10px); }
+.closing-panel[data-closed] .spacebar { transform: translateY(-6px); }
+.closing-panel .spacebar-toast-ring circle { animation: none; }
+.closing-panel[data-closed] .spacebar-toast-ring circle { animation: toast-ring 5s linear forwards; }
+.closing-panel .spacebar-toast-undo { cursor: pointer; transition: background-color 120ms ease, transform 120ms ease; }
+.closing-panel .spacebar-toast-undo:is(:hover, [data-hot]) { background: var(--active); }
+.closing-panel .spacebar-toast-undo[data-press] { transform: scale(0.96); }
+@media (prefers-reduced-motion: reduce) { .closing-panel .row, .closing-foot > * { transition: none; } .closing-panel[data-closed] .spacebar-toast-ring circle { animation: none; } }
 
 /* Extensions: each one is a cartridge that drops into a Cooper console. */
 .ct { position: relative; flex-shrink: 0; width: 268px; height: 286px; font-size: 13px; line-height: 1.3; text-align: left; user-select: none; -webkit-user-select: none; }
@@ -545,7 +573,6 @@ section.feature + section.feature, section.feature + .close { padding-top: 120px
 .app .shift-key[data-show] { opacity: 1; transform: none; }
 .bg-peek { background-image: url(assets/bg/cards/memory.jpg); }
 .fvi { width: 16px; height: 16px; flex-shrink: 0; border-radius: 4px; display: block; object-fit: cover; }
-.fv-logosystem { background: var(--text); -webkit-mask: url(assets/shots/fav-logosystem.png) center / contain no-repeat; mask: url(assets/shots/fav-logosystem.png) center / contain no-repeat; }
 .app .row[data-unloaded] .fvi, .app .parked .fvi { filter: grayscale(1); opacity: 0.5; }
 .app .parked .fvi { width: 20px; height: 20px; margin-bottom: 4px; }
 
@@ -770,7 +797,7 @@ footer a:hover { color: var(--text); }
       </div>
 <p class="meta"><span data-version>Latest stable release</span> · Free and MIT licensed</p>
 </section>
-<figure class="stage hero-stage bg-hero" aria-label="A Cooper window. Links followed from Logosystem, Fonts In Use and Site of Sites open as pages nested under the page they came from.">
+<figure class="stage hero-stage bg-hero" aria-label="A Cooper window. Links followed from Stripe Press, Fonts In Use and Site of Sites open as pages nested under the page they came from.">
       <div class="window surface app" id="demo" data-fit="800">
         <aside class="sidebar">
           <header class="topbar">
@@ -782,10 +809,10 @@ footer a:hover { color: var(--text); }
           </header>
           <div class="pin-bar">
             <div class="pin-grid">
-              <div class="pin-tile"><span class="fv" style="--fh:25">M</span></div>
-              <div class="pin-tile"><span class="fv" style="--fh:255">C</span></div>
-              <div class="pin-tile" data-unloaded><span class="fv round" style="--fh:150">S</span></div>
-              <div class="pin-tile" data-unloaded><span class="fv ink" style="--fh:250">N</span></div>
+              <div class="pin-tile"><span class="fv"><svg><use href="#fi-mail"/></svg></span></div>
+              <div class="pin-tile"><span class="fv ink"><svg><use href="#fi-calendar"/></svg></span></div>
+              <div class="pin-tile" data-unloaded><span class="fv"><svg><use href="#fi-chat"/></svg></span></div>
+              <div class="pin-tile" data-unloaded><span class="fv ink"><svg><use href="#fi-notes"/></svg></span></div>
             </div>
           </div>
           <nav class="paths" aria-label="Paths">
@@ -801,8 +828,9 @@ footer a:hover { color: var(--text); }
           </footer>
         </aside>
         <div class="page-card">
-          <div class="shot"><img id="shot-a" fetchpriority="high" decoding="async" src="assets/shots/logosystem.webp" alt=""><img id="shot-b" decoding="async" alt="" data-hidden></div>
+          <div class="shot"><img id="shot-a" fetchpriority="high" decoding="async" src="assets/shots/stripepress.webp" alt=""><img id="shot-b" decoding="async" alt="" data-hidden><video id="book" muted playsinline preload="none" tabindex="-1"></video></div>
         </div>
+        <span class="book-tip" id="book-tip">+ Open book +</span>
         <svg class="cursor" id="cursor" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-0"/></svg>
       </div>
     </figure>
@@ -813,7 +841,7 @@ footer a:hover { color: var(--text); }
 <figure>
           <div class="card" style="background-image: url(assets/bg/cards/links.jpg)">
             <div class="rd" id="reading-demo">
-              <div class="rd-page"><h4>Sites worth a slow look</h4><p>Start with the books at <button type="button" class="rd-link" data-k="stripe-press">Stripe Press</button>, then hear what <button type="button" class="rd-link" data-k="deepgram">Deepgram</button> does with sound. For marks, lose an hour in <button type="button" class="rd-link" data-k="logosystem">Logosystem</button>.</p></div>
+              <div class="rd-page"><h4>Sites worth a slow look</h4><p>Start with the books at <button type="button" class="rd-link" data-k="stripe-press">Stripe Press</button>, then hear what <button type="button" class="rd-link" data-k="deepgram">Deepgram</button> does with sound. For type, lose an hour in <button type="button" class="rd-link" data-k="fontsinuse">Fonts In Use</button>.</p></div>
               <div class="rd-tree surface app" aria-hidden="true">
                 <div class="row" data-active><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-chev"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Site of Sites</span></span></div>
                 <div class="rd-kids"></div>
@@ -825,15 +853,17 @@ footer a:hover { color: var(--text); }
         </figure>
 <figure>
           <div class="card" style="background-image: url(assets/bg/cards/pins.jpg); background-position: 50% 80%">
-            <div class="panel closing-panel surface app" aria-hidden="true">
+            <div class="panel closing-panel surface app" id="closing-demo" aria-hidden="true">
               <div class="rows">
-                <div class="row" style="padding-left:4px"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-chev"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Fonts In Use</span></span></div>
-                <div class="row" data-active style="padding-left:20px"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-chev"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Traulha in use</span></span></div>
-                <div class="row" style="padding-left:36px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Bureau Brut</span></span></div>
-                <div class="row" style="padding-left:36px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Neue Haas Grotesk</span></span></div>
-                <div class="row" style="padding-left:4px"><span class="chevron"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-chev"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Site of Sites</span></span></div>
+                <div class="grow-in"><div class="row" style="padding-left:4px"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24"><use href="#ic-chev"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Fonts In Use</span></span></div></div>
+                <div class="grow-in"><div class="row" data-c="closing" style="padding-left:20px"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24"><use href="#ic-chev"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Posters</span></span><button type="button" class="close-btn" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M5.5 5.5l13 13m0-13-13 13"/></g></svg></button></div></div>
+                <div class="grow-in"><div class="row" data-c="heir" data-active style="padding-left:36px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Traulha in use</span></span></div></div>
+                <div class="grow-in"><div class="row" style="padding-left:36px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Bureau Brut</span></span></div></div>
+                <div class="grow-in"><div class="row" style="padding-left:36px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Neue Haas Grotesk</span></span></div></div>
+                <div class="grow-in"><div class="row" style="padding-left:4px"><span class="chevron"><svg class="chev" viewBox="0 0 24 24"><use href="#ic-chev"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Site of Sites</span></span></div></div>
               </div>
-              <div class="spacebar-toast"><span class="spacebar-toast-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M8.5 4.5 4 9q-1 1 0 2l4.5 4.5M4 10h11a5 5 0 0 1 0 10h-2"/></g></svg></span><span class="spacebar-toast-label">Closed Bonjour Monsieur Gauguin</span><span class="spacebar-toast-undo">Undo<kbd>⇧⌘T</kbd></span><span class="spacebar-toast-dismiss"><svg class="spacebar-toast-ring" viewBox="0 0 22 22"><circle cx="11" cy="11" r="10"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M5.5 5.5l13 13m0-13-13 13"/></g></svg></span></div>
+              <div class="closing-foot"><footer class="spacebar"><div class="space-switch-anchor"><div class="space-switch"><img class="space-orb" data-orb alt=""><span class="space-switch-name" data-space-name>Reading</span><svg class="space-switch-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M6 9.5l4.6 4.6q1.4 1.4 2.8 0L18 9.5"/></g></svg></div></div><div class="spacebar-end"><span class="icon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-3"/></svg></span><span class="icon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-4"/></svg></span></div></footer><div class="spacebar-toast"><span class="spacebar-toast-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M8.5 4.5 4 9q-1 1 0 2l4.5 4.5M4 10h11a5 5 0 0 1 0 10h-2"/></g></svg></span><span class="spacebar-toast-label">Closed “Posters”</span><button type="button" class="spacebar-toast-undo" tabindex="-1">Undo<kbd>⇧⌘T</kbd></button><span class="spacebar-toast-dismiss"><svg class="spacebar-toast-ring" viewBox="0 0 22 22"><circle cx="11" cy="11" r="10"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M5.5 5.5l13 13m0-13-13 13"/></g></svg></span></div></div>
+              <div class="rd-cur"><svg viewBox="0 0 24 24"><use href="#ic-0"/></svg></div>
             </div>
           </div>
           <figcaption><b>Close a page, keep the branch</b><span>Its oldest child moves up and takes its place, so the rest of the path stays put. Changed your mind? Undo, or ⇧⌘T.</span></figcaption>
@@ -854,10 +884,10 @@ footer a:hover { color: var(--text); }
           </header>
           <div class="pin-bar">
             <div class="pin-grid">
-              <div class="pin-tile"><span class="fv" style="--fh:25">M</span></div>
-              <div class="pin-tile"><span class="fv" style="--fh:255">C</span></div>
-              <div class="pin-tile" data-unloaded><span class="fv round" style="--fh:150">S</span></div>
-              <div class="pin-tile" data-unloaded><span class="fv ink" style="--fh:250">N</span></div>
+              <div class="pin-tile"><span class="fv"><svg><use href="#fi-mail"/></svg></span></div>
+              <div class="pin-tile"><span class="fv ink"><svg><use href="#fi-calendar"/></svg></span></div>
+              <div class="pin-tile" data-unloaded><span class="fv"><svg><use href="#fi-chat"/></svg></span></div>
+              <div class="pin-tile" data-unloaded><span class="fv ink"><svg><use href="#fi-notes"/></svg></span></div>
             </div>
           </div>
           <nav class="paths" aria-label="Paths">
@@ -967,8 +997,8 @@ footer a:hover { color: var(--text); }
                 <div class="row" data-i="1" data-mb="210" style="padding-left:20px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Traulha in use</span></span><span class="mem-meta"><span class="mem-idle">4m</span><span class="mem-size">210 MB</span></span></div>
                 <div class="row" data-i="2" data-mb="520" style="padding-left:4px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-siteofsites.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Site of Sites</span></span><span class="mem-meta"><span class="mem-idle">2h</span><span class="mem-size">520 MB</span></span></div>
                 <div class="row" data-i="3" data-mb="460" style="padding-left:20px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-deepgram.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Deepgram | Voice AI</span></span><span class="mem-meta"><span class="mem-idle">1h</span><span class="mem-size">460 MB</span></span></div>
-                <div class="row" data-i="4" data-mb="290" style="padding-left:4px"><span class="favicon-btn"><span class="fvi fv-logosystem"></span></span><span class="node-text"><span class="node-title">Logo Inspiration | Logosystem</span></span><span class="mem-meta"><span class="mem-idle">45m</span><span class="mem-size">290 MB</span></span></div>
-                <div class="row" data-i="5" data-mb="240" style="padding-left:4px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Stripe Press</span></span><span class="mem-meta"><span class="mem-idle">3h</span><span class="mem-size">240 MB</span></span></div>
+                <div class="row" data-i="4" data-mb="290" style="padding-left:4px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Stripe Press</span></span><span class="mem-meta"><span class="mem-idle">45m</span><span class="mem-size">290 MB</span></span></div>
+                <div class="row" data-i="5" data-mb="240" style="padding-left:20px"><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-stripe-press.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Nomad Letters</span></span><span class="mem-meta"><span class="mem-idle">3h</span><span class="mem-size">240 MB</span></span></div>
               </div>
               <svg class="cursor" viewBox="0 0 24 24"><use href="#ic-0"/></svg>
             </div>
@@ -979,10 +1009,10 @@ footer a:hover { color: var(--text); }
           <div class="card" style="background-image: url(assets/bg/cards/privacy.jpg); background-position: 30% 60%">
             <div class="pipdemo surface app" id="pipdemo" data-fit="440" data-s="page" aria-hidden="true">
               <div class="pd-side">
-                <div class="row" data-r="video" data-active><span class="favicon-btn"><span class="fv" style="--fh:25">▶</span></span><span class="node-text"><span class="node-title">A walk through the hills</span></span><svg class="pd-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M7 8.5l3.4-3.3Q13 3 13 6.5v11q0 3.5-2.6 1.3L7 15.5H5.5Q2.7 15.5 2.7 12t2.8-3.5ZM16.5 9q2.5 3 0 6m3-9q5 6 0 12"/></g></svg></div>
-                <div class="row" data-r="fonts"><span class="favicon-btn"><span class="fv" style="--fh:150">N</span></span><span class="node-text"><span class="node-title">Notes</span></span></div>
-                <div class="row"><span class="favicon-btn"><span class="fv" style="--fh:255">R</span></span><span class="node-text"><span class="node-title">Recipes</span></span></div>
-                <div class="row"><span class="favicon-btn"><span class="fv" style="--fh:60">T</span></span><span class="node-text"><span class="node-title">Travel plans</span></span></div>
+                <div class="row" data-r="video" data-active><span class="favicon-btn"><span class="fv ink"><svg><use href="#fi-play"/></svg></span></span><span class="node-text"><span class="node-title">A walk through the hills</span></span><svg class="pd-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M7 8.5l3.4-3.3Q13 3 13 6.5v11q0 3.5-2.6 1.3L7 15.5H5.5Q2.7 15.5 2.7 12t2.8-3.5ZM16.5 9q2.5 3 0 6m3-9q5 6 0 12"/></g></svg></div>
+                <div class="row" data-r="fonts"><span class="favicon-btn"><span class="fv"><svg><use href="#fi-notes"/></svg></span></span><span class="node-text"><span class="node-title">Notes</span></span></div>
+                <div class="row"><span class="favicon-btn"><span class="fv ink"><svg><use href="#fi-cutlery"/></svg></span></span><span class="node-text"><span class="node-title">Recipes</span></span></div>
+                <div class="row"><span class="favicon-btn"><span class="fv"><svg><use href="#fi-plane"/></svg></span></span><span class="node-text"><span class="node-title">Travel plans</span></span></div>
                 <div class="pd-dock"><div class="row media-row"><span class="media-row-fill" style="transform: scaleX(0.58)"></span><span class="media-art" style="background-image: url(assets/bg/cards/pip-thumb.webp)"><span class="media-eq"><span></span><span></span><span></span></span></span><span class="node-text media-row-text"><span class="node-title">A walk through the hills</span></span><span class="media-btn media-play"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M7.5,4H7.5c1.68,0,2.5,0.82,2.5,2.5V17.5c0,1.68,-0.82,2.5,-2.5,2.5H7.5c-1.68,0,-2.5,-0.82,-2.5,-2.5V6.5c0,-1.68,0.82,-2.5,2.5,-2.5Z"/><path d="M16.5,4H16.5c1.68,0,2.5,0.82,2.5,2.5V17.5c0,1.68,-0.82,2.5,-2.5,2.5H16.5c-1.68,0,-2.5,-0.82,-2.5,-2.5V6.5c0,-1.68,0.82,-2.5,2.5,-2.5Z"/></g></svg></span></div></div>
               </div>
               <div class="pd-page">
@@ -1014,12 +1044,12 @@ footer a:hover { color: var(--text); }
           <div class="card" style="background-image: url(assets/bg/cards/pins.jpg)">
             <div class="panel surface app" aria-hidden="true">
               <div class="pin-bar"><div class="pin-grid">
-                <div class="pin-tile" data-active><span class="fv" style="--fh:25">M</span></div>
-                <div class="pin-tile"><span class="fv" style="--fh:255">C</span></div>
-                <div class="pin-tile"><span class="fv round" style="--fh:150">S</span></div>
-                <div class="pin-tile" data-unloaded><span class="fv ink" style="--fh:250">N</span></div>
-                <div class="pin-tile" data-unloaded><span class="fv" style="--fh:300">F</span></div>
-                <div class="pin-tile"><span class="fv" style="--fh:60">D</span></div>
+                <div class="pin-tile" data-active><span class="fv"><svg><use href="#fi-mail"/></svg></span></div>
+                <div class="pin-tile"><span class="fv ink"><svg><use href="#fi-calendar"/></svg></span></div>
+                <div class="pin-tile"><span class="fv"><svg><use href="#fi-chat"/></svg></span></div>
+                <div class="pin-tile" data-unloaded><span class="fv ink"><svg><use href="#fi-notes"/></svg></span></div>
+                <div class="pin-tile" data-unloaded><span class="fv"><svg><use href="#fi-design"/></svg></span></div>
+                <div class="pin-tile"><span class="fv ink"><svg><use href="#fi-doc"/></svg></span></div>
               </div></div>
               <div class="paths" style="padding:0 0 4px">
                 <div class="row"><span class="chevron"><svg class="chev" data-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-chev"/></svg></span><span class="favicon-btn"><img class="fvi" src="assets/shots/fav-fontsinuse.png" alt="" loading="lazy" decoding="async"></span><span class="node-text"><span class="node-title">Fonts In Use</span></span></div>
@@ -1075,6 +1105,22 @@ footer a:hover { color: var(--text); }
 
 <svg class="bottom-warp-defs" aria-hidden="true">
   <defs>
+    <symbol id="fi-mail" viewBox="0 0 18 18"><path d="M4.9 4.8h8.2c.8 0 1.4.4 1.7 1L9 9.6 3.2 5.8c.3-.6.9-1 1.7-1M3 7.3l5.5 3.6q.5.3 1 0L15 7.3v4.1c0 1.1-.8 1.8-1.9 1.8H4.9C3.800 13.200 3 12.500 3 11.400z"/></symbol>
+    <symbol id="fi-calendar" viewBox="0 0 18 18"><path fill-rule="evenodd" d="M5.700 3.300h1.500v1h3.600v-1h1.500v1h.4c1 0 1.700.7 1.700 1.700v6.700c0 1-.7 1.700-1.700 1.700H5.300c-1 0-1.700-.7-1.700-1.700V6c0-1 .7-1.700 1.700-1.700h.4zM5.100 7.400v5c0 .3.200.5.500.5h6.800c.3 0 .5-.2.500-.5v-5zM9.500 9.300h2.200v2.200H9.500z"/></symbol>
+    <symbol id="fi-chat" viewBox="0 0 18 18"><path d="M9 4c3.500 0 6.200 2.100 6.200 4.900S12.500 13.800 9 13.800q-.9 0-1.700-.2L4.400 14.900l.4-2.400C3.600 11.600 2.800 10.300 2.800 8.900 2.800 6.100 5.500 4 9 4"/></symbol>
+    <symbol id="fi-notes" viewBox="0 0 18 18"><path fill-rule="evenodd" d="M5.500 3.500h7c.8 0 1.300.5 1.300 1.300v8.400c0 .8-.5 1.300-1.300 1.300h-7c-.8 0-1.300-.5-1.300-1.300V4.800c0-.8.5-1.300 1.300-1.300M6.200 6v1.300h5.600V6zm0 2.500v1.300h5.600V8.500zm0 2.500v1.300h3.300V11z"/></symbol>
+    <symbol id="fi-doc" viewBox="0 0 18 18"><path fill-rule="evenodd" d="M5.600 3.200h4v3.200c0 .7.400 1.100 1.100 1.100h3.100v6c0 .8-.5 1.300-1.300 1.300H5.600c-.8 0-1.300-.5-1.300-1.300v-9c0-.8.5-1.300 1.300-1.300M6.300 9.300v1.200h5.400V9.300zm0 2.300v1.200h3.600v-1.200zM10.800 3.400l2.900 2.900h-2.900z"/></symbol>
+    <symbol id="fi-design" viewBox="0 0 18 18"><path d="M9 3.200l2 2-2 2-2-2zM5.200 7l2 2-2 2-2-2zM12.800 7l2 2-2 2-2-2zM9 10.800l2 2-2 2-2-2z"/></symbol>
+    <symbol id="fi-code" viewBox="0 0 18 18"><path d="M6.900 5l1.200 1.100L5.300 9l2.800 2.900L6.900 13 3 9zM11.100 5 15 9l-3.900 4-1.200-1.100L12.700 9 9.900 6.100z"/></symbol>
+    <symbol id="fi-play" viewBox="0 0 18 18"><path d="M6.200 5c0-.8.800-1.200 1.500-.8l6 3.900c.6.400.6 1.300 0 1.700l-6 3.900c-.7.400-1.500 0-1.500-.8z"/></symbol>
+    <symbol id="fi-cutlery" viewBox="0 0 18 18"><path d="M4.4 3.500h1.100v3.300h.7V3.500h1.100v3.300H8V3.500h1.100v3.700c0 1-.6 1.700-1.500 2v5.300H5.900V9.200c-.9-.3-1.500-1-1.500-2zM13.400 3.500v11h-1.700v-4h-1.300c0-3.700.9-6.300 3-7z"/></symbol>
+    <symbol id="fi-plane" viewBox="0 0 18 18"><path d="M9 2.700c.7 0 1.100.8 1.100 1.800v2.700l5 3.100v1.500l-5-1.500v2.600l1.500 1.100v1.200L9 14.500l-2.600.7V14l1.500-1.100v-2.600l-5 1.500v-1.500l5-3.100V4.500c0-1 .4-1.800 1.100-1.800"/></symbol>
+    <symbol id="fi-map" viewBox="0 0 18 18"><path fill-rule="evenodd" d="M9 3a4.700 4.700 0 0 1 4.700 4.700c0 3-2.700 5.500-4.100 7q-.6.600-1.200 0c-1.400-1.500-4.100-4-4.100-7A4.700 4.700 0 0 1 9 3m0 2.900a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600"/></symbol>
+    <symbol id="fi-weather" viewBox="0 0 18 18"><path d="M6 13.500a2.900 2.900 0 0 1-.3-5.800 3.700 3.700 0 0 1 7.100.7 2.600 2.600 0 0 1-.3 5.100z"/></symbol>
+    <symbol id="fi-bed" viewBox="0 0 18 18"><path d="M3.600 5h1.500v4.100h1.100V7.400h5.600a2.600 2.600 0 0 1 2.600 2.600v3h-1.500v-1.600H5.100V13H3.600z"/></symbol>
+    <symbol id="fi-torii" viewBox="0 0 18 18"><path d="M3 4.200q6 1.300 12 0l-.4 2H13v1.500h1.300v1.400H13v5h-1.600v-5H6.600v5H5v-5H3.700V7.700H5V6.200H3.400zM6.600 6.200v1.500h4.800V6.200z" fill-rule="evenodd"/></symbol>
+    <symbol id="fi-layout" viewBox="0 0 18 18"><path d="M4.600 4h8.800c.6 0 1 .4 1 1v2.300H3.600V5c0-.6.4-1 1-1M3.600 8.700h4.500V14H4.600c-.6 0-1-.4-1-1zM9.500 8.700h4.900V13c0 .6-.4 1-1 1H9.500z"/></symbol>
+    <symbol id="fi-globe" viewBox="0 0 18 18"><path fill-rule="evenodd" d="M9 3a6 6 0 1 1 0 12A6 6 0 0 1 9 3M7.300 8.300h3.400C10.600 6.300 9.800 4.700 9 4.700S7.400 6.300 7.300 8.300m0 1.400c.1 2 .9 3.600 1.700 3.600s1.600-1.600 1.700-3.600zM5.900 8.300c0-1.100.2-2.100.6-3A4.600 4.600 0 0 0 4.500 8.300zm0 1.400H4.500c.2 1.300 1 2.400 2 3-.4-.9-.6-1.900-.6-3m6.200-1.400h1.400a4.600 4.600 0 0 0-2-3c.4.900.6 1.900.6 3m0 1.400c0 1.100-.2 2.100-.6 3 1-.6 1.800-1.700 2-3z"/></symbol>
     <symbol id="ic-chev" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M7.061 8.439L11.661 13.039Q12 13.379 12.339 13.039L16.939 8.439C17.221 8.158 17.602 8 18 8C18.398 8 18.779 8.158 19.061 8.439C19.646 9.025 19.646 9.975 19.061 10.561L14.461 15.161Q12 17.621 9.539 15.161L4.939 10.561C4.354 9.975 4.354 9.025 4.939 8.439C5.525 7.854 6.475 7.854 7.061 8.439Z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="ic-0" viewBox="0 0 24 24"><path d="M5 2.5v16.2l4.2-4 2.9 6.6 2.6-1.1-2.9-6.5H18L5 2.5Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></symbol>
     <symbol id="ic-1" viewBox="0 0 24 24"><path d="M7 3H17C20.57 3 22.5 4.93 22.5 8.5V15.5C22.5 19.07 20.57 21 17 21H7C3.43 21 1.5 19.07 1.5 15.5V8.5C1.5 4.93 3.43 3 7 3ZM10 5V19H17C19.47 19 20.5 17.97 20.5 15.5V8.5C20.5 6.03 19.47 5 17 5Z" fill-rule="evenodd" fill="currentColor" stroke="none"/></symbol>
@@ -1291,7 +1337,7 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const CHEV = (open) => `<svg class="chev"${open ? ' data-open' : ''} viewBox="0 0 24 24"><use href="#ic-chev"/></svg>`;
   const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M4 12.4l4.2 4.2q1.1 1.1 2.2 0L20 6.8"/></g></svg>';
-  const fv = (f, h, cls = '') => `<span class="fv ${cls}" style="--fh:${h}">${f}</span>`;
+  const fv = (icon, ink) => `<span class="fv${ink ? ' ink' : ''}"><svg><use href="#fi-${icon}"/></svg></span>`;
   // How much an element is drawn smaller than its layout size (1 unless fitSnippets scaled it or an ancestor).
   const scaleOf = (el) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1;
 
@@ -1368,13 +1414,12 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
   });
 
   /* ── Hero: a working path. Links open children; rows select; × closes. ── */
-  // Logosystem's favicon is a one-colour mark (white in dark mode, black in light), so it's drawn in the text colour.
-  const FAV = (k) => k === 'logosystem' ? '<span class="fvi fv-logosystem"></span>' : `<img class="fvi" src="assets/shots/fav-${k}.png" alt="" loading="lazy" decoding="async">`;
+  const FAV = (k) => `<img class="fvi" src="assets/shots/fav-${k}.png" alt="" loading="lazy" decoding="async">`;
   /* ── Hero: a scripted session. Links followed on real sites open as children; new paths start at the bottom. ── */
   const shots = {
-    logosystem: { t: 'Logo Inspiration | Logosystem', fav: 'logosystem' },
-    'logo-a': { t: 'Quartr animated logo by OffGrid', fav: 'logosystem' },
-    'logo-b': { t: 'Flooben logo by Dmitri', fav: 'logosystem' },
+    stripepress: { t: 'Nomad Letters — Stripe Press', fav: 'stripe-press' },
+    'book-a': { t: 'Built to Grow', fav: 'stripe-press' },
+    'book-b': { t: 'High Growth Handbook', fav: 'stripe-press' },
     fontsinuse: { t: 'Fonts In Use', fav: 'fontsinuse' },
     'fiu-use': { t: 'Bonjour Monsieur Gauguin', fav: 'fontsinuse' },
     'fiu-type': { t: 'Traulha in use', fav: 'fontsinuse' },
@@ -1419,9 +1464,9 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     next.onload = () => { next.removeAttribute('data-hidden'); cur.setAttribute('data-hidden', ''); front = 1 - front; done(); };
     next.src = `assets/shots/${key}.webp`;
   });
-  const select = (id) => { active = id; renderTree(); return showShot(nodes.find((n) => n.id === id).shot); };
+  const select = (id) => { active = id; renderTree(); const { shot } = nodes.find((n) => n.id === id); return showShot(shot).then(() => book.page(shot === 'stripepress')); };
   const open = (key, parent) => { const id = nodes.length + 1; nodes.push({ id, shot: key, parent }); return select(id); };
-  const reset = () => { nodes = [{ id: 1, shot: 'logosystem', parent: null }]; active = 1; };
+  const reset = () => { nodes = [{ id: 1, shot: 'stripepress', parent: null }]; active = 1; };
 
   // The cursor: glide to a point, press, leave a ring.
   const moveTo = async (x, y) => {
@@ -1451,19 +1496,121 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     await heroDelay(1100);
     await step();
   };
-  const follow = (fx, fy, key) => withShot(key, async () => { await clickAt(inShot(fx, fy)); await open(key, active); });
+  const follow = (fx, fy, key) => withShot(key, async () => { await book.free(); await clickAt(inShot(fx, fy)); await open(key, active); });
   const back = async (id) => { await clickAt(onRow(els.get(id))); await select(id); };
   const newPath = (key) => withShot(key, async () => { await clickAt(onRow(newPathRow)); await open(key, null); });
 
+  /* ── The book: Stripe Press's own 3D book, filmed in steps. The demo opens it, and so can the visitor. ── */
+  const book = (() => {
+    const video = document.getElementById('book'), tip = document.getElementById('book-tip'), area = video.parentElement;
+    const FPS = 60;
+    // Each step: frames in the film, and the state it leaves the book in.
+    const STEPS = { lift: [0, 40, 'lifted'], drop: [44, 88, 'rest'], open: [96, 194, 'open'], close: [198, 291, 'rest'] };
+    const NEXT = { rest: 'lift', lifted: 'open', open: 'close' };
+    let state = 'rest', showing = true, ready = false, busy = null, run = 0, guest = false, over = false, touched = false, timer;
+    const waiting = [];
+    const load = async () => {
+      try {
+        // A blob, so stepping through the film never waits on the network.
+        const res = await fetch('assets/shots/book.mp4');
+        if (!res.ok) return;
+        video.src = URL.createObjectURL(await res.blob());
+        await new Promise((ok, no) => { video.oncanplaythrough = ok; video.onerror = no; video.load(); });
+        ready = true; mark();
+      } catch { /* the still page stays */ }
+    };
+    const inBook = () => state === 'open';
+    const mark = () => { if (ready && showing) demo.dataset.book = over || (guest && inBook()) ? 'hover' : 'idle'; else demo.removeAttribute('data-book'); };
+    const say = (x, y) => { tip.style.left = x + 'px'; tip.style.top = y + 'px'; tip.toggleAttribute('data-on', x != null && !inBook()); };
+    const hush = () => tip.removeAttribute('data-on');
+    const step = (name) => {
+      if (!ready || !showing || busy) return busy || Promise.resolve();
+      const [from, to, after] = STEPS[name], mine = ++run, end = (to - 0.5) / FPS;
+      if (name === 'open') hush();
+      busy = (async () => {
+        const start = (from + 0.5) / FPS;
+        if (Math.abs(video.currentTime - start) > 0.05) {
+          video.currentTime = start;
+          await new Promise((done) => { video.onseeked = done; setTimeout(done, 400); });
+        }
+        if (mine !== run) return;
+        video.setAttribute('data-on', '');
+        try { await video.play(); } catch { ready = false; }
+        while (ready && mine === run && video.currentTime < end && !video.ended) await new Promise((done) => setTimeout(done, 8));
+        if (mine !== run) return;
+        video.pause(); state = ready ? after : 'rest';
+        if (state === 'rest') video.removeAttribute('data-on');
+      })().finally(() => { if (mine === run) { busy = null; mark(); } });
+      return busy;
+    };
+    // Bring the book to where the visitor's pointer wants it.
+    const settle = async () => {
+      if (busy) await busy;
+      if (!showing || !ready) return;
+      if (!guest && inBook()) await step('close');
+      else if (over && state === 'rest') await step('lift');
+      else if (!over && state === 'lifted') await step('drop');
+      else { if (!guest && state === 'rest') waiting.splice(0).forEach((go) => go()); return; }
+      return settle();
+    };
+    const leave = () => { clearTimeout(timer); guest = over = false; hush(); mark(); settle(); };
+    const point = (e) => {
+      const a = area.getBoundingClientRect(), d = demo.getBoundingClientRect(), z = scaleOf(demo), k = Math.max(a.width / SHOT_W, a.height / SHOT_H);
+      const x = (e.clientX - a.left) / k / SHOT_W, y = (e.clientY - a.top) / k / SHOT_H;
+      guest = touched = true; over = x > 0.05 && x < 0.52 && y > 0.18 && y < 0.95;
+      cursor.classList.remove('on');
+      if (over && e.pointerType !== 'touch') say((e.clientX - d.left) / z, (e.clientY - d.top) / z); else hush();
+      mark();
+    };
+    area.addEventListener('pointermove', (e) => { if (ready && showing && e.pointerType !== 'touch') { point(e); settle(); } });
+    area.addEventListener('pointerleave', (e) => { if (guest && e.pointerType !== 'touch') leave(); });
+    area.addEventListener('click', async (e) => {
+      if (!ready || !showing) return;
+      point(e);
+      if (e.pointerType === 'touch') { clearTimeout(timer); timer = setTimeout(leave, 5000); }
+      if (!over && !inBook()) return;
+      if (busy) await busy;
+      if (state === 'rest') await step('lift');
+      await step(NEXT[state]);
+      settle();
+    });
+    return {
+      load, step,
+      get ready() { return ready; },
+      // Resolves once the visitor has let go of the book.
+      free: () => (guest && showing ? new Promise((go) => waiting.push(go)) : Promise.resolve()),
+      page: (on) => {
+        if (on === showing) return;
+        showing = on; run++; busy = null; state = 'rest'; guest = over = false; clearTimeout(timer);
+        video.pause(); video.removeAttribute('data-on'); hush(); mark();
+        waiting.splice(0).forEach((go) => go());
+      },
+      // The demo's turn: hover, click, and it falls open at the contents. The next click in the story takes over from there.
+      demo: async () => {
+        for (let i = 0; i < 20 && !ready; i++) await heroDelay(200);
+        await heroDelay(300);
+        touched = guest;
+        if (!ready || touched) return book.free();
+        const [x, y] = inShot(0.31, 0.58);
+        await moveTo(x, y);
+        if (!touched) { say(x, y); await step('lift'); await heroDelay(250); }
+        if (!touched) { await press(x, y); await step('open'); }
+        hush(); await book.free();
+      },
+    };
+  })();
+
   const story = [
-    follow(0.172, 0.200, 'logo-a'),     // a logo in the gallery opens under it
-    async () => { await heroDelay(1100); await back(1); }, // back up to the gallery
-    follow(0.172, 0.473, 'logo-b'),     // another logo: now the path branches
+    () => book.demo(),                  // the book on the page lifts and falls open
+    follow(0.525, 0.142, 'book-a'),     // the next title along opens under it
+    async () => { await heroDelay(1100); await back(1); }, // back up to the first book
+    follow(0.05, 0.142, 'book-b'),      // the title before it: now the path branches
     newPath('fontsinuse'),              // a new path
     follow(0.125, 0.45, 'fiu-use'),     // a use…
     follow(0.83, 0.528, 'fiu-type'),    // …and the typeface on it: a sub-path
     newPath('siteofsites'),
     follow(0.734, 0.628, 'listed'),     // a site listed on Site of Sites
+    async () => { await heroDelay(2400); await back(1); }, // home to the book, left there to play with
   ];
   const play = async () => {
     await heroDelay(0);
@@ -1472,19 +1619,20 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
       await heroDelay(3200); cursor.classList.remove('on');
       // Keep the completed tree at rest until the next visit to the hero.
       await heroDelay.nextVisit();
-      els.forEach((w) => w.remove()); els.clear(); reset(); renderTree(false); await showShot('logosystem');
+      els.forEach((w) => w.remove()); els.clear(); reset(); renderTree(false); await showShot('stripepress');
     }
   };
   reset(); renderTree(false);
   if (reduce) {
     // Still frame: the finished set of paths.
     nodes = [
-      { id: 1, shot: 'logosystem', parent: null }, { id: 2, shot: 'logo-a', parent: 1 }, { id: 3, shot: 'logo-b', parent: 1 },
+      { id: 1, shot: 'stripepress', parent: null }, { id: 2, shot: 'book-a', parent: 1 }, { id: 3, shot: 'book-b', parent: 1 },
       { id: 4, shot: 'fontsinuse', parent: null }, { id: 5, shot: 'fiu-use', parent: 4 }, { id: 6, shot: 'fiu-type', parent: 5 },
       { id: 7, shot: 'siteofsites', parent: null }, { id: 8, shot: 'listed', parent: 7 },
     ];
     select(6);
   } else {
+    if (document.readyState === 'complete') book.load(); else addEventListener('load', () => book.load(), { once: true });
     play();
   }
 
@@ -1509,13 +1657,13 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
   const NEXT = '<svg class="command-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M9.5 6l4.6 4.6q1.4 1.4 0 2.8L9.5 18"/></g><g class="icon-solid" display="none"><path fill-rule="evenodd" d="M10.561 4.939L15.161 9.539Q17.621 12 15.161 14.461L10.561 19.061C9.975 19.646 9.025 19.646 8.439 19.061C8.158 18.779 8 18.398 8 18C8 17.602 8.158 17.221 8.439 16.939L13.039 12.339Q13.379 12 13.039 11.661L8.439 7.061C7.854 6.475 7.854 5.525 8.439 4.939C9.025 4.354 9.975 4.354 10.561 4.939Z" fill="currentColor" stroke="none"/></g></svg>';
   // Pages: the paths from the hero, plus history.
   const pagesIx = [
-    { t: 'Logo Inspiration | Logosystem', d: 'logosystem.co', fav: 'logosystem', url: true },
+    { t: 'Stripe Press', d: 'stripe.press', fav: 'stripe-press', url: true },
     { t: 'Bonjour Monsieur Gauguin', d: 'fontsinuse.com', fav: 'fontsinuse', url: true },
     { t: 'Fonts In Use', d: 'fontsinuse.com', fav: 'fontsinuse', url: true },
     { t: 'Site of Sites', d: 'siteofsites.co', fav: 'siteofsites', url: true },
     { t: 'Traulha in use', d: 'fontsinuse.com', fav: 'fontsinuse', url: true },
     { t: 'Deepgram | Voice AI', d: 'Work', fav: 'deepgram', url: true },
-    { t: 'Flooben logo by Dmitri', d: 'History', fav: 'logosystem', url: true },
+    { t: 'Nomad Letters', d: 'History', fav: 'stripe-press', url: true },
   ];
   // Commands and shortcuts use the app's names and default keys.
   const commandsIx = [
@@ -1545,7 +1693,7 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     { t: 'Page Card', on: true, a: 'frame' },
   ];
   const pathsIx = [
-    { t: 'Logo Inspiration | Logosystem', d: '3 pages' }, { t: 'Fonts In Use', d: '3 pages' }, { t: 'Site of Sites', d: '2 pages' },
+    { t: 'Stripe Press', d: '3 pages' }, { t: 'Fonts In Use', d: '3 pages' }, { t: 'Site of Sites', d: '2 pages' },
   ];
   const score = (q, text, alias = '') => {
     const t = text.toLowerCase(), x = q.toLowerCase();
@@ -1679,7 +1827,7 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
   if (rd) {
     const sleep = demoDelay(rd), kids = rd.querySelector('.rd-kids'), cur = rd.querySelector('.rd-cur');
     const links = [...rd.querySelectorAll('.rd-link')];
-    const titles = { 'stripe-press': 'Stripe Press', deepgram: 'Deepgram | Voice AI', logosystem: 'Logo Inspiration | Logosystem' };
+    const titles = { 'stripe-press': 'Stripe Press', deepgram: 'Deepgram | Voice AI', fontsinuse: 'Fonts In Use' };
     const icon = (k) => FAV(k).replace(' loading="lazy" decoding="async"', '');
     const at = (n) => { const a = n.getBoundingClientRect(), b = rd.getBoundingClientRect(); return [a.left - b.left + a.width / 2, a.top - b.top + a.height / 2]; };
     const save = (link) => {
@@ -1749,6 +1897,58 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     }
   }
 
+  /* ── Closing: × on a page, its oldest child steps up into its place, Undo puts it back. Visitors can try both. ── */
+  const cd = document.getElementById('closing-demo');
+  if (cd) {
+    const sleep = demoDelay(cd), cur = cd.querySelector('.rd-cur');
+    const closing = cd.querySelector('[data-c="closing"]'), heir = cd.querySelector('[data-c="heir"]');
+    const x = closing.querySelector('.close-btn'), undo = cd.querySelector('.spacebar-toast-undo');
+    const set = (closed) => {
+      cd.toggleAttribute('data-closed', closed);
+      closing.parentElement.classList.toggle('enter', closed);
+      heir.style.paddingLeft = closed ? '20px' : '36px';
+      // It takes over the other pages, so it gets the arrow.
+      heir.querySelector('.chevron').innerHTML = closed ? CHEV(true) : '<span class="dot"></span>';
+    };
+    const calm = () => { cur.removeAttribute('data-on'); cur.removeAttribute('data-press'); closing.removeAttribute('data-hover'); x.removeAttribute('data-hot'); undo.removeAttribute('data-hot'); undo.removeAttribute('data-press'); };
+    x.addEventListener('click', () => set(true));
+    undo.addEventListener('click', () => set(false));
+    if (reduce) set(true);
+    else {
+      const card = cd.closest('.card'), START = [214, 214];
+      let pointer = false, pos = START;
+      card.addEventListener('pointerenter', (e) => { if (e.pointerType === 'touch') return; pointer = true; calm(); });
+      card.addEventListener('pointerleave', () => { pointer = false; });
+      const step = async (ms) => { await sleep(ms); if (pointer) throw 'user'; };
+      const at = (el) => { const a = el.getBoundingClientRect(), b = cd.getBoundingClientRect(); return [a.left - b.left + a.width / 2 - 4, a.top - b.top + a.height / 2 - 2]; };
+      const moveTo = (p, ms) => {
+        cur.animate([{ transform: `translate(${pos[0]}px, ${pos[1]}px)` }, { transform: `translate(${p[0]}px, ${p[1]}px)` }], { duration: ms, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
+        pos = p; return step(ms);
+      };
+      (async () => {
+        for (;;) {
+          try {
+            await moveTo(START, 1); await step(900); cur.setAttribute('data-on', '');
+            const [cx, cy] = at(x);
+            await moveTo([cx - 70, cy + 1], 620); closing.setAttribute('data-hover', '');
+            await step(160); await moveTo([cx, cy], 340); x.setAttribute('data-hot', '');
+            await step(260); cur.setAttribute('data-press', ''); await step(110);
+            set(true); cur.removeAttribute('data-press'); closing.removeAttribute('data-hover'); x.removeAttribute('data-hot');
+            await step(1500);
+            await moveTo(at(undo), 680); undo.setAttribute('data-hot', '');
+            await step(300); cur.setAttribute('data-press', ''); undo.setAttribute('data-press', ''); await step(110);
+            set(false); calm();
+            await step(2200);
+          } catch (e) {
+            if (e !== 'user') throw e;
+            do { while (pointer) await sleep(300); await sleep(1200); } while (pointer);
+            set(false); await sleep(400);
+          }
+        }
+      })();
+    }
+  }
+
   /* ── Peek: Shift-click a link, skim it in a card, then Expand it into the path ── */
   {
     const pd = document.getElementById('peek-demo');
@@ -1763,7 +1963,7 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
     const shiftKey = document.getElementById('shift-key');
     const pc = document.getElementById('peek-cursor');
     const prow = (fav, t, depth, chev, active) => `<div class="grow-in"><div class="row"${active ? ' data-active' : ''} style="padding-left:${4 + depth * 16}px"><span class="chevron">${chev === null ? '<span class="dot"></span>' : CHEV(chev)}</span><span class="favicon-btn">${FAV(fav)}</span><span class="node-text"><span class="node-title">${esc(t)}</span></span></div></div>`;
-    const before = () => prow('logosystem', 'Logo Inspiration | Logosystem', 0, false) + prow('fontsinuse', 'Fonts In Use', 0, false) + prow('siteofsites', 'Site of Sites', 0, null, true);
+    const before = () => prow('stripe-press', 'Stripe Press', 0, false) + prow('fontsinuse', 'Fonts In Use', 0, false) + prow('siteofsites', 'Site of Sites', 0, null, true);
     const rel = (el) => { const a = pd.getBoundingClientRect(), r = el.getBoundingClientRect(), z = scaleOf(pd); return { x: (r.left - a.left) / z, y: (r.top - a.top) / z, w: r.width / z, h: r.height / z }; };
     const place = (el, r) => Object.assign(el.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
     // Same geometry as the app: inset inside the page area, room above for the bar.
@@ -1800,7 +2000,7 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
         const e = rel(expandBtn); const ex = e.x + e.w * 0.5, ey = e.y + e.h * 0.6;
         await move(ex, ey); ring(ex, ey); expandBtn.classList.add('press'); await tap(); expandBtn.classList.remove('press');
         pd.setAttribute('data-peek', 'expanding'); place(frame, rel(pageCard));
-        ptree.innerHTML = prow('logosystem', 'Logo Inspiration | Logosystem', 0, false) + prow('fontsinuse', 'Fonts In Use', 0, false) + prow('siteofsites', 'Site of Sites', 0, true);
+        ptree.innerHTML = prow('stripe-press', 'Stripe Press', 0, false) + prow('fontsinuse', 'Fonts In Use', 0, false) + prow('siteofsites', 'Site of Sites', 0, true);
         const child = document.createElement('div'); child.innerHTML = prow('deepgram', 'Deepgram | Voice AI', 1, null, true);
         const w = child.firstElementChild; w.classList.add('enter'); ptree.appendChild(w);
         requestAnimationFrame(() => requestAnimationFrame(() => w.classList.remove('enter')));
@@ -1820,15 +2020,17 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
 
   /* ── Profiles: each has its own pins, paths and colour ── */
   const profiles = [
-    { name: 'Reading', h: 110, pins: [['M', 25], ['C', 255], ['S', 150, 'round'], ['N', 250, 'ink']],
-      paths: [['Logosystem: Logo inspiration', 'logosystem', 0, [['Logo design trends 2026', 'logosystem'], ['Bolt by Koto', 'logosystem']]], ['Fonts In Use', 'fontsinuse'], ['Site of Sites', 'siteofsites']] },
-    { name: 'Work', h: 250, pins: [['M', 25], ['C', 255], ['D', 200], ['F', 300]],
-      paths: [['Q3 roadmap', 'D', 200, ['Hiring plan', 'Launch checklist']], ['Design review notes', 'F', 300], ['Release notes · v0.1.3', 'G', 250]] },
-    { name: 'Travel', h: 25, pins: [['S', 25], ['M', 140], ['W', 230]],
-      paths: [['Flights to Osaka', 'S', 25, ['Return options']], ['Hotels near Gion', 'H', 330], ['Kyoto in four days', 'K', 345]] },
-    { name: 'Side project', h: 300, pins: [['F', 300], ['G', 250, 'ink']],
-      paths: [['Landing page ideas', 'P', 280, ['Typeface shortlist', 'Hero images']], ['Domain search', 'N', 160]] },
+    { name: 'Reading', h: 110, pins: [['mail'], ['calendar', 1], ['chat'], ['notes', 1]],
+      paths: [['Stripe Press', 'stripe-press', 0, ['Built to Grow', 'Nomad Letters']], ['Fonts In Use', 'fontsinuse'], ['Site of Sites', 'siteofsites']] },
+    { name: 'Work', h: 250, pins: [['mail'], ['calendar', 1], ['doc'], ['design', 1]],
+      paths: [['Q3 roadmap', 'doc', 0, ['Hiring plan', 'Launch checklist']], ['Design review notes', 'design', 1], ['Release notes · v0.1.3', 'code']] },
+    { name: 'Travel', h: 25, pins: [['plane'], ['map', 1], ['weather']],
+      paths: [['Flights to Osaka', 'plane', 0, ['Return options']], ['Hotels near Gion', 'bed', 1], ['Kyoto in four days', 'torii']] },
+    { name: 'Side project', h: 300, pins: [['design'], ['code', 1]],
+      paths: [['Landing page ideas', 'layout', 0, ['Typeface shortlist', 'Hero images']], ['Domain search', 'globe', 1]] },
   ];
+  // A drawn tile if there is one, otherwise the site's own favicon.
+  const pathIcon = (icon, ink) => document.getElementById('fi-' + icon) ? fv(icon, ink) : FAV(icon);
   let profileIx = 0;
   const profPins = document.getElementById('prof-pins');
   const profPaths = document.getElementById('prof-paths');
@@ -1841,8 +2043,8 @@ setupDownloads().catch(() => { /* Keep the GitHub release links on network failu
   const renderProfile = () => {
     const p = profiles[profileIx];
     applyProfileColorway();
-    profPins.innerHTML = p.pins.map(([f, h, c]) => `<div class="pin-tile">${fv(f, h, c || '')}</div>`).join('');
-    profPaths.innerHTML = p.paths.map(([t, f, h, ch], i) => `<div class="path-wrap"><div class="row"${i === 0 ? ' data-active' : ''}><span class="chevron">${ch ? CHEV(true) : '<span class="dot"></span>'}</span><span class="favicon-btn">${f.length > 1 ? FAV(f) : fv(f, h)}</span><span class="node-text"><span class="node-title">${esc(t)}</span></span></div>${(ch || []).map((c) => { const [ct, cf, chh, cc] = Array.isArray(c) ? c : [c, f, h]; return `<div class="row" style="padding-left:20px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn">${cf.length > 1 ? FAV(cf) : fv(cf, chh, cc || '')}</span><span class="node-text"><span class="node-title">${esc(ct)}</span></span></div>`; }).join('')}</div>`).join('')
+    profPins.innerHTML = p.pins.map(([icon, ink]) => `<div class="pin-tile">${fv(icon, ink)}</div>`).join('');
+    profPaths.innerHTML = p.paths.map(([t, icon, ink, ch], i) => `<div class="path-wrap"><div class="row"${i === 0 ? ' data-active' : ''}><span class="chevron">${ch ? CHEV(true) : '<span class="dot"></span>'}</span><span class="favicon-btn">${pathIcon(icon, ink)}</span><span class="node-text"><span class="node-title">${esc(t)}</span></span></div>${(ch || []).map((ct) => `<div class="row" style="padding-left:20px"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn">${pathIcon(icon, ink)}</span><span class="node-text"><span class="node-title">${esc(ct)}</span></span></div>`).join('')}</div>`).join('')
       + '<div class="row new-path-btn"><span class="chevron"><span class="dot"></span></span><span class="favicon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M4.5 12h15M12 4.5v15"/></g></svg></span><span class="node-text"><span class="node-title">New Path</span></span></div>';
     profMenu.innerHTML = profiles.map((q, i) => `<button class="space-option" type="button" role="option" data-i="${i}" aria-selected="${i === profileIx}"><img class="space-orb" data-orb="${q.h}" alt=""><span class="space-option-name">${q.name}</span><span class="space-option-path">${i === profileIx ? CHECK : `<kbd>⌃${i + 1}</kbd>`}</span></button>`).join('')
       + '<div class="space-menu-sep"></div><div class="space-option"><span class="space-new-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="icon-outline"><path d="M4.5 12h15M12 4.5v15"/></g></svg></span><span class="space-option-name">New profile</span><span class="space-option-path"><kbd>⌃⌘N</kbd></span></div>';
