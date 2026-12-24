@@ -1,11 +1,13 @@
 import { EventEmitter } from 'node:events'
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 
 let fetchUrl = async (_url: string): Promise<Response> => new Response('', { status: 404 })
+const trustedKeys = vi.hoisted((): string[] => [])
+vi.mock('./update-keys.json', () => ({ default: trustedKeys }))
 const nativeUpdater = new EventEmitter()
 vi.mock('electron', () => ({ autoUpdater: nativeUpdater, app: { isPackaged: true, getVersion: () => '1.0.0' }, net: { fetch: (url: string) => fetchUrl(url) } }))
 vi.mock('electron-updater', () => ({ autoUpdater: backend }))
@@ -43,6 +45,7 @@ async function start(platform: string, downloadPromise: Promise<string[]> | null
 
 afterEach(() => {
   updater?.dispose()
+  trustedKeys.length = 0
   backend.removeAllListeners()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -330,4 +333,39 @@ it('opens a Mac update only when it matches the published checksum', async () =>
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+it('downloads an in-place update only when its list is signed and unchanged', async () => {
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+  trustedKeys.push(publicKey.export({ format: 'der', type: 'spki' }).toString('base64'))
+  const manifest = 'version: 1.1.0\nfiles:\n  - url: Cooper.exe\n    sha512: good==\n'
+  let signature = sign(null, Buffer.from(manifest), privateKey).toString('base64')
+  fetchUrl = async url => url.endsWith('/v1.1.0/latest.yml') ? new Response(manifest)
+    : url.endsWith('/v1.1.0/latest.yml.sig') && signature ? new Response(signature) : new Response('', { status: 404 })
+  let offer: object = {}
+  await start('win32', null, false)
+  backend.checkForUpdates.mockImplementation(async () => backend.emit('update-available', { version: '1.1.0', ...offer }))
+  const attempt = async (next: object) => {
+    offer = next
+    await updater.checkForUpdates()
+    backend.downloadUpdate.mockClear()
+    await updater.installUpdate()
+    await vi.waitFor(() => expect(updater.getState().status === 'error' || backend.downloadUpdate.mock.calls.length > 0).toBe(true))
+    return backend.downloadUpdate.mock.calls.length
+  }
+  const file = { url: 'Cooper.exe', sha512: 'good==' }
+  expect(await attempt({ files: [{ ...file, sha512: 'evil==' }] })).toBe(0)
+  expect(updater.getState().error).toMatch(/could not be verified/)
+  expect(await attempt({ files: [file, { url: 'extra.exe', sha512: 'evil==' }] })).toBe(0)
+  expect(await attempt({ files: [{ url: 'Cooper.exe', sha2: 'evil' }] })).toBe(0)
+  expect(await attempt({ files: [] })).toBe(0)
+  expect(await attempt({ files: [file], packages: { x64: { path: 'evil.7z' } } })).toBe(0)
+  expect(await attempt({ version: '9.0.0', files: [file] })).toBe(0)
+  const real = signature
+  signature = ''
+  expect(await attempt({ files: [file] })).toBe(0)
+  signature = sign(null, Buffer.from(manifest), generateKeyPairSync('ed25519').privateKey).toString('base64')
+  expect(await attempt({ files: [file] })).toBe(0)
+  signature = real
+  expect(await attempt({ files: [file] })).toBe(1)
 })

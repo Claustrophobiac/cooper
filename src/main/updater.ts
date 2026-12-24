@@ -4,7 +4,7 @@ import { createReadStream, createWriteStream, existsSync, promises as fsp, readF
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { app, autoUpdater as nativeUpdater, net } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import { autoUpdater, type UpdateInfo } from 'electron-updater'
 import type { ReleaseChannel, UpdateState } from '../shared/types'
 import {
   compareSemver,
@@ -12,6 +12,7 @@ import {
   GITHUB_OWNER,
   GITHUB_REPO,
   isMacCodeSignatureAdHoc,
+  isSignedManifest,
   manifestChecksum,
   pickLinuxAsset,
   pickMacDmgAsset,
@@ -21,6 +22,7 @@ import {
   type GitHubReleaseAsset,
   type GitHubReleaseSummary
 } from './updater-logic'
+import updateKeys from './update-keys.json'
 
 export { detectReleaseChannel } from './updater-logic'
 
@@ -126,11 +128,32 @@ async function fetchGitHubReleaseByVersion(version: string): Promise<GitHubRelea
 
 const UNVERIFIED = 'The update could not be verified, so it was not opened. Try again later.'
 
+/** The release's list of installers and checksums, once its signature is checked. */
+async function fetchManifest(version: string, signal: AbortSignal): Promise<string> {
+  const url = updateManifestUrl(version, process.platform, process.arch)
+  const get = async (address: string) => {
+    const res = await net.fetch(address, { headers: { 'User-Agent': githubHeaders()['User-Agent'] }, signal })
+    if (!res.ok) throw new Error(UNVERIFIED)
+    return res.text()
+  }
+  const manifest = await get(url)
+  // Builds made without an update key can only compare checksums.
+  if (updateKeys.length && !isSignedManifest(manifest, await get(`${url}.sig`), version, updateKeys)) throw new Error(UNVERIFIED)
+  return manifest
+}
+
 async function fetchChecksum(version: string, name: string, signal: AbortSignal): Promise<string> {
-  const res = await net.fetch(updateManifestUrl(version, process.platform, process.arch), { headers: { 'User-Agent': githubHeaders()['User-Agent'] }, signal })
-  const checksum = res.ok ? manifestChecksum(await res.text(), name) : null
+  const checksum = manifestChecksum(await fetchManifest(version, signal), name)
   if (!checksum) throw new Error(UNVERIFIED)
   return checksum
+}
+
+/** electron-updater checks the installer against the list it was given. This checks that list. */
+async function verifyOffer(info: UpdateInfo): Promise<void> {
+  const manifest = await fetchManifest(info.version, AbortSignal.timeout(30_000))
+  const listed = info.files?.length && info.files.every(file => file.sha512 && manifestChecksum(manifest, file.url) === file.sha512)
+  // Cooper has no web installer, whose extra package wouldn't be covered here.
+  if (!listed || 'packages' in info) throw new Error(UNVERIFIED)
 }
 
 async function fileChecksum(path: string): Promise<string> {
@@ -178,6 +201,8 @@ export class Updater {
   private downloadedDmgPath: string | null = null
   private downloadedDmgVersion: string | null = null
   private downloadedChecksum = ''
+  /** What electron-updater would download now. */
+  private offered: UpdateInfo | null = null
   private downloadAbort: AbortController | null = null
 
   constructor(opts: UpdaterOptions) {
@@ -302,6 +327,7 @@ export class Updater {
 
   private bindEvents(): void {
     autoUpdater.on('update-available', (info) => {
+      this.offered = info
       const version = info.version
       const releaseUrl = releasePageUrl(version)
       if (!this.started || this.state.status === 'installing') return
@@ -496,7 +522,7 @@ export class Updater {
       }
       const result = await autoUpdater.checkForUpdates()
       if (this.started && this.state.status === 'downloading') {
-        void (result?.downloadPromise ?? autoUpdater.downloadUpdate()).catch((err) => this.downloadFailed(err))
+        void (result?.downloadPromise ?? this.startDownload()).catch((err) => this.downloadFailed(err))
       }
       return this.getState()
     } catch (err) {
@@ -722,7 +748,18 @@ export class Updater {
 
   private download(backgroundDownload: boolean): void {
     this.setState({ status: 'downloading', backgroundDownload, progress: null, error: null })
-    void autoUpdater.downloadUpdate().catch((err) => this.downloadFailed(err))
+    void this.startDownload().catch((err) => this.downloadFailed(err))
+  }
+
+  /** Nothing is downloaded, and so nothing can be installed, until the update's signature is checked. */
+  private async startDownload(): Promise<void> {
+    const info = this.offered
+    if (updateKeys.length) {
+      if (!info) throw new Error(UNVERIFIED)
+      await verifyOffer(info)
+      if (!this.started || this.state.status !== 'downloading' || this.offered !== info) return
+    }
+    await autoUpdater.downloadUpdate()
   }
 
   private downloadFailed(err: unknown): void {

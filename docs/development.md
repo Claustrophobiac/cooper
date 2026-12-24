@@ -69,6 +69,17 @@ Keep required reviewers enabled under Settings → Environments → stable.
 Manual publishing follows the same checks and creates a missing tag at the built commit.
 Use a new version for each release. Never reuse a published version.
 
+### Sign and publish a release
+
+The workflow leaves a draft. Cooper only installs updates signed with a key that never goes
+on GitHub, so finish on the Mac that holds it: `npm run release:sign -- v0.2.0`. It checks
+every installer against the update files, signs those, then publishes after you confirm.
+
+`npm run release:key` makes the key, once. The private half goes in the macOS Keychain as
+“Cooper Update Signing Key”. **Back it up in a password manager.** If it's lost, installed copies
+can't update themselves again. The public half goes in `src/main/update-keys.json`.
+To change keys, ship a release that lists both, signed with the old one.
+
 ## Architecture
 
 ```

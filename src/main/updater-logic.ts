@@ -1,3 +1,4 @@
+import { createPublicKey, verify } from 'node:crypto'
 import type { ReleaseChannel } from '../shared/types'
 
 export const GITHUB_OWNER = 'Claustrophobiac'
@@ -145,6 +146,13 @@ export function pickLinuxAsset(
     if (matching.length === 1) return { name: matching[0].name, url: matching[0].browser_download_url }
   }
   return null
+}
+
+/** Whether an update file was signed with one of Cooper's update keys, and is for this version. */
+export function isSignedManifest(manifest: string, signature: string, version: string, keys: string[]): boolean {
+  if (/^version:\s*['"]?([^'"\s]+)/m.exec(manifest)?.[1] !== version.replace(/^v/i, '')) return false
+  return keys.some(key => verify(null, Buffer.from(manifest),
+    createPublicKey({ key: Buffer.from(key, 'base64'), format: 'der', type: 'spki' }), Buffer.from(signature, 'base64')))
 }
 
 /** The update file that lists this installer's checksum, next to it in the same release. */
