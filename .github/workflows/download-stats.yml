@@ -1,0 +1,49 @@
+name: Download stats
+
+# Saves GitHub's download totals once a day to downloads.csv on the `stats` branch.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: download-stats
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Open the stats branch
+        run: |
+          if git ls-remote --exit-code --heads origin stats; then
+            git fetch --depth=1 origin stats
+            git worktree add -B stats ../stats FETCH_HEAD
+          else
+            git worktree add --orphan -b stats ../stats
+          fi
+
+      - name: Save today's totals
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/download-stats.mjs ../stats/downloads.csv
+
+      - name: Commit
+        working-directory: ../stats
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add downloads.csv
+          git diff --cached --quiet && exit 0
+          # [skip ci] keeps Cloudflare from building the site for this branch.
+          git commit -m 'Save download totals [skip ci]'
+          git push origin stats
