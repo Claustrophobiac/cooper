@@ -1,5 +1,6 @@
 import {
   IconCheck,
+  IconChevronLeft,
   IconChevronRight,
   IconFileText,
   IconExternalLink,
@@ -7,7 +8,7 @@ import {
   IconX
 } from './icons'
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { isLinux, isMac, isWin } from '../../shared/platform'
 import type { Settings } from '../../shared/settings'
 import type {
@@ -18,49 +19,29 @@ import type {
   Space,
   WelcomeMode
 } from '../../shared/types'
-import { CooperLogotype, CooperMarkBadge } from './CooperLogo'
-import { COLORWAY_CHOICES, GRAPHITE_HUE, colorwayTint, paintRoot } from './tint'
-import { ThumbDrawing } from './ThumbDrawing'
+import liquidAppIcon from '../../main/assets/cooper-liquid.png'
+import { CooperLogotype } from './CooperLogo'
+import { PathsDemo } from './PathsDemo'
+import { paintRoot } from './tint'
+import { ProfileTint } from './ProfileTint'
 
 const api = window.cooper
 const ease = [0.23, 1, 0.32, 1] as const
+/** One step fades out, then the next fades in, unhurried and without moving. */
+const stepFade = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1, transition: { duration: 0.5, ease: 'easeInOut' } },
+  exit: { opacity: 0, transition: { duration: 0.3, ease: 'easeInOut' } }
+} as const
 
 type Step = 0 | 1 | 2 | 3 | 4
-/** Welcome's steps: intro & privacy, links, look, import, default browser. */
-const LAST_STEP = 4
-const IMPORT_STEP = 3
-/** Same-site link choices on Welcome, each drawn as a sidebar: nested or flat. */
-const LINK_CHOICES: {
-  id: Settings['sameSiteLinks']
-  label: string
-  /** Each sidebar line as [indent px, width %]. */
-  lines: [number, number][]
-  /** The line drawn as the open page. */
-  current: number
-}[] = [
-  { id: 'branch', label: 'Cooper Paths', lines: [[0, 80], [6, 70], [12, 60], [6, 74], [0, 66]], current: 2 },
-  { id: 'replace', label: 'Classic', lines: [[0, 80], [0, 66], [0, 72]], current: 0 }
+/** Welcome's steps: paths, import, look, ad blocking, default browser. */
+const IMPORT_STEP = 1
+const DEFAULT_STEP = 4
+const LINK_CHOICES: { id: Settings['sameSiteLinks']; label: string }[] = [
+  { id: 'branch', label: 'Paths' },
+  { id: 'replace', label: 'Classic' }
 ]
-
-function LinksThumb({ lines, current }: { lines: [number, number][]; current: number }) {
-  return (
-    <span className="thumb-drawing thumb-scheme-current">
-      <span className="thumb-side">
-        {lines.map(([indent, width], i) => (
-          <span
-            key={i}
-            data-current={i === current || undefined}
-            style={{ marginLeft: indent, width: `${width}%` }}
-          />
-        ))}
-      </span>
-      <span className="thumb-page">
-        <span />
-        <span />
-      </span>
-    </span>
-  )
-}
 
 type ImportField = 'openTabs' | 'bookmarks' | 'pins' | 'history' | 'searchShortcuts' | 'passwords'
 
@@ -120,13 +101,16 @@ function WelcomeToggle({
 }
 
 /**
- * Calm, Cooper-styled fresh-install Welcome flow (4 steps) and standalone
+ * Calm, Cooper-styled fresh-install Welcome flow (4 or 5 steps) and standalone
  * "Bring things over" browser importer when opened from Settings or File menu.
  */
 export function WelcomeView() {
   const [mode, setMode] = useState<WelcomeMode>('welcome')
   const [step, setStep] = useState<Step>(0)
   const [settings, setSettings] = useState<Settings | null>(null)
+  /** Already the default browser when Welcome opened, so there's nothing to ask. */
+  const [skipDefault, setSkipDefault] = useState(false)
+  const mainRef = useRef<HTMLElement>(null)
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [defaultStatus, setDefaultStatus] = useState<DefaultBrowserStatus | null>(null)
   const [spaces, setSpaces] = useState<Space[]>([])
@@ -158,6 +142,7 @@ export function WelcomeView() {
       ([s, appInfo, snap, detected]) => {
         setSettings(s)
         setInfo(appInfo)
+        setSkipDefault(appInfo.isDefaultBrowser)
         setSpaces(snap.spaces)
         setActiveSpaceId(snap.activeSpaceId)
         const sp = snap.spaces.find((x) => x.id === snap.activeSpaceId) ?? snap.spaces[0]
@@ -233,7 +218,8 @@ export function WelcomeView() {
       const chrome = groups.findIndex((g) => g.browserId === 'chrome')
       groups.splice(chrome + 1, 0, { browserId: 'safari', browserName: 'Safari', profiles: [] })
     }
-    return groups
+    // Arc's sidebar is the closest to Cooper's, so its people find it first.
+    return groups.sort((a, b) => Number(b.browserId === 'arc') - Number(a.browserId === 'arc'))
   }, [browsers])
 
   const activeGroup = browserGroups.find((g) => g.browserId === selectedBrowserId)
@@ -266,8 +252,8 @@ export function WelcomeView() {
       key: 'passwords',
       label: 'Passwords',
       sub: isMac()
-        ? 'Asks your Keychain before reading saved logins'
-        : 'Copies saved logins into Cooper’s encrypted vault',
+        ? 'Your Mac will ask before Cooper can read them'
+        : 'They’re kept in Cooper’s encrypted vault',
       defaultOn: false
     }
   ]
@@ -334,6 +320,7 @@ export function WelcomeView() {
     [result]
   )
 
+  const lastStep = skipDefault ? DEFAULT_STEP - 1 : DEFAULT_STEP
   const currentStep: Step = mode === 'import' ? IMPORT_STEP : step
   const inBrowser = currentStep === IMPORT_STEP && !!activeGroup
   const showImport = inBrowser && (!result || !!result.error || undone)
@@ -343,15 +330,22 @@ export function WelcomeView() {
   }
   const primaryAction = () => {
     if (showImport) return void runImport()
-    if (mode === 'import' || step === LAST_STEP) finish()
+    if (mode === 'import' || step === lastStep) finish()
     else setStep((step + 1) as Step)
   }
   const primaryLabel = () => {
     if (importing) return 'Importing…'
     if (showImport) return safari ? 'Choose file…' : 'Import selected'
     if (mode === 'import') return 'Done'
-    return step === LAST_STEP ? 'Start browsing' : 'Continue'
+    return step === lastStep ? 'Start browsing' : 'Continue'
   }
+
+  const askDefault = async () => {
+    const res = await api.setDefaultBrowser()
+    setDefaultStatus(res.status)
+    setInfo((cur) => (cur ? { ...cur, isDefaultBrowser: res.isDefaultBrowser } : cur))
+  }
+  const appName = info?.channel === 'beta' ? 'Cooper Beta' : 'Cooper'
 
   // The profile whose color the tint previews are drawn in.
   const shownSpace = spaces.find((x) => x.id === activeSpaceId) ?? spaces[0]
@@ -374,34 +368,336 @@ export function WelcomeView() {
             )}
           </header>
 
-          <main className="welcome-main">
+          <main className="welcome-main" ref={mainRef}>
             <div className="welcome-column">
-              <AnimatePresence mode="wait" initial={false}>
+              {/* Each step starts at its top, also after scrolling in a short window. */}
+              <AnimatePresence mode="wait" initial={false} onExitComplete={() => mainRef.current?.scrollTo(0, 0)}>
                 {currentStep === 0 && (
                   <m.section
-                    key="step-0"
-                    className="welcome-step welcome-step-center"
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.2, ease }}
+                    key="step-links"
+                    className="welcome-step"
+                    {...stepFade}
                   >
-                    <h1 className="welcome-logo-heading">
-                      <CooperLogotype className="welcome-logotype" />
-                      <span className="sr-only">Cooper</span>
-                    </h1>
-                    <p className="welcome-lead welcome-lead-center">
-                      A browser where every click shapes your path. No tabs to lose — every link branches
-                      beneath where you came from, and stays quiet until you need it.
-                    </p>
-
+                    <div className="welcome-head">
+                      <h1 className="welcome-title">Hey, welcome to Cooper.</h1>
+                      <p className="welcome-lead">
+                        Every link you click lands under the page you came from, so you can wander off
+                        and still find your way back.
+                      </p>
+                    </div>
                     {settings && (
+                      <div className="welcome-body">
+                        <PathsDemo mode={settings.sameSiteLinks} />
+                        <p className="welcome-lead welcome-links-sub" aria-live="polite">
+                          {settings.sameSiteLinks === 'branch'
+                            ? 'Each link tucks in under the page you came from.'
+                            : 'Links open in the same page, like other browsers.'}
+                        </p>
+                        <div className="settings-segmented" role="radiogroup" aria-label="Links within a website">
+                          {LINK_CHOICES.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={settings.sameSiteLinks === opt.id}
+                              className="settings-seg-btn"
+                              onClick={() => updateSetting({ sameSiteLinks: opt.id })}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="welcome-footnote">
+                          Links to other sites always branch. Switch anytime in Settings › Paths.
+                        </p>
+                      </div>
+                    )}
+                  </m.section>
+                )}
+
+                {currentStep === IMPORT_STEP && (
+                  <m.section
+                    key={`import-${selectedBrowserId}`}
+                    className="welcome-step welcome-import"
+                    {...stepFade}
+                  >
+                    <div className="welcome-head">
+                      {!activeGroup ? (
+                        <>
+                          <h1 className="welcome-title">Coming from another browser?</h1>
+                          <p className="welcome-lead">
+                            {loadingBrowsers ? 'Looking for browsers…' : browserGroups.length
+                              ? 'Pick it here, then choose what you want to bring along.'
+                              : 'Cooper couldn’t find one here, but you can still import from a file.'}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <h1 className="welcome-title">{safari ? 'Bring your Safari bookmarks.' : `What’s coming from ${activeGroup.browserName}?`}</h1>
+                          <p className="welcome-lead">
+                            {safari
+                              ? 'Pick the file you exported from Safari.'
+                              : `Take what you want. ${activeGroup.browserName} stays just as it is.`}
+                          </p>
+                        </>
+                      )}
+                    </div>
+                    <div className="welcome-body">
+                      {!activeGroup ? (
+                        <>
+                          {!loadingBrowsers && browserGroups.length > 0 && (
+                            <div className="welcome-card">
+                              {browserGroups.map(({ browserId, browserName }) => (
+                                <button
+                                  key={browserId}
+                                  type="button"
+                                  className="welcome-card-row welcome-browser"
+                                  disabled={importing}
+                                  onClick={() => selectBrowser(browserId)}
+                                >
+                                  <span className="welcome-row-title">{browserName}</span>
+                                  <IconChevronRight size={16} aria-hidden />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            className="welcome-file-link"
+                            disabled={importing}
+                            onClick={() => void runImport()}
+                          >
+                            Import from a file <IconChevronRight size={16} aria-hidden />
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {safari && (
+                            <div className="welcome-card">
+                              <div className="welcome-card-row welcome-safari">
+                                <IconFileText size={24} aria-hidden />
+                                <div className="welcome-row-copy">
+                                  <span className="welcome-row-title">Safari bookmarks</span>
+                                  <span className="welcome-row-sub">Bookmarks.html or Bookmarks.plist</span>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                          {activeProfile && (
+                            <fieldset className="welcome-card" disabled={importing || !showImport}>
+                              {activeGroup.profiles.length > 1 && (
+                                <label className="welcome-card-row">
+                                  <span className="welcome-row-title">Browser profile</span>
+                                  <select
+                                    className="welcome-select"
+                                    value={activeProfile.id}
+                                    onChange={(e) => setSelectedProfileId(e.target.value)}
+                                  >
+                                    {activeGroup.profiles.map((p) => (
+                                      <option key={p.id} value={p.id}>{p.profileName}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                              )}
+                              {availableOptions.map(({ key, label, sub }) => (
+                                <div className="welcome-card-row" key={key}>
+                                  {sub ? (
+                                    <div className="welcome-row-copy">
+                                      <span className="welcome-row-title">{label}</span>
+                                      <span className="welcome-row-sub">{sub}</span>
+                                    </div>
+                                  ) : (
+                                    <span className="welcome-row-title">{label}</span>
+                                  )}
+                                  <WelcomeToggle
+                                    label={label}
+                                    checked={selected(key)}
+                                    onChange={(value) => setChoices((prev) => ({
+                                      ...prev,
+                                      [activeProfile.id]: { ...prev[activeProfile.id], [key]: value }
+                                    }))}
+                                  />
+                                </div>
+                              ))}
+                              {(spaces.length > 1 || mode === 'import') && (
+                                <div className="welcome-card-row">
+                                  <div className="welcome-row-copy">
+                                    <span className="welcome-row-title">Destination profile</span>
+                                    <span className="welcome-row-sub">Where your pins and folders will go</span>
+                                  </div>
+                                  <select
+                                    className="welcome-select"
+                                    aria-label="Destination profile"
+                                    value={targetSpace}
+                                    onChange={(e) => setTargetSpace(e.target.value)}
+                                  >
+                                    <option value="active">
+                                      {spaces.find((sp) => sp.id === activeSpaceId)?.name ?? 'Current profile'} (current)
+                                    </option>
+                                    {spaces
+                                      .filter((sp) => sp.id !== activeSpaceId)
+                                      .map((sp) => (
+                                        <option key={sp.id} value={sp.id}>
+                                          {sp.name}
+                                        </option>
+                                      ))}
+                                    <option value="new">
+                                      New profile “
+                                      {activeProfile.profileName !== 'Default'
+                                        ? activeProfile.profileName
+                                        : activeProfile.browserName}
+                                      ”
+                                    </option>
+                                  </select>
+                                </div>
+                              )}
+                            </fieldset>
+                          )}
+                        </>
+                      )}
+
+                      {importFailed && (
+                        <p className="welcome-lead" role="alert">That didn’t work. Check the browser or file and try again.</p>
+                      )}
+                      <AnimatePresence>
+                        {result && (
+                          <m.div
+                            className="welcome-result"
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -4 }}
+                            transition={{ duration: 0.16, ease }}
+                          >
+                            <div className="welcome-result-head">
+                              <span className="welcome-result-text" role="status">
+                                {undone ? 'Undid that import.' : summarizeImport(result)}
+                              </span>
+                              {result.batchId && !undone && (
+                                <button
+                                  type="button"
+                                  className="settings-btn settings-btn-icon"
+                                  onClick={() => void handleUndo()}
+                                >
+                                  <IconRotateClockwise size={13} aria-hidden />
+                                  Undo
+                                </button>
+                              )}
+                            </div>
+
+                            {!undone && result.passwordsNote && (
+                              <p className="welcome-ext-note">{result.passwordsNote}</p>
+                            )}
+
+                            {!undone && detectedPasswordExt && settings?.passwordManager === 'cooper' && (
+                              <div className="welcome-ext-banner">
+                                <span>
+                                  You use {detectedPasswordExt.name}. Want it to handle sign-ins instead of Cooper?
+                                </span>
+                                <button
+                                  type="button"
+                                  className="settings-btn"
+                                  onClick={() => updateSetting({ passwordManager: 'extension' })}
+                                >
+                                  Use extension
+                                </button>
+                              </div>
+                            )}
+
+                            {!undone && (installableExtensions.length > 0 || unsupportedExtensions.length > 0) && (
+                              <div className="welcome-ext-block">
+                                <div className="welcome-ext-header">
+                                  <span>
+                                    {installableExtensions.length > 0
+                                      ? `${installableExtensions.length} Chrome Web Store ${installableExtensions.length === 1 ? 'extension' : 'extensions'} found`
+                                      : 'Extensions detected'}
+                                  </span>
+                                  {installableExtensions.length > 0 && (
+                                    <button
+                                      type="button"
+                                      className="settings-btn settings-btn-icon"
+                                      onClick={() =>
+                                        void api.openExtensionStoreUrls(installableExtensions.map((e) => e.storeUrl))
+                                      }
+                                    >
+                                      <IconExternalLink size={12} aria-hidden />
+                                      Open in Web Store
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="welcome-ext-chips">
+                                  {installableExtensions.slice(0, 8).map((ext) => (
+                                    <span key={ext.id} className="welcome-ext-chip">
+                                      {ext.name}
+                                    </span>
+                                  ))}
+                                  {installableExtensions.length > 8 && (
+                                    <span className="welcome-ext-chip welcome-ext-more">
+                                      +{installableExtensions.length - 8} more
+                                    </span>
+                                  )}
+                                </div>
+                                {unsupportedExtensions.map((ext) => (
+                                  <p key={ext.id} className="welcome-ext-note">
+                                    {ext.name}: {ext.unsupportedReason}
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                          </m.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  </m.section>
+                )}
+
+                {currentStep === 2 && settings && (
+                  <m.section
+                    key="step-look"
+                    className="welcome-step"
+                    {...stepFade}
+                  >
+                    <div className="welcome-head">
+                      <h1 className="welcome-title">Make it yours.</h1>
+                      <p className="welcome-lead">
+                        Pick how much color you want. It’s all set up already, so skip ahead if you like.
+                      </p>
+                    </div>
+                    <div className="welcome-body">
+                      <ProfileTint
+                        key={activeSpaceId}
+                        className="welcome-colorways"
+                        gap={0}
+                        smooth
+                        space={shownSpace}
+                        shared={spaces.length > 1}
+                        colorway={settings.colorway}
+                        onColorway={(colorway) => {
+                          if (shownSpace) paintRoot(shownSpace.hue, colorway, shownSpace.vivid)
+                          updateSetting({ colorway })
+                        }}
+                      />
+                      <p className="welcome-footnote">Not sure? You can change it anytime in Settings › Appearance.</p>
+                    </div>
+                  </m.section>
+                )}
+
+                {currentStep === 3 && settings && (
+                  <m.section
+                    key="step-ads"
+                    className="welcome-step"
+                    {...stepFade}
+                  >
+                    <div className="welcome-head">
+                      <h1 className="welcome-title">Want a quieter web?</h1>
+                      <p className="welcome-lead">Fewer ads, and nobody tagging along from site to site.</p>
+                    </div>
+                    <div className="welcome-body">
                       <div className="welcome-card">
                         <div className="welcome-card-row">
                           <div className="welcome-row-copy">
                             <span className="welcome-row-title">Block ads and trackers</span>
                             <span className="welcome-row-sub">
-                              Built-in Ghostery blocking across every profile, quiet from the start.
+                              Ghostery’s blocker is built in, and it works in every profile.
                             </span>
                           </div>
                           <WelcomeToggle
@@ -410,408 +706,82 @@ export function WelcomeView() {
                             onChange={(v) => updateSetting({ adBlock: v })}
                           />
                         </div>
-                        <div className="welcome-card-row">
-                          <div className="welcome-row-copy">
-                            <span className="welcome-row-title">Strip tracking links</span>
-                            <span className="welcome-row-sub">
-                              Cleans utm, fbclid, and click trackers before pages load.
-                            </span>
-                          </div>
-                          <WelcomeToggle
-                            label="Strip tracking links"
-                            checked={settings.stripTrackingParams}
-                            onChange={(v) => updateSetting({ stripTrackingParams: v })}
-                          />
-                        </div>
                       </div>
-                    )}
-
-                    <p className="welcome-footnote">
-                      Everything here can be changed anytime in Settings › Privacy.
-                    </p>
-                  </m.section>
-                )}
-
-                {currentStep === 1 && settings && (
-                  <m.section
-                    key="step-links"
-                    className="welcome-step welcome-step-center"
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.2, ease }}
-                  >
-                    <h1 className="welcome-title">How should links open?</h1>
-                    <p className="welcome-lead welcome-lead-center">
-                      Keep every page you visit in a path, or browse the way you’re used to.
-                    </p>
-                    <div className="visual-choices welcome-colorways welcome-links" role="radiogroup" aria-label="Links within a website">
-                      {LINK_CHOICES.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={settings.sameSiteLinks === opt.id}
-                          className="visual-choice"
-                          onClick={() => updateSetting({ sameSiteLinks: opt.id })}
-                        >
-                          <span className="visual-thumb" aria-hidden>
-                            <LinksThumb lines={opt.lines} current={opt.current} />
-                          </span>
-                          <span className="visual-label">{opt.label}</span>
-                        </button>
-                      ))}
+                      <p className="welcome-footnote">Change your mind anytime in Settings › Privacy.</p>
                     </div>
-                    <p className="welcome-lead welcome-links-sub" aria-live="polite">
-                      {settings.sameSiteLinks === 'branch'
-                        ? 'Each link is added under the page you came from.'
-                        : 'Links open in the same page, like other browsers. Use Back to return.'}
-                    </p>
-                    <p className="welcome-footnote">
-                      Links to other sites always branch. Change this in Settings › Paths.
-                    </p>
                   </m.section>
                 )}
 
-                {currentStep === 2 && settings && (
+                {currentStep === DEFAULT_STEP && (
                   <m.section
-                    key="step-2"
-                    className="welcome-step welcome-step-center"
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.2, ease }}
+                    key="step-default"
+                    className="welcome-step"
+                    {...stepFade}
                   >
-                    <h1 className="welcome-title">Choose a look.</h1>
-                    <p className="welcome-lead welcome-lead-center">
-                      Each profile has its own color. Choose how strongly it tints Cooper.
-                    </p>
-                    <div className="visual-choices welcome-colorways" role="radiogroup" aria-label="Colorway">
-                      {COLORWAY_CHOICES.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={settings.colorway === opt.id}
-                          className="visual-choice"
-                          onClick={() => {
-                            if (shownSpace) paintRoot(shownSpace.hue, opt.id, shownSpace.vivid)
-                            updateSetting({ colorway: opt.id })
-                          }}
-                        >
-                          <span className="visual-thumb" aria-hidden>
-                            <ThumbDrawing
-                              scheme="current"
-                              colorway={opt.id}
-                              {...colorwayTint(shownSpace?.hue ?? GRAPHITE_HUE, opt.id, shownSpace?.vivid)}
-                            />
-                          </span>
-                          <span className="visual-label">{opt.label}</span>
-                        </button>
-                      ))}
+                    <div className="welcome-head">
+                      <h1 className="welcome-title">Make {appName} your default?</h1>
+                      <p className="welcome-lead">Then links from your other apps will open here too.</p>
                     </div>
-                    <p className="welcome-footnote">You can change this anytime in Settings › Appearance.</p>
-                  </m.section>
-                )}
-
-                {currentStep === IMPORT_STEP && (
-                  <m.section
-                    key={selectedBrowserId || 'step-2'}
-                    className="welcome-step welcome-import"
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.2, ease }}
-                  >
-                    {!activeGroup ? (
-                      <>
-                        <h1 className="welcome-title">Choose a browser.</h1>
-                        <p className="welcome-lead">
-                          {loadingBrowsers ? 'Looking for browsers…' : browserGroups.length
-                            ? 'Next, choose which open tabs, bookmarks, history, shortcuts, or passwords to copy.'
-                            : 'No browsers found. You can still import from an exported file.'}
-                        </p>
-                        {!loadingBrowsers && browserGroups.length > 0 && (
-                          <div className="welcome-card">
-                            {browserGroups.map(({ browserId, browserName }) => (
-                              <button
-                                key={browserId}
-                                type="button"
-                                className="welcome-card-row welcome-browser"
-                                disabled={importing}
-                                onClick={() => selectBrowser(browserId)}
-                              >
-                                <span className="welcome-row-title">{browserName}</span>
-                                <IconChevronRight size={16} aria-hidden />
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          className="welcome-file-link"
-                          disabled={importing}
-                          onClick={() => void runImport()}
-                        >
-                          Import from a file <IconChevronRight size={16} aria-hidden />
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <h1 className="welcome-title">Import from {activeGroup.browserName}.</h1>
-                        <p className="welcome-lead">
-                          {safari
-                            ? 'Choose a file to copy your Safari bookmarks and favorites.'
-                            : `Choose what to copy. Nothing changes in ${activeGroup.browserName}.`}
-                        </p>
-                        {safari && (
-                          <div className="welcome-card">
-                            <div className="welcome-card-row welcome-safari">
-                              <IconFileText size={24} aria-hidden />
-                              <div className="welcome-row-copy">
-                                <span className="welcome-row-title">Safari bookmarks</span>
-                                <span className="welcome-row-sub">Bookmarks.html or Bookmarks.plist</span>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                        {activeProfile && (
-                          <fieldset className="welcome-card" disabled={importing || !showImport}>
-                            {activeGroup.profiles.length > 1 && (
-                              <label className="welcome-card-row">
-                                <span className="welcome-row-title">Browser profile</span>
-                                <select
-                                  className="welcome-select"
-                                  value={activeProfile.id}
-                                  onChange={(e) => setSelectedProfileId(e.target.value)}
-                                >
-                                  {activeGroup.profiles.map((p) => (
-                                    <option key={p.id} value={p.id}>{p.profileName}</option>
-                                  ))}
-                                </select>
-                              </label>
-                            )}
-                            {availableOptions.map(({ key, label, sub }) => (
-                              <div className="welcome-card-row" key={key}>
-                                {sub ? (
-                                  <div className="welcome-row-copy">
-                                    <span className="welcome-row-title">{label}</span>
-                                    <span className="welcome-row-sub">{sub}</span>
-                                  </div>
-                                ) : (
-                                  <span className="welcome-row-title">{label}</span>
-                                )}
-                                <WelcomeToggle
-                                  label={label}
-                                  checked={selected(key)}
-                                  onChange={(value) => setChoices((prev) => ({
-                                    ...prev,
-                                    [activeProfile.id]: { ...prev[activeProfile.id], [key]: value }
-                                  }))}
-                                />
-                              </div>
-                            ))}
-                            {(spaces.length > 1 || mode === 'import') && (
-                              <div className="welcome-card-row">
-                                <div className="welcome-row-copy">
-                                  <span className="welcome-row-title">Destination profile</span>
-                                  <span className="welcome-row-sub">Where imported pins and folders land</span>
-                                </div>
-                                <select
-                                  className="welcome-select"
-                                  aria-label="Destination profile"
-                                  value={targetSpace}
-                                  onChange={(e) => setTargetSpace(e.target.value)}
-                                >
-                                  <option value="active">
-                                    {spaces.find((sp) => sp.id === activeSpaceId)?.name ?? 'Current profile'} (current)
-                                  </option>
-                                  {spaces
-                                    .filter((sp) => sp.id !== activeSpaceId)
-                                    .map((sp) => (
-                                      <option key={sp.id} value={sp.id}>
-                                        {sp.name}
-                                      </option>
-                                    ))}
-                                  <option value="new">
-                                    New profile “
-                                    {activeProfile.profileName !== 'Default'
-                                      ? activeProfile.profileName
-                                      : activeProfile.browserName}
-                                    ”
-                                  </option>
-                                </select>
-                              </div>
-                            )}
-                          </fieldset>
-                        )}
-                      </>
-                    )}
-
-                    {importFailed && (
-                      <p className="welcome-lead" role="alert">Import failed. Check the source and try again.</p>
-                    )}
-                    <AnimatePresence>
-                      {result && (
-                        <m.div
-                          className="welcome-result"
-                          initial={{ opacity: 0, y: 6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -4 }}
-                          transition={{ duration: 0.16, ease }}
-                        >
-                          <div className="welcome-result-head">
-                            <span className="welcome-result-text" role="status">
-                              {undone ? 'Undid that import.' : summarizeImport(result)}
+                    <div className="welcome-body">
+                      <img className="welcome-app-icon" src={liquidAppIcon} alt="" draggable={false} />
+                      <div className="welcome-default-action">
+                        <div className="welcome-card">
+                          <button
+                            type="button"
+                            className="welcome-card-row welcome-browser"
+                            disabled={info?.isDefaultBrowser || info?.channel === 'dev'}
+                            onClick={() => void askDefault()}
+                          >
+                            <span className="welcome-row-title">
+                              {info?.isDefaultBrowser ? `${appName} is your default` : 'Yes, make it my default'}
                             </span>
-                            {result.batchId && !undone && (
-                              <button
-                                type="button"
-                                className="settings-btn settings-btn-icon"
-                                onClick={() => void handleUndo()}
-                              >
-                                <IconRotateClockwise size={13} aria-hidden />
-                                Undo
-                              </button>
+                            {info?.isDefaultBrowser ? (
+                              <IconCheck size={16} aria-hidden />
+                            ) : (
+                              <IconChevronRight size={16} aria-hidden />
                             )}
-                          </div>
-
-                          {!undone && result.passwordsNote && (
-                            <p className="welcome-ext-note">{result.passwordsNote}</p>
+                          </button>
+                          {!info?.isDefaultBrowser && (
+                            <button type="button" className="welcome-card-row welcome-browser" onClick={finish}>
+                              <span className="welcome-row-title">Not now, still trying it</span>
+                              <IconChevronRight size={16} aria-hidden />
+                            </button>
                           )}
-
-                          {!undone && detectedPasswordExt && settings?.passwordManager === 'cooper' && (
-                            <div className="welcome-ext-banner">
-                              <span>
-                                {detectedPasswordExt.name} detected — let your extension handle sign-ins instead of
-                                Cooper’s built-in vault?
-                              </span>
-                              <button
-                                type="button"
-                                className="settings-btn"
-                                onClick={() => updateSetting({ passwordManager: 'extension' })}
-                              >
-                                Use extension
-                              </button>
-                            </div>
-                          )}
-
-                          {!undone && (installableExtensions.length > 0 || unsupportedExtensions.length > 0) && (
-                            <div className="welcome-ext-block">
-                              <div className="welcome-ext-header">
-                                <span>
-                                  {installableExtensions.length > 0
-                                    ? `${installableExtensions.length} Chrome Web Store ${installableExtensions.length === 1 ? 'extension' : 'extensions'} found`
-                                    : 'Extensions detected'}
-                                </span>
-                                {installableExtensions.length > 0 && (
-                                  <button
-                                    type="button"
-                                    className="settings-btn settings-btn-icon"
-                                    onClick={() =>
-                                      void api.openExtensionStoreUrls(installableExtensions.map((e) => e.storeUrl))
-                                    }
-                                  >
-                                    <IconExternalLink size={12} aria-hidden />
-                                    Open in Web Store
-                                  </button>
-                                )}
-                              </div>
-                              <div className="welcome-ext-chips">
-                                {installableExtensions.slice(0, 8).map((ext) => (
-                                  <span key={ext.id} className="welcome-ext-chip">
-                                    {ext.name}
-                                  </span>
-                                ))}
-                                {installableExtensions.length > 8 && (
-                                  <span className="welcome-ext-chip welcome-ext-more">
-                                    +{installableExtensions.length - 8} more
-                                  </span>
-                                )}
-                              </div>
-                              {unsupportedExtensions.map((ext) => (
-                                <p key={ext.id} className="welcome-ext-note">
-                                  {ext.name}: {ext.unsupportedReason}
-                                </p>
-                              ))}
-                            </div>
-                          )}
-                        </m.div>
-                      )}
-                    </AnimatePresence>
-                  </m.section>
-                )}
-
-                {currentStep === 4 && (
-                  <m.section
-                    key="step-3"
-                    className="welcome-step welcome-step-center"
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.2, ease }}
-                  >
-                    <div className="welcome-emblem" aria-hidden>
-                      <CooperMarkBadge className="welcome-mark-badge" />
-                    </div>
-                    <h1 className="welcome-title">Make Cooper your default?</h1>
-                    <p className="welcome-lead">Links from other apps will open in Cooper.</p>
-
-                    <div className="welcome-default-action">
-                      <button
-                        type="button"
-                        className="welcome-pill-primary"
-                        disabled={info?.isDefaultBrowser || info?.channel === 'dev'}
-                        onClick={async () => {
-                          const res = await api.setDefaultBrowser()
-                          setDefaultStatus(res.status)
-                          setInfo((cur) => (cur ? { ...cur, isDefaultBrowser: res.isDefaultBrowser } : cur))
-                        }}
-                      >
-                        {info?.isDefaultBrowser ? (
-                          <>
-                            <IconCheck size={14} aria-hidden />
-                            {info.channel === 'beta' ? 'Cooper Beta is the default' : 'Cooper is the default'}
-                          </>
-                        ) : info?.channel === 'beta' ? (
-                          'Make Cooper Beta the default'
-                        ) : (
-                          'Make Cooper the default'
-                        )}
-                      </button>
-                      {!info?.isDefaultBrowser &&
-                        (info?.channel === 'dev' ||
-                          defaultStatus === 'unsupported-dev' ||
-                          defaultStatus === 'prompted' ||
-                          defaultStatus === 'opened-settings' ||
-                          defaultStatus === 'failed') && (
-                          <div className="welcome-default-note">
-                            <p className="welcome-default-hint">
-                              {info?.channel === 'dev' || defaultStatus === 'unsupported-dev'
-                                ? 'Available in the installed Cooper app.'
-                                : defaultStatus === 'prompted'
-                                  ? isMac()
-                                    ? 'Confirm in the macOS prompt to finish switching.'
-                                    : 'Confirm in the system prompt to finish switching.'
-                                  : defaultStatus === 'opened-settings'
+                        </div>
+                        {!info?.isDefaultBrowser &&
+                          (info?.channel === 'dev' ||
+                            defaultStatus === 'unsupported-dev' ||
+                            defaultStatus === 'prompted' ||
+                            defaultStatus === 'opened-settings' ||
+                            defaultStatus === 'failed') && (
+                            <div className="welcome-default-note">
+                              <p className="welcome-default-hint">
+                                {info?.channel === 'dev' || defaultStatus === 'unsupported-dev'
+                                  ? 'Available in the installed Cooper app.'
+                                  : defaultStatus === 'prompted'
                                     ? isMac()
-                                      ? `Choose ${info?.channel === 'beta' ? 'Cooper Beta' : 'Cooper'} under Default web browser in System Settings.`
-                                      : isWin()
-                                        ? `Choose ${info?.channel === 'beta' ? 'Cooper Beta' : 'Cooper'} and click Set default in Windows Settings.`
-                                        : 'Choose Cooper in your system’s Default Apps settings.'
-                                    : 'Could not switch automatically. Change it in System Settings.'}
-                            </p>
-                            {info?.channel !== 'dev' && (isMac() || isWin() || isLinux()) && (
-                              <button
-                                type="button"
-                                className="welcome-link-btn"
-                                onClick={() => void api.openDefaultBrowserSettings()}
-                              >
-                                {isWin() ? 'Open Windows Settings' : 'Open System Settings'}
-                              </button>
-                            )}
-                          </div>
-                        )}
+                                      ? 'Confirm in the macOS prompt to finish switching.'
+                                      : 'Confirm in the system prompt to finish switching.'
+                                    : defaultStatus === 'opened-settings'
+                                      ? isMac()
+                                        ? `Choose ${appName} under Default web browser in System Settings.`
+                                        : isWin()
+                                          ? `Choose ${appName} and click Set default in Windows Settings.`
+                                          : 'Choose Cooper in your system’s Default Apps settings.'
+                                      : 'Could not switch automatically. Change it in System Settings.'}
+                              </p>
+                              {info?.channel !== 'dev' && (isMac() || isWin() || isLinux()) && (
+                                <button
+                                  type="button"
+                                  className="welcome-link-btn"
+                                  onClick={() => void api.openDefaultBrowserSettings()}
+                                >
+                                  {isWin() ? 'Open Windows Settings' : 'Open System Settings'}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                      </div>
                     </div>
                   </m.section>
                 )}
@@ -821,15 +791,36 @@ export function WelcomeView() {
 
           <footer className="welcome-footer">
             <div className="welcome-footer-inner">
+              <div className="welcome-nav-back">
+                <AnimatePresence mode="wait" initial={false}>
+                  {inBrowser || (mode === 'welcome' && step > 0) ? (
+                    <m.div key="back" {...stepFade}>
+                      <button
+                        type="button"
+                        className="settings-btn settings-btn-icon welcome-pill-secondary welcome-back"
+                        disabled={importing}
+                        onClick={goBack}
+                      >
+                        <IconChevronLeft size={16} aria-hidden />
+                        Back
+                      </button>
+                    </m.div>
+                  ) : mode === 'welcome' ? (
+                    <m.div key="logo" {...stepFade}>
+                      <CooperLogotype className="welcome-logotype" />
+                    </m.div>
+                  ) : null}
+                </AnimatePresence>
+              </div>
               {mode === 'welcome' ? (
                 <div className="welcome-dots" role="tablist" aria-label="Welcome steps">
-                  {([0, 1, 2, 3, 4] as Step[]).map((idx) => (
+                  {([0, 1, 2, 3, 4] as Step[]).slice(0, lastStep + 1).map((idx) => (
                     <button
                       key={idx}
                       type="button"
                       role="tab"
                       aria-selected={step === idx}
-                      aria-label={`Step ${idx + 1} of ${LAST_STEP + 1}`}
+                      aria-label={`Step ${idx + 1} of ${lastStep + 1}`}
                       className="welcome-dot"
                       data-active={step === idx || undefined}
                       disabled={importing}
@@ -838,15 +829,10 @@ export function WelcomeView() {
                   ))}
                 </div>
               ) : (
-                <span className="welcome-footer-note">Nothing in the other browser changes.</span>
+                <span className="welcome-footer-note">Your other browser stays just as it is.</span>
               )}
               <div className="welcome-nav-actions">
-                {(inBrowser || (mode === 'welcome' && step > 0)) && (
-                  <button type="button" className="welcome-link-btn" disabled={importing} onClick={goBack}>
-                    Back
-                  </button>
-                )}
-                {mode === 'welcome' && step < LAST_STEP && (
+                {mode === 'welcome' && step < lastStep && (
                   <button type="button" className="welcome-link-btn" disabled={importing} onClick={finish}>
                     Skip
                   </button>
