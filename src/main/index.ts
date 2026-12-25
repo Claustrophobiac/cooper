@@ -1041,8 +1041,7 @@ function layout(): void {
   if (downloadsOpen) downloadsView?.setBounds(r)
   if (settingsOpen) settingsView?.setBounds(r)
   if (passwordBubble && !passwordBubble.webContents.isDestroyed()) {
-    const pw = Math.min(354, width)
-    passwordBubble.setBounds({ x: Math.max(0, width - pw - 12), y: 40, width: pw, height: 268 })
+    placePasswordBubble()
   }
   if (HAS_CAPTION_CONTROLS && winControlsState.shown && winControlsView && !winControlsView.webContents.isDestroyed()) {
     winControlsView.setBounds(winControlsBounds(bounds))
@@ -2428,6 +2427,7 @@ function createPage(nodeId: string): WebContentsView {
     changed()
   })
   wc.on('page-favicon-updated', (_e, icons) => {
+    rememberIcon(wc, icons[0])
     if (pages.get(meta.nodeId) !== view) return
     engine.updateNode(meta.nodeId, { favicon: sanitizeUiImageUrl(icons[0]) })
     changed()
@@ -2963,6 +2963,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     changed()
   })
   wc.on('page-favicon-updated', (_e, icons) => {
+    rememberIcon(wc, icons[0])
     const fallback = pinActivity.get(wc)!.setIcon(sanitizeUiImageUrl(icons[0]))
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (fallback && fallback !== pin.favicon) engine.updatePin(pinId, { favicon: fallback })
@@ -6024,6 +6025,12 @@ const actions = {
   },
   passwordActivity() { passwords.activity() },
   passwordPrompt() { return passwords.prompt() },
+  /** The view catches every click inside it, so it's kept to the card's own height. */
+  passwordPromptHeight(height: number) {
+    if (!Number.isFinite(height)) return
+    passwordBubbleHeight = Math.round(Math.min(400, Math.max(100, height)))
+    placePasswordBubble()
+  },
   answerPasswordPrompt(choice: 'save' | 'never' | 'cancel', username: string) {
     return passwords.answer(choice, username)
   },
@@ -8356,6 +8363,13 @@ ipcMain.on('cooper:page-flags', (e) => {
   }
 })
 
+/** Each page's icon with the site that set it. A row keeps its old icon after moving to another site; the password prompt mustn't. */
+const pageIcons = new WeakMap<WebContents, { origin: string; icon: string | null }>()
+function rememberIcon(wc: WebContents, icon: string | undefined): void {
+  const url = wc.getURL()
+  if (URL.canParse(url)) pageIcons.set(wc, { origin: new URL(url).origin, icon: sanitizeUiImageUrl(icon) })
+}
+
 let passwordBubble: WebContentsView | null = null
 let autofillView: WebContentsView | null = null
 let autofillRequest = 0
@@ -8559,6 +8573,12 @@ function handleAutofillKey(key: string): boolean {
   return false
 }
 
+let passwordBubbleHeight = 214
+function placePasswordBubble(): void {
+  const available = win.getContentBounds().width
+  const width = Math.min(354, available)
+  passwordBubble?.setBounds({ x: Math.max(0, available - width - 12), y: 40, width, height: passwordBubbleHeight })
+}
 function displayPasswordPrompt(visible: boolean): void {
   if (passwordBubble) {
     const old = passwordBubble
@@ -8568,8 +8588,7 @@ function displayPasswordPrompt(visible: boolean): void {
   }
   if (!visible || win.isDestroyed()) return
   passwordBubble = overlayView('password-prompt')
-  const width = Math.min(354, win.getContentBounds().width)
-  passwordBubble.setBounds({ x: Math.max(0, win.getContentBounds().width - width - 12), y: 40, width, height: 268 })
+  placePasswordBubble()
   stackView(passwordBubble)
 }
 
@@ -8652,7 +8671,9 @@ ipcMain.on('cooper:login-submitted', (e, payload: unknown) => {
   if (!page || !payload || typeof payload !== 'object') return
   const p = payload as { username?: unknown; password?: unknown }
   if (typeof p.password !== 'string' || !p.password) return
-  passwords.onLoginSubmitted(page.url, typeof p.username === 'string' ? p.username : '', p.password, page.context)
+  const known = pageIcons.get(e.sender)
+  const favicon = known?.origin === new URL(page.url).origin ? known.icon : null
+  passwords.onLoginSubmitted(page.url, typeof p.username === 'string' ? p.username : '', p.password, page.context, favicon)
 })
 
 ipcMain.on('cooper:video-ended', (event) => {
@@ -8735,7 +8756,7 @@ ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
   if (signInControl(_e.sender, name, args)) return
   if (name === 'paletteTask' && (_e.sender !== palette?.webContents || _e.senderFrame !== _e.sender.mainFrame)) throw new Error('Access denied')
   if (/password/i.test(name)) {
-    const prompt = name === 'passwordPrompt' || name === 'answerPasswordPrompt'
+    const prompt = name === 'passwordPrompt' || name === 'passwordPromptHeight' || name === 'answerPasswordPrompt'
     const expected = prompt ? passwordBubble : settingsOpen ? settingsView : null
     if (_e.sender !== expected?.webContents || _e.senderFrame !== _e.sender.mainFrame) throw new Error('Access denied')
   }

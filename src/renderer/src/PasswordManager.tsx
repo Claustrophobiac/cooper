@@ -19,6 +19,7 @@ import {
   IconWand,
   IconX
 } from './icons'
+import { Favicon } from './Favicon'
 import type {
   PasswordVaultStatus,
   SavedPasswordSummary,
@@ -42,45 +43,82 @@ type Props = {
 export function PasswordPrompt() {
   const [prompt, setPrompt] = useState<Awaited<ReturnType<typeof api.passwordPrompt>>>(null)
   const [user, setUser] = useState('')
+  const [leaving, setLeaving] = useState(false)
+  const answered = useRef(false)
+  const card = useRef<HTMLFormElement>(null)
   useEffect(() => {
     void api.passwordPrompt().then((p) => {
       setPrompt(p)
       setUser(p?.username ?? '')
     })
   }, [])
+  useEffect(() => {
+    const el = card.current
+    if (!el) return
+    // The card plus its 10px margins. A long address makes it taller.
+    const observer = new ResizeObserver(() => void api.passwordPromptHeight(el.offsetHeight + 20).catch(() => {}))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [prompt])
   if (!prompt) return null
-  const answer = (choice: 'save' | 'never' | 'cancel') => void api.answerPasswordPrompt(choice, user).catch(() => {})
+  const answer = (choice: 'save' | 'never' | 'cancel') => {
+    if (answered.current) return
+    answered.current = true
+    setLeaving(true)
+    // Answering closes this view, so let the exit play first.
+    setTimeout(() => {
+      void api.answerPasswordPrompt(choice, user).catch(() => {
+        answered.current = false
+        setLeaving(false)
+      })
+    }, 120)
+  }
+  const verb = prompt.update ? 'Update' : 'Save'
   return (
-    <section
+    <form
+      ref={card}
       className="vault bubble"
+      aria-label={`${verb} password`}
+      data-leaving={leaving || undefined}
+      onSubmit={(e) => {
+        e.preventDefault()
+        answer('save')
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') answer('cancel')
       }}
     >
       <header>
-        <IconKey size={17} />
-        <strong>{prompt.update ? 'Update' : 'Save'} password?</strong>
-        <button aria-label="Dismiss" onClick={() => answer('cancel')}>
-          <IconX size={16} />
-        </button>
+        <Favicon src={prompt.favicon} url={prompt.origin} loading={false} />
+        <div>
+          <h2>{verb} password?</h2>
+          <p>{new URL(prompt.origin).host.replace(/^www\./, '')}</p>
+        </div>
       </header>
-      <p>{prompt.origin}</p>
-      <label>
-        Username
-        <input value={user} onChange={(e) => setUser(e.target.value)} />
-      </label>
-      <label>
-        Password
-        <input readOnly type="password" value="••••••••••••" />
-      </label>
+      <div className="bubble-fields">
+        <label>
+          <span>Username</span>
+          <input value={user} spellCheck={false} placeholder="None" onChange={(e) => setUser(e.target.value)} />
+        </label>
+        <div>
+          <span>Password</span>
+          <span className="bubble-dots" role="img" aria-label="Hidden">
+            ••••••••••
+          </span>
+        </div>
+      </div>
       <footer>
-        <button onClick={() => answer('never')}>Never for this site</button>
-        <button onClick={() => answer('cancel')}>Not now</button>
-        <button className="primary" onClick={() => answer('save')}>
-          {prompt.update ? 'Update' : 'Save'}
+        <button type="button" className="bubble-never" onClick={() => answer('never')}>
+          Never for this site
+        </button>
+        <button type="button" className="settings-btn" onClick={() => answer('cancel')}>
+          Not now
+        </button>
+        <button type="submit" className="settings-btn settings-btn-primary">
+          {verb}
         </button>
       </footer>
-    </section>
+    </form>
   )
 }
 

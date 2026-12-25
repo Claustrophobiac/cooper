@@ -207,14 +207,26 @@ describe('local password vault', () => {
   it('requires consent to update, respects restrictions and skips duplicate imports', async () => {
     await vault.importEntries([input])
     expect(await vault.importEntries([{ ...input, password: 'different' }])).toMatchObject({ skipped: 1 })
-    vault.onLoginSubmitted(site, input.username, 'replacement', space)
-    expect(vault.prompt()?.update).toBe(true)
+    vault.onLoginSubmitted(site, input.username, 'replacement', space, 'https://example.com/icon.png')
+    expect(vault.prompt()).toMatchObject({ update: true, favicon: 'https://example.com/icon.png' })
     await vault.answer('cancel', input.username)
     const [account] = (await vault.unlock())!
     expect(await vault.reveal(account.id)).toBe(input.password)
     await vault.save({ ...input, id: account.id, scope: 'profile:home' })
     vault.onLoginSubmitted(site, input.username, 'replacement', space)
     expect(vault.prompt()).toBeNull()
+  })
+
+  it('sanitizes unsafe favicon URLs on the password save prompt', async () => {
+    for (const unsafe of ['file:///etc/passwd', 'javascript:alert(1)', 'file://evil/share/a.ico', 'data:text/html,<svg/>']) {
+      vault.onLoginSubmitted(site, 'user@example.com', 'secret-pass', space, unsafe)
+      expect(vault.prompt()?.favicon, unsafe).toBeNull()
+      await vault.answer('cancel', 'user@example.com')
+    }
+    const pngData = 'data:image/png;base64,iVBORw0KGgo='
+    vault.onLoginSubmitted(site, 'user@example.com', 'secret-pass', space, pngData)
+    expect(vault.prompt()?.favicon).toBe(pngData)
+    await vault.answer('cancel', 'user@example.com')
   })
 
   it('auto-scopes passwords saved in isolated spaces and restricts SQLite file permissions to 0600', async () => {

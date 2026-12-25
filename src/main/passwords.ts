@@ -19,6 +19,7 @@ import {
 } from './passwords-logic'
 import { hostMatchesAllowlist } from './privacy-rules'
 import type { Store, StoredPasswordRow } from './store'
+import { sanitizeUiImageUrl } from './url-policy'
 
 const APPLE_PASSWORDS_APP = '/System/Applications/Passwords.app'
 const APPLE_PASSWORDS_AVAILABLE = process.platform === 'darwin' && existsSync(APPLE_PASSWORDS_APP)
@@ -45,7 +46,7 @@ const VERSION = 'cooper-vault-v1'
 const retention = 30 * 86400000
 type Entry = Omit<SavedPasswordSummary, 'historyCount' | 'weak' | 'reused'> & { password: string; history: string[] }
 export type SiteContext = { profile: string; section: string | null; isolated?: boolean }
-type Prompt = { origin: string; username: string; update: boolean }
+type Prompt = { origin: string; username: string; update: boolean; favicon: string | null }
 
 function allowed(entry: SavedPasswordSummary, context: SiteContext): boolean {
   return (
@@ -545,7 +546,7 @@ export class PasswordVault {
     )
   }
 
-  onLoginSubmitted(url: string, user: string, password: string, context: SiteContext): void {
+  onLoginSubmitted(url: string, user: string, password: string, context: SiteContext, favicon: string | null = null): void {
     const origin = normalizeCredentialOrigin(url)?.origin
     if (!origin || !this.canSave(origin) || !password || password.length > 512 || this.pending || !secureStorage())
       return
@@ -557,7 +558,7 @@ export class PasswordVault {
     if (matches.length && !existing) return
     if (existing && this.read(this.rows.get(existing.id)!).password === password) return
     this.pending = {
-      data: { origin, username, update: !!existing },
+      data: { origin, username, update: !!existing, favicon: sanitizeUiImageUrl(favicon) },
       password,
       context,
       timer: setTimeout(() => this.dismiss(), 60000)
@@ -594,7 +595,7 @@ export class PasswordVault {
     if (existing && (!pending.data.update || username !== pending.data.username)) {
       this.pending = {
         ...pending,
-        data: { origin, username, update: true },
+        data: { origin, username, update: true, favicon: pending.data.favicon },
         timer: setTimeout(() => this.dismiss(), 60000)
       }
       this.displayPrompt(true)
