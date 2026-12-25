@@ -6,8 +6,7 @@ import { fileURLToPath } from 'node:url'
 export interface LocalRequest {
   url: string
   resourceType: string
-  referrer?: string
-  webContents?: { opener?: unknown; getURL?: () => string }
+  webContents?: { opener?: unknown }
 }
 
 function isContainedInDir(baseDir: string, targetPath: string): boolean {
@@ -58,7 +57,7 @@ function isContainedInDir(baseDir: string, targetPath: string): boolean {
  * refuse cross-directory reads, symlink escapes, and any way of reading a file's contents.
  */
 export function allowLocalRequest(
-  { url, resourceType, referrer, webContents }: LocalRequest,
+  { url, resourceType, webContents }: LocalRequest,
   pageUrl?: string
 ): boolean {
   const targetUrl = URL.parse(url)
@@ -88,8 +87,7 @@ export function allowLocalRequest(
   }
   if (!typeAllowed) return false
 
-  const originRaw = pageUrl || webContents?.getURL?.() || referrer || ''
-  const originUrl = URL.parse(originRaw)
+  const originUrl = URL.parse(pageUrl ?? '')
   if (!originUrl || originUrl.protocol !== 'file:') return false
 
   try {

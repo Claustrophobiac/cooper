@@ -5,6 +5,7 @@ import { mailbox } from './mail-accounts'
 import { isAuthUrl, siteOf } from './detour'
 import { HARDENED_POPUP_WINDOW_OPTIONS, isAllowedWindowOpenUrl, isHttpUrl } from './url-policy'
 import { formatPopupWindowTitle } from './popup-title'
+import { unwrapBlobUrl } from './link-initiator'
 
 function gmail(raw: string): URL | null {
   const u = URL.parse(raw)
@@ -95,6 +96,8 @@ class SignIn {
   private bounds?: Electron.Rectangle
   private external?: BaseWindow
   private origin = ''
+  /** The page really in the sheet. Until one arrives, the opener can still draw there. */
+  private committed = ''
   private progress = 0.12
   private readonly source: string
   private readonly full: boolean
@@ -136,14 +139,17 @@ class SignIn {
       )
     }
     const update = (raw: string) => {
-      const u = URL.parse(raw)
+      this.committed = raw
+      // A blank sheet belongs to its opener. Naming the address still loading would put
+      // a trusted name on whatever the opener writes there.
+      const u = URL.parse(unwrapBlobUrl(!raw || /^about:blank(?:[?#]|$)/i.test(raw) ? this.source : raw))
       this.origin = u && /^https?:$/.test(u.protocol) ? u.origin : 'Sign in'
       updateExternalTitle(raw)
       this.draw()
     }
-    update(url)
+    update('')
     this.page.on('page-title-updated', (_, title) => {
-      updateExternalTitle(this.page.isDestroyed() ? url : this.page.getURL(), title)
+      updateExternalTitle(this.committed, title)
     })
     this.page.on('did-navigate', (_, href) => {
       this.progress = Math.max(this.progress, 0.45)
@@ -326,7 +332,7 @@ class SignIn {
       width: 520,
       height: 720,
       title: formatPopupWindowTitle({
-        url: this.page.getURL(),
+        url: this.committed,
         pageTitle: this.page.getTitle(),
         openerUrl: this.source
       }),

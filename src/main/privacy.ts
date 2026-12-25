@@ -129,6 +129,8 @@ export class PrivacyManager {
   private ignoredWebContents = new Set<number>()
   private uiRendererDir: string | null = null
   private pageUrls = new Map<number, string>()
+  /** The local file each tab really opened. Pages can rewrite their live address with history.replaceState. */
+  private localDocuments = new Map<number, string>()
   private httpsUpgradedHosts = new Map<number, { host: string; originalHttpUrl: string }>()
   private httpsFailedHosts = new Set<string>()
   private initiators = new InitiatorTracker()
@@ -254,7 +256,13 @@ export class PrivacyManager {
     this.compatibility.set(wcId, page)
     wc.on('did-navigate', (_event, url) => {
       if (page.origin !== siteOrigin(url)) page.begin(url)
-      if (url.startsWith('file:')) this.pageUrls.set(wcId, url)
+      if (url.startsWith('file:')) {
+        this.pageUrls.set(wcId, url)
+        this.localDocuments.set(wcId, url)
+      } else if (!/^(about|blob|data):/i.test(url)) {
+        // A local page can turn itself into a blank or blob page, which stays bound to its folder.
+        this.localDocuments.delete(wcId)
+      }
       this.initiators.onCommitted(wcId, url)
     })
     wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
@@ -287,6 +295,7 @@ export class PrivacyManager {
     wc.on('destroyed', () => {
       this.compatibility.delete(wcId)
       this.pageUrls.delete(wcId)
+      this.localDocuments.delete(wcId)
       this.httpsUpgradedHosts.delete(wcId)
       this.initiators.clear(wcId)
       this.fullscreenRequestUrls.delete(wcId)
@@ -351,13 +360,11 @@ export class PrivacyManager {
           callback({ cancel: !allowedUiFile })
           return
         }
-        const liveUrl = details.webContents?.getURL()
-        const pageUrl =
-          (liveUrl && liveUrl.startsWith('file:') ? liveUrl : undefined) ||
-          (wcId !== undefined ? this.pageUrls.get(wcId) : undefined) ||
-          details.referrer
+        // Never the live address or referrer: the page controls both.
+        const localDocument = wcId !== undefined ? this.localDocuments.get(wcId) : undefined
+        const pageUrl = localDocument ?? (wcId !== undefined ? this.pageUrls.get(wcId) : undefined)
         const allowed = allowLocalRequest(details, pageUrl)
-        if (allowed && details.resourceType === 'mainFrame' && wcId !== undefined && (!liveUrl || !liveUrl.startsWith('file:'))) {
+        if (allowed && details.resourceType === 'mainFrame' && wcId !== undefined && !localDocument) {
           this.httpsUpgradedHosts.delete(wcId)
           this.pageUrls.set(wcId, details.url)
         }

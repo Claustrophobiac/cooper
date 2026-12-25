@@ -4282,7 +4282,7 @@ function openLinkPeek(url: string, fromNodeId?: string, initiatorUrl?: string): 
   hideSettings()
 
   if (linkPeekOpen && linkPeekPage && !linkPeekPage.webContents.isDestroyed()) {
-    linkPeekUrl = url
+    // The current page stays up until the next one arrives, so the address waits too.
     linkPeekLoading = true
     linkPeekProgress = 0.12
     syncLinkPeek()
@@ -4878,6 +4878,10 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
 const tabHost = {
   window: () => win,
   isToolbarSender: (wc: WebContents) => !!sidebar && wc === sidebar.webContents,
+  sessionForPartition(partition: string) {
+    const space = engine.spaces.get(/^persist:space-(.+)$/.exec(partition)?.[1] ?? '')
+    return space?.isolated ? session.fromPartition(`persist:space-${space.id}`) : null
+  },
   tabInfo(wc: WebContents) {
     return {
       id: wc.id,
@@ -5492,9 +5496,13 @@ async function startAgentServer(persistOn = false): Promise<void> {
                 cancelId: 0
               }))
               if (response !== 1 || signal.aborted || appQuitting) throw new Error('Denied')
-              if (activeWebContents() !== wc) throw new Error('Active tab changed')
+              // Approval was for this site. The page can move on while the prompt is open or being read.
+              const stillApproved = (): boolean =>
+                activeWebContents() === wc && originOfHttpUrl(wc.getURL()) === activeOrigin
+              if (!stillApproved()) throw new Error('Active tab changed')
               const target = activePinId ?? attached
               const result = await agentBrowser.inspectReadOnlyWebContents(wc, signal)
+              if (!stillApproved()) throw new Error('Active tab changed')
               if (target) markAgentWork('Read by agent', [target])
               return result
             })
@@ -5540,7 +5548,7 @@ async function startAgentServer(persistOn = false): Promise<void> {
             ? originOfHttpUrl(operation.url) ?? undefined
             : 'tabId' in operation ? agentBrowser.tabOrigin(operation.tabId, client.id) : undefined
           return runWithLog(detail, async () => {
-            if (!agentCoordinator.isBrowserApproved(client.id)) await askToConnect()
+            if (!agentCoordinator.mayRunBrowserCommand(client.id, operation.command)) await askToConnect()
             const run = () => agentBrowser.execute(signal, operation, client)
             // Listing and closing tabs is housekeeping, not work worth waking the face for.
             return await (operation.command === 'browser.list' || operation.command === 'browser.close' ? run()
@@ -7689,6 +7697,7 @@ const actions = {
       { icon: 'search', label: 'Search and Commands…', click: () => actions.openPalette() }
     ])
   },
+  extensionIconKey: () => extensions.iconKey,
   extensionMenu(extensionId: string, partition?: string) {
     const ses = partition && partition !== '_self' ? session.fromPartition(partition) : session.defaultSession
     const activeWc = activeWebContents() ?? undefined
@@ -9532,6 +9541,22 @@ app.whenReady().then(() => {
     try { process.chdir(app.getPath('userData')) } catch { /* ignore */ }
     if (app.commandLine.hasSwitch('no-sandbox')) {
       console.warn('[security] Cooper is running with --no-sandbox; Chromium renderer sandboxing is disabled.')
+      // The AppImage launcher adds this switch by itself where the system blocks user namespaces.
+      if (process.platform === 'linux' && process.env.APPIMAGE) {
+        const choice = dialog.showMessageBoxSync({
+          type: 'warning',
+          message: 'Cooper can’t protect you from harmful websites here',
+          detail: 'Your system blocks a safety feature that keeps websites away from your files, and the AppImage can’t work around it.\n\nInstall the .deb or .rpm version from cooperbrowser.com instead. Your tabs and settings will still be there.',
+          buttons: ['Quit', 'Open Without Protection'],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true
+        })
+        if (choice !== 1) {
+          app.exit(0)
+          return
+        }
+      }
     }
   }
   const nativeUserAgent = app.userAgentFallback

@@ -120,6 +120,7 @@ describe('url-policy', () => {
     for (const blocked of [
       'file:///etc/passwd',
       'view-source:file:///etc/passwd',
+      'crx://extension-icon/' + 'a'.repeat(32) + '/32/2',
       'data:text/html,<script>alert(1)</script>',
       'javascript:alert(1)',
       'devtools://devtools/bundled/inspector.html',

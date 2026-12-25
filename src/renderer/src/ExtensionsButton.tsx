@@ -44,11 +44,13 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
   const [open, setOpen] = useState(false)
   const [exts, setExts] = useState<ExtensionInfo[]>([])
   const [state, setState] = useState<ActionState>({ actions: [] })
+  const [iconKey, setIconKey] = useState('')
   const ref = useRef<HTMLDivElement>(null)
   const part = partition ?? DEFAULT_PARTITION
 
   useEffect(() => {
     if (!open) return
+    void api.extensionIconKey().then(setIconKey)
     void api.listExtensions().then((list) => setExts(list.filter((e) => !e.error)))
     if (!browserAction) return
     const onUpdate = (s: ActionState) => setState(s)
@@ -104,7 +106,7 @@ export const ExtensionsButton = memo(function ExtensionsButton({ partition }: { 
 
   const iconUrl = (id: string) => {
     const a = actions.get(id)
-    const q = new URLSearchParams({ tabId: String(state.activeTabId ?? -1), partition: part })
+    const q = new URLSearchParams({ tabId: String(state.activeTabId ?? -1), partition: part, key: iconKey })
     if (a?.iconModified) q.append('t', String(a.iconModified))
     return `crx://extension-icon/${id}/32/2?${q}`
   }

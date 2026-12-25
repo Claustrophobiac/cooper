@@ -867,6 +867,8 @@ export interface CooperApi {
   pathMenu(target: { kind: 'empty'; pathId: string } | { kind: 'downloads' } | { kind: 'settings' } | { kind: 'list' }): Promise<void>
   /** Opens the right-click menu for an extension row in the sidebar popover. */
   extensionMenu(extensionId: string, partition?: string): Promise<void>
+  /** Lets Cooper's own UI load extension icons, which web pages can't. */
+  extensionIconKey(): Promise<string>
   /** Opens the Windows top-left application menu anchored below its trigger button. */
   appMenu(anchor?: { x: number; y: number }): Promise<void>
   movePath(pathId: string, spaceId: string): Promise<void>

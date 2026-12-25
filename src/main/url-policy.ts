@@ -68,6 +68,7 @@ const BLOCKED_SCHEMES = new Set([
   'file:',
   'chrome:',
   'chrome-untrusted:',
+  'crx:',
   'devtools:',
   'view-source:',
   'javascript:',

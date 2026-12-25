@@ -70,9 +70,15 @@ describe('agent client parsing and coordinator', () => {
     expect(coord.isOriginApproved('agent-1', 'profile-b', 'https://app.example.com')).toBe(false)
     expect(coord.isOriginApproved('agent-2', 'profile-a', 'https://app.example.com')).toBe(false)
     expect(coord.listSessions()[0].approvedOrigins).toEqual(['https://app.example.com', 'https://accounts.google.com'])
+    // One signed-in site covers work in that tab, never a new signed-out tab.
+    expect(coord.isBrowserApproved('agent-1')).toBe(false)
+    expect(coord.mayRunBrowserCommand('agent-1', 'browser.click')).toBe(true)
+    expect(coord.mayRunBrowserCommand('agent-1', 'browser.open')).toBe(false)
+    expect(coord.mayRunBrowserCommand('agent-2', 'browser.click')).toBe(false)
 
     coord.revokeClient('agent-1')
     expect(coord.hasAnyOriginApproved('agent-1')).toBe(false)
+    expect(coord.mayRunBrowserCommand('agent-1', 'browser.click')).toBe(false)
   })
 
   it('serializes conflicting workspace commands while allowing distinct agents to browse concurrently', async () => {

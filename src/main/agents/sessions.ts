@@ -62,7 +62,15 @@ export class AgentCoordinator {
 
   /** Isolated tabs never touch a profile, so approval in any profile covers them. */
   isBrowserApproved(clientId: string): boolean {
-    return (this.sessions.get(clientId)?.approvedProfiles.length ?? 0) > 0 || this.hasAnyOriginApproved(clientId)
+    return (this.sessions.get(clientId)?.approvedProfiles.length ?? 0) > 0
+  }
+
+  /**
+   * Approving one signed-in site covers working in that tab, which can't leave the site.
+   * It never covers opening signed-out tabs, which can go anywhere.
+   */
+  mayRunBrowserCommand(clientId: string, command: string): boolean {
+    return this.isBrowserApproved(clientId) || (command !== 'browser.open' && this.hasAnyOriginApproved(clientId))
   }
 
   approveProfile(clientId: string, profileId: string): void {

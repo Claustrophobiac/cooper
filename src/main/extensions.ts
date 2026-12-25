@@ -1,8 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import type { BaseWindow, ContextMenuParams, MenuItem, Session, WebContents } from 'electron'
+import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { extname, isAbsolute, join, relative } from 'node:path'
-import { ElectronChromeExtensions } from 'electron-chrome-extensions'
+import { ElectronChromeExtensions, setSessionPartitionResolver } from 'electron-chrome-extensions'
 import { installChromeWebStore, loadAllExtensions, uninstallExtension } from 'electron-chrome-web-store'
 import type { ExtensionInfo, UnpackedExtensionResult } from '../shared/types'
 import {
@@ -110,6 +111,8 @@ export interface TabHost {
   removeTab(wc: WebContents): void
   /** Optional metadata for chrome.contextMenus.onClicked tab payloads. */
   tabInfo?: (wc: WebContents) => ContextMenuTabInfo
+  /** The session of an existing separate profile, or null for any other partition name. */
+  sessionForPartition?: (partition: string) => Session | null
   /** Returns true only for Cooper's sidebar toolbar WebContents. */
   isToolbarSender?: (wc: WebContents) => boolean
 }
@@ -149,6 +152,8 @@ export class Extensions {
   private iconCache = new Map<string, string | null>()
   private pendingLifecycleHint = new Map<string, 'install' | 'update'>()
   private workerTimers = new Set<ReturnType<typeof setTimeout>>()
+  /** Web pages share the sidebar's session, so only Cooper's own UI is given this. */
+  readonly iconKey = randomBytes(16).toString('hex')
 
   constructor(
     private host: TabHost,
@@ -177,11 +182,31 @@ export class Extensions {
   }
 
   async init(): Promise<void> {
+    // The library would otherwise create a session, and its folder, for any name it is given.
+    setSessionPartitionResolver(partition => {
+      const session = this.host.sessionForPartition?.(partition)
+      if (!session) throw new Error('Unknown profile')
+      return session
+    })
     // The sidebar shows extension buttons, which load icons over crx://.
-    ElectronChromeExtensions.handleCRXProtocol(this.defaultSession)
+    this.defaultSession.protocol.handle('crx', request => this.serveIcon(request))
     await this.ensure(this.defaultSession, true)
     await this.loadRememberedUnpacked()
     this.startupDone = true
+  }
+
+  private serveIcon(request: Request): Response {
+    const missing = (): Response => new Response(null, { status: 404 })
+    const params = URL.parse(request.url)?.searchParams
+    // One answer for every refusal, so a page can't tell which extensions are installed.
+    if (params?.get('key') !== this.iconKey) return missing()
+    const partition = params.get('partition') ?? '_self'
+    const session = partition === '_self' ? this.defaultSession : this.host.sessionForPartition?.(partition)
+    const ext = session && this.bySession.get(session)
+    if (!ext) return missing()
+    // The library keeps its icon lookup private; its own handler has no way to check the caller.
+    type Icons = { api: { browserAction: { handleCRXRequest(request: Request): Response } } }
+    return (ext as unknown as Icons).api.browserAction.handleCRXRequest(request)
   }
 
   /** Enables extensions in a session (default or an isolated space). */

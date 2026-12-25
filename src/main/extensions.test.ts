@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   loadAllExtensions: vi.fn(),
   installChromeWebStore: vi.fn(),
   uninstallExtension: vi.fn(),
-  handleCRXProtocol: vi.fn(),
+  setSessionPartitionResolver: vi.fn(),
+  handleCRXRequest: vi.fn(() => new Response('icon')),
   on: vi.fn(),
   createdWindows: [] as Array<{ opts: Record<string, unknown>; win: unknown }>
 }))
@@ -53,9 +54,11 @@ vi.mock('electron', () => ({
 
 vi.mock('electron-chrome-extensions', () => {
   class MockECE {
-    static handleCRXProtocol = mocks.handleCRXProtocol
     ctx: unknown
-    api = { permissions: { permissionMap: new Map() } }
+    api = {
+      permissions: { permissionMap: new Map() },
+      browserAction: { handleCRXRequest: mocks.handleCRXRequest }
+    }
     constructor({ session }: { session: unknown }) {
       this.ctx = { session, router: { listeners: new Map(), onExtensionMessage: vi.fn(), addListener: vi.fn(), sendEvent: vi.fn() } }
     }
@@ -64,7 +67,7 @@ vi.mock('electron-chrome-extensions', () => {
     selectTab = vi.fn()
     getContextMenuItems = vi.fn(() => [])
   }
-  return { ElectronChromeExtensions: MockECE }
+  return { ElectronChromeExtensions: MockECE, setSessionPartitionResolver: mocks.setSessionPartitionResolver }
 })
 
 vi.mock('electron-chrome-web-store', () => ({
@@ -80,6 +83,7 @@ class FakeSession {
   private emitter = new EventEmitter()
   startWorkerForScope = vi.fn(async () => {})
   registerPreloadScript = vi.fn()
+  protocol = { handle: vi.fn() }
   loadCalls: string[] = []
   removeCalls: string[] = []
 
@@ -534,5 +538,24 @@ describe('createExtensionWindow hardening', () => {
       action: 'allow',
       overrideBrowserWindowOptions: { webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } }
     })
+  })
+})
+
+describe('extension icons', () => {
+  it('serves only Cooper’s own UI, and never makes up a profile', async () => {
+    const session = new FakeSession()
+    const exts = makeExtensions(session)
+    await exts.init()
+    const serve = session.protocol.handle.mock.calls[0][1] as (request: Request) => Response
+    const ask = (query: string) => serve({ url: `crx://extension-icon/${'a'.repeat(32)}/32/2?${query}` } as Request).status
+
+    expect(ask('')).toBe(404)
+    expect(ask('key=guess')).toBe(404)
+    expect(ask(`key=${exts.iconKey}&partition=persist:..%2F..%2Fescaped`)).toBe(404)
+    expect(mocks.handleCRXRequest).not.toHaveBeenCalled()
+    expect(ask(`key=${exts.iconKey}&partition=_self`)).toBe(200)
+
+    const resolve = mocks.setSessionPartitionResolver.mock.calls[0][0] as (partition: string) => unknown
+    expect(() => resolve('persist:../../escaped')).toThrow('Unknown profile')
   })
 })

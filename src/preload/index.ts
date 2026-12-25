@@ -94,6 +94,7 @@ const api: CooperApi = {
   tlsErrorAction: (action) => ipcRenderer.send('cooper:tls-error-action', action),
   pathMenu: call('pathMenu'),
   extensionMenu: call('extensionMenu'),
+  extensionIconKey: call('extensionIconKey'),
   appMenu: call('appMenu'),
   movePath: call('movePath'),
   setSpaceIsolated: call('setSpaceIsolated'),

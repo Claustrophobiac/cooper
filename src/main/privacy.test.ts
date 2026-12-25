@@ -349,6 +349,55 @@ describe('site permission hardening', () => {
   })
 })
 
+describe('local page folder limit', () => {
+  it('follows the opened file, not the address a page gives itself', () => {
+    const onBeforeRequest = vi.fn()
+    const ses = {
+      cookies: { on: vi.fn() },
+      webRequest: {
+        onBeforeSendHeaders: vi.fn(), onBeforeRequest, onHeadersReceived: vi.fn(), onCompleted: vi.fn(), onErrorOccurred: vi.fn()
+      },
+      setPermissionCheckHandler: vi.fn(),
+      setPermissionRequestHandler: vi.fn()
+    } as unknown as Session
+    const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn() } as unknown as AdBlock
+    const privacy = new PrivacyManager(blocker, () => DEFAULT_SETTINGS, vi.fn(), () => null, 'native')
+    privacy.hookSession(ses)
+    let live = ''
+    const wc = Object.assign(new EventEmitter(), {
+      id: 7, getURL: () => live, isDestroyed: () => false, setWebRTCIPHandlingPolicy: vi.fn()
+    })
+    privacy.attachWebContents(wc as unknown as WebContents)
+    const home = process.platform === 'win32' ? 'file:///C:/Users/me/' : 'file:///Users/me/'
+    const [, beforeRequest] = onBeforeRequest.mock.calls[0]
+    const blocked = (resourceType: string, file: string): boolean => {
+      const callback = vi.fn()
+      beforeRequest({ id: 1, url: home + file, resourceType, webContentsId: 7, webContents: wc, referrer: live }, callback)
+      return callback.mock.calls[0][0].cancel
+    }
+
+    // Files can be asked for before Electron reports the page as open.
+    expect(blocked('mainFrame', 'saved/page.html')).toBe(false)
+    expect(blocked('image', 'saved/a.png')).toBe(false)
+    live = home + 'saved/page.html'
+    wc.emit('did-navigate', {}, live)
+
+    live = home + 'Pictures/page.html'
+    expect(blocked('image', 'Pictures/private.png')).toBe(true)
+    expect(blocked('image', 'saved/a.png')).toBe(false)
+
+    // Starting to open another file, or turning into a blob page, doesn't move the limit either.
+    expect(blocked('mainFrame', 'Pictures/archive.zip')).toBe(false)
+    expect(blocked('image', 'Pictures/private.png')).toBe(true)
+    wc.emit('did-navigate', {}, 'blob:null/1')
+    expect(blocked('mainFrame', 'Pictures/archive.zip')).toBe(false)
+    expect(blocked('image', 'Pictures/private.png')).toBe(true)
+
+    wc.emit('did-navigate', {}, home + 'Pictures/index.html')
+    expect(blocked('image', 'Pictures/private.png')).toBe(false)
+  })
+})
+
 describe('navigation initiator enforcement and fullscreen origin tracking', () => {
   it('rewrites Sec-Fetch-Site and withholds SameSite=Strict cookies on cross-site opens and redirects, then clears after completion', async () => {
     const onBeforeSendHeaders = vi.fn()
