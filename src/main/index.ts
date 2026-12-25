@@ -2329,6 +2329,7 @@ function createPage(nodeId: string): WebContentsView {
     changed()
   })
   wc.on('page-favicon-updated', (_e, icons) => {
+    rememberIcon(wc, icons[0])
     if (pages.get(meta.nodeId) !== view) return
     engine.updateNode(meta.nodeId, { favicon: icons[0] ?? null })
     changed()
@@ -2840,6 +2841,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     changed()
   })
   wc.on('page-favicon-updated', (_e, icons) => {
+    rememberIcon(wc, icons[0])
     const fallback = pinActivity.get(wc)!.setIcon(icons[0] ?? null)
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (fallback && fallback !== pin.favicon) engine.updatePin(pinId, { favicon: fallback })
@@ -8134,6 +8136,13 @@ ipcMain.on('cooper:page-flags', (e) => {
   }
 })
 
+/** Each page's icon with the site that set it. A row keeps its old icon after moving to another site; the password prompt mustn't. */
+const pageIcons = new WeakMap<WebContents, { origin: string; icon: string | null }>()
+function rememberIcon(wc: WebContents, icon: string | undefined): void {
+  const url = wc.getURL()
+  if (URL.canParse(url)) pageIcons.set(wc, { origin: new URL(url).origin, icon: icon ?? null })
+}
+
 let passwordBubble: WebContentsView | null = null
 function displayPasswordPrompt(visible: boolean): void {
   if (passwordBubble) {
@@ -8185,7 +8194,9 @@ ipcMain.on('cooper:login-submitted', (e, payload: unknown) => {
   if (!page || !payload || typeof payload !== 'object') return
   const p = payload as { username?: unknown; password?: unknown }
   if (typeof p.password !== 'string' || !p.password) return
-  passwords.onLoginSubmitted(page.url, typeof p.username === 'string' ? p.username : '', p.password, page.context)
+  const known = pageIcons.get(e.sender)
+  const favicon = known?.origin === new URL(page.url).origin ? known.icon : null
+  passwords.onLoginSubmitted(page.url, typeof p.username === 'string' ? p.username : '', p.password, page.context, favicon)
 })
 
 ipcMain.on('cooper:video-ended', (event) => {

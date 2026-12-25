@@ -910,7 +910,7 @@ export interface CooperApi {
   unlockPasswords(): Promise<SavedPasswordSummary[] | null>
   lockPasswords(): Promise<void>
   passwordActivity(): Promise<void>
-  passwordPrompt(): Promise<{ origin: string; username: string; update: boolean } | null>
+  passwordPrompt(): Promise<{ origin: string; username: string; update: boolean; favicon: string | null } | null>
   answerPasswordPrompt(choice: 'save' | 'never' | 'cancel', username: string): Promise<void>
   changePasswordEntry(id: string, action: VaultChange): Promise<SavedPasswordSummary[]>
   passwordBackup(mode: 'backup' | 'restore', passphrase: string): Promise<string>
