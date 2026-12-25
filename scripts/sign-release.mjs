@@ -9,8 +9,15 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const KEYS = resolve(dirname(fileURLToPath(import.meta.url)), '../src/main/update-keys.json')
-const REPO = 'Claustrophobiac/cooper'
+export const REPO = 'Claustrophobiac/cooper'
+export const SIGNER_WORKFLOW = `${REPO}/.github/workflows/release.yml`
 const SERVICE = 'Cooper Update Signing Key'
+const REQUIRED_ATTESTATION_FLAGS = [
+  '--repo',
+  '--signer-workflow',
+  '--source-digest',
+  '--deny-self-hosted-runners'
+]
 
 const hash = (file, kind, encoding) => createHash(kind).update(readFileSync(file)).digest(encoding)
 
@@ -54,7 +61,65 @@ export function signManifests(dir, manifests, privateKey, trusted) {
   })
 }
 
-const gh = (...args) => execFileSync('gh', [...args, '-R', REPO], { encoding: 'utf8', maxBuffer: 1e8, stdio: ['inherit', 'pipe', 'inherit'] })
+const defaultRunGh = (args) =>
+  execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 1e8, stdio: ['inherit', 'pipe', 'pipe'] })
+
+/** Verifies GitHub build provenance attestations for every downloaded release file. */
+export function verifyAttestations(dir, commitSha, manifests, runGh = defaultRunGh) {
+  if (!/^[0-9a-f]{40}$/i.test(commitSha)) {
+    throw new Error(`Invalid release commit SHA: ${commitSha || '(empty)'}`)
+  }
+
+  let help
+  try {
+    help = runGh(['attestation', 'verify', '--help'])
+  } catch (err) {
+    if (err?.code === 'ENOENT') throw new Error('GitHub CLI (gh) is not installed or not on PATH')
+    throw new Error(
+      'Installed GitHub CLI (gh) is too old to verify release attestations. Upgrade gh (e.g. `brew upgrade gh`).'
+    )
+  }
+  const missingFlags = REQUIRED_ATTESTATION_FLAGS.filter(flag => !String(help).includes(flag))
+  if (missingFlags.length) {
+    throw new Error(
+      `Installed GitHub CLI (gh) is too old: \`gh attestation verify\` is missing ${missingFlags.join(', ')}. Upgrade gh (e.g. \`brew upgrade gh\`).`
+    )
+  }
+
+  // Only Cooper's own update-manifest .sig files (uploaded locally with --clobber) can lack a CI attestation.
+  // Any other file — including unexpected .sig or .blockmap files — must pass attestation verification.
+  const expectedSigs = new Set(manifests.map(manifest => `${manifest}.sig`))
+  const entries = readdirSync(dir).sort()
+  const leftoverSigs = []
+  const verified = []
+
+  for (const name of entries) {
+    if (expectedSigs.has(name)) {
+      leftoverSigs.push(name)
+      continue
+    }
+    // Constrain by repo, release workflow, exact commit SHA, and GitHub-hosted runners.
+    // Do not pin --source-ref: tag pushes sign with refs/tags/vX.Y.Z, while workflow_dispatch signs with refs/heads/<branch>.
+    try {
+      runGh([
+        'attestation',
+        'verify',
+        join(dir, name),
+        '--repo', REPO,
+        '--signer-workflow', SIGNER_WORKFLOW,
+        '--source-digest', commitSha,
+        '--deny-self-hosted-runners'
+      ])
+    } catch (err) {
+      const detail = err?.stderr?.toString?.().trim() || err?.message || String(err)
+      throw new Error(`Attestation verification failed for ${name}: ${detail}`)
+    }
+    verified.push(name)
+  }
+
+  if (!verified.length) throw new Error('No release files found to verify')
+  return { verified, leftoverSigs }
+}
 
 function newKey() {
   const found = spawnSync('security', ['find-generic-password', '-s', SERVICE])
@@ -79,28 +144,48 @@ function readKey() {
   return found.stdout.trim()
 }
 
-async function publish(tag) {
+export async function publish(tag, deps = {}) {
+  const runGh = deps.runGh ?? defaultRunGh
+  const ghRepo = (...args) => runGh([...args, '-R', REPO])
+  const getKey = deps.readKey ?? readKey
+  const readTrustedKeys = deps.readTrustedKeys ?? (() => JSON.parse(readFileSync(KEYS, 'utf8')))
+  const confirm = deps.confirm ?? (async (prompt) => {
+    const ask = createInterface({ input: process.stdin, output: process.stdout })
+    try {
+      return await ask.question(prompt)
+    } finally {
+      ask.close()
+    }
+  })
+  const log = deps.log ?? console.log
+
   const version = tag.replace(/^v/, '')
   if (!/^\d+\.\d+\.\d+(-beta\.\d+)?$/.test(version)) throw new Error('Usage: npm run release:sign -- v1.2.3')
   tag = `v${version}`
-  const view = () => JSON.parse(gh('release', 'view', tag, '--json', 'isDraft,assets,name,url'))
+  const view = () => JSON.parse(ghRepo('release', 'view', tag, '--json', 'isDraft,assets,name,url'))
   const release = view()
   if (!release.isDraft) throw new Error(`${tag} is already published`)
-  const commit = execFileSync('gh', ['api', `repos/${REPO}/commits/${tag}`, '-q', '.sha + " " + (.commit.message | split("\\n")[0])'], { encoding: 'utf8' }).trim()
+  const commit = runGh(['api', `repos/${REPO}/commits/refs/tags/${tag}`, '-q', '.sha + " " + (.commit.message | split("\\n")[0])']).trim()
+  const commitSha = commit.split(' ')[0] ?? ''
+  if (!/^[0-9a-f]{40}$/i.test(commitSha)) throw new Error(`Could not resolve commit SHA for ${tag}`)
   const dir = mkdtempSync(join(tmpdir(), 'cooper-sign-'))
   try {
-    console.log(`Downloading ${release.assets.length} files…`)
-    gh('release', 'download', tag, '--dir', dir)
+    log(`Downloading ${release.assets.length} files…`)
+    ghRepo('release', 'download', tag, '--dir', dir)
     const manifests = checkRelease(dir, version)
-    console.log(`\n${release.name}\nBuilt from ${commit}\nEvery installer matches its update file.\n`)
-    const ask = createInterface({ input: process.stdin, output: process.stdout })
-    const answer = await ask.question(`Type ${version} to sign it and publish it to everyone: `)
-    ask.close()
-    if (answer.trim() !== version) return console.log('Nothing was signed or published.')
+    log(`Verifying GitHub build attestations for ${tag} (${commitSha})…`)
+    const { verified, leftoverSigs } = verifyAttestations(dir, commitSha, manifests, runGh)
+    for (const sig of leftoverSigs) rmSync(join(dir, sig))
+    const leftoverNote = leftoverSigs.length
+      ? `\nFound leftover signature file(s) from a previous attempt (${leftoverSigs.join(', ')}); they will be replaced before publishing.`
+      : ''
+    log(`\n${release.name}\nBuilt from ${commit}\nVerified ${verified.length} files against GitHub build provenance and update manifests.${leftoverNote}\n`)
+    const answer = await confirm(`Type ${version} to sign it and publish it to everyone: `)
+    if (answer.trim() !== version) return log('Nothing was signed or published.')
 
-    const key = createPrivateKey({ key: Buffer.from(readKey(), 'base64'), format: 'der', type: 'pkcs8' })
-    const signatures = signManifests(dir, manifests, key, JSON.parse(readFileSync(KEYS, 'utf8')))
-    gh('release', 'upload', tag, ...signatures, '--clobber')
+    const key = createPrivateKey({ key: Buffer.from(getKey(), 'base64'), format: 'der', type: 'pkcs8' })
+    const signatures = signManifests(dir, manifests, key, readTrustedKeys())
+    ghRepo('release', 'upload', tag, ...signatures, '--clobber')
     // The draft must still hold exactly the files checked here.
     const files = readdirSync(dir)
     const same = () => {
@@ -108,9 +193,9 @@ async function publish(tag) {
       return assets.length === files.length && assets.every(({ name, digest }) => files.includes(name) && digest === `sha256:${hash(join(dir, name), 'sha256', 'hex')}`)
     }
     if (!same()) throw new Error('The draft changed while it was being checked. It was not published')
-    gh('release', 'edit', tag, '--draft=false', ...(version.includes('-beta.') ? [] : ['--latest']))
+    ghRepo('release', 'edit', tag, '--draft=false', ...(version.includes('-beta.') ? [] : ['--latest']))
     if (!same()) throw new Error('The published files are not the ones that were checked. Look at the release now')
-    console.log(`Published ${view().url}`)
+    log(`Published ${view().url}`)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

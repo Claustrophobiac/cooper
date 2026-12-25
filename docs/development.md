@@ -71,9 +71,12 @@ Use a new version for each release. Never reuse a published version.
 
 ### Sign and publish a release
 
-The workflow leaves a draft. Cooper only installs updates signed with a key that never goes
-on GitHub, so finish on the Mac that holds it: `npm run release:sign -- v0.2.0`. It checks
-every installer against the update files, signs those, then publishes after you confirm.
+The workflow attests every build artifact with GitHub build provenance and leaves a draft.
+Cooper only installs updates signed with a key that never goes on GitHub, so finish on the Mac
+that holds it: `npm run release:sign -- v0.2.0`. It verifies every downloaded file's GitHub
+attestation against `.github/workflows/release.yml` and the tag's commit (requires a current
+`gh` CLI), checks every installer against the update files, signs those, then publishes after
+you confirm.
 
 `npm run release:key` makes the key, once. The private half goes in the macOS Keychain as
 “Cooper Update Signing Key”. **Back it up in a password manager.** If it's lost, installed copies

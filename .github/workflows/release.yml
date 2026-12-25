@@ -64,6 +64,10 @@ jobs:
   release-mac:
     needs: verify
     runs-on: macos-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -105,24 +109,41 @@ jobs:
             --platform mac \
             --publish never
 
+      - name: Mark macOS manifest as critical update
+        if: ${{ inputs.critical == true }}
+        shell: bash
+        run: |
+          manifest="${{ needs.verify.outputs.channel == 'beta' && 'release-beta/beta-mac.yml' || 'release/latest-mac.yml' }}"
+          [[ -f "$manifest" ]] || { echo "::error::$manifest not found"; exit 1; }
+          printf '\ncooperCritical: true\n' >> "$manifest"
+
+      - name: Attest macOS release assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.dmg' || 'release/*.dmg' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.zip' || 'release/*.zip' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.blockmap' || 'release/*.blockmap' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/beta-mac.yml' || 'release/latest-mac.yml' }}
+
       - name: Upload macOS release assets
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cooper-${{ needs.verify.outputs.channel }}-mac
           path: |
-            release/*.dmg
-            release/*.zip
-            release/*.blockmap
-            release/latest-mac.yml
-            release-beta/*.dmg
-            release-beta/*.zip
-            release-beta/*.blockmap
-            release-beta/beta-mac.yml
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.dmg' || 'release/*.dmg' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.zip' || 'release/*.zip' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.blockmap' || 'release/*.blockmap' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/beta-mac.yml' || 'release/latest-mac.yml' }}
           if-no-files-found: error
 
   release-win:
     needs: verify
     runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -142,22 +163,39 @@ jobs:
         run: |
           node scripts/build-release.mjs --channel "${{ needs.verify.outputs.channel }}" --platform win --publish never
 
+      - name: Mark Windows manifest as critical update
+        if: ${{ inputs.critical == true }}
+        shell: bash
+        run: |
+          manifest="${{ needs.verify.outputs.channel == 'beta' && 'release-beta/beta.yml' || 'release/latest.yml' }}"
+          [[ -f "$manifest" ]] || { echo "::error::$manifest not found"; exit 1; }
+          printf '\ncooperCritical: true\n' >> "$manifest"
+
+      - name: Attest Windows release assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.exe' || 'release/*.exe' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.blockmap' || 'release/*.blockmap' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/beta.yml' || 'release/latest.yml' }}
+
       - name: Upload Windows release assets
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cooper-${{ needs.verify.outputs.channel }}-win
           path: |
-            release/*.exe
-            release/*.blockmap
-            release/latest.yml
-            release-beta/*.exe
-            release-beta/*.blockmap
-            release-beta/beta.yml
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.exe' || 'release/*.exe' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.blockmap' || 'release/*.blockmap' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/beta.yml' || 'release/latest.yml' }}
           if-no-files-found: error
 
   release-linux:
     needs: verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -177,21 +215,40 @@ jobs:
         run: |
           node scripts/build-release.mjs --channel "${{ needs.verify.outputs.channel }}" --platform linux --publish never
 
+      - name: Mark Linux manifests as critical update
+        if: ${{ inputs.critical == true }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(${{ needs.verify.outputs.channel == 'beta' && 'release-beta/beta-linux*.yml' || 'release/latest-linux*.yml' }})
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "::error::No Linux update manifests found"
+            exit 1
+          fi
+          for f in "${files[@]}"; do
+            printf '\ncooperCritical: true\n' >> "$f"
+          done
+
+      - name: Attest Linux release assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.AppImage' || 'release/*.AppImage' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.deb' || 'release/*.deb' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.rpm' || 'release/*.rpm' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.blockmap' || 'release/*.blockmap' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/beta-linux*.yml' || 'release/latest-linux*.yml' }}
+
       - name: Upload Linux release assets
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cooper-${{ needs.verify.outputs.channel }}-linux
           path: |
-            release/*.AppImage
-            release/*.deb
-            release/*.rpm
-            release/*.blockmap
-            release/latest-linux*.yml
-            release-beta/*.AppImage
-            release-beta/*.deb
-            release-beta/*.rpm
-            release-beta/*.blockmap
-            release-beta/beta-linux*.yml
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.AppImage' || 'release/*.AppImage' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.deb' || 'release/*.deb' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.rpm' || 'release/*.rpm' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/*.blockmap' || 'release/*.blockmap' }}
+            ${{ needs.verify.outputs.channel == 'beta' && 'release-beta/beta-linux*.yml' || 'release/latest-linux*.yml' }}
           if-no-files-found: error
 
   publish:
@@ -230,7 +287,6 @@ jobs:
           TITLE=$([[ "$CHANNEL" == "beta" ]] && echo "Cooper Beta v$VERSION" || echo "Cooper v$VERSION")
           if [[ "${{ inputs.critical }}" == "true" ]]; then
             TITLE="[Security] $TITLE"
-            find release-assets -name '*.yml' -exec sh -c 'printf "\ncooperCritical: true\n" >> "$1"' _ {} \;
           fi
           FLAGS=(--draft --title "$TITLE" --generate-notes)
           if [[ "$CHANNEL" == "beta" ]]; then
