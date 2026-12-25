@@ -1326,6 +1326,7 @@ function syncTlsErrorOverlay(bounds?: Electron.Rectangle, covered = settingsOpen
     summary: payload.summary,
     codeLabel: payload.codeLabel,
     canGoBack: payload.canGoBack,
+    canClose: Boolean(nodeIdOf(wc)),
     canContinueHttp: payload.canContinueHttp,
     ...activeTint(),
     highContrast: settings.highContrastText,
@@ -8607,6 +8608,12 @@ ipcMain.on('cooper:tls-error-action', (e, action: unknown) => {
   if (action === 'back') {
     clearTlsError(wc)
     if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack()
+    return
+  }
+  if (action === 'close') {
+    const nodeId = nodeIdOf(wc)
+    clearTlsError(wc)
+    if (nodeId) actions.closeNode(nodeId, 'page')
     return
   }
   if (action === 'retry') {

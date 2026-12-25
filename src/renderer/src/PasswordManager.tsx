@@ -922,6 +922,10 @@ function Vault({
                 </div>
               )}
             </div>
+            <span className="pm-head-sep" aria-hidden />
+            <button className="icon-btn pm-icon" aria-label="Close" title="Close (Esc)" onClick={close}>
+              <IconX size={16} />
+            </button>
           </div>
           {!!status?.unavailable && (
             <p className="pm-alert" role="alert">

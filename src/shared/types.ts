@@ -677,6 +677,7 @@ export type UiCommand =
       summary: string
       codeLabel: string
       canGoBack: boolean
+      canClose: boolean
       canContinueHttp: boolean
       hue: number
       vivid: number
@@ -847,7 +848,7 @@ export interface CooperApi {
   /** Opens the native right-click menu for a page row in a path. */
   choosePathMenu(request: number, id?: number): void
   chooseAutofill(request: number, id?: number): void
-  tlsErrorAction(action: 'back' | 'retry' | 'continue-http'): void
+  tlsErrorAction(action: 'back' | 'close' | 'retry' | 'continue-http'): void
   nodeMenu(nodeId: string, opts: { open: boolean }): Promise<void>
   /** Opens the native right-click menu for multiple selected paths. */
   selectionMenu(rowIds: string[]): Promise<void>

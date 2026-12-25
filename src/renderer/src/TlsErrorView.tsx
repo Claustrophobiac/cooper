@@ -38,7 +38,7 @@ export function TlsErrorView() {
         <p>{state.summary}</p>
         <p className="tls-error-code">{state.codeLabel}</p>
         <div className="tls-error-actions">
-          {state.canGoBack && (
+          {state.canGoBack ? (
             <button
               type="button"
               className="settings-btn settings-btn-primary"
@@ -46,6 +46,16 @@ export function TlsErrorView() {
             >
               Go back
             </button>
+          ) : (
+            state.canClose && (
+              <button
+                type="button"
+                className="settings-btn settings-btn-primary"
+                onClick={() => window.cooper.tlsErrorAction('close')}
+              >
+                Close tab
+              </button>
+            )
           )}
           <button type="button" className="settings-btn" onClick={() => window.cooper.tlsErrorAction('retry')}>
             Try again
