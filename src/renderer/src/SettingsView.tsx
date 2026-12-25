@@ -1,6 +1,7 @@
 import { AgentManager, stoppedNote } from './AgentManager'
 import { IconAgentWink } from './AgentFace'
 import { featuresFor } from '../../shared/features'
+import { formatPermissionKey } from '../../shared/permission-keys'
 import { PasswordManager } from './PasswordManager'
 import {
   IconAlertCircle,
@@ -2187,7 +2188,7 @@ function AgentSettings({ enabled, busy, run, notice, confirmEdits, onConfirmEdit
             <div className="settings-row">
               <div className="settings-row-text">
                 <span className="settings-row-label">Agent Access</span>
-                <span className="settings-row-hint">Let local agents organize your workspace and browse in isolated tabs.</span>
+                <span className="settings-row-hint">Let local agents organize your workspace and browse in isolated tabs (requires Node.js on PATH).</span>
               </div>
               <Toggle label="Agent Access" checked={enabled} disabled={busy} onChange={v => void toggle(v)} />
             </div>
@@ -3136,6 +3137,7 @@ function PrivacySection({
         </Row>
         <SitePermissionsRow
           permissions={s.sitePermissions}
+          spaces={spaces}
           onToggle={async (origin, kind, current) => {
             const next = await api.setSitePermission(origin, kind, current === 'allow' ? 'deny' : 'allow')
             onSettingsReplaced(next)
@@ -3687,12 +3689,14 @@ function permissionSummary(kinds: [SitePermissionKind, 'allow' | 'deny'][]): str
 /** What each site was allowed or refused: a row per site, changed or forgotten from its menu. */
 function SitePermissionsRow({
   permissions,
+  spaces,
   onToggle,
   onForgetSite,
   onForgetAll,
   onRestore
 }: {
   permissions: Settings['sitePermissions']
+  spaces: Space[]
   onToggle: (origin: string, kind: SitePermissionKind, current: 'allow' | 'deny') => Promise<void>
   onForgetSite: (origin: string) => Promise<void>
   onForgetAll: () => Promise<void>
@@ -3736,11 +3740,11 @@ function SitePermissionsRow({
         origins,
         (origin) => origin,
         (origin) => {
-          const host = displayOrigin(origin)
+          const { label: host, hostForIcon } = formatPermissionKey(origin, spaces)
           const entries = Object.entries(permissions[origin] ?? {}) as [SitePermissionKind, 'allow' | 'deny'][]
           return (
             <ListRow key={origin} label={host} search="Saved permissions" sub>
-              <SiteLetter host={host} />
+              <SiteLetter host={hostForIcon} />
               <span className="settings-list-title">{host}</span>
               <span className="settings-list-meta">{permissionSummary(entries)}</span>
               <RowMenu label={`Permissions for ${host}`}>

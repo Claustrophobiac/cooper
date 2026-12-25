@@ -184,13 +184,14 @@ if (!process.versions.electron) {
       await settings("cooper.agentAccess('mcp')")
       const config = JSON.parse(copied).mcpServers.cooper
       assert.ok(!config.env)
-      const runCli = (group, ...args) => promisify(execFile)(config.command, [group, ...args, '--json'])
+      const cliEnv = { ...process.env, COOPER_AGENT_SESSION: `smoke-${Date.now()}` }
+      const runCli = (group, ...args) => promisify(execFile)(config.command, [group, ...args, '--json'], { env: cliEnv })
       const cli = (...args) => runCli('workspace', ...(args.length ? args : ['inspect']))
       const browserCli = (...args) => runCli('browser', ...args)
 
       await assert.rejects(cli(), /Access denied/)
       allow = true
-      const read = process.platform === 'win32' ? await cli() : await promisify(execFile)('/bin/sh', ['-c', command])
+      const read = process.platform === 'win32' ? await cli() : await promisify(execFile)('/bin/sh', ['-c', command], { env: cliEnv })
       const workspace = JSON.parse(read.stdout)
       assert.ok(workspace.profile.id)
 

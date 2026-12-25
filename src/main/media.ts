@@ -1,6 +1,7 @@
 import type { WebContents, WebFrameMain } from 'electron'
 import type { MediaControlAction, MediaSessionInfo, MediaSourceKind } from '../shared/types'
 import { siteLabel } from '../shared/url'
+import { sanitizeUiImageUrl } from './url-policy'
 
 export interface MediaTabContext {
   spaceId: string
@@ -804,7 +805,7 @@ export class MediaTracker {
       }
       const title = entry.title || cleanFallbackTitle(tab.title, tab.url)
       const subtitle = entry.artist || entry.album || siteLabel(tab.url) || ''
-      const artwork = entry.artwork || youtubeThumbnail(tab.url)
+      const artwork = sanitizeUiImageUrl(entry.artwork) || youtubeThumbnail(tab.url)
       out.push({
         id: entry.key,
         kind: entry.kind,
@@ -979,7 +980,7 @@ export class MediaTracker {
         title: result.title,
         artist: result.artist,
         album: result.album,
-        artwork: result.artwork,
+        artwork: sanitizeUiImageUrl(result.artwork),
         playing,
         hasVideo: result.hasVideo,
         videoWidth: result.videoWidth ?? 0,

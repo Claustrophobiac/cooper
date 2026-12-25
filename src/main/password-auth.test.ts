@@ -5,7 +5,7 @@ vi.mock('electron', () => ({
   systemPreferences: { canPromptTouchID: () => false }
 }))
 
-import { linuxPolkitPolicyId, verifyLinuxPolkit } from './password-auth'
+import { linuxPolkitPolicyId, linuxPolkitProcessSpec, verifyLinuxPolkit } from './password-auth'
 
 describe('linuxPolkitPolicyId', () => {
   it('distinguishes stable and beta channels', () => {
@@ -16,20 +16,24 @@ describe('linuxPolkitPolicyId', () => {
 })
 
 describe('verifyLinuxPolkit', () => {
-  it('uses pkcheck with auth_self policy when the policy file is installed', async () => {
+  it('uses pkcheck with auth_self policy and pid,starttime,uid when /proc stat is available', async () => {
     const exec = vi.fn().mockResolvedValue({ stdout: '', stderr: '' })
+    const fakeProcStat = '4242 (cooper (main)) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 987654 20 21'
+    expect(linuxPolkitProcessSpec(4242, 1000, () => fakeProcStat)).toBe('4242,987654,1000')
     const ok = await verifyLinuxPolkit({
       appName: 'Cooper',
       pid: 4242,
+      uid: 1000,
       username: 'alex',
-      exists: (p) => p === '/usr/share/polkit-1/actions/com.cooper.browser.policy',
+      readProcStat: () => fakeProcStat,
+      exists: (p) => p === '/usr/share/polkit-1/actions/com.cooper.browser.policy' || p === '/usr/bin/pkcheck',
       exec
     })
     expect(ok).toBe(true)
     expect(exec).toHaveBeenCalledOnce()
     expect(exec).toHaveBeenCalledWith(
-      'pkcheck',
-      ['--action-id', 'com.cooper.browser.unlock-passwords', '--process', '4242', '--allow-user-interaction'],
+      '/usr/bin/pkcheck',
+      ['--action-id', 'com.cooper.browser.unlock-passwords', '--process', '4242,987654,1000', '--allow-user-interaction'],
       { timeout: 60000 }
     )
   })
@@ -40,7 +44,11 @@ describe('verifyLinuxPolkit', () => {
       appName: 'Cooper Beta',
       pid: 99,
       username: 'alex',
-      exists: (p) => p === '/usr/share/polkit-1/actions/com.cooper.browser.beta.policy' || p === '/usr/bin/true',
+      exists: (p) =>
+        p === '/usr/share/polkit-1/actions/com.cooper.browser.beta.policy' ||
+        p === '/usr/bin/pkcheck' ||
+        p === '/usr/bin/pkexec' ||
+        p === '/usr/bin/true',
       exec
     })
     expect(ok).toBe(false)
@@ -53,12 +61,12 @@ describe('verifyLinuxPolkit', () => {
       appName: 'Cooper',
       pid: 100,
       username: 'alex',
-      exists: (p) => p === '/usr/bin/true',
+      exists: (p) => p === '/usr/bin/pkexec' || p === '/usr/bin/true',
       exec
     })
     expect(ok).toBe(true)
     expect(exec).toHaveBeenCalledOnce()
-    expect(exec).toHaveBeenCalledWith('pkexec', ['--user', 'alex', '/usr/bin/true'], { timeout: 60000 })
+    expect(exec).toHaveBeenCalledWith('/usr/bin/pkexec', ['--user', 'alex', '/usr/bin/true'], { timeout: 60000 })
   })
 
   it('rejects invalid usernames before invoking pkexec', async () => {
@@ -66,7 +74,7 @@ describe('verifyLinuxPolkit', () => {
     const ok = await verifyLinuxPolkit({
       appName: 'Cooper',
       username: 'alex;rm -rf /',
-      exists: (p) => p === '/usr/bin/true',
+      exists: (p) => p === '/usr/bin/pkexec' || p === '/usr/bin/true',
       exec
     })
     expect(ok).toBe(false)

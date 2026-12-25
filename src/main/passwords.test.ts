@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS } from '../shared/settings'
@@ -215,6 +215,27 @@ describe('local password vault', () => {
     await vault.save({ ...input, id: account.id, scope: 'profile:home' })
     vault.onLoginSubmitted(site, input.username, 'replacement', space)
     expect(vault.prompt()).toBeNull()
+  })
+
+  it('auto-scopes passwords saved in isolated spaces and restricts SQLite file permissions to 0600', async () => {
+    const isolatedWork = { profile: 'work-iso', section: null, isolated: true }
+    const personal = { profile: 'personal', section: null, isolated: false }
+    vault.onLoginSubmitted(site, 'work@example.com', 'work-secret-123', isolatedWork)
+    await vault.answer('save', 'work@example.com')
+    expect(vault.queryForPage(site, isolatedWork).accounts.map((a) => a.username)).toEqual(['work@example.com'])
+    expect(vault.queryForPage(site, personal).accounts).toEqual([])
+
+    if (process.platform !== 'win32') {
+      const dir = mkdtempSync(join(tmpdir(), 'cooper-store-perm-'))
+      try {
+        const dbFile = join(dir, 'cooper.db')
+        const s = new Store(dbFile)
+        expect(statSync(dbFile).mode & 0o777).toBe(0o600)
+        s.close()
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
   })
 })
 

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync, promises as fsp, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -650,12 +650,13 @@ export class Updater {
     this.downloadAbort = controller
     const safeName = basename(asset.name).replace(/[/\\]/g, '_')
     const destPath = join(this.downloadsDir(), safeName)
-    const partPath = `${destPath}.part`
+    const partPath = `${destPath}.${randomBytes(8).toString('hex')}.part`
 
     try {
       const checksum = await fetchChecksum(version, asset.name, controller.signal)
       const res = await net.fetch(asset.url, {
         headers: { 'User-Agent': `Cooper/${app.getVersion()}` },
+        credentials: 'omit',
         signal: controller.signal
       })
       if (!res.ok || !res.body) throw new Error(`Download failed (${res.status})`)
@@ -665,7 +666,19 @@ export class Updater {
       let lastPct = 0
 
       await fsp.mkdir(this.downloadsDir(), { recursive: true })
-      const out = createWriteStream(partPath)
+      // Sweep stale .part files left behind ONLY by Cooper's own crashed manual update downloads
+      // (never touching partial downloads from other apps such as Firefox).
+      const staleCutoff = Date.now() - 60 * 60 * 1000
+      const cooperPartRe = /^Cooper(?:-[A-Za-z0-9._-]+)*\.[0-9a-f]{16}\.part$/i
+      for (const name of await fsp.readdir(this.downloadsDir()).catch(() => [])) {
+        if (!cooperPartRe.test(name)) continue
+        const full = join(this.downloadsDir(), name)
+        const st = await fsp.lstat(full).catch(() => null)
+        if (st && st.isFile() && st.mtimeMs < staleCutoff) {
+          await fsp.unlink(full).catch(() => {})
+        }
+      }
+      const out = createWriteStream(partPath, { flags: 'wx', mode: 0o600 })
       const reader = res.body.getReader()
 
       try {
@@ -698,7 +711,17 @@ export class Updater {
       }
 
       if (await fileChecksum(partPath) !== checksum) throw new Error(UNVERIFIED)
+      try {
+        const st = await fsp.lstat(destPath)
+        if (st.isSymbolicLink()) await fsp.unlink(destPath)
+      } catch {
+        /* destination does not exist yet */
+      }
       await fsp.rename(partPath, destPath)
+      if (await fileChecksum(destPath) !== checksum) {
+        await fsp.unlink(destPath).catch(() => {})
+        throw new Error(UNVERIFIED)
+      }
       this.downloadedChecksum = checksum
       if (process.platform === 'linux' && /\.AppImage$/i.test(destPath)) {
         await fsp.chmod(destPath, 0o755).catch(() => {})

@@ -1,5 +1,6 @@
 appId: com.cooper.browser
 productName: Cooper
+afterPack: scripts/after-pack-fuses.cjs
 directories:
   output: release
 extraResources:
@@ -88,6 +89,8 @@ linux:
     entry:
       GenericName: Web Browser
       Keywords: internet;web;browser;cooper;
+appImage:
+  executableArgs: []
 deb:
   fpm:
     - build/polkit/com.cooper.browser.policy=/usr/share/polkit-1/actions/com.cooper.browser.policy

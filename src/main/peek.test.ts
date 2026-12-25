@@ -24,7 +24,9 @@ describe('parseHead', () => {
     expect(parseHead(html, 'https://a.com').icon).toBe('https://a.com/small.ico')
   })
 
-  it('returns an empty title when there is none', () => {
+  it('returns an empty title when there is none and strips unsafe non-web icon schemes', () => {
     expect(parseHead('<p>hi</p>', 'https://a.com').title).toBe('')
+    expect(parseHead('<link rel="icon" href="file://attacker/share/icon.ico"><title>x</title>', 'https://a.com').icon).toBeNull()
+    expect(parseHead('<link rel="icon" href="javascript:alert(1)"><title>x</title>', 'https://a.com').icon).toBeNull()
   })
 })

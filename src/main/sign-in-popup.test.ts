@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { inboxTarget, popupPolicy, signInRequest, sheetBounds } from './sign-in-popup'
+import { HARDENED_POPUP_WINDOW_OPTIONS } from './url-policy'
 import { EventEmitter } from 'node:events'
 
 vi.mock('electron', () => ({}))
@@ -58,12 +59,20 @@ describe('sign-in popups', () => {
       policy({ url, disposition, postBody } as Electron.HandlerDetails)
     expect(request(google)?.createWindow).toBeTypeOf('function')
     expect(request(google, 'background-tab')).toBeUndefined()
-    expect(request(inbox, 'new-window', {})).toEqual({ action: 'allow' })
+    expect(request(inbox, 'new-window', {})).toEqual({
+      action: 'allow',
+      overrideBrowserWindowOptions: HARDENED_POPUP_WINDOW_OPTIONS
+    })
+    expect(request('file:///etc/passwd', 'new-window', {})).toEqual({ action: 'deny' })
+    expect(request('javascript:alert(1)', 'new-window', {})).toEqual({ action: 'deny' })
     expect(account).not.toHaveBeenCalled()
     expect(request(inbox)).toEqual({ action: 'deny' })
     expect(account).toHaveBeenCalledWith(inbox)
     native = true
-    expect(request(google)).toEqual({ action: 'allow' })
+    expect(request(google)).toEqual({
+      action: 'allow',
+      overrideBrowserWindowOptions: HARDENED_POPUP_WINDOW_OPTIONS
+    })
   })
 
   it.each(['file:///Users/me/page.html', 'blob:file:///7c1d', 'about:blank'])('never gives a local page a popup it controls (%s)', address => {

@@ -13,7 +13,8 @@ import {
   HELP_TEXT,
   createCooperMcpServer,
   parseBrowserCli,
-  parseWorkspaceCli
+  parseWorkspaceCli,
+  resolveCliClient
 } from '../../tools/agent'
 import type { AgentRequest } from '../../shared/agent-protocol'
 
@@ -290,5 +291,19 @@ describe('end-to-end MCP client <-> Cooper MCP server <-> local Unix socket', ()
     expect(blocks[0]).toMatchObject({ type: 'image', mimeType: 'image/png' })
     expect(JSON.parse(blocks[1].text!)).toMatchObject({ clipped: true, annotated: true, annotationCount: 4 })
     expect(receivedBrowserOps.map(o => o.command)).toEqual(['browser.open', 'browser.query', 'browser.screenshot'])
+  })
+
+  it('derives stable per-terminal CLI session IDs so browser commands chain while isolating distinct terminals', () => {
+    const termA1 = resolveCliClient(undefined, { TERM_SESSION_ID: 'term-A' })
+    const termA2 = resolveCliClient(undefined, { TERM_SESSION_ID: 'term-A' })
+    const termB = resolveCliClient(undefined, { TERM_SESSION_ID: 'term-B' })
+    expect(termA1.id).toMatch(/^cli-[0-9a-f]{12}$/)
+    expect(termA1.id).toBe(termA2.id)
+    expect(termA1.id).not.toBe(termB.id)
+    expect(termA1.id).not.toBe('cli')
+
+    expect(resolveCliClient('my_session', {}).id).toBe('my_session')
+    expect(resolveCliClient(undefined, { COOPER_AGENT_SESSION: 'env_sess' }).id).toBe('env_sess')
+    expect(() => resolveCliClient('../bad session', {})).toThrow(/Invalid session ID/)
   })
 })

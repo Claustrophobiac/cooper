@@ -1749,12 +1749,14 @@ async function unprotectWindowsDpapi(base64Ciphertext: string): Promise<Buffer |
       '$p = [System.Security.Cryptography.ProtectedData]::Unprotect($b, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser);',
       '[Console]::Out.Write([Convert]::ToBase64String($p))'
     ].join(' ')
+    const powershellExe = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     const { stdout } = await execFileAsync(
-      'powershell.exe',
+      powershellExe,
       ['-NoProfile', '-NonInteractive', '-Command', script],
       {
         env: { ...process.env, COOPER_DPAPI_B64: base64Ciphertext },
-        timeout: 15_000
+        timeout: 15_000,
+        windowsHide: true
       }
     )
     const trimmed = stdout.trim()

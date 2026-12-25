@@ -32,6 +32,7 @@ import {
   type NetworkLogEntry,
   type ViewportSpec
 } from './devtools'
+import { classifyAgentHost, isAgentUrlBlockedBySsrf, isApprovedAgentOrigin, resolveAndCheckAgentUrl } from './ssrf'
 
 const MAX_TABS = 8
 const MAX_LOGS = 200
@@ -63,6 +64,7 @@ interface AgentTab {
   ownerName: string
   authenticatedOrigin: string | null
   authenticatedOrigins: Set<string> | null
+  allowLoopback: boolean
   blockedRedirectOrigin: string | null
   viewport: ViewportSpec
   defaultUserAgent: string
@@ -100,17 +102,127 @@ const MODIFIER_BITS = { alt: 1, control: 2, meta: 4, shift: 8 }
 
 type KeyModifier = keyof typeof MODIFIER_BITS
 
+const debuggerState = new WeakMap<WebContents, { count: number; preAttached: boolean }>()
+
+interface CdpFrameInfo {
+  id: string
+  parentId?: string
+  name?: string
+  url: string
+  urlFragment?: string
+  securityOrigin?: string
+}
+
+export interface CdpFrameTree {
+  frame: CdpFrameInfo
+  childFrames?: CdpFrameTree[]
+}
+
+function normalizeFrameUrl(raw: string): string {
+  const hashIdx = raw.indexOf('#')
+  return hashIdx >= 0 ? raw.slice(0, hashIdx) : raw
+}
+
+function isNoFrameError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? '')
+  return /no frame|no target|frame.*not found|cannot find/i.test(msg)
+}
+
+function originOfCdpFrame(frame: CdpFrameInfo): string | null {
+  if (frame.securityOrigin && frame.securityOrigin !== '://' && frame.securityOrigin !== 'null') {
+    const parsed = originOfHttpUrl(frame.securityOrigin)
+    if (parsed) return parsed
+  }
+  return originOfHttpUrl(frame.url || '')
+}
+
 /**
- * Attaches the DevTools protocol for one action. It does two things Electron's own calls can't:
- * send input to frames in another process, and draw a page whose window is covered.
+ * Matches a `WebFrameMain` child against CDP `CdpFrameTree` candidates strictly within the same origin.
+ * Never falls back to an unrelated positional sibling or cross-origin name match, so cross-process
+ * iframes (OOPIFs) return `undefined` here and proceed to the `Target.getTargets` OOPIF lookup.
  */
-async function withDevTools(wc: WebContents, act: (send: (method: string, params: object) => Promise<unknown>) => Promise<void>): Promise<void> {
-  const attached = wc.debugger.isAttached()
-  if (!attached) wc.debugger.attach('1.3')
+export function pickMatchingCdpChild(
+  target: Pick<WebFrameMain, 'url' | 'name' | 'origin'>,
+  siblings: readonly Pick<WebFrameMain, 'url' | 'name' | 'origin'>[],
+  candidates: readonly CdpFrameTree[]
+): CdpFrameTree | undefined {
+  if (candidates.length === 0) return undefined
+  const targetUrl = target.url || ''
+  const targetBaseUrl = normalizeFrameUrl(targetUrl)
+  const targetName = target.name || ''
+  const targetOrigin =
+    (target.origin && target.origin !== 'null' ? originOfHttpUrl(target.origin) : null) ??
+    originOfHttpUrl(targetUrl)
+
+  const eligible = targetOrigin
+    ? candidates.filter(c => originOfCdpFrame(c.frame) === targetOrigin)
+    : candidates
+  if (eligible.length === 0) return undefined
+
+  const sameOriginSiblings = targetOrigin
+    ? siblings.filter(s => ((s.origin && s.origin !== 'null' ? originOfHttpUrl(s.origin) : null) ?? originOfHttpUrl(s.url || '')) === targetOrigin)
+    : siblings
+
+  const exactSiblings = sameOriginSiblings.filter(s => (s.url || '') === targetUrl && (s.name || '') === targetName)
+  const exactIdx = Math.max(0, exactSiblings.indexOf(target))
+  const exactMatches = eligible.filter(c => {
+    const fullUrl = `${c.frame.url || ''}${c.frame.urlFragment || ''}`
+    return fullUrl === targetUrl && (c.frame.name || '') === targetName
+  })
+  if (exactMatches[exactIdx]) return exactMatches[exactIdx]
+  if (exactMatches.length === 1) return exactMatches[0]
+
+  const baseMatches = eligible.filter(
+    c => normalizeFrameUrl(c.frame.url || '') === targetBaseUrl && (c.frame.name || '') === targetName
+  )
+  if (baseMatches[exactIdx]) return baseMatches[exactIdx]
+  if (baseMatches.length === 1) return baseMatches[0]
+
+  const urlSiblings = sameOriginSiblings.filter(s => normalizeFrameUrl(s.url || '') === targetBaseUrl)
+  const urlIdx = Math.max(0, urlSiblings.indexOf(target))
+  const urlMatches = eligible.filter(c => normalizeFrameUrl(c.frame.url || '') === targetBaseUrl)
+  if (urlMatches[urlIdx]) return urlMatches[urlIdx]
+  if (urlMatches.length === 1) return urlMatches[0]
+
+  if (targetName) {
+    const nameMatches = eligible.filter(c => (c.frame.name || '') === targetName)
+    if (nameMatches.length === 1) return nameMatches[0]
+  }
+
+  return undefined
+}
+
+/**
+ * Attaches the DevTools protocol for one action, reference-counted per WebContents so concurrent
+ * iframe operations (e.g. `Promise.all` in `snapshotFrames`/`waitInTab`) never detach each other.
+ */
+async function withDevTools(
+  wc: WebContents,
+  act: (send: (method: string, params?: object, sessionId?: string) => Promise<unknown>) => Promise<void>
+): Promise<void> {
+  if (wc.isDestroyed()) throw new AgentError('Agent tab was closed.')
+  let state = debuggerState.get(wc)
+  if (!state) {
+    const preAttached = wc.debugger.isAttached()
+    if (!preAttached) wc.debugger.attach('1.3')
+    state = { count: 0, preAttached }
+    debuggerState.set(wc, state)
+  }
+  state.count++
   try {
-    await act((method, params) => wc.debugger.sendCommand(method, params))
+    await act((method, params = {}, sessionId) => wc.debugger.sendCommand(method, params, sessionId))
   } finally {
-    if (!attached && !wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach()
+    state.count--
+    if (state.count === 0) {
+      debuggerState.delete(wc)
+      if (!state.preAttached && !wc.isDestroyed() && wc.debugger.isAttached()) {
+        try {
+          wc.debugger.detach()
+        } catch {
+          // Ignore detach races when the WebContents is closing.
+        }
+      }
+    }
   }
 }
 
@@ -238,9 +350,14 @@ function pushRing<T>(arr: T[], entry: T): void {
   if (arr.length > MAX_LOGS) arr.splice(0, arr.length - MAX_LOGS)
 }
 
+const DNS_CACHE_TTL_MS = 5000
+const DNS_CACHE_MAX_ENTRIES = 256
+
 export class AgentBrowser {
   private host: BaseWindow | null = null
   private clientSessions = new Map<string, { partition: string; ses: Session }>()
+  private ephemeralSessions = new WeakMap<Session, { allowLoopback: boolean }>()
+  private dnsCache = new WeakMap<Session, Map<string, { addresses: string[]; expiresAt: number }>>()
   private tabs = new Map<string, AgentTab>()
   private webContentsToTab = new Map<number, AgentTab>()
   private watchedTabId: string | null = null
@@ -261,6 +378,95 @@ export class AgentBrowser {
 
   ownsWebContents(wcId: number): boolean {
     return this.webContentsToTab.has(wcId)
+  }
+
+  private sessionLookup(ses: Session) {
+    return async (hostname: string): Promise<readonly { address: string }[]> => {
+      const key = hostname.toLowerCase()
+      let cache = this.dnsCache.get(ses)
+      const now = Date.now()
+      const hit = cache?.get(key)
+      if (hit && hit.expiresAt > now) {
+        return hit.addresses.map(address => ({ address }))
+      }
+      if (typeof ses.resolveHost === 'function') {
+        const resolved = await ses.resolveHost(key)
+        const addresses = (resolved?.endpoints ?? [])
+          .map(ep => ep.address)
+          .filter((a): a is string => typeof a === 'string' && a.length > 0)
+        if (!cache) {
+          cache = new Map()
+          this.dnsCache.set(ses, cache)
+        }
+        if (cache.size >= DNS_CACHE_MAX_ENTRIES) cache.clear()
+        cache.set(key, { addresses, expiresAt: now + DNS_CACHE_TTL_MS })
+        return addresses.map(address => ({ address }))
+      }
+      return []
+    }
+  }
+
+  private async isProxied(ses: Session, rawUrl: string): Promise<boolean> {
+    if (typeof ses.resolveProxy !== 'function') return false
+    try {
+      const parsed = URL.parse(rawUrl)
+      if (!parsed) return false
+      const probeUrl =
+        parsed.protocol === 'ws:'
+          ? `http://${parsed.host}/`
+          : parsed.protocol === 'wss:'
+            ? `https://${parsed.host}/`
+            : rawUrl
+      const result = await ses.resolveProxy(probeUrl)
+      return typeof result === 'string' && result.trim().length > 0 && !result.trim().toUpperCase().startsWith('DIRECT')
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Checks whether a request from an agent tab OR an ephemeral agent session (including Service Workers,
+   * where `webContentsId` is undefined) violates SSRF network boundaries.
+   * Returns `false` synchronously for non-agent requests so user browsing incurs zero overhead.
+   */
+  shouldBlockRequest(ses: Session, wcId: number | undefined, url: string): boolean | Promise<boolean> {
+    const tab = wcId !== undefined ? this.webContentsToTab.get(wcId) : undefined
+    const ephemeral = this.ephemeralSessions.get(ses)
+    if (!tab && !ephemeral) return false
+
+    const allowLoopback = tab ? tab.allowLoopback : Boolean(ephemeral?.allowLoopback)
+    const approvedOrigins = tab?.authenticatedOrigins ?? null
+    const syncReason = isAgentUrlBlockedBySsrf(url, { allowLoopback, approvedOrigins })
+    if (syncReason !== null) return true
+
+    const parsed = URL.parse(url)
+    if (!parsed) return true
+    const webOrigin =
+      parsed.protocol === 'http:' || parsed.protocol === 'https:'
+        ? parsed.origin
+        : parsed.protocol === 'ws:'
+          ? `http://${parsed.host}`
+          : parsed.protocol === 'wss:'
+            ? `https://${parsed.host}`
+            : null
+    if (isApprovedAgentOrigin(approvedOrigins, webOrigin)) return false
+
+    const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+    // Already classified as safe literal IP or allowed localhost; no DNS lookup needed.
+    if (host === 'localhost' || host.endsWith('.localhost') || /^[\d.]+$/.test(host) || host.includes(':')) {
+      return false
+    }
+
+    return (async () => {
+      const skipDnsLookup = await this.isProxied(ses, url)
+      const reason = await resolveAndCheckAgentUrl(url, {
+        allowLoopback,
+        approvedOrigins,
+        skipDnsLookup,
+        lookup: this.sessionLookup(ses)
+      })
+      return reason !== null
+    })()
   }
 
   recordNetworkEvent(
@@ -341,22 +547,26 @@ export class AgentBrowser {
     tab.view.setBounds({ x: 0, y: 0, width: tab.viewport.width, height: tab.viewport.height })
   }
 
-  private async ensureSession(clientId: string): Promise<{ partition: string; ses: Session }> {
-    const existing = this.clientSessions.get(clientId)
+  private async ensureSession(clientId: string, allowLoopback: boolean): Promise<{ partition: string; ses: Session }> {
+    const sessionKey = `${clientId}:${allowLoopback ? 'loopback' : 'public'}`
+    const existing = this.clientSessions.get(sessionKey)
     if (existing) return existing
     // No "persist:" prefix: strictly ephemeral in-memory partition isolated per agent and from all user profiles.
+    // Separate loopback vs public sessions so a public page's Service Worker can never reach loopback.
     const partition = 'cooper-agent-' + randomBytes(8).toString('hex')
     const ses = session.fromPartition(partition)
     const created = { partition, ses }
-    this.clientSessions.set(clientId, created)
+    this.clientSessions.set(sessionKey, created)
+    this.ephemeralSessions.set(ses, { allowLoopback })
     try {
       await this.privacy.session(ses)
     } catch {
-      if (this.clientSessions.get(clientId) === created) this.clientSessions.delete(clientId)
+      if (this.clientSessions.get(sessionKey) === created) this.clientSessions.delete(sessionKey)
+      this.ephemeralSessions.delete(ses)
       throw new AgentError('Could not apply Cooper’s network settings to this tab.')
     }
     // Stopped while waiting.
-    if (this.clientSessions.get(clientId) !== created) throw abortError()
+    if (this.clientSessions.get(sessionKey) !== created) throw abortError()
     // Set after the shared privacy hooks, which would otherwise ask the user.
     ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
     ses.setPermissionCheckHandler(() => false)
@@ -448,10 +658,151 @@ export class AgentBrowser {
     return unwrap<T>(result)
   }
 
-  /** Frame scripts share the frame's own context, so callers must treat results as untrusted. */
-  private async runInFrame<T>(frame: WebFrameMain, code: string, signal: AbortSignal, timeoutMs = SCRIPT_TIMEOUT_MS): Promise<T> {
-    if (frame.isDestroyed()) throw new AgentError('Embedded frame is no longer available. Run browser.snapshot again.')
-    const result = await within<unknown>(frame.executeJavaScript(code), signal, timeoutMs, () => {
+  /** Evaluates a script inside an embedded frame's CDP isolated world (never in the frame's main world). */
+  private async runInFrame<T>(
+    tab: AgentTab,
+    frame: WebFrameMain,
+    code: string,
+    signal: AbortSignal,
+    timeoutMs = SCRIPT_TIMEOUT_MS
+  ): Promise<T> {
+    const wc = tab.view.webContents
+    if (wc.isDestroyed() || frame.isDestroyed()) {
+      throw new AgentError('Embedded frame is no longer available. Run browser.snapshot again.')
+    }
+    const chain: WebFrameMain[] = []
+    for (let cur: WebFrameMain | null = frame; cur && cur.parent; cur = cur.parent) {
+      chain.unshift(cur)
+    }
+    if (chain.length === 0) {
+      return this.runScript<T>(wc, code, signal)
+    }
+
+    const evalIsolated = async (): Promise<unknown> => {
+      let out: unknown
+      await withDevTools(wc, async send => {
+        const attachedSessions: string[] = []
+        const attachTarget = async (targetId: string): Promise<string | undefined> => {
+          const attached = (await send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId?: string }
+          if (attached?.sessionId) {
+            attachedSessions.push(attached.sessionId)
+            return attached.sessionId
+          }
+          return undefined
+        }
+
+        try {
+          const rootResp = (await send('Page.getFrameTree')) as { frameTree?: CdpFrameTree }
+          let currentTree = rootResp?.frameTree
+          if (!currentTree) {
+            throw new AgentError('Could not inspect page frame tree.')
+          }
+          let currentSessionId: string | undefined = undefined
+          let currentCdpFrameId = currentTree.frame.id
+
+          for (const step of chain) {
+            if (step.isDestroyed() || !step.parent) {
+              throw new AgentError('Embedded frame is no longer available. Run browser.snapshot again.')
+            }
+            const siblings = step.parent.frames
+            const localMatch = pickMatchingCdpChild(step, siblings, currentTree.childFrames ?? [])
+            if (localMatch) {
+              currentTree = localMatch
+              currentCdpFrameId = localMatch.frame.id
+              continue
+            }
+
+            // Cross-process iframe (OOPIF): locate via Target.getTargets and verify parentId === currentCdpFrameId.
+            const targetsResp = (await send('Target.getTargets')) as {
+              targetInfos?: Array<{ targetId: string; type: string; url?: string }>
+            }
+            const iframeTargets = (targetsResp?.targetInfos ?? []).filter(t => t.type === 'iframe')
+            const stepBase = normalizeFrameUrl(step.url || '')
+            const sortedTargets = [
+              ...iframeTargets.filter(t => normalizeFrameUrl(t.url || '') === stepBase),
+              ...iframeTargets.filter(t => normalizeFrameUrl(t.url || '') !== stepBase)
+            ]
+
+            const oopifCandidates: Array<{ sessionId: string; tree: CdpFrameTree }> = []
+            for (const targetInfo of sortedTargets) {
+              let sid: string | undefined
+              try {
+                sid = await attachTarget(targetInfo.targetId)
+                if (!sid) continue
+                const subResp = (await send('Page.getFrameTree', {}, sid)) as { frameTree?: CdpFrameTree }
+                if (subResp?.frameTree && subResp.frameTree.frame.parentId === currentCdpFrameId) {
+                  oopifCandidates.push({ sessionId: sid, tree: subResp.frameTree })
+                  if (oopifCandidates.length >= siblings.length) break
+                }
+              } catch {
+                // Skip targets that disappeared or refused attachment.
+              }
+            }
+
+            const chosenTree = pickMatchingCdpChild(
+              step,
+              siblings,
+              oopifCandidates.map(c => c.tree)
+            )
+            const chosen = chosenTree ? oopifCandidates.find(c => c.tree === chosenTree) : undefined
+            if (!chosen) {
+              throw new AgentError('Embedded frame is not accessible in an isolated world.')
+            }
+            currentSessionId = chosen.sessionId
+            currentTree = chosen.tree
+            currentCdpFrameId = chosen.tree.frame.id
+          }
+
+          let contextId: number | undefined
+          try {
+            const created = (await send(
+              'Page.createIsolatedWorld',
+              { frameId: currentCdpFrameId, worldName: 'cooper-agent-isolated', grantUniveralAccess: false },
+              currentSessionId
+            )) as { executionContextId?: number }
+            contextId = created?.executionContextId
+          } catch (error) {
+            if (!isNoFrameError(error)) throw error
+            // Some Chromium versions list an OOPIF placeholder in childFrames; attach to its target before creating the world.
+            const sid = await attachTarget(currentCdpFrameId)
+            if (!sid) throw new AgentError('Embedded frame is not accessible in an isolated world.')
+            currentSessionId = sid
+            const created = (await send(
+              'Page.createIsolatedWorld',
+              { frameId: currentCdpFrameId, worldName: 'cooper-agent-isolated', grantUniveralAccess: false },
+              currentSessionId
+            )) as { executionContextId?: number }
+            contextId = created?.executionContextId
+          }
+
+          if (typeof contextId !== 'number') {
+            throw new AgentError('Could not create isolated world for embedded frame.')
+          }
+
+          // Never retry Runtime.evaluate: a script may have already produced side effects.
+          const evaluated = (await send(
+            'Runtime.evaluate',
+            {
+              expression: code,
+              contextId,
+              returnByValue: true,
+              awaitPromise: true
+            },
+            currentSessionId
+          )) as { result?: { value?: unknown }; exceptionDetails?: { text?: string } }
+          if (evaluated?.exceptionDetails) {
+            throw new AgentError(evaluated.exceptionDetails.text || 'Embedded frame script failed.')
+          }
+          out = evaluated?.result?.value
+        } finally {
+          for (const sid of attachedSessions) {
+            await send('Target.detachFromTarget', { sessionId: sid }).catch(() => {})
+          }
+        }
+      })
+      return out
+    }
+    const result = await within<unknown>(evalIsolated(), signal, timeoutMs, () => {
       throw new AgentError('The embedded frame is not responding.')
     })
     return unwrap<T>(result)
@@ -481,11 +832,11 @@ export class AgentBrowser {
   private async askParent<T>(tab: AgentTab, frame: WebFrameMain, signal: AbortSignal, point?: { x: number; y: number }): Promise<T> {
     const parent = frame.parent
     if (!parent) throw new AgentError('Embedded frame is no longer available. Run browser.snapshot again.')
-    const { index } = await this.runInFrame<{ index: number }>(frame, FRAME_INDEX_SCRIPT, signal, FRAME_TIMEOUT_MS)
+    const { index } = await this.runInFrame<{ index: number }>(tab, frame, FRAME_INDEX_SCRIPT, signal, FRAME_TIMEOUT_MS)
     if (!Number.isInteger(index) || index < 0) throw new AgentError('Embedded frame is no longer available.')
     const code = buildFramePointScript(index, point)
     return parent.parent
-      ? this.runInFrame<T>(parent, code, signal, FRAME_TIMEOUT_MS)
+      ? this.runInFrame<T>(tab, parent, code, signal, FRAME_TIMEOUT_MS)
       : this.runScript<T>(tab.view.webContents, code, signal)
   }
 
@@ -502,7 +853,7 @@ export class AgentBrowser {
       }
       return { ...target, inFrame: false }
     }
-    const target = await this.runInFrame<PointerTarget>(frame, code, signal)
+    const target = await this.runInFrame<PointerTarget>(tab, frame, code, signal)
     let point = { x: Number(target.x), y: Number(target.y) }
     for (let inner = frame; inner.parent; inner = inner.parent) {
       if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) throw new AgentError('Target position is unavailable.')
@@ -533,6 +884,9 @@ export class AgentBrowser {
     const wc = tab.view.webContents
     const typed = modifiers.some(m => m !== 'shift') ? '' : key === 'Enter' || key === 'Return' ? '\r' : key === 'Space' ? ' ' : key.length === 1 ? key : ''
     const focused = wc.focusedFrame
+    if (focused && focused.parent && !this.canReadFrame(tab, focused)) {
+      throw new AgentError('Cannot send keys to an unapproved embedded frame.')
+    }
     if (focused && this.canReadFrame(tab, focused)) {
       const base = {
         key: key === 'Space' ? ' ' : key === 'Return' ? 'Enter' : key,
@@ -557,7 +911,7 @@ export class AgentBrowser {
       try {
         const size = await this.askParent<{ width: number; height: number }>(tab, frame, signal)
         if (size.width < 20 || size.height < 20) return null
-        const data = await this.runInFrame<PageSnapshot>(frame, buildSnapshotScript(), signal, FRAME_TIMEOUT_MS)
+        const data = await this.runInFrame<PageSnapshot>(tab, frame, buildSnapshotScript(), signal, FRAME_TIMEOUT_MS)
         return { frame, data }
       } catch (error) {
         if (signal.aborted) throw error
@@ -713,7 +1067,21 @@ export class AgentBrowser {
     if (allowedOriginSet && (!initialOrigin || !allowedOriginSet.has(initialOrigin))) {
       throw new AgentError(`Authenticated tab is locked to ${[...allowedOriginSet].join(', ')}.`)
     }
-    const partition = authContext ? null : (await this.ensureSession(client.id)).partition
+    const parsedInitial = URL.parse(url)
+    const allowLoopback = !!parsedInitial && classifyAgentHost(parsedInitial.hostname) === 'loopback'
+    const syncSsrfReason = isAgentUrlBlockedBySsrf(url, { allowLoopback, approvedOrigins: allowedOriginSet })
+    if (syncSsrfReason) throw new AgentError(syncSsrfReason)
+    const ensured = authContext ? null : await this.ensureSession(client.id, allowLoopback)
+    const partition = ensured ? ensured.partition : null
+    const targetSession = authContext ? authContext.session : ensured!.ses
+    const skipDnsLookup = await this.isProxied(targetSession, url)
+    const ssrfReason = await resolveAndCheckAgentUrl(url, {
+      allowLoopback,
+      approvedOrigins: allowedOriginSet,
+      skipDnsLookup,
+      lookup: this.sessionLookup(targetSession)
+    })
+    if (ssrfReason) throw new AgentError(ssrfReason)
     if (signal.aborted) throw abortError()
     if (this.tabs.size >= MAX_TABS) {
       throw new AgentError(`Maximum of ${MAX_TABS} open agent tabs reached. Close an existing tab first.`)
@@ -751,6 +1119,7 @@ export class AgentBrowser {
       ownerName: client.name,
       authenticatedOrigin: authContext?.origin ?? null,
       authenticatedOrigins: allowedOriginSet,
+      allowLoopback,
       blockedRedirectOrigin: null,
       viewport,
       defaultUserAgent,
@@ -762,6 +1131,14 @@ export class AgentBrowser {
     }
     const allowNav = (nextUrl: string) => {
       if (!isAllowedAgentUrl(nextUrl)) return false
+      if (isAgentUrlBlockedBySsrf(nextUrl, { allowLoopback: tab.allowLoopback, approvedOrigins: allowedOriginSet })) return false
+      if (tab.allowLoopback) {
+        // Never allow a loopback session tab (whose Service Workers can reach loopback) to navigate or redirect onto a public site.
+        const parsedNext = URL.parse(nextUrl)
+        if (!parsedNext || classifyAgentHost(parsedNext.hostname) !== 'loopback') {
+          return false
+        }
+      }
       if (allowedOriginSet) {
         const nextOrigin = originOfHttpUrl(nextUrl)
         if (!allowsOrigin(allowedOriginSet, nextOrigin)) {
@@ -823,9 +1200,22 @@ export class AgentBrowser {
   private async navigateTab(tabId: string, url: string, clientId: string, signal: AbortSignal) {
     if (!isAllowedAgentUrl(url)) throw new AgentError('Only http:// and https:// URLs are allowed.')
     const tab = this.requireTab(tabId, clientId)
+    const ses = tab.view.webContents.session
+    const skipDnsLookup = await this.isProxied(ses, url)
+    const ssrfReason = await resolveAndCheckAgentUrl(url, {
+      allowLoopback: tab.allowLoopback,
+      approvedOrigins: tab.authenticatedOrigins,
+      skipDnsLookup,
+      lookup: this.sessionLookup(ses)
+    })
+    if (ssrfReason) throw new AgentError(ssrfReason)
     const nextOrigin = originOfHttpUrl(url)
     if (tab.authenticatedOrigins && !allowsOrigin(tab.authenticatedOrigins, nextOrigin)) {
       throw new AgentError(`Authenticated tab is locked to ${[...tab.authenticatedOrigins].join(', ')}.`)
+    }
+    const parsedNext = URL.parse(url)
+    if (tab.allowLoopback && (!parsedNext || classifyAgentHost(parsedNext.hostname) !== 'loopback')) {
+      throw new AgentError('Loopback agent tabs cannot navigate to public websites. Open a new tab instead.')
     }
     await this.loadPage(tab, url, signal)
     return this.tabInfo(tab)
@@ -1040,7 +1430,7 @@ export class AgentBrowser {
     const target = this.resolveRef(tab, ref)
     const code = buildFillScript(value, target.ref, selector)
     const filled = target.frame
-      ? await this.runInFrame<{ tag: string; role: string; name: string }>(target.frame, code, signal)
+      ? await this.runInFrame<{ tag: string; role: string; name: string }>(tab, target.frame, code, signal)
       : await this.runScript<{ tag: string; role: string; name: string }>(wc, code, signal)
     if (submit) {
       await this.sendKey(tab, 'Enter', [], signal)
@@ -1065,7 +1455,7 @@ export class AgentBrowser {
     const code = buildScrollScript(direction, amount ?? 500, target.ref)
     type Scrolled = { scrollX: number; scrollY: number; scrollHeight: number; viewportHeight: number }
     const result = target.frame
-      ? await this.runInFrame<Scrolled>(target.frame, code, signal)
+      ? await this.runInFrame<Scrolled>(tab, target.frame, code, signal)
       : await this.runScript<Scrolled>(tab.view.webContents, code, signal)
     return { tabId, ...result }
   }
@@ -1091,7 +1481,7 @@ export class AgentBrowser {
       const probe = await this.runScript<{ matched: boolean }>(wc, script, signal)
       if (probe.matched) return { ...this.tabInfo(tab), matched: true }
       const inFrames = await Promise.all(this.readableFrames(tab).map(frame =>
-        this.runInFrame<{ matched: boolean }>(frame, script, signal, FRAME_TIMEOUT_MS).then(result => result?.matched === true, () => false)))
+        this.runInFrame<{ matched: boolean }>(tab, frame, script, signal, FRAME_TIMEOUT_MS).then(result => result?.matched === true, () => false)))
       if (signal.aborted) throw abortError()
       if (inFrames.includes(true)) return { ...this.tabInfo(tab), matched: true }
       const remaining = deadline - Date.now()
@@ -1140,11 +1530,15 @@ export class AgentBrowser {
   closeClient(clientId: string): void {
     const ids = [...this.tabs.values()].filter(t => t.ownerId === clientId).map(t => t.id)
     for (const id of ids) this.destroyTab(id)
-    const entry = this.clientSessions.get(clientId)
-    this.clientSessions.delete(clientId)
-    if (entry) {
-      void entry.ses.clearStorageData().catch(() => {})
-      void entry.ses.clearCache().catch(() => {})
+    for (const suffix of ['public', 'loopback']) {
+      const key = `${clientId}:${suffix}`
+      const entry = this.clientSessions.get(key)
+      this.clientSessions.delete(key)
+      if (entry) {
+        // Keep the ephemeralSessions WeakMap entry so any still-running Service Worker stays SSRF-guarded during async cleanup.
+        void entry.ses.clearStorageData().catch(() => {})
+        void entry.ses.clearCache().catch(() => {})
+      }
     }
   }
 

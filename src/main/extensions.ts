@@ -1,7 +1,7 @@
-import { BrowserWindow, dialog, ipcMain, screen } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import type { BaseWindow, ContextMenuParams, MenuItem, Session, WebContents } from 'electron'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { extname, join } from 'node:path'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { extname, isAbsolute, join, relative } from 'node:path'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { installChromeWebStore, loadAllExtensions, uninstallExtension } from 'electron-chrome-web-store'
 import type { ExtensionInfo, UnpackedExtensionResult } from '../shared/types'
@@ -64,8 +64,10 @@ export function pickManifestIcon(icons: unknown, want = 48): string | undefined 
   return (sizes.find(([n]) => n >= want) ?? sizes[sizes.length - 1])[1]
 }
 
+const MAX_ICON_BYTES = 2 * 1024 * 1024
+
 /** An extension's app icon as a data: URL, so any view can show it without crx://. */
-function extensionIconDataUrl(dir: string | undefined, manifest: unknown): string | undefined {
+export function extensionIconDataUrl(dir: string | undefined, manifest: unknown): string | undefined {
   if (!dir) return undefined
   type Action = { default_icon?: unknown }
   const info = manifest as { icons?: unknown; action?: Action; browser_action?: Action } | undefined
@@ -74,12 +76,27 @@ function extensionIconDataUrl(dir: string | undefined, manifest: unknown): strin
   const mime = rel && ICON_MIME[extname(rel).toLowerCase()]
   if (!rel || !mime) return undefined
   try {
-    const file = join(dir, rel.replace(/^\/+/, ''))
-    if (!file.startsWith(dir)) return undefined
-    return `data:${mime};base64,${readFileSync(file).toString('base64')}`
+    const realDir = realpathSync(dir)
+    const candidate = join(realDir, rel.replace(/^\/+/, ''))
+    const realFile = realpathSync(candidate)
+    const relPath = relative(realDir, realFile)
+    if (!relPath || relPath.startsWith('..') || isAbsolute(relPath)) return undefined
+    const st = statSync(realFile)
+    if (!st.isFile() || st.size > MAX_ICON_BYTES) return undefined
+    return `data:${mime};base64,${readFileSync(realFile).toString('base64')}`
   } catch {
     return undefined
   }
+}
+
+function isSafeExtensionWindowUrl(session: Session, raw: string): boolean {
+  const parsed = URL.parse(raw.trim())
+  if (!parsed) return false
+  if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.href === 'about:blank') return true
+  if (parsed.protocol === 'chrome-extension:') {
+    return isExtensionId(parsed.hostname) && !!session.extensions.getExtension(parsed.hostname)
+  }
+  return false
 }
 
 /** How extensions' chrome.tabs calls reach Cooper's paths. */
@@ -93,6 +110,8 @@ export interface TabHost {
   removeTab(wc: WebContents): void
   /** Optional metadata for chrome.contextMenus.onClicked tab payloads. */
   tabInfo?: (wc: WebContents) => ContextMenuTabInfo
+  /** Returns true only for Cooper's sidebar toolbar WebContents. */
+  isToolbarSender?: (wc: WebContents) => boolean
 }
 
 /** Persistence adapter for remembered local unpacked extension directories. */
@@ -178,7 +197,7 @@ export class Extensions {
       requestPermissions: (extension, permissions) => this.confirmPermissions(extension.name, permissions)
     })
     supportWildcardHosts(ext)
-    this.guards.set(session, guardExtensionApis(ext))
+    this.guards.set(session, guardExtensionApis(ext, { isToolbarSender: host.isToolbarSender }))
     this.registerBrowserAliasPreload(session)
     this.contextMenus.attachSession(session)
     this.bySession.set(session, ext)
@@ -274,17 +293,23 @@ export class Extensions {
     }
   ): BrowserWindow {
     const isPopup = details.type === 'popup' || details.type === 'panel'
+    const clampDim = (val: unknown, fallback: number, max: number) =>
+      typeof val === 'number' && Number.isFinite(val) ? Math.min(max, Math.max(200, Math.round(val))) : fallback
     const popupWin = new BrowserWindow({
-      width: typeof details.width === 'number' ? Math.max(200, Math.round(details.width)) : isPopup ? 520 : 960,
-      height: typeof details.height === 'number' ? Math.max(200, Math.round(details.height)) : isPopup ? 680 : 720,
-      x: typeof details.left === 'number' ? Math.round(details.left) : undefined,
-      y: typeof details.top === 'number' ? Math.round(details.top) : undefined,
+      width: clampDim(details.width, isPopup ? 520 : 960, 3840),
+      height: clampDim(details.height, isPopup ? 680 : 720, 2160),
+      x: typeof details.left === 'number' && Number.isFinite(details.left) ? Math.round(details.left) : undefined,
+      y: typeof details.top === 'number' && Number.isFinite(details.top) ? Math.round(details.top) : undefined,
       show: details.focused !== false,
       autoHideMenuBar: true,
       webPreferences: {
         session,
         sandbox: true,
-        contextIsolation: true
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        webviewTag: false
       }
     })
     this.extensionWindows.add(popupWin)
@@ -293,9 +318,41 @@ export class Extensions {
     else if (details.state === 'minimized') popupWin.minimize()
     else if (details.state === 'fullscreen') popupWin.setFullScreen(true)
 
-    ext.addTab(popupWin.webContents, popupWin)
-    const url = Array.isArray(details.url) ? details.url[0] : details.url
-    if (url) void popupWin.loadURL(url)
+    const wc = popupWin.webContents
+    wc.on('will-attach-webview', (e) => e.preventDefault())
+    const allowNav = (nextUrl: string): boolean => {
+      const parsed = URL.parse(nextUrl)
+      if (!parsed) return false
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.href === 'about:blank') return true
+      if (parsed.protocol === 'chrome-extension:') return this.mayOpen(wc, nextUrl)
+      return false
+    }
+    wc.on('will-navigate', (e, nextUrl) => {
+      if (!allowNav(nextUrl)) e.preventDefault()
+    })
+    wc.setWindowOpenHandler(({ url: nextUrl }) => {
+      if (!allowNav(nextUrl)) return { action: 'deny' }
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          autoHideMenuBar: true,
+          webPreferences: {
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+            webSecurity: true,
+            allowRunningInsecureContent: false,
+            webviewTag: false
+          }
+        }
+      }
+    })
+
+    ext.addTab(wc, popupWin)
+    const rawUrl = Array.isArray(details.url) ? details.url[0] : details.url
+    if (typeof rawUrl === 'string' && rawUrl && isSafeExtensionWindowUrl(session, rawUrl)) {
+      void popupWin.loadURL(rawUrl)
+    }
     return popupWin
   }
 
@@ -303,7 +360,7 @@ export class Extensions {
     name: string,
     permissions: { permissions?: string[]; origins?: string[] }
   ): Promise<boolean> {
-    if (process.env.COOPER_E2E === '1') return true
+    if (!app?.isPackaged && process.env.COOPER_E2E === '1') return true
     const items = [...(permissions.permissions ?? []), ...(permissions.origins ?? [])]
     const { response } = await dialog.showMessageBox(this.host.window(), {
       type: 'question',
@@ -471,7 +528,7 @@ export class Extensions {
     manifest: Parameters<typeof describeAccess>[0]
   ): Promise<{ action: 'allow' | 'deny' }> {
     // Automated end-to-end runs can't click a native dialog.
-    if (process.env.COOPER_E2E === '1') return { action: 'allow' }
+    if (!app?.isPackaged && process.env.COOPER_E2E === '1') return { action: 'allow' }
     const { response } = await dialog.showMessageBox(this.host.window(), {
       type: 'question',
       message: `Add “${name}”?`,
@@ -527,9 +584,12 @@ export class Extensions {
     const ext = this.defaultSession.extensions.getExtension(extensionId)
     const manifest = ext?.manifest as { options_ui?: { page?: string }; options_page?: string } | undefined
     const page = manifest?.options_ui?.page ?? manifest?.options_page
-    if (!ext || !page) return false
-    const clean = page.replace(/^\/+/, '')
-    this.host.createTab(`chrome-extension://${ext.id}/${clean}`, true)
+    if (!ext || typeof page !== 'string' || !page) return false
+    const trimmed = page.trim()
+    if (!trimmed || trimmed.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return false
+    const resolved = URL.parse(trimmed.replace(/^\/+/, ''), `chrome-extension://${ext.id}/`)
+    if (!resolved || resolved.protocol !== 'chrome-extension:' || resolved.hostname !== ext.id) return false
+    this.host.createTab(resolved.href, true)
     return true
   }
 

@@ -44,7 +44,7 @@ function hasAnyContactValue(c: ContactProfile): boolean {
 const VERSION = 'cooper-vault-v1'
 const retention = 30 * 86400000
 type Entry = Omit<SavedPasswordSummary, 'historyCount' | 'weak' | 'reused'> & { password: string; history: string[] }
-export type SiteContext = { profile: string; section: string | null }
+export type SiteContext = { profile: string; section: string | null; isolated?: boolean }
 type Prompt = { origin: string; username: string; update: boolean }
 
 function allowed(entry: SavedPasswordSummary, context: SiteContext): boolean {
@@ -604,7 +604,11 @@ export class PasswordVault {
     if (!this.canSave(origin)) return
     if (!this.isOpen() || (existing && !this.requireOpen().includes(existing))) return
     const prior = existing ? this.read(this.rows.get(existing.id)!) : undefined
-    this.persist([this.build({ url: origin, username, password: pending.password }, prior)])
+    const defaultScope =
+      !prior && pending.context.isolated && pending.context.profile
+        ? 'profile:' + pending.context.profile
+        : undefined
+    this.persist([this.build({ url: origin, username, password: pending.password, scope: defaultScope }, prior)])
     this.toast(existing ? 'Password updated' : 'Password saved')
   }
 }

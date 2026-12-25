@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
@@ -12,11 +12,29 @@ const mocks = vi.hoisted(() => ({
   installChromeWebStore: vi.fn(),
   uninstallExtension: vi.fn(),
   handleCRXProtocol: vi.fn(),
-  on: vi.fn()
+  on: vi.fn(),
+  createdWindows: [] as Array<{ opts: Record<string, unknown>; win: unknown }>
 }))
 
 vi.mock('electron', () => ({
-  BrowserWindow: class {},
+  BrowserWindow: class {
+    webContents = Object.assign(new EventEmitter(), {
+      setWindowOpenHandler: vi.fn(),
+      getURL: () => 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup.html',
+      session: null as unknown
+    })
+    loadURL = vi.fn().mockResolvedValue(undefined)
+    showInactive = vi.fn()
+    maximize = vi.fn()
+    minimize = vi.fn()
+    setFullScreen = vi.fn()
+    isDestroyed = () => false
+    close = vi.fn()
+    constructor(opts: Record<string, unknown>) {
+      this.webContents.session = (opts.webPreferences as { session?: unknown } | undefined)?.session
+      mocks.createdWindows.push({ opts, win: this })
+    }
+  },
   screen: {
     getDisplayNearestPoint: () => ({ workArea: { x: -1440, y: 24, width: 1440, height: 876 } })
   },
@@ -55,7 +73,7 @@ vi.mock('electron-chrome-web-store', () => ({
   uninstallExtension: mocks.uninstallExtension
 }))
 
-import { Extensions, pickManifestIcon, type TabHost } from './extensions'
+import { Extensions, extensionIconDataUrl, pickManifestIcon, type TabHost } from './extensions'
 
 class FakeSession {
   private loaded = new Map<string, Electron.Extension>()
@@ -132,6 +150,7 @@ const dummyHost: TabHost = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.createdWindows.length = 0
   mocks.installChromeWebStore.mockResolvedValue(undefined)
   mocks.uninstallExtension.mockResolvedValue(undefined)
 })
@@ -424,4 +443,78 @@ it('retries a store worker that has not registered yet without blocking startup'
   expect(session.startWorkerForScope).toHaveBeenCalledTimes(1)
   await vi.waitFor(() => expect(session.startWorkerForScope).toHaveBeenCalledTimes(2))
   expect(session.startWorkerForScope).toHaveBeenLastCalledWith(`chrome-extension://${id}/`)
+})
+
+describe('extensionIconDataUrl containment', () => {
+  it('reads an in-directory icon and blocks sibling-prefix traversal and symlink escapes', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cooper-icon-test-'))
+    tempDirs.push(root)
+    const extDir = join(root, 'ext')
+    const siblingDir = join(root, 'ext-secret')
+    mkdirSync(extDir)
+    mkdirSync(siblingDir)
+    writeFileSync(join(extDir, 'ok.png'), Buffer.from([1, 2, 3]))
+    writeFileSync(join(siblingDir, 'leak.png'), Buffer.from([9, 9, 9]))
+    symlinkSync(join(siblingDir, 'leak.png'), join(extDir, 'sym.png'))
+
+    expect(extensionIconDataUrl(extDir, { icons: { '48': 'ok.png' } })).toBe('data:image/png;base64,AQID')
+    // Sibling prefix (`../ext-secret/leak.png`) used to pass naive `startsWith(dir)`.
+    expect(extensionIconDataUrl(extDir, { icons: { '48': '../ext-secret/leak.png' } })).toBeUndefined()
+    // Symlink inside extension dir pointing outside must also be rejected.
+    expect(extensionIconDataUrl(extDir, { icons: { '48': 'sym.png' } })).toBeUndefined()
+  })
+})
+
+describe('createExtensionWindow hardening', () => {
+  it('hardens webPreferences, blocks unsafe URLs, and installs navigation/popup guards', async () => {
+    const session = new FakeSession()
+    const exts = new Extensions(dummyHost, '/fake/store', session as unknown as Electron.Session)
+    await exts.init()
+    const ece = (exts as unknown as { bySession: Map<unknown, unknown> }).bySession.get(session)
+    const createWin = (exts as unknown as {
+      createExtensionWindow(s: unknown, ext: unknown, details: Record<string, unknown>): {
+        loadURL: ReturnType<typeof vi.fn>
+        webContents: EventEmitter & { setWindowOpenHandler: ReturnType<typeof vi.fn> }
+      }
+    }).createExtensionWindow.bind(exts)
+
+    const win = createWin(session, ece, { url: 'file:///etc/passwd', width: 99999, height: 99999 })
+    expect(mocks.createdWindows).toHaveLength(1)
+    expect(mocks.createdWindows[0].opts).toMatchObject({
+      width: 3840,
+      height: 2160,
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        webviewTag: false
+      }
+    })
+    expect(win.loadURL).not.toHaveBeenCalled()
+
+    // will-attach-webview is prevented
+    const attachEv = { preventDefault: vi.fn() }
+    win.webContents.emit('will-attach-webview', attachEv)
+    expect(attachEv.preventDefault).toHaveBeenCalledOnce()
+
+    // will-navigate blocks file:, data:, devtools:, and allows https:
+    for (const bad of ['file:///etc/passwd', 'data:text/html,hi', 'devtools://devtools/bundled/inspector.html']) {
+      const ev = { preventDefault: vi.fn() }
+      win.webContents.emit('will-navigate', ev, bad)
+      expect(ev.preventDefault, bad).toHaveBeenCalledOnce()
+    }
+    const okEv = { preventDefault: vi.fn() }
+    win.webContents.emit('will-navigate', okEv, 'https://example.com/')
+    expect(okEv.preventDefault).not.toHaveBeenCalled()
+
+    // setWindowOpenHandler denies unsafe schemes and allows https with hardened options
+    const openHandler = win.webContents.setWindowOpenHandler.mock.calls[0][0]
+    expect(openHandler({ url: 'file:///etc/passwd' })).toEqual({ action: 'deny' })
+    expect(openHandler({ url: 'https://example.com/' })).toMatchObject({
+      action: 'allow',
+      overrideBrowserWindowOptions: { webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } }
+    })
+  })
 })

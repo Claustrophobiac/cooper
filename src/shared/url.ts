@@ -30,14 +30,28 @@ export function resolveInput(raw: string, searchUrl = SEARCH, shortcuts: readonl
   return searchUrl + encodeURIComponent(input)
 }
 
-/** A short site label for the sidebar: "en.wikipedia.org" → "wikipedia.org". */
-export function siteLabel(url: string): string {
+const DISPLAY_CONTROL_RE = /[\x00-\x1F\x7F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
+
+/**
+ * Returns an unambiguous, IDN/Punycode-safe hostname for security UI (sidebar,
+ * permission prompts, TLS warnings). Lookalike non-ASCII domains (e.g. Cyrillic
+ * `аpple.com`) canonicalize to Punycode (`xn--pple-43d.com`) and BiDi/control
+ * characters are stripped.
+ */
+export function safeDisplayHost(rawUrlOrHost: string): string {
+  const cleaned = String(rawUrlOrHost ?? '').replace(DISPLAY_CONTROL_RE, '').trim()
+  if (!cleaned) return ''
   try {
-    const { hostname } = new URL(url)
-    return hostname.replace(/^(www|en|m)\./, '')
+    const u = /^[a-z][a-z0-9+.-]*:\/\//i.test(cleaned) ? new URL(cleaned) : new URL(`https://${cleaned}`)
+    return u.hostname.toLowerCase()
   } catch {
     return ''
   }
+}
+
+/** A short site label for the sidebar: "en.wikipedia.org" → "wikipedia.org". */
+export function siteLabel(url: string): string {
+  return safeDisplayHost(url).replace(/^(www|en|m)\./, '')
 }
 
 /**

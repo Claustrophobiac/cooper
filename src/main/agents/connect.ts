@@ -57,7 +57,7 @@ function backupOnce(filePath: string): void {
 
 export function ensureAgentLauncher(opts: {
   userDataDir: string
-  execPath: string
+  execPath?: string
   agentJsPath: string
   configFile: string
   platform?: NodeJS.Platform
@@ -65,23 +65,36 @@ export function ensureAgentLauncher(opts: {
   const platform = opts.platform ?? process.platform
   const binDir = join(opts.userDataDir, 'bin')
   mkdirSync(binDir, { recursive: true })
+  // Run agent.js in an unprivileged system Node.js process rather than via
+  // ELECTRON_RUN_AS_NODE=1 on Cooper's Electron binary (which is disabled by fuses
+  // to prevent local TCC/Keychain hijacking).
   if (platform === 'win32') {
     const launcher = join(binDir, 'cooper-mcp.cmd')
     const cli = join(binDir, 'cooper.cmd')
-    const script = [
+    // Prevent cmd.exe from running a planted node.exe/node.bat in the caller's working directory.
+    const nodeGuard = [
       '@echo off',
-      'set ELECTRON_RUN_AS_NODE=1',
+      'setlocal',
+      'set NoDefaultCurrentDirectoryInExePath=1',
+      'set "NODE_BIN="',
+      'for %%I in (node.exe) do set "NODE_BIN=%%~$PATH:I"',
+      'if not defined NODE_BIN (',
+      '  echo Cooper Agent Access requires Node.js on PATH ^(https://nodejs.org^). 1>&2',
+      '  exit /b 1',
+      ')'
+    ]
+    const script = [
+      ...nodeGuard,
       'if "%~1"=="" (',
-      `  ${cmdQuote(opts.execPath)} ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} mcp`,
+      `  "%NODE_BIN%" ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} mcp`,
       ') else (',
-      `  ${cmdQuote(opts.execPath)} ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} %*`,
+      `  "%NODE_BIN%" ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} %*`,
       ')',
       ''
     ].join('\r\n')
     const cliScript = [
-      '@echo off',
-      'set ELECTRON_RUN_AS_NODE=1',
-      `${cmdQuote(opts.execPath)} ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} %*`,
+      ...nodeGuard,
+      `"%NODE_BIN%" ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} %*`,
       ''
     ].join('\r\n')
     atomicWrite(launcher, script)
@@ -90,17 +103,28 @@ export function ensureAgentLauncher(opts: {
   }
   const launcher = join(binDir, 'cooper-mcp')
   const cli = join(binDir, 'cooper')
-  const script = [
+  const posixHeader = [
     '#!/bin/sh',
-    'export ELECTRON_RUN_AS_NODE=1',
+    'PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.nodenv/shims:$HOME/.asdf/shims:$HOME/.local/share/mise/shims:$HOME/.local/share/fnm/aliases/default/bin:$PATH"',
+    'if [ -d "$HOME/.nvm/versions/node" ]; then',
+    '  NVM_BIN="$(ls -1d "$HOME/.nvm/versions/node"/*/bin 2>/dev/null | sort -V | tail -n 1)"',
+    '  [ -n "$NVM_BIN" ] && PATH="$NVM_BIN:$PATH"',
+    'fi',
+    'NODE_BIN="$(command -v node 2>/dev/null || true)"',
+    'if [ -z "$NODE_BIN" ]; then',
+    '  echo "Cooper Agent Access requires Node.js on PATH (https://nodejs.org)." >&2',
+    '  exit 1',
+    'fi'
+  ]
+  const script = [
+    ...posixHeader,
     'if [ "$#" -eq 0 ]; then set -- mcp; fi',
-    `exec ${shQuote(opts.execPath)} ${shQuote(opts.agentJsPath)} ${shQuote(opts.configFile)} "$@"`,
+    `exec "$NODE_BIN" ${shQuote(opts.agentJsPath)} ${shQuote(opts.configFile)} "$@"`,
     ''
   ].join('\n')
   const cliScript = [
-    '#!/bin/sh',
-    'export ELECTRON_RUN_AS_NODE=1',
-    `exec ${shQuote(opts.execPath)} ${shQuote(opts.agentJsPath)} ${shQuote(opts.configFile)} "$@"`,
+    ...posixHeader,
+    `exec "$NODE_BIN" ${shQuote(opts.agentJsPath)} ${shQuote(opts.configFile)} "$@"`,
     ''
   ].join('\n')
   atomicWrite(launcher, script, 0o755)

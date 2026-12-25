@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SITE_SHORTCUTS, normalizeSettings } from './settings'
-import { extractExternalUrls, matchSiteShortcut, resolveInput, resolveMailto } from './url'
+import { extractExternalUrls, matchSiteShortcut, resolveInput, resolveMailto, safeDisplayHost, siteLabel } from './url'
 
 describe('site shortcuts', () => {
   it('matches keyword prefixes and builds search URLs', () => {
@@ -94,5 +94,15 @@ describe('extractExternalUrls', () => {
         'file:///C:/foo.html'
       ])
     ).toEqual(['https://example.com/a?b=1', 'http://localhost:3000/test'])
+  })
+})
+
+describe('IDN/Punycode host display', () => {
+  it('canonicalizes Cyrillic/homograph domains to Punycode and strips BiDi spoofing chars', () => {
+    // Cyrillic 'а' (U+0430) + 'pple.com'
+    expect(safeDisplayHost('https://\u0430pple.com/login')).toBe('xn--pple-43d.com')
+    expect(siteLabel('https://\u0430pple.com/login')).toBe('xn--pple-43d.com')
+    expect(safeDisplayHost('https://example.com\u202e/')).toBe('example.com')
+    expect(safeDisplayHost('www.github.com')).toBe('www.github.com')
   })
 })

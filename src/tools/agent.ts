@@ -32,7 +32,7 @@ import {
   parseAgentRequest,
   type AgentRequest
 } from '../shared/agent-protocol'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -727,6 +727,41 @@ export function createCooperMcpServer(configFile: string): McpServer {
   return server
 }
 
+const CLI_SESSION_RE = /^[A-Za-z0-9._-]{1,64}$/
+
+/**
+ * Resolves the client identity for a CLI invocation:
+ * 1. Explicit `--session` or `COOPER_AGENT_SESSION`.
+ * 2. Stable per-terminal session derived from terminal/shell environment (`TERM_SESSION_ID`,
+ *    `WT_SESSION`, `TMUX_PANE`, `STY`, or parent PID) so sequential CLI commands in the same
+ *    terminal chain cleanly while unrelated scripts/processes cannot hijack a shared static `'cli'` ID.
+ * 3. Fresh random ID if no terminal/parent identity is available.
+ */
+export function resolveCliClient(
+  sessionId?: string,
+  env: Record<string, string | undefined> = process.env,
+  parentPid: number = process.ppid
+): { id: string; name: string } {
+  const raw = sessionId?.trim() || env.COOPER_AGENT_SESSION?.trim()
+  if (raw) {
+    if (!CLI_SESSION_RE.test(raw)) {
+      throw new Error('Invalid session ID. Use 1-64 characters from A-Z, a-z, 0-9, ., _, or -.')
+    }
+    return { id: raw, name: 'Cooper CLI' }
+  }
+  const scope =
+    env.TERM_SESSION_ID ||
+    env.WT_SESSION ||
+    env.TMUX_PANE ||
+    env.STY ||
+    (parentPid > 1 ? `ppid:${parentPid}` : '')
+  if (scope) {
+    const digest = createHash('sha256').update(`cooper-cli:${scope}`).digest('hex').slice(0, 12)
+    return { id: `cli-${digest}`, name: 'Cooper CLI' }
+  }
+  return { id: `cli-${randomBytes(8).toString('hex')}`, name: 'Cooper CLI' }
+}
+
 async function main() {
   if (args.length === 0 || args[0] === '--help' || args[0] === '-h' || args[0] === 'help') {
     console.log(HELP_TEXT.root)
@@ -739,7 +774,7 @@ async function main() {
       return
     }
     const operation = parseWorkspaceCli(name, rawOptions)
-    console.log(await request(file, operation, { id: 'cli', name: 'Cooper CLI' }))
+    console.log(await request(file, operation, resolveCliClient()))
     return
   }
   if (args[0] === 'browser') {
@@ -749,7 +784,7 @@ async function main() {
       return
     }
     const { operation, outFile, sessionId } = parseBrowserCli(sub, rest)
-    const client = { id: sessionId || 'cli', name: 'Cooper CLI' }
+    const client = resolveCliClient(sessionId)
     const result = await requestResult(file, operation, client)
     if (outFile && result && typeof result === 'object' && 'dataBase64' in result && typeof result.dataBase64 === 'string') {
       writeFileSync(outFile, Buffer.from(result.dataBase64, 'base64'))

@@ -13,8 +13,8 @@ import {
 
 type AnyIpcEvent = IpcMainEvent | IpcMainServiceWorkerEvent
 type AnyIpcInvokeEvent = IpcMainInvokeEvent | IpcMainServiceWorkerInvokeEvent
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, normalize } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative } from 'node:path'
 import { callingExtension } from './extension-guard'
 
 export type ChromeContextType =
@@ -105,21 +105,43 @@ function eventChannel(name: LifecycleEventName): string {
   return `cooper-crx-evt:${name}`
 }
 
-function escapeRegex(s: string): string {
-  return s.replace(/[\\^$+?.()|[\]{}]/g, '\\$&')
+const MAX_PATTERN_LEN = 1024
+
+/** Linear-time O(n+m) `*` wildcard matcher (immune to catastrophic regex backtracking). */
+function wildcardMatch(pattern: string, text: string): boolean {
+  if (pattern.length > MAX_PATTERN_LEN) return false
+  let p = 0
+  let t = 0
+  let starIdx = -1
+  let matchIdx = 0
+  while (t < text.length) {
+    if (p < pattern.length && pattern[p] === text[t]) {
+      p++
+      t++
+    } else if (p < pattern.length && pattern[p] === '*') {
+      starIdx = p++
+      matchIdx = t
+    } else if (starIdx !== -1) {
+      p = starIdx + 1
+      t = ++matchIdx
+    } else {
+      return false
+    }
+  }
+  while (p < pattern.length && pattern[p] === '*') p++
+  return p === pattern.length
 }
 
 /** Matches a Chrome extension match pattern (e.g. `<all_urls>`, `*://*.example.com/*`) against a URL. */
 export function matchesChromePattern(pattern: string, url: string): boolean {
-  if (!pattern || !url) return false
+  if (!pattern || !url || pattern.length > MAX_PATTERN_LEN) return false
   if (pattern === '<all_urls>') {
     return /^(https?|file|ftp|urn|ws|wss):/i.test(url)
   }
   const match = /^(\*|https?|file|ftp|ws|wss):\/\/([^/]*)(\/.*)$/i.exec(pattern)
   if (!match) {
     // Fallback wildcard match for unusual patterns
-    const re = new RegExp(`^${pattern.split('*').map(escapeRegex).join('.*')}$`)
-    return re.test(url)
+    return wildcardMatch(pattern, url)
   }
   const [, rawScheme, rawHost, rawPath] = match
   let parsed: URL
@@ -150,8 +172,7 @@ export function matchesChromePattern(pattern: string, url: string): boolean {
   }
 
   const pathAndSearch = `${parsed.pathname}${parsed.search}`
-  const pathRe = new RegExp(`^${rawPath.split('*').map(escapeRegex).join('.*')}$`)
-  return pathRe.test(pathAndSearch)
+  return wildcardMatch(rawPath, pathAndSearch)
 }
 
 /** Computes active Chrome context menu types from Electron's ContextMenuParams. */
@@ -250,10 +271,18 @@ function resolveExtensionIconPath(extension: Electron.Extension): string | null 
     pickFromRecord(manifest.icons) ??
     (typeof actionIcon === 'string' ? actionIcon : pickFromRecord(actionIcon))
   if (!rel) return null
-  const base = normalize(extension.path)
-  const full = normalize(join(base, rel.replace(/^\/+/, '')))
-  if (!isAbsolute(full) || !full.startsWith(base)) return null
-  return existsSync(full) ? full : null
+  try {
+    const realBase = realpathSync(extension.path)
+    const candidate = join(realBase, rel.replace(/^[/\\]+/, ''))
+    if (!existsSync(candidate)) return null
+    const st = lstatSync(candidate)
+    const realTarget = st.isSymbolicLink() ? realpathSync(candidate) : realpathSync(candidate)
+    const relPath = relative(realBase, realTarget)
+    if (!relPath || relPath.startsWith('..') || isAbsolute(relPath)) return null
+    return realTarget
+  } catch {
+    return null
+  }
 }
 
 /** The session a message came from, or null if it carries another extension's ID. */

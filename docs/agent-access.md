@@ -94,7 +94,7 @@ When a tool first calls any `browser` command, Cooper prompts for that client’
 
 - Multiple agents (such as Claude Code and Codex) can connect simultaneously. Each agent receives its own ephemeral, in-memory session and tab ownership — separate from your profiles, cookies, extensions, downloads, saved passwords and **other agents’ tabs**.
 - Conflicting workspace operations are serialized automatically, and at most one native approval prompt can be open at a time.
-- CLI `browser` commands default to a shared `cli` session and accept `--session ID` to isolate separate terminal workflows.
+- CLI `browser` commands derive a per-terminal session ID automatically (so chained commands in one terminal share tabs without sharing across separate terminals) and accept `--session ID` (or `COOPER_AGENT_SESSION`) to isolate workflows explicitly. The launcher uses your system Node.js (`node` on `PATH`).
 - Agent tabs use Cooper's proxy, ad blocking, HTTPS upgrades and other privacy settings. If the proxy can't be applied, the tab doesn't open.
 - A page still loading after 15 seconds is stopped and used as it is, so one stuck resource can't block the agent.
 - Clicks go only where the pointer would really reach the target. If a banner or dialog covers it, the command fails and names what is in the way.

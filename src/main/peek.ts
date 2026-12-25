@@ -1,4 +1,5 @@
 import type { Session } from 'electron'
+import { sanitizeUiImageUrl } from './url-policy'
 
 /**
  * Background-opened pages (middle-click, ⌘-click) stay unloaded until opened,
@@ -56,7 +57,7 @@ export function parseHead(html: string, pageUrl: string): { title: string; icon:
   }
   let resolved: string | null = null
   try {
-    resolved = new URL(decode(icon ?? fallbackIcon ?? '/favicon.ico'), pageUrl).href
+    resolved = sanitizeUiImageUrl(new URL(decode(icon ?? fallbackIcon ?? '/favicon.ico'), pageUrl).href)
   } catch {
     /* bad URL */
   }

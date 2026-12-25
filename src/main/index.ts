@@ -40,6 +40,23 @@ import { budget, eligible, rankedPins, speculative, weight, type PinUsage } from
 import { PinActivity } from './pin-activity'
 import { evictionBatch, pressureLevel, type Pressure, type Candidate } from './memory'
 import { insertionIndex, VIEW_LAYER } from './view-stack'
+import {
+  HARDENED_POPUP_WINDOW_OPTIONS,
+  isAllowedPageNavigation,
+  isAllowedWindowOpenUrl,
+  isExternalAppScheme,
+  isHttpUrl,
+  sanitizeUiImageUrl
+} from './url-policy'
+import { buildTlsErrorPayload } from './tls-error-page'
+import { permissionKeyInvolvesOrigin } from '../shared/permission-keys'
+import {
+  buildAutofillMenu,
+  computeAutofillBounds,
+  parseAutofillOpenRequest,
+  type AutofillAction,
+  type AutofillOpenRequest
+} from './autofill-overlay'
 import { createSpentSwipe, SWIPE_GO, swipeCoast, swipeThrow, swipeTravel, type SwipeStep } from './swipe-gesture'
 import {
   initialWinControlsState,
@@ -529,8 +546,12 @@ function resolveMediaTab(kind: MediaSourceKind, targetId: string): MediaTabConte
 }
 
 function activeWebContents(): WebContents | undefined {
-  const wc = activePinId ? pinViews.get(activePinId)?.webContents : attached ? pages.get(attached)?.webContents : undefined
-  return wc && !wc.isDestroyed() ? wc : undefined
+  return activePageView()?.webContents
+}
+
+function activePageView(): WebContentsView | undefined {
+  const view = activePinId ? pinViews.get(activePinId) : attached ? pages.get(attached) : undefined
+  return view && !view.webContents.isDestroyed() ? view : undefined
 }
 
 // Reader lives in the isolated page preload. Resolve the profile and URL here,
@@ -1016,6 +1037,7 @@ function layout(): void {
     pipPlaceholderView.setBounds(r)
     pipPlaceholderView.setVisible(!covered)
   }
+  syncTlsErrorOverlay(r, covered)
   if (downloadsOpen) downloadsView?.setBounds(r)
   if (settingsOpen) settingsView?.setBounds(r)
   if (passwordBubble && !passwordBubble.webContents.isDestroyed()) {
@@ -1033,6 +1055,7 @@ function viewLayer(view: WebContentsView): number {
   const authLayer = signInLayer(view)
   if (authLayer) return authLayer
   if (view === sidebar) return peekRaised ? VIEW_LAYER.sidebarPeek : VIEW_LAYER.sidebarDocked
+  if (view === tlsErrorView) return VIEW_LAYER.page + 0.5
   if (view === downloadsView || view === settingsView) return VIEW_LAYER.downloads
   if (view === linkPeekShell) return VIEW_LAYER.linkPeekShell
   if (view === linkPeekPage) return VIEW_LAYER.linkPeekPage
@@ -1041,7 +1064,7 @@ function viewLayer(view: WebContentsView): number {
   if (view === tipView || view === linkHintView) return VIEW_LAYER.tip
   // Beside the sidebar, so it rides with the sidebar when that floats over the page.
   if (view === rowCardView) return VIEW_LAYER.sidebarPeek
-  if (view === passwordBubble) return VIEW_LAYER.popover
+  if (view === passwordBubble || view === autofillView) return VIEW_LAYER.popover
   if (view === palette) return VIEW_LAYER.palette
   if (view === welcomeView) return VIEW_LAYER.modal
   if (view === cycleView) return VIEW_LAYER.cycle
@@ -1249,6 +1272,80 @@ function ensurePipPlaceholder(): WebContentsView {
     pipPlaceholderView.setBorderRadius(pageRadius())
   }
   return pipPlaceholderView
+}
+
+interface TlsBlockedInfo {
+  url: string
+  originalHttpUrl?: string
+  errorCode: number
+  errorDescription: string
+}
+const tlsBlocked = new WeakMap<WebContents, TlsBlockedInfo>()
+let tlsErrorView: WebContentsView | null = null
+
+function ensureTlsErrorView(): WebContentsView {
+  if (!tlsErrorView || tlsErrorView.webContents.isDestroyed()) {
+    tlsErrorView = overlayView('tls-error', () => syncTlsErrorOverlay())
+    tlsErrorView.setBorderRadius(pageRadius())
+  }
+  return tlsErrorView
+}
+
+function clearTlsError(wc: WebContents): void {
+  if (!tlsBlocked.delete(wc)) return
+  if (win && !win.isDestroyed()) syncTlsErrorOverlay()
+}
+
+function syncTlsErrorOverlay(bounds?: Electron.Rectangle, covered = settingsOpen || downloadsOpen): void {
+  if (!win || win.isDestroyed()) return
+  const wc = activeWebContents()
+  const info = wc && !covered && !watchingAgentTabId && !linkPeekOpen ? tlsBlocked.get(wc) : undefined
+  if (!info || !wc) {
+    if (tlsErrorView && win.contentView.children.includes(tlsErrorView)) {
+      sendOverlay(tlsErrorView, { type: 'tls-error-hide' })
+      win.contentView.removeChildView(tlsErrorView)
+    }
+    return
+  }
+  const view = ensureTlsErrorView()
+  const r = bounds ?? pageRect()
+  view.setBorderRadius(pageRadius())
+  view.setBounds(r)
+  if (!win.contentView.children.includes(view)) stackView(view)
+  const payload = buildTlsErrorPayload({
+    url: info.url,
+    originalHttpUrl: info.originalHttpUrl,
+    errorCode: info.errorCode,
+    errorDescription: info.errorDescription,
+    canGoBack: wc.navigationHistory.canGoBack()
+  })
+  sendOverlay(view, {
+    type: 'tls-error',
+    host: payload.host,
+    title: payload.title,
+    summary: payload.summary,
+    codeLabel: payload.codeLabel,
+    canGoBack: payload.canGoBack,
+    canContinueHttp: payload.canContinueHttp,
+    ...activeTint(),
+    highContrast: settings.highContrastText,
+    reduceMotion: settings.reduceMotion
+  })
+}
+
+function reloadWebContents(wc: WebContents | undefined, ignoreCache = false): void {
+  if (!wc || wc.isDestroyed()) return
+  const blocked = tlsBlocked.get(wc)
+  if (blocked) {
+    clearTlsError(wc)
+    if (blocked.originalHttpUrl) {
+      privacy.preserveHttpsUpgrade(wc.id, blocked.url, blocked.originalHttpUrl)
+    }
+    void wc.loadURL(blocked.url).catch(() => {})
+    return
+  }
+  if (ignoreCache) wc.reloadIgnoringCache()
+  else wc.reload()
 }
 
 function activeTabTarget(): PipTarget | null {
@@ -2118,7 +2215,7 @@ function partitionFor(nodeId: string): string | undefined {
   const partition = `persist:space-${space.id}`
   const s = session.fromPartition(partition)
   downloads.hook(s)
-  privacy.hookSession(s)
+  privacy.hookSession(s, partition)
   void extensions.ensure(s)
   return partition
 }
@@ -2283,6 +2380,7 @@ function createPage(nodeId: string): WebContentsView {
   })
   wc.on('did-navigate', (_e, url) => {
     if (pages.get(meta.nodeId) !== view) return
+    clearTlsError(wc)
     editing.delete(wc)
     captureRequested.delete(wc)
     if (isFloatingTarget('node', meta.nodeId)) closeFloatingVideo()
@@ -2330,7 +2428,7 @@ function createPage(nodeId: string): WebContentsView {
   })
   wc.on('page-favicon-updated', (_e, icons) => {
     if (pages.get(meta.nodeId) !== view) return
-    engine.updateNode(meta.nodeId, { favicon: icons[0] ?? null })
+    engine.updateNode(meta.nodeId, { favicon: sanitizeUiImageUrl(icons[0]) })
     changed()
   })
   wc.on('audio-state-changed', (e) => {
@@ -2351,6 +2449,7 @@ function createPage(nodeId: string): WebContentsView {
   })
   wc.on('did-start-loading', () => {
     if (pages.get(meta.nodeId) !== view) return
+    clearTlsError(wc)
     loading.add(meta.nodeId)
     progress.set(meta.nodeId, 0.12)
     darkCssKey.delete(wc)
@@ -2369,13 +2468,30 @@ function createPage(nodeId: string): WebContentsView {
     if (decision) return decision
     const { url, disposition } = details
     if (handleMailto(url, wc)) return { action: 'deny' }
+    if (isExternalAppScheme(url)) {
+      void privacy.confirmExternal(wc, url, wc.getURL()).then(ok => { if (ok) void shell.openExternal(url) })
+      return { action: 'deny' }
+    }
+    const openerIsLocal = URL.parse(wc.getURL())?.protocol === 'file:'
     if (disposition === 'new-window') {
       if (settings.shiftClickPeek && shiftHeld) {
-        openLinkPeek(url, meta.nodeId)
+        if (isHttpUrl(url)) openLinkPeek(url, meta.nodeId)
         return { action: 'deny' }
       }
+      if (!isAllowedWindowOpenUrl(url, {
+        allowBlank: true,
+        allowWebBlob: true,
+        canOpenExtension: u => extensions.mayOpen(wc, u)
+      })) return { action: 'deny' }
       // Real popups (OAuth, payment) need their opener, so let them open.
-      return { action: 'allow' }
+      return { action: 'allow', overrideBrowserWindowOptions: HARDENED_POPUP_WINDOW_OPTIONS }
+    }
+    if (!isAllowedWindowOpenUrl(url, {
+      allowWebBlob: true,
+      allowLocalFile: openerIsLocal,
+      canOpenExtension: u => extensions.mayOpen(wc, u)
+    })) {
+      return { action: 'deny' }
     }
     const parent = engine.node(meta.nodeId)
     if (!parent) return { action: 'deny' }
@@ -2423,7 +2539,7 @@ function pumpPeekQueue(): void {
       .then((head) => {
         const n = engine.node(nodeId)
         if (!head?.title || !n || n.title || n.url !== url || pages.has(nodeId)) return
-        engine.updateNode(nodeId, { title: head.title, favicon: n.favicon ?? head.icon })
+        engine.updateNode(nodeId, { title: head.title, favicon: n.favicon ?? sanitizeUiImageUrl(head.icon) })
         changed()
       })
       .finally(() => {
@@ -2553,6 +2669,7 @@ function destroyView(nodeId: string): void {
 }
 
 function detach(): void {
+  dismissAutofill()
   if (watchingAgentTabId) {
     const aview = agentBrowser.getView(watchingAgentTabId)
     if (aview && win.contentView.children.includes(aview)) win.contentView.removeChildView(aview)
@@ -2700,7 +2817,7 @@ function partitionForSpace(spaceId: string): string | undefined {
   const partition = `persist:space-${space.id}`
   const s = session.fromPartition(partition)
   downloads.hook(s)
-  privacy.hookSession(s)
+  privacy.hookSession(s, partition)
   void extensions.ensure(s)
   return partition
 }
@@ -2807,9 +2924,14 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     }
     changed()
   })
+  wc.on('did-start-loading', () => {
+    if (pinViews.get(pinId) !== view || speculative.has(wc)) return
+    clearTlsError(wc)
+  })
   wc.on('did-navigate', (_e, url) => {
     pinActivity.set(wc, new PinActivity())
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
+    clearTlsError(wc)
     if (isFloatingTarget('pin', pinId)) closeFloatingVideo()
     pipDismissals.clear({ kind: 'pin', targetId: pinId })
     media.onNavigated('pin', pinId)
@@ -2840,7 +2962,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     changed()
   })
   wc.on('page-favicon-updated', (_e, icons) => {
-    const fallback = pinActivity.get(wc)!.setIcon(icons[0] ?? null)
+    const fallback = pinActivity.get(wc)!.setIcon(sanitizeUiImageUrl(icons[0]))
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (fallback && fallback !== pin.favicon) engine.updatePin(pinId, { favicon: fallback })
     changed()
@@ -2884,19 +3006,37 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     if (decision) return decision
     const { url, disposition } = details
     if (handleMailto(url, wc)) return { action: 'deny' }
+    if (isExternalAppScheme(url)) {
+      void privacy.confirmExternal(wc, url, wc.getURL()).then(ok => { if (ok) void shell.openExternal(url) })
+      return { action: 'deny' }
+    }
+    const openerIsLocal = URL.parse(wc.getURL())?.protocol === 'file:'
     if (disposition === 'new-window') {
       if (settings.shiftClickPeek && shiftHeld) {
-        openLinkPeek(url)
+        if (isHttpUrl(url)) openLinkPeek(url)
         return { action: 'deny' }
       }
-      return { action: 'allow' }
+      if (!isAllowedWindowOpenUrl(url, {
+        allowBlank: true,
+        allowWebBlob: true,
+        canOpenExtension: u => extensions.mayOpen(wc, u)
+      })) return { action: 'deny' }
+      return { action: 'allow', overrideBrowserWindowOptions: HARDENED_POPUP_WINDOW_OPTIONS }
+    }
+    if (!isAllowedWindowOpenUrl(url, {
+      allowWebBlob: true,
+      allowLocalFile: openerIsLocal,
+      canOpenExtension: u => extensions.mayOpen(wc, u)
+    })) {
+      return { action: 'deny' }
     }
     if (disposition === 'background-tab') {
       openInNewPath(url)
       return { action: 'deny' }
     }
     // New-tab links from a pinned tab always open in Peek (no path clutter).
-    openLinkPeek(url)
+    if (isHttpUrl(url)) openLinkPeek(url)
+    else openInNewPath(url)
     return { action: 'deny' }
   })
 
@@ -3374,11 +3514,13 @@ const uiContents = new WeakSet<WebContents>()
 function loadUi(view: WebContentsView, hash?: string): void {
   uiContents.add(view.webContents)
   privacy.ignoreWebContents(view.webContents)
-  if (process.env.ELECTRON_RENDERER_URL) void view.webContents.loadURL(process.env.ELECTRON_RENDERER_URL + (hash ? `#${hash}` : ''))
+  const devUrl = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
+  if (devUrl) void view.webContents.loadURL(devUrl + (hash ? `#${hash}` : ''))
   else void view.webContents.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined)
 }
 
 function openPalette(commandId?: string): void {
+  dismissAutofill()
   closeLinkPeek(false, true)
   if (paletteOpen) return
   paletteOpen = true
@@ -3535,6 +3677,7 @@ function setRecordingShortcut(on: boolean): void {
 // Settings stands where the page does, like Downloads: only one of them is up.
 // Picking another page leaves its row in the sidebar until it's closed.
 function openSettings(section?: SettingsSection, target?: SettingsTarget): void {
+  dismissAutofill()
   const leaving = activeTabTarget()
   closeWelcome(false)
   closeLinkPeek(false, true)
@@ -3843,6 +3986,7 @@ async function applyImportPayload(
 // The downloads page stands where the page does, over it. Like Settings, it keeps
 // its row in the sidebar while you're on another page, until it's closed.
 function openDownloads(): void {
+  dismissAutofill()
   const leaving = activeTabTarget()
   closeLinkPeek(false, true)
   closeFind()
@@ -3997,8 +4141,8 @@ function detachPeekShell(): void {
 }
 
 function openLinkPeek(url: string, fromNodeId?: string): void {
-  if (!url) return
-  if (/^mailto:/i.test(url)) return
+  if (!isHttpUrl(url)) return
+  dismissAutofill()
   setShiftHeld(false)
   closePalette()
   closeFind()
@@ -4040,7 +4184,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
     partition = `persist:space-${space.id}`
     const s = session.fromPartition(partition)
     downloads.hook(s)
-    privacy.hookSession(s)
+    privacy.hookSession(s, partition)
     void extensions.ensure(s)
   }
 
@@ -4100,8 +4244,9 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
     syncLinkPeek()
   })
   wc.on('page-favicon-updated', (_e, icons) => {
-    if (icons[0]) {
-      linkPeekFavicon = icons[0]
+    const clean = sanitizeUiImageUrl(icons[0])
+    if (clean) {
+      linkPeekFavicon = clean
       syncLinkPeek()
     }
   })
@@ -4122,8 +4267,19 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
     if (decision) return decision
     const { url: nextUrl, disposition } = details
     if (handleMailto(nextUrl, wc)) return { action: 'deny' }
-    if (disposition === 'new-window') return { action: 'allow' }
-    void wc.loadURL(nextUrl)
+    if (isExternalAppScheme(nextUrl)) {
+      void privacy.confirmExternal(wc, nextUrl, wc.getURL()).then(ok => { if (ok) void shell.openExternal(nextUrl) })
+      return { action: 'deny' }
+    }
+    if (disposition === 'new-window') {
+      if (!isAllowedWindowOpenUrl(nextUrl, {
+        allowBlank: true,
+        allowWebBlob: true,
+        canOpenExtension: u => extensions.mayOpen(wc, u)
+      })) return { action: 'deny' }
+      return { action: 'allow', overrideBrowserWindowOptions: HARDENED_POPUP_WINDOW_OPTIONS }
+    }
+    if (isHttpUrl(nextUrl)) void wc.loadURL(nextUrl)
     return { action: 'deny' }
   })
 
@@ -4373,7 +4529,9 @@ function compatibilityMenu(url: string, wc: WebContents): ContextCommand[] {
               dataTypes: ['cookies', 'indexedDB', 'localStorage', 'serviceWorkers', 'fileSystems', 'webSQL']
             })
             const next = { ...settings.sitePermissions }
-            delete next[origin]
+            for (const key of Object.keys(next)) {
+              if (permissionKeyInvolvesOrigin(key, origin)) delete next[key]
+            }
             saveSettings({ sitePermissions: next })
             if (current()) page.exceptions.clear()
             reload()
@@ -4528,13 +4686,17 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
     extensionNodes: extensions.contextMenuNodes(wc, p),
     peekLink: (url) => openLinkPeek(url, parentId),
     openLinkInBranch: (url) => {
+      if (!isAllowedWindowOpenUrl(url, { allowWebBlob: true, allowLocalFile: URL.parse(pageUrl)?.protocol === 'file:' })) return
       const parent = parentId && engine.node(parentId)
       if (parent) {
         peekTitle(engine.addNode(parent.pathId, parent.id, url, { focus: false }).id)
         changed()
       }
     },
-    openInNewPath: (input) => openInNewPath(input),
+    openInNewPath: (input) => {
+      if (!isAllowedWindowOpenUrl(input, { allowWebBlob: true, allowLocalFile: URL.parse(pageUrl)?.protocol === 'file:' })) return
+      openInNewPath(input)
+    },
     openMailto: (url) => { handleMailto(url, null) },
     downloadUrl: (url) => downloads.downloadURL(wc, url),
     saveUrlAs: (url) => downloads.downloadURL(wc, url, { ask: true }),
@@ -4558,7 +4720,7 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
     print: () => wc.print(),
     goBack: () => (isLinkPeek ? wc.navigationHistory.goBack() : actions.back()),
     goForward: () => (isLinkPeek ? wc.navigationHistory.goForward() : actions.forward()),
-    reload: () => wc.reload(),
+    reload: () => reloadWebContents(wc),
     reloadFrame: () => {
       if (p.frame && !p.frame.isDestroyed()) p.frame.reload()
       else wc.reload()
@@ -4571,6 +4733,7 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
 /** Extensions' chrome.tabs calls, mapped onto paths. */
 const tabHost = {
   window: () => win,
+  isToolbarSender: (wc: WebContents) => !!sidebar && wc === sidebar.webContents,
   tabInfo(wc: WebContents) {
     return {
       id: wc.id,
@@ -5216,10 +5379,11 @@ async function startAgentServer(persistOn = false): Promise<void> {
                 if (engine.activeSpaceId !== profile.id) throw new Error('Profile changed')
                 for (const o of unapproved) agentCoordinator.approveOrigin(client.id, profile.id, o)
               }
-              const profileSession = profile.isolated
-                ? session.fromPartition(`persist:space-${profile.id}`)
+              const profilePartition = profile.isolated ? `persist:space-${profile.id}` : undefined
+              const profileSession = profilePartition
+                ? session.fromPartition(profilePartition)
                 : session.defaultSession
-              privacy.hookSession(profileSession)
+              privacy.hookSession(profileSession, profilePartition)
               downloads.hook(profileSession)
               return await whileBrowsing('new', () => agentBrowser.execute(signal, operation, client, {
                 session: profileSession,
@@ -6041,7 +6205,7 @@ const actions = {
   },
   linkPeekReload() {
     const wc = linkPeekPage?.webContents
-    if (wc && !wc.isDestroyed()) wc.reload()
+    if (wc && !wc.isDestroyed()) reloadWebContents(wc)
   },
   linkPeekCopy() {
     if (!linkPeekUrl) return
@@ -6390,7 +6554,7 @@ const actions = {
   reloadPin(pinId: string) {
     if (warming.has(pinId)) return showPin(pinId)
     const view = pinViews.get(pinId)
-    if (view && !view.webContents.isDestroyed()) view.webContents.reload()
+    if (view && !view.webContents.isDestroyed()) reloadWebContents(view.webContents)
     else showPin(pinId)
   },
   hoverPin(pinId: string | null) {
@@ -6637,7 +6801,7 @@ const actions = {
     if (sheet) return sheet.reload()
     if (activePinId) actions.reloadPin(activePinId)
     else if (parked) showNode(parked)
-    else if (attached) pages.get(attached)?.webContents.reload()
+    else if (attached) reloadWebContents(pages.get(attached)?.webContents)
   },
   /** Reload that bypasses the HTTP cache (Cmd/Ctrl+Shift+R). */
   hardReload() {
@@ -6645,10 +6809,10 @@ const actions = {
     if (sheet) return sheet.reloadIgnoringCache()
     if (activePinId) {
       const wc = pinViews.get(activePinId)?.webContents
-      if (wc && !wc.isDestroyed()) wc.reloadIgnoringCache()
+      if (wc && !wc.isDestroyed()) reloadWebContents(wc, true)
       else showPin(activePinId)
     } else if (parked) showNode(parked)
-    else if (attached) pages.get(attached)?.webContents.reloadIgnoringCache()
+    else if (attached) reloadWebContents(pages.get(attached)?.webContents, true)
   },
   /** The speaker on a row's favicon: mutes or unmutes that page. */
   toggleMute(nodeId: string) {
@@ -6663,7 +6827,7 @@ const actions = {
   /** The refresh button on a row's favicon: reloads that page, on screen or not. */
   reloadNode(nodeId: string) {
     const wc = pages.get(nodeId)?.webContents
-    if (wc && !wc.isDestroyed()) wc.reload()
+    if (wc && !wc.isDestroyed()) reloadWebContents(wc)
     // Unloaded (or parked): opening it loads it fresh.
     else if (engine.node(nodeId)) showNode(nodeId)
   },
@@ -7846,8 +8010,65 @@ let cmdHeld = false
 // key-up lands somewhere else. Every key event carries the modifier flags too,
 // so any key pressed or released afterwards also corrects a missed one.
 app.on('web-contents-created', (_e, wc) => {
+  // Never allow <webview> guests in any WebContents.
+  wc.on('will-attach-webview', (event) => {
+    event.preventDefault()
+  })
+  // Default hardened popup handler for child windows opened via `{ action: 'allow' }`.
+  // Cooper's own pages, pins, peek, sign-in, and extension windows override this after creation.
+  wc.setWindowOpenHandler(({ url }) => {
+    if (uiContents.has(wc)) return { action: 'deny' }
+    if (handleMailto(url, wc)) return { action: 'deny' }
+    if (isExternalAppScheme(url)) {
+      void privacy.confirmExternal(wc, url, wc.getURL()).then(ok => { if (ok) void shell.openExternal(url) })
+      return { action: 'deny' }
+    }
+    if (
+      !isAllowedWindowOpenUrl(url, {
+        allowBlank: true,
+        allowWebBlob: true,
+        canOpenExtension: u => (extensions ? extensions.mayOpen(wc, u) : false)
+      })
+    ) {
+      return { action: 'deny' }
+    }
+    return { action: 'allow', overrideBrowserWindowOptions: HARDENED_POPUP_WINDOW_OPTIONS }
+  })
+  // Guard renderer-initiated navigations & redirects on every non-UI WebContents.
+  const guardNavigation = (event: Electron.Event, targetUrl: string) => {
+    if (uiContents.has(wc)) {
+      const devUrl = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
+      if (!devUrl || !targetUrl.startsWith(devUrl)) event.preventDefault()
+      return
+    }
+    if (
+      !isAllowedPageNavigation(wc.getURL(), targetUrl, {
+        canOpenExtension: u => (extensions ? extensions.mayOpen(wc, u) : false)
+      })
+    ) {
+      event.preventDefault()
+    }
+  }
+  wc.on('will-navigate', (event, targetUrl) => {
+    if (!uiContents.has(wc) && !metaOf.has(wc) && !pinMeta.has(wc) && handleMailto(targetUrl, wc)) {
+      event.preventDefault()
+      return
+    }
+    guardNavigation(event, targetUrl)
+  })
+  wc.on('will-redirect', guardNavigation)
+  if (wc.opener && privacy) {
+    privacy.attachWebContents(wc)
+  }
+
   wc.on('before-input-event', (event, i) => {
     if (!win || win.isDestroyed() || BaseWindow.getFocusedWindow() !== win) return
+    if (pendingAutofill && wc === pendingAutofill.wc && i.type === 'keyDown') {
+      if (handleAutofillKey(i.key)) {
+        event.preventDefault()
+        return
+      }
+    }
     setCmdHeld(i.key === PRIMARY_MOD_KEY ? i.type !== 'keyUp' : IS_MAC ? i.meta : i.control)
     setShiftHeld(i.key === 'Shift' ? i.type !== 'keyUp' : i.shift)
     if (cycle) {
@@ -8135,6 +8356,208 @@ ipcMain.on('cooper:page-flags', (e) => {
 })
 
 let passwordBubble: WebContentsView | null = null
+let autofillView: WebContentsView | null = null
+let autofillRequest = 0
+interface PendingAutofill {
+  request: number
+  token: number
+  openedAt: number
+  wc: WebContents
+  page: { url: string; context: { profile: string; section: string | null } }
+  req: AutofillOpenRequest
+  items: ReturnType<typeof buildAutofillMenu>['items']
+  actions: Map<number, AutofillAction>
+  selected: number
+}
+const AUTOFILL_INPUT_DELAY_MS = 450
+let pendingAutofill: PendingAutofill | null = null
+
+function dismissAutofill(notifyPage = true): void {
+  const pending = pendingAutofill
+  if (!pending) return
+  pendingAutofill = null
+  pending.wc.off('destroyed', onAutofillPageGone)
+  pending.wc.off('did-navigate', onAutofillPageGone)
+  pending.wc.off('did-navigate-in-page', onAutofillPageGone)
+  if (autofillView && !win.isDestroyed()) {
+    sendOverlay(autofillView, { type: 'autofill-menu-hide' })
+    if (win.contentView.children.includes(autofillView)) win.contentView.removeChildView(autofillView)
+  }
+  if (notifyPage && !pending.wc.isDestroyed()) {
+    pending.wc.send('cooper:autofill-closed', pending.token)
+  }
+}
+
+function onAutofillPageGone(): void {
+  dismissAutofill(false)
+}
+
+function renderAutofillOverlay(pending: PendingAutofill): void {
+  if (!autofillView || autofillView.webContents.isDestroyed()) {
+    autofillView = overlayView('autofill', () => dismissAutofill())
+    const wc = autofillView.webContents
+    const discard = () => {
+      if (autofillView?.webContents !== wc) return
+      dismissAutofill()
+      autofillView = null
+      if (!wc.isDestroyed()) wc.close()
+    }
+    wc.on('did-fail-load', discard)
+    wc.on('render-process-gone', discard)
+  }
+  const view = autofillView
+  const pageView = activePageView()
+  if (!pageView || pageView.webContents !== pending.wc || win.isDestroyed()) {
+    dismissAutofill()
+    return
+  }
+  const bounds = computeAutofillBounds({
+    anchor: pending.req.rect,
+    viewBounds: pageView.getBounds(),
+    winBounds: win.getContentBounds(),
+    zoomFactor: pending.wc.getZoomFactor(),
+    itemCount: pending.items.length
+  })
+  const show = () => {
+    if (pendingAutofill?.request !== pending.request || win.isDestroyed() || view.webContents.isDestroyed()) return
+    view.setBounds(bounds)
+    if (!win.contentView.children.includes(view)) stackView(view)
+  }
+  sendOverlay(view, {
+    type: 'autofill-menu',
+    request: pending.request,
+    items: pending.items,
+    selected: pending.selected,
+    ...activeTint(),
+    highContrast: settings.highContrastText,
+    reduceMotion: settings.reduceMotion
+  })
+  if (overlayLoaded.has(view.webContents)) {
+    show()
+  } else {
+    view.setBounds(bounds)
+    view.webContents.once('did-finish-load', show)
+  }
+}
+
+function openAutofillForPage(
+  wc: WebContents,
+  page: { url: string; context: { profile: string; section: string | null } },
+  req: AutofillOpenRequest
+): void {
+  dismissAutofill(false)
+  const data = passwords.queryForPage(page.url, page.context)
+  const { items, actions } = buildAutofillMenu(req, data, hostOf(page.url))
+  if (items.length === 0) {
+    if (!wc.isDestroyed()) wc.send('cooper:autofill-closed', req.token)
+    return
+  }
+  const pending: PendingAutofill = {
+    request: ++autofillRequest,
+    token: req.token,
+    openedAt: Date.now(),
+    wc,
+    page,
+    req,
+    items,
+    actions,
+    selected: -1
+  }
+  pendingAutofill = pending
+  wc.once('destroyed', onAutofillPageGone)
+  wc.once('did-navigate', onAutofillPageGone)
+  wc.once('did-navigate-in-page', onAutofillPageGone)
+  renderAutofillOverlay(pending)
+}
+
+async function runAutofillChoice(pending: PendingAutofill, id: number): Promise<void> {
+  const action = pending.actions.get(id)
+  if (!action) return
+  const { wc, page, req, token } = pending
+  dismissAutofill(false)
+
+  const stillValid = (): boolean => {
+    if (wc.isDestroyed() || wc !== activeWebContents() || settingsOpen || welcomeOpen) return false
+    const path = !activePinId && attached ? engine.paths.get(engine.node(attached)?.pathId ?? '') : undefined
+    const ctx = { profile: path?.spaceId ?? engine.activeSpaceId ?? '', section: path ? engine.sectionOfPath(path) : null }
+    return wc.mainFrame.url === page.url && ctx.profile === page.context.profile && ctx.section === page.context.section
+  }
+
+  if (action.kind === 'unlock') {
+    if (!stillValid() || !passwords.queryForPage(page.url, page.context).locked) {
+      if (!wc.isDestroyed()) wc.send('cooper:autofill-closed', token)
+      return
+    }
+    const unlocked = await passwords.unlock()
+    if (!unlocked || !stillValid()) {
+      if (!wc.isDestroyed()) wc.send('cooper:autofill-closed', token)
+      return
+    }
+    openAutofillForPage(wc, page, req)
+    if (!wc.isDestroyed()) wc.focus()
+    return
+  }
+
+  if (action.kind === 'account') {
+    const cred = await passwords.fillCredential(action.accountId, page.url, page.context, stillValid)
+    if (!cred || !stillValid()) {
+      if (!wc.isDestroyed()) wc.send('cooper:autofill-closed', token)
+      return
+    }
+    wc.send('cooper:autofill-apply', { token, kind: 'credential', username: cred.username, password: cred.password })
+    wc.focus()
+    return
+  }
+
+  if (action.kind === 'generate') {
+    if (!stillValid() || !passwords.queryForPage(page.url, page.context).allowGenerate) {
+      if (!wc.isDestroyed()) wc.send('cooper:autofill-closed', token)
+      return
+    }
+    const password = passwords.generate(20)
+    if (!password) return
+    wc.send('cooper:autofill-apply', { token, kind: 'generated', password })
+    wc.focus()
+    return
+  }
+
+  if (action.kind === 'contact') {
+    if (!stillValid()) {
+      if (!wc.isDestroyed()) wc.send('cooper:autofill-closed', token)
+      return
+    }
+    wc.send('cooper:autofill-apply', { token, kind: 'contact', contact: action.contact, fieldKind: action.fieldKind })
+    wc.focus()
+  }
+}
+
+function handleAutofillKey(key: string): boolean {
+  const pending = pendingAutofill
+  if (!pending) return false
+  if (key === 'Escape') {
+    dismissAutofill()
+    return true
+  }
+  if (key === 'Tab') {
+    dismissAutofill()
+    return false
+  }
+  if (key === 'ArrowDown' || key === 'ArrowUp') {
+    const n = pending.items.length
+    if (n === 0) return false
+    pending.selected =
+      pending.selected < 0 ? (key === 'ArrowDown' ? 0 : n - 1) : (pending.selected + (key === 'ArrowDown' ? 1 : -1) + n) % n
+    renderAutofillOverlay(pending)
+    return true
+  }
+  if (key === 'Enter' && pending.selected >= 0) {
+    const item = pending.items[pending.selected]
+    if (item) void runAutofillChoice(pending, item.id)
+    return true
+  }
+  return false
+}
+
 function displayPasswordPrompt(visible: boolean): void {
   if (passwordBubble) {
     const old = passwordBubble
@@ -8153,31 +8576,68 @@ function credentialPage(e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) 
   if (!passwords || e.sender.isDestroyed() || e.sender !== activeWebContents() ||
       e.senderFrame !== e.sender.mainFrame || settingsOpen || welcomeOpen) return null
   const path = !activePinId && attached ? engine.paths.get(engine.node(attached)?.pathId ?? '') : undefined
-  const context = { profile: path?.spaceId ?? engine.activeSpaceId ?? '', section: path ? engine.sectionOfPath(path) : null }
+  const profile = path?.spaceId ?? engine.activeSpaceId ?? ''
+  const isolated = Boolean(engine.spaces.get(profile)?.isolated)
+  const context = { profile, section: path ? engine.sectionOfPath(path) : null, isolated }
   return { url: e.sender.mainFrame.url, context }
 }
 
-ipcMain.handle('cooper:autofill-query', (e) => {
+ipcMain.on('cooper:autofill-open', (e, raw: unknown) => {
   const page = credentialPage(e)
-  return page && passwords.queryForPage(page.url, page.context)
+  const req = parseAutofillOpenRequest(raw)
+  if (!page || !req) return
+  openAutofillForPage(e.sender, page, req)
 })
 
-ipcMain.handle('cooper:autofill-unlock', async (e) => {
-  const page = credentialPage(e)
-  if (!page || !passwords.queryForPage(page.url, page.context).locked) return false
-  return !!await passwords.unlock()
+ipcMain.on('cooper:autofill-close', (e, token: unknown) => {
+  if (!pendingAutofill || e.sender !== pendingAutofill.wc) return
+  if (token === undefined || token === pendingAutofill.token) dismissAutofill(false)
 })
 
-ipcMain.handle('cooper:autofill-fill', (e, id: unknown) => {
-  const page = credentialPage(e)
-  if (!page || typeof id !== 'string') return null
-  return passwords.fillCredential(id, page.url, page.context, () =>
-    JSON.stringify(credentialPage(e)) === JSON.stringify(page))
+ipcMain.on('cooper:tls-error-action', (e, action: unknown) => {
+  if (!tlsErrorView || e.sender !== tlsErrorView.webContents || e.senderFrame !== tlsErrorView.webContents.mainFrame) {
+    return
+  }
+  const wc = activeWebContents()
+  const info = wc ? tlsBlocked.get(wc) : undefined
+  if (!wc || !info) {
+    syncTlsErrorOverlay()
+    return
+  }
+  if (action === 'back') {
+    clearTlsError(wc)
+    if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack()
+    return
+  }
+  if (action === 'retry') {
+    reloadWebContents(wc)
+    return
+  }
+  if (action === 'continue-http' && info.originalHttpUrl) {
+    clearTlsError(wc)
+    privacy.allowHttpDowngradeForHost(info.originalHttpUrl)
+    void wc.loadURL(info.originalHttpUrl).catch(() => {})
+  }
 })
 
-ipcMain.handle('cooper:autofill-generate', (e) => {
-  const page = credentialPage(e)
-  return page && passwords.queryForPage(page.url, page.context).allowGenerate ? passwords.generate(20) : ''
+ipcMain.on('cooper:autofill-choose', (e, request: unknown, id: unknown) => {
+  const pending = pendingAutofill
+  if (
+    !pending ||
+    !autofillView ||
+    e.sender !== autofillView.webContents ||
+    e.senderFrame !== autofillView.webContents.mainFrame ||
+    request !== pending.request
+  ) {
+    return
+  }
+  if (typeof id !== 'number') {
+    dismissAutofill()
+    return
+  }
+  // Ignore pointer clicks right after the overlay appears to defeat double-click clickjacking.
+  if (Date.now() - pending.openedAt < AUTOFILL_INPUT_DELAY_MS) return
+  void runAutofillChoice(pending, id)
 })
 
 ipcMain.on('cooper:login-submitted', (e, payload: unknown) => {
@@ -8242,7 +8702,11 @@ ipcMain.on('cooper:media-event', (e, eventType: unknown) => {
 })
 
 ipcMain.on('cooper:peek-link', (e, url: unknown) => {
-  if (typeof url !== 'string' || !url) return
+  if (!isHttpUrl(url)) return
+  if (e.senderFrame !== e.sender.mainFrame || uiContents.has(e.sender)) return
+  const fromNode = nodeIdOf(e.sender) ?? (e.sender === linkPeekPage?.webContents ? (linkPeekParentNodeId ?? undefined) : undefined)
+  const isKnownPage = Boolean(fromNode || pinMeta.has(e.sender) || e.sender === linkPeekPage?.webContents)
+  if (!isKnownPage) return
   if (!settings.shiftClickPeek) {
     // If Shift+Click Peek is disabled in Settings, fall back to opening as a child branch.
     const parentId = nodeIdOf(e.sender)
@@ -8255,7 +8719,6 @@ ipcMain.on('cooper:peek-link', (e, url: unknown) => {
     }
     return
   }
-  const fromNode = nodeIdOf(e.sender) ?? (e.sender === linkPeekPage?.webContents ? (linkPeekParentNodeId ?? undefined) : undefined)
   openLinkPeek(url, fromNode)
 })
 
@@ -8748,8 +9211,9 @@ function queueOrOpenExternal(url: string): void {
 }
 
 app.on('open-url', (e, url) => {
-  // Links from outside (Slack, Mail…) always start a new path.
+  // Links from outside (Slack, Mail…) always start a new path; only http(s) URLs are allowed.
   e.preventDefault()
+  if (!isHttpUrl(url)) return
   queueOrOpenExternal(url)
 })
 app.on('open-file', (e, filePath) => {
@@ -8840,6 +9304,13 @@ function openExternal(url: string): void {
 
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return
+  if (app.isPackaged) {
+    // Move CWD out of potentially untrusted download/archive folders (e.g. opening an HTML file from a ZIP).
+    try { process.chdir(app.getPath('userData')) } catch { /* ignore */ }
+    if (app.commandLine.hasSwitch('no-sandbox')) {
+      console.warn('[security] Cooper is running with --no-sandbox; Chromium renderer sandboxing is disabled.')
+    }
+  }
   const nativeUserAgent = app.userAgentFallback
   app.userAgentFallback = browserIdentity(nativeUserAgent)
   store = new Store(join(app.getPath('userData'), 'cooper.db'))
@@ -8882,7 +9353,7 @@ app.whenReady().then(() => {
     load: () => store.loadDownloads(500),
     save: (d) => store.saveDownload(d),
     remove: (ids) => store.deleteDownloads(ids)
-  })
+  }, () => win ?? null)
   downloads.hook(session.defaultSession)
   downloads.setBlockedWebContents(wcId => agentBrowser.ownsWebContents(wcId))
   adblock = new AdBlock(join(app.getPath('userData'), 'adblock.bin'))
@@ -8897,11 +9368,19 @@ app.whenReady().then(() => {
       saveSettings({ sitePermissions: next })
     },
     () => win ?? null,
-    nativeUserAgent
+    nativeUserAgent,
+    (wc, info) => {
+      if (wc.isDestroyed() || uiContents.has(wc)) return
+      tlsBlocked.set(wc, info)
+      wc.once('destroyed', () => tlsBlocked.delete(wc))
+      syncTlsErrorOverlay()
+    }
   )
+  privacy.setUiRendererDir(join(__dirname, '../renderer'))
   privacy.setAgentHooks(
     wcId => agentBrowser.ownsWebContents(wcId),
-    details => agentBrowser.recordNetworkEvent(details)
+    details => agentBrowser.recordNetworkEvent(details),
+    (ses, wcId, url) => agentBrowser.shouldBlockRequest(ses, wcId, url)
   )
   passwords = new PasswordVault(
     store,
@@ -8915,6 +9394,7 @@ app.whenReady().then(() => {
     () => settings.downloadsDir || app.getPath('downloads'),
     (label) => command({ type: 'toast', label }, false),
     () => {
+      dismissAutofill()
       if (settingsView && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('command', { type: 'vault-locked' })
       for (const view of [...pages.values(), ...pinViews.values()]) {
         if (!view.webContents.isDestroyed()) view.webContents.send('cooper:vault-locked')
@@ -8929,11 +9409,15 @@ app.whenReady().then(() => {
   powerMonitor.on('user-did-resign-active', () => passwords.lock())
   privacy.hookSession(session.defaultSession)
   for (const sp of engine.spaces.values()) {
-    if (sp.isolated) privacy.hookSession(session.fromPartition(`persist:space-${sp.id}`))
+    if (sp.isolated) {
+      const part = `persist:space-${sp.id}`
+      privacy.hookSession(session.fromPartition(part), part)
+    }
   }
+  const isE2e = !app.isPackaged && process.env.COOPER_E2E === '1'
   powerMonitor.on('resume', () => {
     void adblock.updates.check()
-    if (process.env.COOPER_E2E !== '1') void updater.checkIfStale()
+    if (!isE2e) void updater.checkIfStale()
   })
   adblock.init({
     enabled: settings.adBlock,
@@ -8988,6 +9472,7 @@ app.whenReady().then(() => {
   sidebar.webContents.on('before-input-event', (e, i) => {
     if (handleFullscreenEsc(i)) e.preventDefault()
   })
+  sidebar.webContents.on('focus', () => dismissAutofill())
   win.on('enter-full-screen', () => {
     refreshFullscreenView()
     hideWinControlsNow()
@@ -9013,6 +9498,7 @@ app.whenReady().then(() => {
     if (IS_LINUX) hideWinControlsNow()
     finishCycle(false)
     dismissPathMenu()
+    dismissAutofill()
     hideRowCard(true)
     clearHeldModifiers()
     setRecordingShortcut(false)
@@ -9068,7 +9554,10 @@ app.whenReady().then(() => {
   // and active tab (cutting ~9 idle Chromium views from startup CPU & RAM).
   nativeTheme.on('updated', syncAllDark)
 
-  win.on('resize', layout)
+  win.on('resize', () => {
+    dismissAutofill()
+    layout()
+  })
   // Three-finger swipe between pages, when macOS is set up for it (no peek: macOS gives no travel).
   win.on('swipe', (_e, dir) => {
     if (dir === 'right') actions.back()
@@ -9117,14 +9606,14 @@ app.whenReady().then(() => {
     if (store.getMeta('onboardingDone') !== '1') {
       if (engine.nodes.size > 0 || engine.pins.size > 0) {
         store.setMeta('onboardingDone', '1')
-      } else if (process.env.COOPER_E2E !== '1') {
+      } else if (!isE2e) {
         openWelcome('welcome')
       }
     }
     // Refresh completed download existence asynchronously in the background.
     void downloads.refreshMissing()
     if (settings.agentAccessEnabled) void startAgentServer(false)
-    if (process.env.COOPER_E2E !== '1') {
+    if (!isE2e) {
       updater.start()
       if (app.isPackaged && previousVersion !== app.getVersion()) store.setMeta(versionKey, app.getVersion())
     }

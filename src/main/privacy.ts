@@ -16,16 +16,37 @@ import {
 
 import { PageCompatibility, siteOrigin } from './compatibility'
 import { allowLocalRequest } from './local-files'
+import { isCertificateError } from './tls-error-page'
+import { isAllowedUiFileRequest, isExternalAppScheme } from './url-policy'
+import { OPAQUE_TOP_ORIGIN } from '../shared/permission-keys'
+import { safeDisplayHost } from '../shared/url'
 
 const SAFE_AUTO_ALLOW_PERMISSIONS = new Set([
   'fullscreen',
   'pointerLock',
   'clipboard-sanitized-write',
   'mediaKeySystem',
-  'window-management',
-  'screen-wake-lock',
-  'idle-detection'
+  'screen-wake-lock'
 ])
+
+/**
+ * Computes a double-keyed, profile-scoped storage key for site permissions:
+ * - Same-origin top-level grants in the default profile keep plain `origin` for backwards compatibility.
+ * - Cross-origin iframes are double-keyed as `${topOrigin} -> ${requestingOrigin}` so an embed cannot
+ *   silently inherit a permission granted to its origin as a top-level site.
+ * - Isolated spaces prefix their partition so grants never bleed across profiles.
+ */
+export function permissionStorageKey(opts: {
+  topOrigin: string
+  requestingOrigin: string
+  partition?: string
+}): string {
+  const base =
+    opts.topOrigin && opts.topOrigin !== opts.requestingOrigin
+      ? `${opts.topOrigin} -> ${opts.requestingOrigin}`
+      : opts.requestingOrigin
+  return opts.partition ? `${opts.partition}|${base}` : base
+}
 
 const PERMISSION_LABELS: Record<SitePermissionKind, string> = {
   camera: 'your camera',
@@ -35,32 +56,31 @@ const PERMISSION_LABELS: Record<SitePermissionKind, string> = {
   clipboard: 'your clipboard'
 }
 
-/** Network error codes that indicate an HTTPS upgrade failed and should fall back to HTTP. */
-const HTTPS_FALLBACK_ERRORS = new Set([
+/**
+ * Transport-level errors that indicate an HTTPS-First upgraded host does not serve HTTPS
+ * on port 443 and may fall back to HTTP. TLS certificate validation errors (-200..-299)
+ * are excluded so invalid/self-signed certificates are never silently downgraded to HTTP.
+ */
+export const HTTPS_FALLBACK_ERRORS = new Set([
   -100, // ERR_CONNECTION_CLOSED
   -101, // ERR_CONNECTION_RESET
   -102, // ERR_CONNECTION_REFUSED
   -107, // ERR_SSL_PROTOCOL_ERROR
   -112, // ERR_NO_SSL_VERSIONS_ENABLED
   -113, // ERR_SSL_VERSION_OR_CIPHER_MISMATCH
-  -118, // ERR_CONNECTION_TIMED_OUT
-  -200, // ERR_CERT_COMMON_NAME_INVALID
-  -201, // ERR_CERT_DATE_INVALID
-  -202, // ERR_CERT_AUTHORITY_INVALID
-  -207, // ERR_CERT_INVALID
-  -210 // ERR_CERT_NON_UNIQUE_NAME
+  -118 // ERR_CONNECTION_TIMED_OUT
 ])
+
+export function shouldFallbackToHttp(errorCode: number): boolean {
+  return HTTPS_FALLBACK_ERRORS.has(errorCode)
+}
 
 function withoutHeader<T>(headers: Record<string, T>, name: string): Record<string, T> {
   return Object.fromEntries(Object.entries(headers).filter(([key]) => key.toLowerCase() !== name))
 }
 
 function hostOf(rawUrl: string): string {
-  try {
-    return new URL(rawUrl).hostname.toLowerCase()
-  } catch {
-    return ''
-  }
+  return safeDisplayHost(rawUrl)
 }
 
 function mapElectronPermission(permission: string, mediaTypes?: string[]): SitePermissionKind[] | 'allow' | 'deny' {
@@ -104,7 +124,9 @@ export class PrivacyManager {
   }
 
   private sessions = new Set<Session>()
+  private sessionPartitions = new WeakMap<Session, string>()
   private ignoredWebContents = new Set<number>()
+  private uiRendererDir: string | null = null
   private pageUrls = new Map<number, string>()
   private httpsUpgradedHosts = new Map<number, { host: string; originalHttpUrl: string }>()
   private httpsFailedHosts = new Set<string>()
@@ -124,7 +146,11 @@ export class PrivacyManager {
     private getSettings: () => Settings,
     private savePermission: (origin: string, kinds: SitePermissionKind[], decision: PermissionDecision) => void,
     private getWindow: () => BaseWindow | null,
-    private readonly nativeUserAgent: string
+    private readonly nativeUserAgent: string,
+    private onCertificateError?: (
+      wc: WebContents,
+      info: { url: string; originalHttpUrl?: string; errorCode: number; errorDescription: string }
+    ) => void
   ) {
     this.adblock.setIgnoreCheck((wcId) => this.ignoredWebContents.has(wcId) || !!this.pageCompatibility(wcId)?.exceptions.has('ads'))
   }
@@ -170,11 +196,31 @@ export class PrivacyManager {
     }
   }
 
+  /** Restricts `file://` requests from ignored Cooper UI views strictly to Cooper's renderer directory. */
+  setUiRendererDir(dir: string): void {
+    this.uiRendererDir = dir
+  }
+
   /** Marks an internal Cooper UI WebContents so privacy/adblock hooks never touch it. */
   ignoreWebContents(wc: WebContents): void {
     const id = wc.id
     this.ignoredWebContents.add(id)
     wc.once('destroyed', () => this.ignoredWebContents.delete(id))
+  }
+
+  /** Explicitly allows HTTP fallback for `host` after the user clicks Continue on the TLS warning. */
+  allowHttpDowngradeForHost(host: string): void {
+    const clean = hostOf(host)
+    if (!clean) return
+    if (this.httpsFailedHosts.size >= 1000) this.httpsFailedHosts.clear()
+    this.httpsFailedHosts.add(clean)
+  }
+
+  /** Preserves an active HTTPS-First upgrade record across an explicit Retry on a TLS warning. */
+  preserveHttpsUpgrade(wcId: number, httpsUrl: string, originalHttpUrl: string): void {
+    const host = hostOf(httpsUrl)
+    if (!host) return
+    this.httpsUpgradedHosts.set(wcId, { host, originalHttpUrl })
   }
 
   /** Attaches WebRTC policy & HTTPS-first fallback listener to a page/pin/peek WebContents. */
@@ -185,17 +231,31 @@ export class PrivacyManager {
     this.compatibility.set(wcId, page)
     wc.on('did-navigate', (_event, url) => {
       if (page.origin !== siteOrigin(url)) page.begin(url)
+      if (url.startsWith('file:')) this.pageUrls.set(wcId, url)
     })
-    wc.on('did-fail-load', (_e, errorCode, _desc, validatedURL, isMainFrame) => {
-      if (!isMainFrame || !HTTPS_FALLBACK_ERRORS.has(errorCode)) return
+    wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame || errorCode === -3) return
       const upgraded = this.httpsUpgradedHosts.get(wcId)
-      if (!upgraded) return
-      const failedHost = hostOf(validatedURL)
-      if (failedHost !== upgraded.host) return
-      this.httpsUpgradedHosts.delete(wcId)
-      if (this.httpsFailedHosts.size >= 1000) this.httpsFailedHosts.clear()
-      this.httpsFailedHosts.add(failedHost)
-      if (!wc.isDestroyed()) void wc.loadURL(upgraded.originalHttpUrl).catch(() => {})
+      let originalHttpUrl: string | undefined
+      if (upgraded && hostOf(validatedURL) === upgraded.host) {
+        this.httpsUpgradedHosts.delete(wcId)
+        if (shouldFallbackToHttp(errorCode)) {
+          if (this.httpsFailedHosts.size >= 1000) this.httpsFailedHosts.clear()
+          this.httpsFailedHosts.add(upgraded.host)
+          if (!wc.isDestroyed()) void wc.loadURL(upgraded.originalHttpUrl).catch(() => {})
+          return
+        }
+        originalHttpUrl = upgraded.originalHttpUrl
+      }
+      if (
+        isCertificateError(errorCode) &&
+        !this.isAgentWc?.(wcId) &&
+        !speculative.has(wc) &&
+        !wc.isDestroyed() &&
+        validatedURL.startsWith('https://')
+      ) {
+        this.onCertificateError?.(wc, { url: validatedURL, originalHttpUrl, errorCode, errorDescription })
+      }
     })
     wc.on('did-finish-load', () => {
       this.httpsUpgradedHosts.delete(wcId)
@@ -208,18 +268,30 @@ export class PrivacyManager {
   }
 
   private isAgentWc?: (wcId: number) => boolean
+  private shouldBlockAgentRequest?: (
+    ses: Session,
+    wcId: number | undefined,
+    url: string
+  ) => boolean | Promise<boolean>
   private networkObserver?: (details: Electron.OnCompletedListenerDetails | Electron.OnErrorOccurredListenerDetails) => void
 
   setAgentHooks(
     isAgentWc: (wcId: number) => boolean,
-    networkObserver: (details: Electron.OnCompletedListenerDetails | Electron.OnErrorOccurredListenerDetails) => void
+    networkObserver: (details: Electron.OnCompletedListenerDetails | Electron.OnErrorOccurredListenerDetails) => void,
+    shouldBlockAgentRequest?: (
+      ses: Session,
+      wcId: number | undefined,
+      url: string
+    ) => boolean | Promise<boolean>
   ): void {
     this.isAgentWc = isAgentWc
     this.networkObserver = networkObserver
+    this.shouldBlockAgentRequest = shouldBlockAgentRequest
   }
 
   /** Hooks a session once for webRequest, permissions, adblock cosmetics, YouTube's view choice, and proxy. */
-  hookSession(ses: Session): void {
+  hookSession(ses: Session, partition?: string): void {
+    if (partition) this.sessionPartitions.set(ses, partition)
     if (this.sessions.has(ses)) return
     this.sessions.add(ses)
     this.adblock.add(ses)
@@ -240,94 +312,150 @@ export class PrivacyManager {
     }
     ses.webRequest.onCompleted({ urls: httpUrls }, finish)
     ses.webRequest.onErrorOccurred({ urls: httpUrls }, finish)
-    // 1. onBeforeRequest: HTTPS-First, click-tracker stripping, and AdBlock
-    ses.webRequest.onBeforeRequest({ urls: [...httpUrls, 'file:///*'] }, (details, callback) => {
+    // 1. onBeforeRequest: HTTPS-First, click-tracker stripping, AdBlock, and Agent SSRF (incl. ws/wss & Service Workers)
+    ses.webRequest.onBeforeRequest({ urls: [...httpUrls, 'ws://*/*', 'wss://*/*', 'file:///*'] }, (details, callback) => {
       const wcId = details.webContentsId
       const internal = wcId !== undefined && this.ignoredWebContents.has(wcId)
       if (details.url.startsWith('file:')) {
-        callback({ cancel: !internal && !allowLocalRequest(details) })
+        if (internal) {
+          const allowedUiFile = !this.uiRendererDir || isAllowedUiFileRequest(details.url, this.uiRendererDir)
+          callback({ cancel: !allowedUiFile })
+          return
+        }
+        const liveUrl = details.webContents?.getURL()
+        const pageUrl =
+          (liveUrl && liveUrl.startsWith('file:') ? liveUrl : undefined) ||
+          (wcId !== undefined ? this.pageUrls.get(wcId) : undefined) ||
+          details.referrer
+        const allowed = allowLocalRequest(details, pageUrl)
+        if (allowed && details.resourceType === 'mainFrame' && wcId !== undefined && (!liveUrl || !liveUrl.startsWith('file:'))) {
+          this.httpsUpgradedHosts.delete(wcId)
+          this.pageUrls.set(wcId, details.url)
+        }
+        callback({ cancel: !allowed })
         return
       }
-      trackRequest(details)
+      const isWebSocket = details.url.startsWith('ws:') || details.url.startsWith('wss:')
       if (internal) {
         callback({})
         return
       }
-      const s = this.getSettings()
+      const continueAfterAgentCheck = () => {
+        if (isWebSocket) {
+          callback({})
+          return
+        }
+        trackRequest(details)
+        const s = this.getSettings()
 
-      if (details.resourceType === 'mainFrame') {
-        this.pageCompatibility(wcId)?.begin(details.url, details.id)
-        if (wcId !== undefined) this.pageUrls.set(wcId, details.url)
+        if (details.resourceType === 'mainFrame') {
+          this.pageCompatibility(wcId)?.begin(details.url, details.id)
+          if (wcId !== undefined) {
+            // Preserve the upgrade record when Electron re-enters onBeforeRequest for the
+            // redirected https:// navigation of the same host.
+            const upgraded = this.httpsUpgradedHosts.get(wcId)
+            const isUpgradedFollowup =
+              Boolean(upgraded) &&
+              details.url.startsWith('https://') &&
+              hostOf(details.url) === upgraded!.host
+            if (!isUpgradedFollowup) this.httpsUpgradedHosts.delete(wcId)
+            this.pageUrls.set(wcId, details.url)
+          }
 
-        // HTTPS-First upgrade on main-frame http:// navigations
-        if (s.httpsFirst && details.url.startsWith('http://')) {
-          const upgraded = shouldUpgradeToHttps(details.url, this.httpsFailedHosts)
-          if (upgraded) {
-            let finalUrl = upgraded
-            if (s.stripTrackingParams) {
-              const stripped = stripTrackingParameters(upgraded)
-              if (stripped.removed > 0) {
-                finalUrl = stripped.url
-                this.strippedLinks++
+          // HTTPS-First upgrade on main-frame http:// navigations
+          if (s.httpsFirst && details.url.startsWith('http://')) {
+            const upgraded = shouldUpgradeToHttps(details.url, this.httpsFailedHosts)
+            if (upgraded) {
+              let finalUrl = upgraded
+              if (s.stripTrackingParams) {
+                const stripped = stripTrackingParameters(upgraded)
+                if (stripped.removed > 0) {
+                  finalUrl = stripped.url
+                  this.strippedLinks++
+                }
               }
+              if (wcId !== undefined) {
+                this.httpsUpgradedHosts.set(wcId, { host: hostOf(details.url), originalHttpUrl: details.url })
+                this.pageUrls.set(wcId, finalUrl)
+              }
+              this.upgradedHttps++
+              callback({ redirectURL: finalUrl })
+              return
             }
-            if (wcId !== undefined) {
-              this.httpsUpgradedHosts.set(wcId, { host: hostOf(details.url), originalHttpUrl: details.url })
-              this.pageUrls.set(wcId, finalUrl)
-            }
-            this.upgradedHttps++
-            callback({ redirectURL: finalUrl })
-            return
           }
+
+          // Click-tracker parameter stripping on main-frame navigations
+          if (s.stripTrackingParams) {
+            const stripped = stripTrackingParameters(details.url)
+            if (stripped.removed > 0) {
+              if (wcId !== undefined) this.pageUrls.set(wcId, stripped.url)
+              this.strippedLinks++
+              callback({ redirectURL: stripped.url })
+              return
+            }
+          }
+
+          callback({})
+          return
         }
 
-        // Click-tracker parameter stripping on main-frame navigations
-        if (s.stripTrackingParams) {
-          const stripped = stripTrackingParameters(details.url)
-          if (stripped.removed > 0) {
-            if (wcId !== undefined) this.pageUrls.set(wcId, stripped.url)
-            this.strippedLinks++
-            callback({ redirectURL: stripped.url })
-            return
-          }
+        // Sub-resources: Ad & tracker blocking
+        const pageUrl = (wcId !== undefined ? this.pageUrls.get(wcId) : '') || details.referrer || ''
+        const page = this.pageCompatibility(wcId)
+        if (page?.exceptions.has('ads')) return callback({})
+        const res = this.adblock.matchRequest(details, pageUrl)
+        if (res.blocked) {
+          this.blockedRequests++
+          if (page) page.blocked++
         }
+        if (res.redirectURL) {
+          callback({ redirectURL: res.redirectURL })
+        } else if (res.cancel) {
+          callback({ cancel: true })
+        } else {
+          callback({})
+        }
+      }
 
-        callback({})
+      const agentCheck = this.shouldBlockAgentRequest?.(ses, wcId, details.url)
+      if (agentCheck === true) {
+        callback({ cancel: true })
         return
       }
-
-      // Sub-resources: Ad & tracker blocking
-      const pageUrl = (wcId !== undefined ? this.pageUrls.get(wcId) : '') || details.referrer || ''
-      const page = this.pageCompatibility(wcId)
-      if (page?.exceptions.has('ads')) return callback({})
-      const res = this.adblock.matchRequest(details, pageUrl)
-      if (res.blocked) {
-        this.blockedRequests++
-        if (page) page.blocked++
+      if (agentCheck && typeof agentCheck === 'object' && typeof agentCheck.then === 'function') {
+        void agentCheck.then(
+          (blocked) => {
+            if (blocked) callback({ cancel: true })
+            else continueAfterAgentCheck()
+          },
+          () => callback({ cancel: true })
+        )
+        return
       }
-      if (res.redirectURL) {
-        callback({ redirectURL: res.redirectURL })
-      } else if (res.cancel) {
-        callback({ cancel: true })
-      } else {
-        callback({})
-      }
+      continueAfterAgentCheck()
     })
 
     // 2 & 3. Dynamic header hooks (only registered for the resource types active settings need)
     this.syncHeaderHooks(ses)
 
     // 4. Permission checks (synchronous query from navigator.permissions.query, etc.)
-    ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) => {
-      if (_wc && (speculative.has(_wc) || this.isAgentWc?.(_wc.id))) return false
+    ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
+      if (wc && (speculative.has(wc) || this.isAgentWc?.(wc.id))) return false
       const mapped = mapElectronPermission(permission, details?.mediaType ? [details.mediaType] : undefined)
       if (mapped === 'allow') return true
       if (mapped === 'deny') return false
       const s = this.getSettings()
       if (mapped.includes('notifications') && !s.allowNotifications) return false
-      const origin = siteOrigin(requestingOrigin)
-      if (!origin) return false
-      const saved = s.sitePermissions[origin]
+      const reqOrigin = siteOrigin(requestingOrigin)
+      if (!reqOrigin) return false
+      const rawTop = details?.embeddingOrigin || (wc && !wc.isDestroyed() ? wc.getURL() : '')
+      const topOrigin = rawTop ? siteOrigin(rawTop) || OPAQUE_TOP_ORIGIN : reqOrigin
+      const storageKey = permissionStorageKey({
+        topOrigin,
+        requestingOrigin: reqOrigin,
+        partition: this.sessionPartitions.get(ses)
+      })
+      const saved = s.sitePermissions[storageKey]
       if (!saved) return false
       return mapped.every((k) => saved[k] === 'allow')
     })
@@ -362,13 +490,20 @@ export class PrivacyManager {
         return
       }
 
-      const origin = siteOrigin(details.requestingUrl || (!wc.isDestroyed() ? wc.getURL() : ''))
-      if (!origin) {
+      const reqOrigin = siteOrigin(details.requestingUrl || (!wc.isDestroyed() ? wc.getURL() : ''))
+      if (!reqOrigin) {
         callback(false)
         return
       }
+      const rawTop = !wc.isDestroyed() ? wc.getURL() : ''
+      const topOrigin = rawTop ? siteOrigin(rawTop) || OPAQUE_TOP_ORIGIN : reqOrigin
+      const storageKey = permissionStorageKey({
+        topOrigin,
+        requestingOrigin: reqOrigin,
+        partition: this.sessionPartitions.get(ses)
+      })
 
-      const saved = s.sitePermissions[origin]
+      const saved = s.sitePermissions[storageKey]
       if (saved) {
         if (mapped.some((k) => saved[k] === 'deny')) {
           callback(false)
@@ -380,19 +515,21 @@ export class PrivacyManager {
         }
       }
 
-      const key = `${origin}|${mapped.join(',')}`
+      const key = `${storageKey}|${mapped.join(',')}`
       const existing = this.pendingPrompts.get(key)
       if (existing) {
         void existing.then(callback)
         return
       }
 
-      const hostLabel = hostOf(origin) || origin
+      const reqHost = hostOf(reqOrigin) || reqOrigin
+      const topHost = hostOf(topOrigin) || topOrigin
+      const subject = topOrigin !== reqOrigin ? `“${reqHost}” (embedded in ${topHost})` : `“${reqHost}”`
       const ask = (async (): Promise<boolean> => {
         const win = this.getWindow()
         const opts: Electron.MessageBoxOptions = {
           type: 'question',
-          message: `Allow “${hostLabel}” to use ${formatKindsLabel(mapped)}?`,
+          message: `Allow ${subject} to use ${formatKindsLabel(mapped)}?`,
           detail: 'You can change or forget site permissions anytime in Settings → Privacy.',
           buttons: ['Allow', 'Block', 'Allow Once'],
           // A page can time this against typing, so Enter must not allow it.
@@ -401,13 +538,13 @@ export class PrivacyManager {
         }
         const { response } = win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
         if (response === 0) {
-          this.savePermission(origin, mapped, 'allow')
+          this.savePermission(storageKey, mapped, 'allow')
           return true
         }
         if (response === 2) {
           return true
         }
-        this.savePermission(origin, mapped, 'deny')
+        this.savePermission(storageKey, mapped, 'deny')
         return false
       })()
 
@@ -418,6 +555,7 @@ export class PrivacyManager {
 
   /** Asks before a page hands a link to another app. Answers aren't remembered. */
   async confirmExternal(wc: WebContents, url: string, requestingUrl: string): Promise<boolean> {
+    if (!isExternalAppScheme(url)) return false
     // One question at a time, and a pause after Cancel, so a page can't keep asking.
     if (this.externalPrompts.has(wc)) return false
     const target = app.getApplicationNameForProtocol(url)
@@ -555,18 +693,25 @@ export class PrivacyManager {
         if (!page?.exceptions.has('ads') && (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame')) {
           const rawCsp = this.adblock.getCspDirectives(details, getPageUrl())
           if (rawCsp) {
-            const policies = rawCsp
+            const filterPolicy = rawCsp
               .split(';')
               .map((c) => c.trim())
               .filter(Boolean)
-            for (const name in responseHeaders) {
-              if (name.toLowerCase() === 'content-security-policy') {
-                policies.push(...responseHeaders[name])
-                delete responseHeaders[name]
+              .join('; ')
+            if (filterPolicy) {
+              // Preserve the site's own CSP header values untouched and append the filter policy as a
+              // separate header value so Chromium intersects them instead of letting the filter override a stricter site CSP.
+              const existing: string[] = []
+              for (const name in responseHeaders) {
+                if (name.toLowerCase() === 'content-security-policy') {
+                  existing.push(...responseHeaders[name])
+                  delete responseHeaders[name]
+                }
               }
+              existing.push(filterPolicy)
+              responseHeaders['content-security-policy'] = existing
+              modified = true
             }
-            responseHeaders['content-security-policy'] = [policies.join(';')]
-            modified = true
           }
         }
 

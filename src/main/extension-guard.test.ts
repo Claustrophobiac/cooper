@@ -8,27 +8,47 @@ const B = 'b'.repeat(32)
 const BANK = { id: 1, url: 'https://bank.com/me', title: 'Balance', status: 'complete' }
 const cookie = (domain: string, secure = true) => ({ name: 's', value: 'v', domain, path: '/', secure })
 
-function setup(permissions: string[] = [], origins: string[] = []) {
+function setup(
+  permissions: string[] = [],
+  origins: string[] = [],
+  extraExtensions: Record<string, { manifest: unknown }> = {}
+) {
   const run = vi.fn(async (_event: unknown, _id: unknown, _name: string, ..._args: unknown[]): Promise<unknown> => undefined)
   const sent = vi.fn()
   const listeners = new Map<string, unknown[]>()
   const page = { id: 1, getURL: () => BANK.url }
+  const sidebarMainFrame = { origin: 'file://' }
+  const sidebarWc = { id: 99, mainFrame: sidebarMainFrame } as unknown as WebContents
   const router = {
     listeners,
     onExtensionMessage: run,
     addListener: (listener: unknown, _id: string, name: string) => { listeners.set(name, [...(listeners.get(name) ?? []), listener]) },
     sendEvent: sent
   }
-  const guard = guardExtensionApis({
-    ctx: { router, session: { extensions: { on: vi.fn() } }, store: { getTabById: () => page, getActiveTabOfCurrentWindow: () => page } },
-    api: { permissions: { permissionMap: new Map([[A, { permissions, origins }], [B, { permissions: ['nativeMessaging', 'cookies', 'tabs'], origins: ['<all_urls>'] }]]) } }
-  } as unknown as ElectronChromeExtensions)
+  const guard = guardExtensionApis(
+    {
+      ctx: {
+        router,
+        session: {
+          extensions: {
+            on: vi.fn(),
+            getExtension: (id: string) => extraExtensions[id] ?? null
+          }
+        },
+        store: { getTabById: () => page, getActiveTabOfCurrentWindow: () => page }
+      },
+      api: { permissions: { permissionMap: new Map([[A, { permissions, origins }], [B, { permissions: ['nativeMessaging', 'cookies', 'tabs'], origins: ['<all_urls>'] }]]) } }
+    } as unknown as ElectronChromeExtensions,
+    { isToolbarSender: (wc) => wc === sidebarWc }
+  )
   const from = (id: string) => ({ type: 'frame', senderFrame: { origin: 'chrome-extension://' + id } })
+  const fromSidebar = () => ({ type: 'frame', sender: sidebarWc, senderFrame: sidebarMainFrame })
   return {
-    run, sent, router, guard, page: page as unknown as WebContents,
+    run, sent, router, guard, page: page as unknown as WebContents, sidebarWc,
     call: (name: string, ...args: unknown[]) => router.onExtensionMessage(from(A), A, name, ...args),
     raw: router.onExtensionMessage as (event: unknown, id: string | undefined, name: string, ...args: unknown[]) => Promise<unknown>,
-    from
+    from,
+    fromSidebar
   }
 }
 
@@ -57,12 +77,19 @@ describe('extension identity', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
-  it('accepts a worker as itself and keeps the toolbar for Cooper', async () => {
-    const { raw, from, run } = setup()
+  it('accepts a worker as itself and keeps the toolbar strictly for Cooper sidebar main frame', async () => {
+    const { raw, from, fromSidebar, sidebarWc, run } = setup()
     await raw({ type: 'service-worker', serviceWorker: { scope: `chrome-extension://${A}/` } }, A, 'tabs.create', {})
-    await raw({ type: 'frame', senderFrame: { origin: 'file://' } }, undefined, 'browserAction.getState')
+    await raw(fromSidebar(), undefined, 'browserAction.getState')
     expect(run).toHaveBeenCalledTimes(2)
     await expect(raw(from(A), A, 'browserAction.activate', { eventType: 'click', extensionId: A })).rejects.toThrow()
+    // Non-sidebar senders (webpages, file:// pages, subframes) and non-toolbar calls must be rejected.
+    const webSender = { id: 2, mainFrame: { origin: 'https://evil.com' } }
+    await expect(raw({ type: 'frame', sender: webSender, senderFrame: webSender.mainFrame }, undefined, 'browserAction.activate', { eventType: 'click', extensionId: A })).rejects.toThrow('wrong extension')
+    await expect(raw({ type: 'frame', senderFrame: { origin: 'file://' } }, undefined, 'browserAction.getState')).rejects.toThrow('wrong extension')
+    await expect(raw({ type: 'frame', sender: sidebarWc, senderFrame: { origin: 'https://subframe.example' } }, undefined, 'browserAction.getState')).rejects.toThrow('wrong extension')
+    await expect(raw(fromSidebar(), undefined, 'tabs.query', {})).rejects.toThrow('wrong extension')
+    await expect(raw(fromSidebar(), undefined, 'cookies.getAll', {})).rejects.toThrow('wrong extension')
   })
 })
 
@@ -109,27 +136,52 @@ describe('tabs', () => {
   })
 
   it('shows an activeTab extension the tab it was used on, until that tab leaves the site', async () => {
-    const { call, raw, run } = setup(['activeTab'])
+    const { call, raw, fromSidebar, run } = setup(['activeTab'])
     run.mockResolvedValue([BANK])
     expect(await call('tabs.query', {})).toEqual([{ id: 1, status: 'complete' }])
-    await raw({ type: 'frame', senderFrame: { origin: 'file://' } }, undefined, 'browserAction.activate', { eventType: 'click', extensionId: A, tabId: 1 })
+    await raw(fromSidebar(), undefined, 'browserAction.activate', { eventType: 'click', extensionId: A, tabId: 1 })
     expect(await call('tabs.query', {})).toEqual([BANK])
     run.mockResolvedValue([{ id: 1, url: 'https://other.com/' }])
     expect(await call('tabs.query', {})).toEqual([{ id: 1 }])
   })
 
-  it('refuses styles on other sites and local files', async () => {
-    const { call, run } = setup()
+  it('refuses styles on other sites, local files, dangerous schemes, and unauthorized cross-extension URLs', async () => {
+    const { call, run } = setup([], [], {
+      [B]: { manifest: { web_accessible_resources: [{ resources: ['public.html'], extension_ids: [A] }] } }
+    })
     await expect(call('tabs.insertCSS', 1, { code: '*{}' })).rejects.toThrow('no access')
-    for (const url of ['file:///etc/hosts', ' FILE:///etc/hosts', 'view-source:file:///etc/hosts', ['file:///etc/hosts']]) {
+    for (const url of ['file:///etc/hosts', ' FILE:///etc/hosts', 'view-source:file:///etc/hosts', 'blob:file:///etc/hosts']) {
       await expect(call('tabs.create', { url })).rejects.toThrow('local files')
       await expect(call('tabs.update', 1, { url })).rejects.toThrow('local files')
       await expect(call('windows.create', { url })).rejects.toThrow('local files')
     }
+    await expect(call('windows.create', { url: ['file:///etc/hosts'] })).rejects.toThrow('local files')
+    for (const url of [
+      'data:text/html,<script>alert(1)</script>',
+      'javascript:alert(1)',
+      'devtools://devtools/bundled/inspector.html',
+      'chrome://settings',
+      'blob:https://example.com/abc',
+      `chrome-extension://${B}/secret.html`,
+      '//evil.example/phish',
+      123
+    ]) {
+      await expect(call('tabs.create', { url }), String(url)).rejects.toThrow('this URL')
+      await expect(call('tabs.update', 1, { url }), String(url)).rejects.toThrow('this URL')
+      await expect(call('windows.create', { url }), String(url)).rejects.toThrow('this URL')
+    }
     await expect(call('browserAction.setPopup', { popup: 'file:///etc/hosts' })).rejects.toThrow('local files')
+    await expect(call('browserAction.setPopup', { popup: 'https://evil.example/' })).rejects.toThrow('this URL')
+    await expect(call('browserAction.setPopup', { popup: `chrome-extension://${B}/public.html` })).rejects.toThrow('this URL')
     expect(run).not.toHaveBeenCalled()
+
     await call('tabs.create', { url: 'options.html' })
-    expect(run).toHaveBeenCalledOnce()
+    await call('tabs.create', { url: 'https://example.com/' })
+    await call('tabs.create', { url: `chrome-extension://${A}/popup.html` })
+    await call('tabs.create', { url: `chrome-extension://${B}/public.html` })
+    await call('browserAction.setPopup', { popup: 'popup.html' })
+    await call('browserAction.setPopup', { popup: '' })
+    expect(run).toHaveBeenCalledTimes(6)
   })
 })
 

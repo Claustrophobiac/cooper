@@ -20,7 +20,7 @@ function withTempDir(fn: (dir: string) => void) {
 }
 
 describe('agent launcher & 1-click connect', () => {
-  it('writes an executable POSIX launcher hiding ELECTRON_RUN_AS_NODE and paths', () => {
+  it('writes an executable POSIX launcher using system node without ELECTRON_RUN_AS_NODE', () => {
     withTempDir(dir => {
       const launcher = ensureAgentLauncher({
         userDataDir: dir,
@@ -35,13 +35,33 @@ describe('agent launcher & 1-click connect', () => {
       // Windows has no executable bit.
       if (process.platform !== 'win32') expect(statSync(cli).mode & 0o111).toBeTruthy()
       const body = readFileSync(launcher, 'utf8')
-      expect(body).toContain('export ELECTRON_RUN_AS_NODE=1')
-      expect(body).toContain("'/Applications/Cooper Beta.app/Contents/MacOS/Cooper Beta'")
+      expect(body).not.toContain('ELECTRON_RUN_AS_NODE')
+      expect(body).not.toContain('/Applications/Cooper Beta.app/Contents/MacOS/Cooper Beta')
+      expect(body).toContain('exec "$NODE_BIN"')
+      expect(body).toContain("'/Applications/Cooper Beta.app/Contents/Resources/agent.js'")
       expect(body).toContain('if [ "$#" -eq 0 ]; then set -- mcp; fi')
       if (process.platform !== 'win32') expect(statSync(launcher).mode & 0o111).toBeTruthy()
       const claudeCmd = formatManualSetup('claude', launcher, 'darwin')
       expect(claudeCmd).not.toContain('ELECTRON_RUN_AS_NODE')
       expect(claudeCmd).toContain('cooper-mcp')
+    })
+  })
+
+  it('writes a hardened Windows .cmd launcher that disables CWD node.exe resolution', () => {
+    withTempDir(dir => {
+      const launcher = ensureAgentLauncher({
+        userDataDir: dir,
+        execPath: 'C:\\Program Files\\Cooper\\Cooper.exe',
+        agentJsPath: 'C:\\Program Files\\Cooper\\resources\\agent.js',
+        configFile: join(dir, 'agent-access-stable.json'),
+        platform: 'win32'
+      })
+      expect(launcher).toBe(join(dir, 'bin', 'cooper-mcp.cmd'))
+      const body = readFileSync(launcher, 'utf8')
+      expect(body).not.toContain('ELECTRON_RUN_AS_NODE')
+      expect(body).toContain('set NoDefaultCurrentDirectoryInExePath=1')
+      expect(body).toContain('for %%I in (node.exe) do set "NODE_BIN=%%~$PATH:I"')
+      expect(body).toContain('"%NODE_BIN%"')
     })
   })
 

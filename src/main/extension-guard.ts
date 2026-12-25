@@ -9,6 +9,7 @@ import type { ElectronChromeExtensions } from 'electron-chrome-extensions'
 
 interface Caller {
   type?: string
+  sender?: WebContents
   senderFrame?: { origin?: string } | null
   serviceWorker?: { scope?: string }
 }
@@ -72,8 +73,58 @@ function coversCookie(patterns: readonly string[], cookie: Cookie): boolean {
   return coversUrl(patterns, 'https' + address) || (!cookie.secure && coversUrl(patterns, 'http' + address))
 }
 
+export interface ExtensionGuardOptions {
+  /** Returns true only for Cooper's trusted sidebar toolbar WebContents. */
+  isToolbarSender?: (wc: WebContents) => boolean
+}
+
 function isLocalUrl(raw: unknown): boolean {
-  return /^(view-source:)*file:/i.test(URL.parse(String(raw))?.href ?? '')
+  return /^(?:(?:view-source|blob):)*file:/i.test(String(raw ?? '').trim())
+}
+
+function hasScheme(raw: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:/i.test(raw)
+}
+
+/**
+ * Strict allowlist for URLs passed by an extension to `tabs.create/update`,
+ * `windows.create/update`, and `browserAction.setPopup`.
+ */
+export function isAllowedExtensionTargetUrl(
+  callerId: string,
+  raw: unknown,
+  opts: {
+    allowEmpty?: boolean
+    allowWebUrl: boolean
+    canOpenExtensionPage?: (targetId: string, href: string) => boolean
+  }
+): boolean {
+  if (typeof raw !== 'string') return false
+  const trimmed = raw.trim()
+  if (!trimmed) return Boolean(opts.allowEmpty)
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) return false
+  if (trimmed.startsWith('//')) return false
+
+  // Relative extension path (e.g. "options.html", "/popup.html")
+  if (!hasScheme(trimmed)) {
+    const resolved = URL.parse(trimmed, `chrome-extension://${callerId}/`)
+    return !!resolved && resolved.protocol === 'chrome-extension:' && extensionOf(resolved.href) === callerId
+  }
+
+  const parsed = URL.parse(trimmed)
+  if (!parsed) return false
+
+  if (parsed.protocol === 'chrome-extension:') {
+    const targetId = extensionOf(parsed.href)
+    if (!targetId) return false
+    if (targetId === callerId) return true
+    return Boolean(opts.allowWebUrl && opts.canOpenExtensionPage?.(targetId, parsed.href))
+  }
+
+  if (!opts.allowWebUrl) return false
+  if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return true
+  if (parsed.href === 'about:blank') return true
+  return false
 }
 
 /** Whether a page may open another extension's page: only one that extension offers to that site, as in Chrome. */
@@ -118,7 +169,10 @@ export function describeAccess(manifest: { permissions?: unknown; host_permissio
   return lines.join('\n\n') || undefined
 }
 
-export function guardExtensionApis(ext: ElectronChromeExtensions): ExtensionGuard {
+export function guardExtensionApis(
+  ext: ElectronChromeExtensions,
+  opts: ExtensionGuardOptions = {}
+): ExtensionGuard {
   const { ctx, api } = ext as unknown as {
     ctx: Context
     api: { permissions: { permissionMap: Map<string, Granted> } }
@@ -128,6 +182,7 @@ export function guardExtensionApis(ext: ElectronChromeExtensions): ExtensionGuar
   if (!router?.onExtensionMessage || !router.addListener || !router.sendEvent || !router.listeners || !api.permissions.permissionMap) {
     throw new Error('electron-chrome-extensions changed; update extension-guard.ts')
   }
+  const isToolbarSender = opts.isToolbarSender ?? (() => false)
   const used = new Map<string, Map<number, string>>()
 
   const granted = (id: string): Granted => api.permissions.permissionMap.get(id) ?? { permissions: [], origins: [] }
@@ -159,6 +214,11 @@ export function guardExtensionApis(ext: ElectronChromeExtensions): ExtensionGuar
     if (!has(id, permission)) throw new Error(`${name} requires the "${permission}" permission`)
   }
 
+  const canOpenExtensionPage = (callerId: string, targetId: string, href: string): boolean => {
+    const target = ctx.session.extensions?.getExtension?.(targetId)
+    return !!target && mayOpenExtensionPage(target.manifest, targetId, `chrome-extension://${callerId}/`, href)
+  }
+
   const checkCall = (id: string, name: string, args: unknown[]): void => {
     const details = (args.find(arg => arg && typeof arg === 'object') ?? {}) as Record<string, unknown>
     if (name.startsWith('cookies.')) {
@@ -172,8 +232,28 @@ export function guardExtensionApis(ext: ElectronChromeExtensions): ExtensionGuar
     } else if (name === 'tabs.insertCSS') {
       const tab = ctx.store.getTabById(Number(args[0]))
       if (!tab || !seesTab(id, tab.id, tab.getURL())) throw new Error(`${name} has no access to this tab`)
-    } else if (/^(tabs|windows)\.(create|update)$/.test(name) || name === 'browserAction.setPopup') {
-      if ([details.url, details.popup].flat().some(isLocalUrl)) throw new Error(`${name} can't open local files`)
+    } else if (/^(tabs|windows)\.(create|update)$/.test(name)) {
+      if (details.url !== undefined) {
+        const urls = name === 'windows.create' && Array.isArray(details.url) ? details.url : [details.url]
+        for (const candidate of urls) {
+          if (isLocalUrl(candidate)) throw new Error(`${name} can't open local files`)
+          if (
+            !isAllowedExtensionTargetUrl(id, candidate, {
+              allowWebUrl: true,
+              canOpenExtensionPage: (targetId, href) => canOpenExtensionPage(id, targetId, href)
+            })
+          ) {
+            throw new Error(`${name} can't open this URL`)
+          }
+        }
+      }
+    } else if (name === 'browserAction.setPopup') {
+      if (details.popup !== undefined) {
+        if (isLocalUrl(details.popup)) throw new Error(`${name} can't open local files`)
+        if (!isAllowedExtensionTargetUrl(id, details.popup, { allowEmpty: true, allowWebUrl: false })) {
+          throw new Error(`${name} can't open this URL`)
+        }
+      }
     } else if (name === 'runtime.connectNative' || name === 'runtime.sendNativeMessage') {
       const app = args[name === 'runtime.connectNative' ? 1 : 0]
       if (typeof app !== 'string' || !NATIVE_HOST.test(app)) throw new Error(`${name} got an invalid app name`)
@@ -214,6 +294,13 @@ export function guardExtensionApis(ext: ElectronChromeExtensions): ExtensionGuar
   const genuine = ({ type, extensionId, host }: Listener) =>
     type !== 'frame' || (!!host && !host.isDestroyed() && extensionOf(host.mainFrame.origin) === extensionId)
 
+  const isToolbarCaller = (event: Caller): boolean => {
+    if (event.type === 'service-worker') return false
+    const sender = event.sender
+    if (!sender || !isToolbarSender(sender)) return false
+    return !!event.senderFrame && event.senderFrame === sender.mainFrame
+  }
+
   const dispatch = router.onExtensionMessage.bind(router)
   router.onExtensionMessage = async (event, extensionId, name, ...args) => {
     const caller = callingExtension(event)
@@ -221,6 +308,9 @@ export function guardExtensionApis(ext: ElectronChromeExtensions): ExtensionGuar
       throw new Error(`${name} was sent from the wrong extension context`)
     }
     if (!caller) {
+      if (!TOOLBAR_CALLS.test(name) || !isToolbarCaller(event)) {
+        throw new Error(`${name} was sent from the wrong extension context`)
+      }
       const { eventType, extensionId: id, tabId = -1 } = (args[0] ?? {}) as { eventType?: string; extensionId?: string; tabId?: number }
       if (name === 'browserAction.activate' && eventType === 'click' && id) {
         const tab = tabId >= 0 ? ctx.store.getTabById(tabId) : ctx.store.getActiveTabOfCurrentWindow()

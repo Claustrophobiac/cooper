@@ -3,6 +3,7 @@ import type { LinkPeekState, LinkPeekStep } from '../shared/types'
 import { LINK_PEEK_FALLBACK_MS, peekRect } from './peek-frame'
 import { mailbox } from './mail-accounts'
 import { isAuthUrl, siteOf } from './detour'
+import { HARDENED_POPUP_WINDOW_OPTIONS, isAllowedWindowOpenUrl, isHttpUrl } from './url-policy'
 
 function gmail(raw: string): URL | null {
   const u = URL.parse(raw)
@@ -145,8 +146,15 @@ class SignIn {
     })
     this.page.on('enter-html-full-screen', () => this.popOut())
     this.page.setWindowOpenHandler(({ url, disposition, postBody }) => {
-      if (postBody || disposition === 'new-window' || isAuthUrl(url, host.hosts())) return { action: 'allow' }
-      if (/^https?:\/\//.test(url)) host.path(url)
+      if (!isAllowedWindowOpenUrl(url, {
+        allowBlank: true,
+        allowWebBlob: true,
+        canOpenExtension: u => host.extensions.mayOpen(this.page, u)
+      })) return { action: 'deny' }
+      if (postBody || disposition === 'new-window' || isAuthUrl(url, host.hosts())) {
+        return { action: 'allow', overrideBrowserWindowOptions: HARDENED_POPUP_WINDOW_OPTIONS }
+      }
+      if (isHttpUrl(url)) host.path(url)
       return { action: 'deny' }
     })
     ui.on('render-process-gone', () => this.popOut())
@@ -358,6 +366,11 @@ export function popupPolicy(opener: WebContents, host: Host) {
       if (/^(https?|file):/i.test(url)) host.path(url)
       return { action: 'deny' }
     }
+    const allowedPopup = isAllowedWindowOpenUrl(url, {
+      allowBlank: true,
+      allowWebBlob: true,
+      canOpenExtension: u => host.extensions.mayOpen(opener, u)
+    })
     if (disposition !== 'background-tab') {
       const target = !postBody && inboxTarget(opener.getURL(), url)
       if (target) {
@@ -365,7 +378,10 @@ export function popupPolicy(opener: WebContents, host: Host) {
         return { action: 'deny' }
       }
       if (isAuthUrl(url, host.hosts())) {
-        if (host.native() || !signInRequest(url, host.hosts()) || pending.has(opener)) return { action: 'allow' }
+        if (!allowedPopup) return { action: 'deny' }
+        if (host.native() || !signInRequest(url, host.hosts()) || pending.has(opener)) {
+          return { action: 'allow', overrideBrowserWindowOptions: HARDENED_POPUP_WINDOW_OPTIONS }
+        }
         return { action: 'allow', createWindow(options) {
           const view = new WebContentsView(options)
           new SignIn(host, opener, view, url)
@@ -373,6 +389,10 @@ export function popupPolicy(opener: WebContents, host: Host) {
         } }
       }
     }
-    if (postBody) return { action: 'allow' }
+    if (postBody) {
+      return allowedPopup
+        ? { action: 'allow', overrideBrowserWindowOptions: HARDENED_POPUP_WINDOW_OPTIONS }
+        : { action: 'deny' }
+    }
   }
 }

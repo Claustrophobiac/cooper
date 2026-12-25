@@ -61,21 +61,32 @@ function compileMacPipPanel(sourcePath: string): Buffer {
   }
 }
 
-/** Makes electron-chrome-web-store check signatures, which it has no option for. Fails the build if its code changes. */
+/**
+ * Makes electron-chrome-web-store verify CRX3 signatures and extract ZIPs safely
+ * (without adm-zip), which it has no options for. Fails the build if its code changes.
+ */
 function checkExtensionSignatures(): Plugin {
-  const call = 'return parseCrx(crxBuffer);'
+  const parseCall = 'return parseCrx(crxBuffer);'
+  const unpackRe = /const zip = new (?:AdmZip|import_adm_zip\.default)\(crx\.contents\);\s*zip\.extractAllTo\(destPath,\s*true\);/g
   let done = false
   return {
     name: 'cooper-extension-signatures',
     transform(code, id) {
       if (!/electron-chrome-web-store\/dist\/(esm|cjs)\/browser\/index\.m?js$/.test(id.replaceAll('\\', '/'))) return
-      if (code.split(call).length !== 2) this.error('electron-chrome-web-store changed how it reads extensions')
+      if (code.split(parseCall).length !== 2) this.error('electron-chrome-web-store changed how it reads extensions')
+      const unpackMatches = code.match(unpackRe)
+      if (!unpackMatches || unpackMatches.length !== 1) {
+        this.error('electron-chrome-web-store changed how it extracts extensions')
+      }
       done = true
       const reader = JSON.stringify(resolve(__dirname, 'src/main/crx.ts'))
-      return { code: `import { readSignedCrx } from ${reader};\n${code.replace(call, 'return readSignedCrx(crxBuffer);')}`, map: null }
+      const patched = code
+        .replace(parseCall, 'return readSignedCrx(crxBuffer);')
+        .replace(unpackRe, 'extractSafeCrxZip(crx.contents, destPath);')
+      return { code: `import { readSignedCrx, extractSafeCrxZip } from ${reader};\n${patched}`, map: null }
     },
     generateBundle() {
-      if (!done) this.error('Extension signature checks are missing from the build')
+      if (!done) this.error('Extension signature and extraction checks are missing from the build')
     }
   }
 }

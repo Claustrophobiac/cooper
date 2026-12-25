@@ -122,14 +122,22 @@ if (platform === 'mac') {
   const hasAppleSigning = Boolean(builderEnv.CSC_LINK || builderEnv.CSC_NAME)
   if (!hasAppleSigning) {
     // Local & pre-Developer-ID builds use ad-hoc signing so they package cleanly without a cert.
+    // Ad-hoc builds keep disable-library-validation (entitlements.mac.plist) so dyld loads Electron Framework.
     builderEnv.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+    delete builderEnv.COOPER_MAC_SIGNED
     builderArgs.push('-c.mac.identity=-', '-c.mac.notarize=false')
   } else {
     const hasNotarize = Boolean(
       (builderEnv.APPLE_API_KEY && builderEnv.APPLE_API_KEY_ID && builderEnv.APPLE_API_ISSUER) ||
         (builderEnv.APPLE_ID && builderEnv.APPLE_APP_SPECIFIC_PASSWORD && builderEnv.APPLE_TEAM_ID)
     )
-    builderArgs.push(`-c.mac.notarize=${hasNotarize ? 'true' : 'false'}`)
+    // Developer ID signed builds enforce Library Validation and macOS cookie encryption.
+    builderEnv.COOPER_MAC_SIGNED = '1'
+    builderArgs.push(
+      '-c.mac.entitlements=build/entitlements.mac.signed.plist',
+      '-c.mac.entitlementsInherit=build/entitlements.mac.signed.plist',
+      `-c.mac.notarize=${hasNotarize ? 'true' : 'false'}`
+    )
   }
 } else if (platform === 'win') {
   builderArgs.push('--win', '--x64')

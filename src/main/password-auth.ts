@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -16,9 +16,43 @@ export function linuxPolkitPolicyId(appName: string): string {
 export interface LinuxPolkitDeps {
   appName?: string
   pid?: number
+  uid?: number
   username?: string
+  readProcStat?: (pid: number) => string | null
   exists?: (filePath: string) => boolean
   exec?: (file: string, args: string[], opts: { timeout: number }) => Promise<unknown>
+}
+
+/**
+ * Formats `pkcheck --process <pid>,<start_time>,<uid>` to prevent Polkit PID-reuse races
+ * (CVE-2013-4288). Falls back to `<pid>` only if `/proc/<pid>/stat` is unavailable.
+ */
+export function linuxPolkitProcessSpec(
+  pid: number,
+  uid: number | undefined,
+  readProcStat: (pid: number) => string | null = (p) => {
+    try {
+      return readFileSync(`/proc/${p}/stat`, 'utf8')
+    } catch {
+      return null
+    }
+  }
+): string {
+  const stat = readProcStat(pid)
+  if (stat) {
+    const closeParen = stat.lastIndexOf(')')
+    if (closeParen >= 0) {
+      // Field 3 (state) is index 0 after ')'; field 22 (starttime) is index 19.
+      const fields = stat.slice(closeParen + 1).trim().split(/\s+/)
+      const startTime = fields[19]
+      if (startTime && /^\d+$/.test(startTime)) {
+        return typeof uid === 'number' && Number.isInteger(uid) && uid >= 0
+          ? `${pid},${startTime},${uid}`
+          : `${pid},${startTime}`
+      }
+    }
+  }
+  return String(pid)
 }
 
 /**
@@ -37,11 +71,15 @@ export async function verifyLinuxPolkit(deps: LinuxPolkitDeps = {}): Promise<boo
   const actionId = `${policyId}.unlock-passwords`
   const policyFile = `${POLKIT_ACTIONS_DIR}/${policyId}.policy`
 
-  if (exists(policyFile)) {
+  const pkcheckBin = exists('/usr/bin/pkcheck') ? '/usr/bin/pkcheck' : exists('/bin/pkcheck') ? '/bin/pkcheck' : null
+  if (exists(policyFile) && pkcheckBin) {
+    const pid = deps.pid ?? process.pid
+    const uid = deps.uid ?? process.getuid?.()
+    const procSpec = linuxPolkitProcessSpec(pid, uid, deps.readProcStat)
     try {
       await exec(
-        'pkcheck',
-        ['--action-id', actionId, '--process', String(deps.pid ?? process.pid), '--allow-user-interaction'],
+        pkcheckBin,
+        ['--action-id', actionId, '--process', procSpec, '--allow-user-interaction'],
         { timeout: 60000 }
       )
       return true
@@ -54,8 +92,9 @@ export async function verifyLinuxPolkit(deps: LinuxPolkitDeps = {}): Promise<boo
     }
   }
 
+  const pkexecBin = exists('/usr/bin/pkexec') ? '/usr/bin/pkexec' : exists('/bin/pkexec') ? '/bin/pkexec' : null
   const trueBin = exists('/usr/bin/true') ? '/usr/bin/true' : exists('/bin/true') ? '/bin/true' : null
-  if (!trueBin) return false
+  if (!pkexecBin || !trueBin) return false
 
   let username = deps.username
   if (!username) {
@@ -68,7 +107,7 @@ export async function verifyLinuxPolkit(deps: LinuxPolkitDeps = {}): Promise<boo
   if (!/^[a-zA-Z0-9._-]+$/.test(username)) return false
 
   try {
-    await exec('pkexec', ['--user', username, trueBin], { timeout: 60000 })
+    await exec(pkexecBin, ['--user', username, trueBin], { timeout: 60000 })
     return true
   } catch {
     return false

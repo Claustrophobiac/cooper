@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { DefaultBrowserResult, ReleaseChannel } from '../shared/types'
 
@@ -171,12 +172,17 @@ async function defaultOpenLinuxDefaultBrowserSettings(): Promise<boolean> {
   return false
 }
 
+function windowsRegExePath(): string {
+  return join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe')
+}
+
 async function defaultQueryWindowsUserChoiceProgId(scheme: 'http' | 'https'): Promise<string | null> {
   const base = `HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\${scheme}`
+  const regExe = windowsRegExePath()
   // Windows 11 24H2+ writes UserChoiceLatest\ProgId alongside legacy UserChoice.
   for (const key of [`${base}\\UserChoiceLatest\\ProgId`, `${base}\\UserChoice`]) {
     try {
-      const { stdout } = await execFileAsync('reg.exe', ['query', key, '/v', 'ProgId'], {
+      const { stdout } = await execFileAsync(regExe, ['query', key, '/v', 'ProgId'], {
         timeout: 3_000,
         windowsHide: true
       })
@@ -190,9 +196,10 @@ async function defaultQueryWindowsUserChoiceProgId(scheme: 'http' | 'https'): Pr
 }
 
 async function defaultRegisterWindowsBrowser(channel: ReleaseChannel, execPath: string): Promise<void> {
+  const regExe = windowsRegExePath()
   for (const args of buildWindowsRegistrationArgs(channel, execPath)) {
     try {
-      await execFileAsync('reg.exe', args, { timeout: 3_000, windowsHide: true })
+      await execFileAsync(regExe, args, { timeout: 3_000, windowsHide: true })
     } catch {
       // Best effort: NSIS installer already writes these keys on normal installs.
     }

@@ -90,6 +90,8 @@ const api: CooperApi = {
   nodeMenu: call('nodeMenu'),
   selectionMenu: call('selectionMenu'),
   choosePathMenu: (request, id) => ipcRenderer.send('path-menu-choice', request, id),
+  chooseAutofill: (request, id) => ipcRenderer.send('cooper:autofill-choose', request, id),
+  tlsErrorAction: (action) => ipcRenderer.send('cooper:tls-error-action', action),
   pathMenu: call('pathMenu'),
   extensionMenu: call('extensionMenu'),
   appMenu: call('appMenu'),

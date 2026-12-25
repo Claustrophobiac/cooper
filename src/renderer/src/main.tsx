@@ -11,6 +11,8 @@ const loaders: Record<string, () => Promise<ReactNode>> = {
   palette: () => import('./Palette').then((m) => <m.Palette />),
   find: () => import('./Find').then((m) => <m.FindBar />),
   'password-prompt': () => import('./PasswordManager').then((m) => <m.PasswordPrompt />),
+  autofill: () => import('./AutofillMenu').then((m) => <m.AutofillMenu />),
+  'tls-error': () => import('./TlsErrorView').then((m) => <m.TlsErrorView />),
   settings: () => import('./SettingsView').then((m) => <m.SettingsView />),
   welcome: () => import('./WelcomeView').then((m) => <m.WelcomeView />),
   downloads: () => import('./DownloadsPage').then((m) => <m.DownloadsPage />),

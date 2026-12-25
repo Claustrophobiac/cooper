@@ -1,9 +1,11 @@
 import { ElectronBlocker, Request, fromElectronDetails } from '@ghostery/adblocker-electron'
-import { ipcMain, type IpcMainInvokeEvent, type OnBeforeRequestListenerDetails, type OnHeadersReceivedListenerDetails, type Session } from 'electron'
+import { ipcMain, net, type IpcMainInvokeEvent, type OnBeforeRequestListenerDetails, type OnHeadersReceivedListenerDetails, type Session } from 'electron'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import createFilterWorker from './filter-worker?nodeWorker'
+import type { FilterWorkerInput, FilterWorkerResult } from './filter-worker'
+import { fetchFilterPayload } from './filter-fetch'
 import { countCustomFilterRules, hostMatchesAllowlist } from './privacy-rules'
 import { FilterUpdates, type FilterBuild } from './filter-updates'
 import { YouTubeSafeBlocker, blockerAllowsGenericHides, bundleInjectedScripts } from './youtube-blocker'
@@ -18,6 +20,20 @@ interface CosmeticUpdateMsg {
   hrefs?: string[]
   ids?: string[]
   lifecycle?: 'start' | 'dom-update'
+}
+
+function sanitizeCosmeticMsg(raw: unknown): CosmeticUpdateMsg | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const m = raw as Record<string, unknown>
+  const strArr = (v: unknown) =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 4096) : undefined
+  const lifecycle = m.lifecycle === 'start' || m.lifecycle === 'dom-update' ? m.lifecycle : undefined
+  return {
+    classes: strArr(m.classes),
+    hrefs: strArr(m.hrefs),
+    ids: strArr(m.ids),
+    lifecycle
+  }
 }
 
 function resolvePreloadPath(): string | null {
@@ -273,7 +289,8 @@ export class AdBlock {
     if (scripts.length > 0 && frame && !frame.detached) {
       const bundled = bundleInjectedScripts(scripts)
       if (bundled) {
-        void frame.executeJavaScript(bundled, true).catch((err) => {
+        // Never pass userGesture: true; cosmetic scriptlets must not grant pages synthetic user activation.
+        void frame.executeJavaScript(bundled, false).catch((err) => {
           console.error('[adblock] cosmetic scriptlet batch failed', err)
         })
       }
@@ -290,19 +307,35 @@ export class AdBlock {
     ipcMain.handle(CHANNELS.mutation, async (event) => {
       if (!this.enabled || event.sender.isDestroyed()) return false
       if (this.isIgnoredWc?.(event.sender.id)) return false
+      const frame = event.senderFrame
+      if (!frame || frame.detached) return false
       const senderUrl = event.sender.getURL()
-      if (!senderUrl.startsWith('http://') && !senderUrl.startsWith('https://')) return false
-      if (this.isAllowlisted(senderUrl)) return false
-      return this.shouldEnableDomMonitor(senderUrl)
+      const frameUrl = frame.url
+      if (
+        (!senderUrl.startsWith('http://') && !senderUrl.startsWith('https://')) ||
+        (!frameUrl.startsWith('http://') && !frameUrl.startsWith('https://'))
+      ) {
+        return false
+      }
+      if (this.isAllowlisted(senderUrl) || this.isAllowlisted(frameUrl)) return false
+      return this.shouldEnableDomMonitor(frameUrl)
     })
 
-    ipcMain.handle(CHANNELS.inject, async (event, url: string, msg?: unknown) => {
+    ipcMain.handle(CHANNELS.inject, async (event, _url: unknown, msg?: unknown) => {
       if (!this.enabled || event.sender.isDestroyed()) return false
       if (this.isIgnoredWc?.(event.sender.id)) return false
+      const frame = event.senderFrame
+      if (!frame || frame.detached) return false
       const senderUrl = event.sender.getURL()
-      if (!senderUrl.startsWith('http://') && !senderUrl.startsWith('https://')) return false
-      if (this.isAllowlisted(senderUrl) || this.isAllowlisted(url)) return false
-      return this.injectCosmetics(event, url, msg as CosmeticUpdateMsg | undefined)
+      const frameUrl = frame.url
+      if (
+        (!senderUrl.startsWith('http://') && !senderUrl.startsWith('https://')) ||
+        (!frameUrl.startsWith('http://') && !frameUrl.startsWith('https://'))
+      ) {
+        return false
+      }
+      if (this.isAllowlisted(senderUrl) || this.isAllowlisted(frameUrl)) return false
+      return this.injectCosmetics(event, frameUrl, sanitizeCosmeticMsg(msg))
     })
   }
 
@@ -331,21 +364,68 @@ export class AdBlock {
   }
 }
 
-function buildFilters(basePath: string, full: boolean, signal: AbortSignal): Promise<FilterBuild> {
+function runFilterWorker(input: FilterWorkerInput, signal: AbortSignal): Promise<FilterWorkerResult> {
   return new Promise((resolve, reject) => {
-    const worker = createFilterWorker({ workerData: { basePath, full } })
-    const cancel = () => { void worker.terminate() }
-    const timeout = setTimeout(cancel, 90_000)
-    signal.addEventListener('abort', cancel, { once: true })
-    worker.once('message', (result: FilterBuild) => {
-      resolve(result)
-      cancel()
-    })
-    worker.once('error', reject)
-    worker.once('exit', () => {
+    if (signal.aborted) {
+      reject(new Error('Aborted'))
+      return
+    }
+    const worker = createFilterWorker({ workerData: input })
+    let settled = false
+    const cleanup = () => {
       clearTimeout(timeout)
-      signal.removeEventListener('abort', cancel)
-      reject(new Error('Filter worker exited before completing'))
+      signal.removeEventListener('abort', onAbort)
+    }
+    const terminate = () => {
+      void worker.terminate()
+    }
+    const onAbort = () => {
+      if (!settled) {
+        settled = true
+        cleanup()
+        reject(new Error('Aborted'))
+      }
+      terminate()
+    }
+    const timeout = setTimeout(onAbort, 90_000)
+    signal.addEventListener('abort', onAbort, { once: true })
+    worker.once('message', (result: FilterWorkerResult) => {
+      if (!settled) {
+        settled = true
+        cleanup()
+        resolve(result)
+      }
+      terminate()
+    })
+    worker.once('error', (err) => {
+      if (!settled) {
+        settled = true
+        cleanup()
+        reject(err)
+      }
+      terminate()
+    })
+    worker.once('exit', () => {
+      if (!settled) {
+        settled = true
+        cleanup()
+        reject(new Error('Filter worker exited before completing'))
+      }
     })
   })
+}
+
+async function buildFilters(basePath: string, full: boolean, signal: AbortSignal): Promise<FilterBuild> {
+  const proxyFetch = (url: string, init?: RequestInit) => net.fetch(url, init)
+  const hasBase = !full && existsSync(basePath)
+  const payload = await fetchFilterPayload(proxyFetch, { full, hasBase, signal })
+  signal.throwIfAborted()
+  const first = await runFilterWorker({ basePath, full: full || !hasBase, ...payload }, signal)
+  if (!('needsFull' in first)) return first
+  // Base file on disk was missing or incompatible; download full lists + verified resources via net.fetch.
+  const fullPayload = await fetchFilterPayload(proxyFetch, { full: true, hasBase: false, signal })
+  signal.throwIfAborted()
+  const second = await runFilterWorker({ basePath, full: true, ...fullPayload }, signal)
+  if ('needsFull' in second) throw new Error('Filter worker could not build full filters')
+  return second
 }

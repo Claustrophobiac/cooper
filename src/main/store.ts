@@ -1,9 +1,10 @@
-import { existsSync, renameSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, renameSync, rmSync } from 'node:fs'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import type { CheckpointSummary, DownloadInfo, Folder, ImportedHistoryItem, Pin, Section, Space, Path, PathNode } from '../shared/types'
 import { normalizeSettings, type Settings } from '../shared/settings'
 import { parseStoredUnpackedPaths } from './extensions-unpacked'
 import type { Changes, EngineData } from './paths'
+import { sanitizeUiImageUrl } from './url-policy'
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS workspace_checkpoints (
@@ -75,9 +76,23 @@ export interface StoredPasswordRow {
 
 type Row = Record<string, unknown>
 
+function restrictDbFiles(dbPath: string): void {
+  if (process.platform === 'win32' || dbPath === ':memory:') return
+  for (const suffix of ['', '-wal', '-shm', '.pre-migration']) {
+    const target = dbPath + suffix
+    if (!existsSync(target)) continue
+    try {
+      chmodSync(target, 0o600)
+    } catch {
+      /* ignore filesystem permission errors */
+    }
+  }
+}
+
 /** Local SQLite persistence. Stable ids + timestamps keep it sync-ready. */
 export class Store {
   private db: DatabaseSync
+  private readonly dbPath: string
   private lastCurrentPathId: string | null | undefined = undefined
   private lastActiveSpaceId: string | null | undefined = undefined
   private stmts: {
@@ -104,8 +119,10 @@ export class Store {
   }
 
   constructor(path: string) {
+    this.dbPath = path
     this.db = new DatabaseSync(path)
     this.db.exec('PRAGMA secure_delete = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+    restrictDbFiles(path)
     // Bump for each new migration. VACUUM INTO includes committed WAL pages.
     const schemaVersion = 1
     const version = Number(this.db.prepare('PRAGMA user_version').get()?.user_version)
@@ -118,6 +135,7 @@ export class Store {
         if (existsSync(temp)) rmSync(temp)
         this.db.prepare('VACUUM INTO ?').run(temp)
         renameSync(temp, backup)
+        restrictDbFiles(path)
       } catch (error) {
         this.db.close()
         throw error
@@ -501,7 +519,7 @@ export class Store {
         url: r.url as string,
         title: r.title as string,
         customTitle: !!r.custom_title,
-        favicon: (r.favicon as string) ?? null,
+        favicon: sanitizeUiImageUrl(r.favicon),
         order: r.ord as number,
         createdAt: r.created_at as number
       })
@@ -553,7 +571,7 @@ export class Store {
         parentId: (r.parent_id as string) ?? null,
         url: r.url as string,
         title: r.title as string,
-        favicon: (r.favicon as string) ?? null,
+        favicon: sanitizeUiImageUrl(r.favicon),
         ...(r.keep_loaded ? { keepLoaded: true } : {}),
         scrollY: (r.scroll_y as number) ?? 0,
         createdAt: r.created_at as number,
@@ -638,6 +656,7 @@ export class Store {
 
   close(): void {
     this.db.close()
+    restrictDbFiles(this.dbPath)
   }
 }
 

@@ -1,8 +1,9 @@
-import type { Session } from 'electron'
+import { EventEmitter } from 'node:events'
+import type { Session, WebContents } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS } from '../shared/settings'
 import type { AdBlock } from './adblock'
-import { PrivacyManager } from './privacy'
+import { PrivacyManager, permissionStorageKey, shouldFallbackToHttp } from './privacy'
 
 const electron = vi.hoisted(() => ({
   dialog: { showMessageBox: vi.fn() },
@@ -93,7 +94,7 @@ it('asks about the camera with Block as the default', async () => {
   const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn() } as unknown as AdBlock
   new PrivacyManager(blocker, () => DEFAULT_SETTINGS, vi.fn(), () => null, 'native').hookSession(session)
   const allowed = await new Promise(respond => setPermissionRequestHandler.mock.calls[0][0](
-    { id: 1, getURL: () => 'https://a.com/' }, 'media', respond, { mediaTypes: ['video'], requestingUrl: 'https://a.com/' }))
+    { id: 1, isDestroyed: () => false, getURL: () => 'https://a.com/' }, 'media', respond, { mediaTypes: ['video'], requestingUrl: 'https://a.com/' }))
   expect(allowed).toBe(false)
   const options = electron.dialog.showMessageBox.mock.calls[0].at(-1)
   expect(options.buttons[options.defaultId]).toBe('Block')
@@ -138,5 +139,212 @@ describe('links to other apps', () => {
     electron.dialog.showMessageBox.mockReset()
     expect(await ask()()).toBe(false)
     expect(electron.dialog.showMessageBox).not.toHaveBeenCalled()
+  })
+})
+
+describe('HTTPS-First certificate error handling', () => {
+  it('never classifies TLS certificate errors as eligible for silent HTTP downgrade', () => {
+    for (const certErr of [-200, -201, -202, -207, -210]) {
+      expect(shouldFallbackToHttp(certErr), `cert error ${certErr}`).toBe(false)
+    }
+    for (const netErr of [-100, -101, -102, -107, -112, -113, -118]) {
+      expect(shouldFallbackToHttp(netErr), `net error ${netErr}`).toBe(true)
+    }
+  })
+
+  it('refuses to downgrade to plaintext HTTP on cert error, while falling back on connection refused (across follow-up https request)', () => {
+    const settings = { ...DEFAULT_SETTINGS, httpsFirst: true, stripTrackingParams: false }
+    const onBeforeRequest = vi.fn()
+    const onCertError = vi.fn()
+    const session = {
+      cookies: { on: vi.fn() },
+      webRequest: {
+        onBeforeSendHeaders: vi.fn(),
+        onBeforeRequest,
+        onHeadersReceived: vi.fn(),
+        onCompleted: vi.fn(),
+        onErrorOccurred: vi.fn()
+      },
+      setPermissionCheckHandler: vi.fn(),
+      setPermissionRequestHandler: vi.fn()
+    } as unknown as Session
+    const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn() } as unknown as AdBlock
+    const privacy = new PrivacyManager(blocker, () => settings, vi.fn(), () => null, 'native', onCertError)
+    privacy.hookSession(session)
+
+    const wc = Object.assign(new EventEmitter(), {
+      id: 42,
+      isDestroyed: () => false,
+      setWebRTCIPHandlingPolicy: vi.fn(),
+      loadURL: vi.fn().mockResolvedValue(undefined)
+    })
+    privacy.attachWebContents(wc as unknown as WebContents)
+
+    const [, beforeRequest] = onBeforeRequest.mock.calls[0]
+    const requestMain = (url: string) => {
+      const cb = vi.fn()
+      beforeRequest({ id: 1, url, resourceType: 'mainFrame', webContentsId: 42 }, cb)
+      return cb.mock.calls[0][0]
+    }
+
+    // 1. Upgrade http://bank.example/ -> https://bank.example/ AND simulate Electron's follow-up https:// onBeforeRequest
+    expect(requestMain('http://bank.example/')).toEqual({ redirectURL: 'https://bank.example/' })
+    expect(requestMain('https://bank.example/')).toEqual({})
+    // Cert authority invalid (-202): must NOT downgrade to HTTP, MUST pass originalHttpUrl to TLS overlay, and must NOT cache host
+    wc.emit('did-fail-load', {}, -202, 'ERR_CERT_AUTHORITY_INVALID', 'https://bank.example/', true)
+    expect(wc.loadURL).not.toHaveBeenCalled()
+    expect(onCertError).toHaveBeenCalledWith(wc, {
+      url: 'https://bank.example/',
+      originalHttpUrl: 'http://bank.example/',
+      errorCode: -202,
+      errorDescription: 'ERR_CERT_AUTHORITY_INVALID'
+    })
+    expect(requestMain('http://bank.example/')).toEqual({ redirectURL: 'https://bank.example/' })
+
+    // 2. Upgrade http://plain.example/ -> https://plain.example/ AND simulate Electron's follow-up https:// onBeforeRequest
+    expect(requestMain('http://plain.example/')).toEqual({ redirectURL: 'https://plain.example/' })
+    expect(requestMain('https://plain.example/')).toEqual({})
+    // Connection refused (-102): MUST fall back to HTTP and cache host
+    wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'https://plain.example/', true)
+    expect(wc.loadURL).toHaveBeenCalledWith('http://plain.example/')
+    expect(requestMain('http://plain.example/')).toEqual({})
+  })
+})
+
+describe('site permission hardening', () => {
+  it('denies idle-detection and window-management and double-keys cross-origin iframes and isolated profiles', () => {
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      sitePermissions: {
+        'https://meet.example': { camera: 'allow' as const }
+      }
+    }
+    const makeSession = () => ({
+      cookies: { on: vi.fn() },
+      webRequest: {
+        onBeforeSendHeaders: vi.fn(),
+        onBeforeRequest: vi.fn(),
+        onHeadersReceived: vi.fn(),
+        onCompleted: vi.fn(),
+        onErrorOccurred: vi.fn()
+      },
+      setPermissionCheckHandler: vi.fn(),
+      setPermissionRequestHandler: vi.fn()
+    })
+    const defaultSes = makeSession()
+    const workSes = makeSession()
+    const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn() } as unknown as AdBlock
+    const privacy = new PrivacyManager(blocker, () => settings, vi.fn(), () => null, 'native')
+    privacy.hookSession(defaultSes as unknown as Session)
+    privacy.hookSession(workSes as unknown as Session, 'persist:space-work')
+
+    const defaultCheck = defaultSes.setPermissionCheckHandler.mock.calls[0][0]
+    const workCheck = workSes.setPermissionCheckHandler.mock.calls[0][0]
+
+    // idle-detection and window-management must be denied
+    expect(defaultCheck(null, 'idle-detection', 'https://meet.example/', {})).toBe(false)
+    expect(defaultCheck(null, 'window-management', 'https://meet.example/', {})).toBe(false)
+
+    // Same-origin top-level grant in default profile succeeds
+    expect(defaultCheck(null, 'media', 'https://meet.example/', { mediaType: 'video', embeddingOrigin: 'https://meet.example' })).toBe(true)
+    // Cross-origin iframe embedded in evil.example must NOT inherit top-level meet.example grant
+    expect(defaultCheck(null, 'media', 'https://meet.example/', { mediaType: 'video', embeddingOrigin: 'https://evil.example' })).toBe(false)
+    // Iframe embedded in an opaque origin (file:, blob:, about:blank) must NOT inherit top-level grant
+    expect(defaultCheck(null, 'media', 'https://meet.example/', { mediaType: 'video', embeddingOrigin: 'file:///tmp/page.html' })).toBe(false)
+    expect(defaultCheck(null, 'media', 'https://meet.example/', { mediaType: 'video', embeddingOrigin: 'about:blank' })).toBe(false)
+    // Isolated work profile must NOT inherit default profile grant
+    expect(workCheck(null, 'media', 'https://meet.example/', { mediaType: 'video', embeddingOrigin: 'https://meet.example' })).toBe(false)
+
+    expect(permissionStorageKey({ topOrigin: 'https://a.com', requestingOrigin: 'https://a.com' })).toBe('https://a.com')
+    expect(permissionStorageKey({ topOrigin: 'https://a.com', requestingOrigin: 'https://b.com' })).toBe('https://a.com -> https://b.com')
+    expect(permissionStorageKey({ topOrigin: 'https://a.com', requestingOrigin: 'https://a.com', partition: 'persist:space-work' })).toBe('persist:space-work|https://a.com')
+  })
+
+  it('intercepts ws://, wss://, and Service Worker (undefined webContentsId) requests for async agent SSRF checks', async () => {
+    const onBeforeRequest = vi.fn()
+    const ses = {
+      cookies: { on: vi.fn() },
+      webRequest: {
+        onBeforeSendHeaders: vi.fn(),
+        onBeforeRequest,
+        onHeadersReceived: vi.fn(),
+        onCompleted: vi.fn(),
+        onErrorOccurred: vi.fn()
+      },
+      setPermissionCheckHandler: vi.fn(),
+      setPermissionRequestHandler: vi.fn()
+    } as unknown as Session
+    const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn(), matchRequest: vi.fn(() => ({ blocked: false })) } as unknown as AdBlock
+    const privacy = new PrivacyManager(blocker, () => DEFAULT_SETTINGS, vi.fn(), () => null, 'native')
+    privacy.setAgentHooks(
+      () => false,
+      () => {},
+      async (reqSes, _wcId, url) => reqSes === ses && (url.includes('127.0.0.1') || url.includes('nip.io'))
+    )
+    privacy.hookSession(ses)
+
+    const [filter, handler] = onBeforeRequest.mock.calls[0]
+    expect(filter.urls).toContain('ws://*/*')
+    expect(filter.urls).toContain('wss://*/*')
+
+    const call = (details: object) =>
+      new Promise<Record<string, unknown>>((resolve) => handler(details, resolve))
+
+    // WebSocket to loopback is blocked
+    expect(await call({ id: 1, url: 'ws://127.0.0.1:9222/json', resourceType: 'webSocket', webContentsId: 5 })).toEqual({ cancel: true })
+    // Service Worker fetch (webContentsId === undefined) to DNS-rebinding host is blocked
+    expect(await call({ id: 2, url: 'https://169.254.169.254.nip.io/latest', resourceType: 'other', webContentsId: undefined })).toEqual({ cancel: true })
+    // Public WebSocket is allowed
+    expect(await call({ id: 3, url: 'wss://echo.example.com/ws', resourceType: 'webSocket', webContentsId: 5 })).toEqual({})
+  })
+
+  it('appends adblock $csp directives as a separate header value without weakening the site CSP, and blocks UI file:// outside renderer dir', () => {
+    const onBeforeRequest = vi.fn()
+    const onHeadersReceived = vi.fn()
+    const ses = {
+      cookies: { on: vi.fn() },
+      webRequest: {
+        onBeforeSendHeaders: vi.fn(),
+        onBeforeRequest,
+        onHeadersReceived,
+        onCompleted: vi.fn(),
+        onErrorOccurred: vi.fn()
+      },
+      setPermissionCheckHandler: vi.fn(),
+      setPermissionRequestHandler: vi.fn()
+    } as unknown as Session
+    const blocker = {
+      add: vi.fn(),
+      setIgnoreCheck: vi.fn(),
+      getCspDirectives: vi.fn(() => "script-src 'self' 'unsafe-inline'")
+    } as unknown as AdBlock
+    const privacy = new PrivacyManager(blocker, () => ({ ...DEFAULT_SETTINGS, adBlock: true }), vi.fn(), () => null, 'native')
+    privacy.setUiRendererDir('/nonexistent-cooper-renderer-dir')
+    privacy.ignoreWebContents({ id: 99, once: vi.fn() } as unknown as WebContents)
+    privacy.hookSession(ses)
+
+    // 1. Adblock $csp appends a separate CSP header value so the site's stricter script-src is preserved.
+    const [, onHeaders] = onHeadersReceived.mock.calls[0]
+    const hdrCb = vi.fn()
+    onHeaders(
+      {
+        url: 'https://site.example/',
+        resourceType: 'mainFrame',
+        webContentsId: 10,
+        responseHeaders: { 'Content-Security-Policy': ["script-src 'none'"] }
+      },
+      hdrCb
+    )
+    expect(hdrCb).toHaveBeenCalledWith({
+      responseHeaders: {
+        'content-security-policy': ["script-src 'none'", "script-src 'self' 'unsafe-inline'"]
+      }
+    })
+
+    // 2. Ignored UI WebContents cannot load arbitrary file:// or SMB share URLs outside renderer dir.
+    const [, beforeReq] = onBeforeRequest.mock.calls[0]
+    const fileCb = vi.fn()
+    beforeReq({ id: 4, url: 'file://attacker/share/icon.png', resourceType: 'image', webContentsId: 99 }, fileCb)
+    expect(fileCb).toHaveBeenCalledWith({ cancel: true })
   })
 })

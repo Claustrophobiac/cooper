@@ -649,8 +649,42 @@ export type PathMenuItem =
       submenu?: PathMenuItem[]
     }
 
+export interface AutofillMenuItem {
+  id: number
+  kind: 'unlock' | 'account' | 'generate' | 'contact'
+  title: string
+  subtitle?: string
+}
+
 /** Commands main asks the sidebar UI to perform. */
 export type UiCommand =
+  | {
+      type: 'autofill-menu'
+      request: number
+      items: AutofillMenuItem[]
+      selected: number
+      hue: number
+      vivid: number
+      colorway: Colorway
+      highContrast: boolean
+      reduceMotion: boolean
+    }
+  | { type: 'autofill-menu-hide' }
+  | {
+      type: 'tls-error'
+      host: string
+      title: string
+      summary: string
+      codeLabel: string
+      canGoBack: boolean
+      canContinueHttp: boolean
+      hue: number
+      vivid: number
+      colorway: Colorway
+      highContrast: boolean
+      reduceMotion: boolean
+    }
+  | { type: 'tls-error-hide' }
   | { type: 'tab-cycle'; session: number; forward: string[]; back: string[]; rows: { title: string; subtitle: string; pinned: boolean; favicon: string | null }[]
       index: number; start: number; total: number; hue: number; vivid: number; colorway: Colorway; highContrast: boolean }
   | { type: 'path-menu'; request: number; items: PathMenuItem[]; x: number; y: number; label?: string;
@@ -812,6 +846,8 @@ export interface CooperApi {
   spaceMenu(spaceId: string): Promise<void>
   /** Opens the native right-click menu for a page row in a path. */
   choosePathMenu(request: number, id?: number): void
+  chooseAutofill(request: number, id?: number): void
+  tlsErrorAction(action: 'back' | 'retry' | 'continue-http'): void
   nodeMenu(nodeId: string, opts: { open: boolean }): Promise<void>
   /** Opens the native right-click menu for multiple selected paths. */
   selectionMenu(rowIds: string[]): Promise<void>

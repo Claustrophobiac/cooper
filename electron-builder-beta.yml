@@ -1,5 +1,6 @@
 appId: com.cooper.browser.beta
 productName: Cooper Beta
+afterPack: scripts/after-pack-fuses.cjs
 extraMetadata:
   name: cooper-beta
   productName: Cooper Beta
@@ -92,6 +93,8 @@ linux:
     entry:
       GenericName: Web Browser
       Keywords: internet;web;browser;cooper;beta;
+appImage:
+  executableArgs: []
 deb:
   fpm:
     - build/polkit/com.cooper.browser.beta.policy=/usr/share/polkit-1/actions/com.cooper.browser.beta.policy

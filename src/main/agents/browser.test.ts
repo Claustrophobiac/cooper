@@ -18,6 +18,7 @@ import {
   sanitizeAgentUrl
 } from './browser-scripts'
 import { AgentError, listenForAgents } from './server'
+import { pickMatchingCdpChild, type CdpFrameTree } from './browser'
 
 describe('agent browser protocol validation', () => {
   it('accepts valid browser commands and marks them as browser requests', () => {
@@ -300,11 +301,34 @@ describe('agent browser URL and script helpers', () => {
         socket.once('close', () => resolve(data))
         socket.write(JSON.stringify({ token, version: 1, command }) + '\n')
       })
-      expect(JSON.parse(await call('browser.list'))).toEqual({ error: 'Unknown agent tab "tab_missing".' })
+    expect(JSON.parse(await call('browser.list'))).toEqual({ error: 'Unknown agent tab "tab_missing".' })
       expect(JSON.parse(await call('workspace.inspect'))).toEqual({ error: 'Access denied, profile changed or operation failed' })
     } finally {
       server.stop()
       rmSync(directory, { recursive: true, force: true })
     }
+  })
+
+  it('pickMatchingCdpChild never resolves a cross-origin OOPIF to an unrelated local sibling frame', () => {
+    const bankLocal = { url: 'https://bank.example/transfer', name: 'auth', origin: 'https://bank.example' }
+    const ssoOopif = { url: 'https://sso.example/login', name: 'auth', origin: 'https://sso.example' }
+    const siblings = [bankLocal, ssoOopif]
+    // Page.getFrameTree on main session contains ONLY the local frame (not the cross-process SSO OOPIF).
+    const localCandidates: CdpFrameTree[] = [
+      { frame: { id: 'cdp_bank', url: 'https://bank.example/transfer', name: 'auth', securityOrigin: 'https://bank.example' } }
+    ]
+
+    // Must return undefined for ssoOopif (even though both share name="auth" and index exists),
+    // forcing runInFrame to locate ssoOopif via Target.getTargets!
+    expect(pickMatchingCdpChild(ssoOopif, siblings, localCandidates)).toBeUndefined()
+    // Local frame still matches itself cleanly.
+    expect(pickMatchingCdpChild(bankLocal, siblings, localCandidates)?.frame.id).toBe('cdp_bank')
+
+    // Even when two OOPIF candidates exist, origin + URL match picks the exact right one.
+    const oopifCandidates: CdpFrameTree[] = [
+      { frame: { id: 'cdp_bank_2', url: 'https://bank.example/other', name: 'auth', securityOrigin: 'https://bank.example' } },
+      { frame: { id: 'cdp_sso', url: 'https://sso.example/login', name: 'auth', securityOrigin: 'https://sso.example' } }
+    ]
+    expect(pickMatchingCdpChild(ssoOopif, siblings, oopifCandidates)?.frame.id).toBe('cdp_sso')
   })
 })
