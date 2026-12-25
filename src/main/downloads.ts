@@ -1,9 +1,9 @@
 import { speculative } from './pin-preload'
 import { app, dialog, shell, type BaseWindow, type DownloadItem, type Session, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
-import { access, rename, unlink } from 'node:fs/promises'
+import { access, copyFile, rename, unlink } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { basename, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import type { DownloadInfo } from '../shared/types'
 import { siteOrigin } from './compatibility'
 import { DownloadBurstGuard, isDangerousDownload, sanitizeDownloadFilename } from './download-safety'
@@ -32,6 +32,25 @@ function uniquePath(dir: string, filename: string): string {
   let path = join(dir, safe)
   for (let n = 2; existsSync(path); n++) path = join(dir, `${stem} (${n})${ext}`)
   return path
+}
+
+/** Moves a checked download into place, going through a hidden copy when that is on another disk. */
+async function moveInto(from: string, to: string): Promise<void> {
+  try {
+    await rename(from, to)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
+    const near = join(dirname(to), basename(from))
+    try {
+      await copyFile(from, near)
+      await markDownloaded(near)
+      await rename(near, to)
+    } catch (e) {
+      await unlink(near).catch(() => {})
+      throw e
+    }
+    await unlink(from).catch(() => {})
+  }
 }
 
 function hostOf(rawUrl: string): string {
@@ -89,6 +108,14 @@ export class Downloads {
     const { response } =
       win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
     return response === 0
+  }
+
+  private async askWhere(defaultPath: string): Promise<string | null> {
+    const win = this.getWindow()
+    const { canceled, filePath } = win && !win.isDestroyed()
+      ? await dialog.showSaveDialog(win, { defaultPath })
+      : await dialog.showSaveDialog({ defaultPath })
+    return canceled || !filePath ? null : filePath
   }
 
   private invalidate(): void {
@@ -259,14 +286,15 @@ export class Downloads {
     const safeName = sanitizeDownloadFilename(item.getFilename())
     const dangerous = isDangerousDownload(safeName)
     const id = randomUUID()
-    const needsConfirm = Boolean(opts?.deferResume) || (dangerous && !forceAsk && !askWhereToSave)
+    const ask = forceAsk || askWhereToSave
+    const needsConfirm = Boolean(opts?.deferResume) || dangerous
     // Quarantine unapproved downloads to a hidden temp filename so small payloads that finish
     // before item.pause() takes effect can still be deleted cleanly on Discard/Block.
     const quarantinePath = needsConfirm ? join(dir, `.cooper-unverified-${id}.download`) : undefined
 
     if (quarantinePath) {
       item.setSavePath(quarantinePath)
-    } else if (forceAsk || askWhereToSave) {
+    } else if (ask) {
       item.setSaveDialogOptions({ defaultPath: join(dir, safeName) })
     } else {
       item.setSavePath(uniquePath(dir, safeName))
@@ -291,6 +319,7 @@ export class Downloads {
     let decision: 'pending' | 'approved' | 'discarded' = needsConfirm ? 'pending' : 'approved'
     let pendingDone: { state: 'completed' | 'cancelled' | 'interrupted'; received: number; savePath: string } | null = null
     let finalized = false
+    let chosenPath: string | null = null
 
     const cleanupQuarantine = async (pathToRemove?: string) => {
       const target = pathToRemove || entry.quarantinePath
@@ -323,9 +352,9 @@ export class Downloads {
           // Mark OS quarantine/MotW BEFORE renaming to the final filename so an executable
           // never exists at its final path without quarantine metadata.
           await markDownloaded(quarantinePath)
-          const targetPath = uniquePath(dir, safeName)
+          const targetPath = chosenPath ?? uniquePath(dir, safeName)
           try {
-            await rename(quarantinePath, targetPath)
+            await moveInto(quarantinePath, targetPath)
             finalPath = targetPath
           } catch {
             await unlink(quarantinePath).catch(() => {})
@@ -368,7 +397,7 @@ export class Downloads {
           return
         }
       }
-      if (dangerous && !forceAsk && (!askWhereToSave || Boolean(opts?.deferResume))) {
+      if (dangerous) {
         const host = hostOf(info.url)
         const ok = await this.confirmDialog({
           type: 'warning',
@@ -379,6 +408,13 @@ export class Downloads {
           cancelId: 1
         })
         if (!ok) {
+          await discard()
+          return
+        }
+      }
+      if (ask) {
+        chosenPath = await this.askWhere(join(dir, safeName))
+        if (!chosenPath) {
           await discard()
           return
         }

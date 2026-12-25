@@ -61,7 +61,8 @@ export function allowLocalRequest(
   pageUrl?: string
 ): boolean {
   const targetUrl = URL.parse(url)
-  if (!targetUrl || targetUrl.protocol !== 'file:') return false
+  // A host means another computer. Windows would connect to it and offer the user's sign-in.
+  if (!targetUrl || targetUrl.protocol !== 'file:' || targetUrl.hostname) return false
 
   if (resourceType === 'mainFrame') {
     // A page can read any local file it opened in a popup.

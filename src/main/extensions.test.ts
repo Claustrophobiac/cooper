@@ -559,3 +559,24 @@ describe('extension icons', () => {
     expect(() => resolve('persist:../../escaped')).toThrow('Unknown profile')
   })
 })
+
+describe('extension updates', () => {
+  it('replaces the old copy in every separate profile', async () => {
+    const main = new FakeSession()
+    const work = new FakeSession()
+    const exts = makeExtensions(main)
+    const key = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A'
+    const v1 = makeExtDir({ manifest_version: 3, name: 'Tool', version: '1', key })
+    const v2 = makeExtDir({ manifest_version: 3, name: 'Tool', version: '2', key })
+    await exts.init()
+    const { id } = await main.extensions.loadExtension(v1)
+    await exts.ensure(work as unknown as Electron.Session)
+    expect(work.extensions.getExtension(id)?.version).toBe('1')
+
+    main.extensions.removeExtension(id)
+    await main.extensions.loadExtension(v2)
+    await vi.waitFor(() => expect(work.extensions.getExtension(id)?.version).toBe('2'))
+    expect(work.loadCalls).toEqual([v1, v2])
+    expect(main.loadCalls).toEqual([v1, v2])
+  })
+})

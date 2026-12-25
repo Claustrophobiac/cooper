@@ -454,7 +454,11 @@ export class Extensions {
   private async mirror(from: Session, loaded: Electron.Extension): Promise<void> {
     const tasks: Promise<unknown>[] = []
     for (const session of this.bySession.keys()) {
-      if (session === from || session.extensions.getExtension(loaded.id)) continue
+      if (session === from) continue
+      const current = session.extensions.getExtension(loaded.id)
+      if (current?.path === loaded.path) continue
+      // An update deletes the old version's folder, so its copy here has to be replaced.
+      if (current) session.extensions.removeExtension(loaded.id)
       tasks.push(this.loadIntoSession(session, loaded.path).catch((err) => console.error('[extensions] mirror', err)))
     }
     if (tasks.length > 0) await Promise.all(tasks)

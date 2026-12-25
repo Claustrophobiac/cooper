@@ -51,6 +51,12 @@ describe('allowLocalRequest', () => {
     expect(ask('mainFrame', 'notes.txt', {})).toBe(false)
   })
 
+  it('never reaches for a file on another computer', () => {
+    expect(ask('mainFrame', 'file://attacker.example/share/a.html')).toBe(false)
+    expect(ask('image', 'file://attacker.example/share/a.png', undefined, 'file://attacker.example/share/a.html')).toBe(false)
+    expect(ask('mainFrame', HOME.replace('file:///', 'file://localhost/') + 'docs/page.html')).toBe(true)
+  })
+
   it('blocks cross-directory subresources and non-file page origins', () => {
     expect(ask('image', HOME + 'Desktop/private.png')).toBe(false)
     expect(ask('script', HOME + 'docs/../secrets.js')).toBe(false)

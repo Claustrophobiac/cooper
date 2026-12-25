@@ -62,6 +62,11 @@ describe('url-policy', () => {
       'ms-msdt:/id%20PCWDiagnostic',
       'ms-officecmd:open',
       'smb://attacker/share/a',
+      'webdav://attacker/share/a',
+      'dav://attacker/share/a',
+      'rdp://attacker',
+      'ms-appinstaller:?source=https://attacker.example/a.msix',
+      'ms-settings:defaultapps',
       'mhtml:https://example.com/a',
       'ftp://example.com/file'
     ]) {

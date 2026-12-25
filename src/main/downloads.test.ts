@@ -5,11 +5,15 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const showMessageBoxMock = vi.fn()
+const showSaveDialogMock = vi.fn()
 const markDownloadedMock = vi.fn(async (_path: string) => {})
 
 vi.mock('electron', () => ({
   app: { getPath: () => tmpdir() },
-  dialog: { showMessageBox: (...args: unknown[]) => showMessageBoxMock(...args) },
+  dialog: {
+    showMessageBox: (...args: unknown[]) => showMessageBoxMock(...args),
+    showSaveDialog: (...args: unknown[]) => showSaveDialogMock(...args)
+  },
   shell: { openPath: vi.fn(), showItemInFolder: vi.fn() }
 }))
 
@@ -56,6 +60,7 @@ class FakeDownloadItem extends EventEmitter {
 const dirs: string[] = []
 afterEach(() => {
   showMessageBoxMock.mockReset()
+  showSaveDialogMock.mockReset()
   markDownloadedMock.mockClear()
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
@@ -123,6 +128,28 @@ describe('Downloads quarantine & confirmation safety', () => {
     // OS quarantine attribute is applied to the quarantined file BEFORE it is renamed into place.
     expect(markDownloadedMock).toHaveBeenCalledTimes(1)
     expect(markDownloadedMock.mock.calls[0][0]).toContain('.cooper-unverified-')
+  })
+
+  it.each(['kept', 'discarded', 'closed'])('warns before asking where to save a dangerous file (%s)', async outcome => {
+    const dir = mkdtempSync(join(tmpdir(), 'cooper-dl-ask-'))
+    dirs.push(dir)
+    const chosen = join(dir, 'renamed.command')
+    showMessageBoxMock.mockResolvedValue({ response: outcome === 'discarded' ? 1 : 0 })
+    showSaveDialogMock.mockResolvedValue(outcome === 'closed' ? { canceled: true } : { canceled: false, filePath: chosen })
+
+    const ses = new EventEmitter()
+    const dl = new Downloads(() => ({ downloadsDir: dir, askWhereToSave: true }), () => {})
+    dl.hook(ses as never)
+    const wc = { id: 3, isDestroyed: () => false, getURL: () => 'https://site.example/' }
+    const item = new FakeDownloadItem('tool.command', 'https://site.example/tool.command', 4)
+    ses.emit('will-download', { preventDefault() {} }, item, wc)
+    item.completeOnDisk(Buffer.from('echo'))
+    await new Promise((r) => setTimeout(r, 20))
+
+    expect(showMessageBoxMock).toHaveBeenCalledTimes(1)
+    expect(showSaveDialogMock).toHaveBeenCalledTimes(outcome === 'discarded' ? 0 : 1)
+    expect(readdirSync(dir)).toEqual(outcome === 'kept' ? ['renamed.command'] : [])
+    expect(dl.list().map(d => d.savePath)).toEqual(outcome === 'kept' ? [chosen] : [])
   })
 
   it('cleans up only this profile’s own orphaned quarantine files without touching concurrent instances’ downloads, and still prompts for dangerous burst downloads when askWhereToSave is enabled', async () => {
