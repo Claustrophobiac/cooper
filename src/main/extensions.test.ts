@@ -133,12 +133,24 @@ class FakeSession {
 }
 
 const tempDirs: string[] = []
+const activeExtensions: Extensions[] = []
 
 function makeExtDir(manifest: Record<string, unknown>, prefix = 'cooper-unpacked-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix))
   tempDirs.push(dir)
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest))
   return dir
+}
+
+function makeExtensions(
+  session: FakeSession,
+  unpackedStore?: ConstructorParameters<typeof Extensions>[3]
+): Extensions {
+  const storeDir = mkdtempSync(join(tmpdir(), 'cooper-ext-store-'))
+  tempDirs.push(storeDir)
+  const exts = new Extensions(dummyHost, storeDir, session as unknown as Electron.Session, unpackedStore)
+  activeExtensions.push(exts)
+  return exts
 }
 
 const dummyHost: TabHost = {
@@ -156,6 +168,9 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  while (activeExtensions.length) {
+    activeExtensions.pop()!.dispose()
+  }
   while (tempDirs.length) {
     rmSync(tempDirs.pop()!, { recursive: true, force: true })
   }
@@ -163,8 +178,8 @@ afterEach(() => {
 
 describe('Extension popup sizing', () => {
   async function setup(extensionId = 'compact') {
-    const session = new FakeSession() as unknown as Electron.Session
-    await new Extensions(dummyHost, '/fake/store', session).init()
+    const session = new FakeSession()
+    await makeExtensions(session).init()
     const created = mocks.on.mock.calls.find(([event]) => event === 'browser-action-popup-created')![1]
     let bounds = { width: 800, height: 600 }
     const resize = vi.fn((size: typeof bounds) => { bounds = size })
@@ -237,7 +252,7 @@ describe('Extensions unpacked lifecycle', () => {
     const saved: string[][] = []
     const defaultSession = new FakeSession()
     const isolatedSession = new FakeSession()
-    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+    const exts = makeExtensions(defaultSession, {
       load: () => [],
       save: (paths) => saved.push(paths)
     })
@@ -267,7 +282,7 @@ describe('Extensions unpacked lifecycle', () => {
     tempDirs.push(emptyDir)
     const save = vi.fn()
     const defaultSession = new FakeSession()
-    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+    const exts = makeExtensions(defaultSession, {
       load: () => [],
       save
     })
@@ -283,7 +298,7 @@ describe('Extensions unpacked lifecycle', () => {
     const dir = makeExtDir({ manifest_version: 3, name: 'Live Ext', version: '1.0.0' })
     const defaultSession = new FakeSession()
     const isolatedSession = new FakeSession()
-    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+    const exts = makeExtensions(defaultSession, {
       load: () => [],
       save: () => {}
     })
@@ -306,7 +321,7 @@ describe('Extensions unpacked lifecycle', () => {
   it('keeps an unpacked entry with its error when reload fails and recovers after fix', async () => {
     const dir = makeExtDir({ manifest_version: 3, name: 'Flaky Ext', version: '1.0.0' })
     const defaultSession = new FakeSession()
-    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+    const exts = makeExtensions(defaultSession, {
       load: () => [],
       save: () => {}
     })
@@ -339,7 +354,7 @@ describe('Extensions unpacked lifecycle', () => {
     symlinkSync(dir, link, 'junction')
 
     const defaultSession = new FakeSession()
-    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+    const exts = makeExtensions(defaultSession, {
       load: () => [],
       save: () => {}
     })
@@ -356,7 +371,7 @@ describe('Extensions unpacked lifecycle', () => {
     let persisted: string[] = []
     const defaultSession = new FakeSession()
     const isolatedSession = new FakeSession()
-    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+    const exts = makeExtensions(defaultSession, {
       load: () => persisted,
       save: (paths) => (persisted = paths)
     })
@@ -382,7 +397,7 @@ describe('Extensions unpacked lifecycle', () => {
 
     const defaultSession = new FakeSession()
     defaultSession.seedStoreExtension(collidingId, 'Store Original')
-    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+    const exts = makeExtensions(defaultSession, {
       load: () => [],
       save: () => {}
     })
@@ -399,7 +414,7 @@ describe('Extensions unpacked lifecycle', () => {
     const missingDir = '/tmp/cooper-missing-ext-does-not-exist'
 
     const defaultSession = new FakeSession()
-    const exts = new Extensions(dummyHost, '/fake/store', defaultSession as unknown as Electron.Session, {
+    const exts = makeExtensions(defaultSession, {
       load: () => [goodDir, missingDir],
       save: () => {}
     })
@@ -438,7 +453,7 @@ it('retries a store worker that has not registered yet without blocking startup'
   mocks.loadAllExtensions.mockImplementationOnce(async loader => {
     await loader.serviceWorkers.startWorkerForScope(`chrome-extension://${id}`)
   })
-  const exts = new Extensions(dummyHost, '/fake/store', session as unknown as Electron.Session)
+  const exts = makeExtensions(session)
   await exts.init()
   expect(session.startWorkerForScope).toHaveBeenCalledTimes(1)
   await vi.waitFor(() => expect(session.startWorkerForScope).toHaveBeenCalledTimes(2))
@@ -455,12 +470,15 @@ describe('extensionIconDataUrl containment', () => {
     mkdirSync(siblingDir)
     writeFileSync(join(extDir, 'ok.png'), Buffer.from([1, 2, 3]))
     writeFileSync(join(siblingDir, 'leak.png'), Buffer.from([9, 9, 9]))
-    symlinkSync(join(siblingDir, 'leak.png'), join(extDir, 'sym.png'))
+    // Windows lets any account make a junction, but not a file symlink. Other systems ignore the type.
+    symlinkSync(siblingDir, join(extDir, 'linked'), 'junction')
+    if (process.platform !== 'win32') symlinkSync(join(siblingDir, 'leak.png'), join(extDir, 'sym.png'))
 
     expect(extensionIconDataUrl(extDir, { icons: { '48': 'ok.png' } })).toBe('data:image/png;base64,AQID')
     // Sibling prefix (`../ext-secret/leak.png`) used to pass naive `startsWith(dir)`.
     expect(extensionIconDataUrl(extDir, { icons: { '48': '../ext-secret/leak.png' } })).toBeUndefined()
-    // Symlink inside extension dir pointing outside must also be rejected.
+    // Links inside extension dir pointing outside must also be rejected.
+    expect(extensionIconDataUrl(extDir, { icons: { '48': 'linked/leak.png' } })).toBeUndefined()
     expect(extensionIconDataUrl(extDir, { icons: { '48': 'sym.png' } })).toBeUndefined()
   })
 })
@@ -468,7 +486,7 @@ describe('extensionIconDataUrl containment', () => {
 describe('createExtensionWindow hardening', () => {
   it('hardens webPreferences, blocks unsafe URLs, and installs navigation/popup guards', async () => {
     const session = new FakeSession()
-    const exts = new Extensions(dummyHost, '/fake/store', session as unknown as Electron.Session)
+    const exts = makeExtensions(session)
     await exts.init()
     const ece = (exts as unknown as { bySession: Map<unknown, unknown> }).bySession.get(session)
     const createWin = (exts as unknown as {

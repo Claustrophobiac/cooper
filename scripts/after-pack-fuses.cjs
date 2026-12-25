@@ -5,23 +5,18 @@ const { flipFuses, FuseV1Options, FuseVersion } = require('@electron/fuses')
  * Security fuse configuration applied to packaged Cooper binaries in electron-builder's
  * `afterPack` hook (before macOS code signing and notarization).
  */
-function buildFuseConfig(opts = {}) {
-  const platform = opts.platform ?? process.platform
-  const macSigned =
-    opts.macSigned ??
-    Boolean(process.env.COOPER_MAC_SIGNED === '1' || process.env.CSC_LINK || process.env.CSC_NAME)
-  // On macOS, EnableCookieEncryption binds Chromium's Keychain item to the app signature.
-  // Ad-hoc builds change signature on every release and would re-prompt or drop sessions,
-  // so enable it on Developer ID signed macOS builds and unconditionally on Windows/Linux.
-  const encryptCookies = platform !== 'darwin' || macSigned
+function buildFuseConfig() {
   return {
     version: FuseVersion.V1,
     resetAdHocDarwinSignature: true,
     // Prevent local processes from abusing Cooper's binary via ELECTRON_RUN_AS_NODE=1
     // to inherit Cooper's macOS TCC permissions (camera/mic) or Keychain access.
     [FuseV1Options.RunAsNode]: false,
-    // Encrypt Chromium's cookie database via OS Keychain / DPAPI.
-    [FuseV1Options.EnableCookieEncryption]: encryptCookies,
+    // Kept off for now: the fuse is one-way, Stable and Beta share one profile
+    // (src/main/profile-switch.ts), and released Stable builds cannot read encrypted
+    // cookies, so switching Beta to Stable would sign people out. Re-enable once
+    // every build that can open the profile supports it.
+    [FuseV1Options.EnableCookieEncryption]: false,
     // Block NODE_OPTIONS / --inspect code injection into the main process.
     [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
     [FuseV1Options.EnableNodeCliInspectArguments]: false,
@@ -49,7 +44,7 @@ function resolvePackagedElectronPath(context) {
 
 async function afterPack(context) {
   const targetPath = resolvePackagedElectronPath(context)
-  await flipFuses(targetPath, buildFuseConfig({ platform: context.electronPlatformName }))
+  await flipFuses(targetPath, buildFuseConfig())
 }
 
 module.exports = afterPack

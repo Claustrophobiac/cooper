@@ -148,6 +148,7 @@ export class Extensions {
   /** Store extensions' icons by id@version; unpacked ones are re-read since their files change in place. */
   private iconCache = new Map<string, string | null>()
   private pendingLifecycleHint = new Map<string, 'install' | 'update'>()
+  private workerTimers = new Set<ReturnType<typeof setTimeout>>()
 
   constructor(
     private host: TabHost,
@@ -167,6 +168,12 @@ export class Extensions {
       },
       (session, extensionId, wc) => this.guards.get(session)?.useOnTab(extensionId, wc)
     )
+  }
+
+  dispose(): void {
+    this.contextMenus.dispose()
+    for (const timer of this.workerTimers) clearTimeout(timer)
+    this.workerTimers.clear()
   }
 
   async init(): Promise<void> {
@@ -385,9 +392,12 @@ export class Extensions {
           return
         }
         // Registration is asynchronous. Don't delay other extensions or the first page.
-        setTimeout(() => {
+        const timer = setTimeout(() => {
+          this.workerTimers.delete(timer)
           if (session.extensions.getExtension(ext.id)?.path === ext.path) void attempt(delays.slice(1))
-        }, delays[0]).unref()
+        }, delays[0])
+        timer.unref()
+        this.workerTimers.add(timer)
       }
     }
     await attempt([100, 500, 1500, 3000])

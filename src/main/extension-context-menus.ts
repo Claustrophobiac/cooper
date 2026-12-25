@@ -348,12 +348,23 @@ export class ExtensionContextMenus {
   }
 
   flushSave(): void {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer)
+      this.saveTimer = null
+    }
     if (!this.storagePath) return
     try {
       mkdirSync(dirname(this.storagePath), { recursive: true })
       writeFileSync(this.storagePath, JSON.stringify(this.persisted, null, 2))
     } catch (err) {
       console.error('[extensions] failed to persist context menus', err)
+    }
+  }
+
+  dispose(): void {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer)
+      this.saveTimer = null
     }
   }
 

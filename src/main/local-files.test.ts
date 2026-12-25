@@ -5,10 +5,12 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { allowLocalRequest } from './local-files'
 
-const PAGE = 'file:///Users/me/docs/page.html'
+// Windows only accepts file URLs with a drive letter.
+const HOME = process.platform === 'win32' ? 'file:///C:/Users/me/' : 'file:///Users/me/'
+const PAGE = HOME + 'docs/page.html'
 const ask = (resourceType: string, file: string, opener?: unknown, pageUrl: string | undefined = PAGE) =>
   allowLocalRequest(
-    { url: file.startsWith('file:') ? file : 'file:///Users/me/docs/' + file, resourceType, webContents: { opener } },
+    { url: file.startsWith('file:') ? file : HOME + 'docs/' + file, resourceType, webContents: { opener } },
     pageUrl
   )
 
@@ -50,9 +52,9 @@ describe('allowLocalRequest', () => {
   })
 
   it('blocks cross-directory subresources and non-file page origins', () => {
-    expect(ask('image', 'file:///Users/me/Desktop/private.png')).toBe(false)
-    expect(ask('script', 'file:///Users/me/docs/../secrets.js')).toBe(false)
-    expect(ask('stylesheet', 'file:///Users/me/docs-other/a.css')).toBe(false)
+    expect(ask('image', HOME + 'Desktop/private.png')).toBe(false)
+    expect(ask('script', HOME + 'docs/../secrets.js')).toBe(false)
+    expect(ask('stylesheet', HOME + 'docs-other/a.css')).toBe(false)
     expect(ask('image', 'a.png', undefined, 'https://evil.example/')).toBe(false)
     expect(ask('image', 'a.png', undefined, '')).toBe(false)
   })
@@ -67,14 +69,21 @@ describe('allowLocalRequest', () => {
     const pageFile = join(pageDir, 'index.html')
     const okImg = join(pageDir, 'ok.png')
     const secretImg = join(secretDir, 'private.png')
-    const escapeLink = join(pageDir, 'leak.png')
     writeFileSync(pageFile, '<html></html>')
     writeFileSync(okImg, 'ok')
     writeFileSync(secretImg, 'secret')
-    symlinkSync(secretImg, escapeLink)
+    // Windows lets any account make a junction, but not a file symlink. Other systems ignore the type.
+    symlinkSync(secretDir, join(pageDir, 'linked'), 'junction')
+    const escapes = [join(pageDir, 'linked', 'private.png')]
+    if (process.platform !== 'win32') {
+      symlinkSync(secretImg, join(pageDir, 'leak.png'))
+      escapes.push(join(pageDir, 'leak.png'))
+    }
 
     const pageUrl = pathToFileURL(pageFile).href
     expect(allowLocalRequest({ url: pathToFileURL(okImg).href, resourceType: 'image' }, pageUrl)).toBe(true)
-    expect(allowLocalRequest({ url: pathToFileURL(escapeLink).href, resourceType: 'image' }, pageUrl)).toBe(false)
+    for (const escape of escapes) {
+      expect(allowLocalRequest({ url: pathToFileURL(escape).href, resourceType: 'image' }, pageUrl), escape).toBe(false)
+    }
   })
 })
