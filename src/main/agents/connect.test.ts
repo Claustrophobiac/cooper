@@ -107,7 +107,7 @@ describe('agent launcher & 1-click connect', () => {
       expect(body).not.toContain('ELECTRON_RUN_AS_NODE')
       expect(body).not.toContain('%*')
       expect(body).toContain('set NoDefaultCurrentDirectoryInExePath=1')
-      expect(body).toContain('for %%I in (node.exe) do set "NODE_BIN=%%~$PATH:I"')
+      expect(body).toContain('pushd "%~dp0" || exit /b 1\r\nfor %%I in (node.exe) do set "NODE_BIN=%%~$PATH:I"\r\npopd')
       expect(body).toContain('if "%~1"=="" if "%~2"=="" goto run_mcp')
       expect(body).toContain('if "%~1"=="mcp" if "%~2"=="" goto run_mcp')
       expect(body).toContain('"%NODE_BIN%"')

@@ -105,7 +105,10 @@ export function ensureAgentLauncher(opts: {
       'setlocal',
       'set NoDefaultCurrentDirectoryInExePath=1',
       'set "NODE_BIN="',
+      // Relative PATH entries such as "." resolve here, not in the caller's folder.
+      'pushd "%~dp0" || exit /b 1',
       'for %%I in (node.exe) do set "NODE_BIN=%%~$PATH:I"',
+      'popd',
       'if not defined NODE_BIN (',
       '  echo Cooper Agent Access requires Node.js on PATH ^(https://nodejs.org^). 1>&2',
       '  exit /b 1',
