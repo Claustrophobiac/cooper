@@ -60,6 +60,41 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.41',
+    date: '2026-12-25',
+    spotlight: { headline: 'Harder to fool.', polish: true },
+    highlights: [
+      {
+        icon: 'window',
+        title: 'See which site you’re on',
+        body: 'Pop-up windows now start their title with the site’s real address. When a site fills your screen, Cooper tells you which one it is and how to leave.'
+      },
+      {
+        icon: 'shield',
+        title: 'Links can’t borrow your sign-ins',
+        body: 'When a link takes you to another site in a new tab, Peek or a pin, Cooper now tells that site where you came from. It can then hold back the sign-ins it protects most.'
+      },
+      {
+        icon: 'lock',
+        title: 'A clear warning for unsafe connections',
+        body: 'If a site can’t prove it’s the real one, Cooper stops and explains why, with a button to go back or close the tab.'
+      },
+      {
+        icon: 'agent',
+        title: 'Agent Access needs Node.js',
+        body: 'It now runs with the Node.js on your computer instead of Cooper’s own copy. If your agents can’t connect, install it from nodejs.org.',
+        link: { section: 'developer', group: 'Agent Access' }
+      }
+    ],
+    fixes: [
+      'Cooper won’t start if its app files were changed.',
+      'A saved web page can only show pictures, styles and scripts from its own folder.',
+      'The save password prompt has a new look and no longer blocks clicks below it.',
+      'The password vault has a close button.',
+      'On Mac, a swipe goes back or forward only once you lift your fingers.'
+    ]
+  },
+  {
     version: '0.1.40',
     date: '2026-12-24',
     spotlight: { headline: 'A warmer welcome.', polish: true },
