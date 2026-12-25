@@ -56,22 +56,26 @@ function hostLabel(originOrUrl: string): string {
   }
 }
 
-/** Formats a permission storage key for human-readable display in Settings → Privacy. */
+/**
+ * Formats a permission storage key for Settings → Privacy: the host, where it was asked from
+ * (`detail`, empty for a plain site), and both together (`label`) for search and screen readers.
+ */
 export function formatPermissionKey(
   key: string,
   spaces?: readonly { id: string; name: string }[]
-): { label: string; hostForIcon: string } {
+): { label: string; detail: string; hostForIcon: string } {
   const parsed = parsePermissionKey(key)
   const reqHost = hostLabel(parsed.requestingOrigin)
-  let label = parsed.topOrigin
-    ? `${reqHost} (in ${hostLabel(parsed.topOrigin)})`
-    : reqHost
+  const where: string[] = []
+  if (parsed.topOrigin === OPAQUE_TOP_ORIGIN) where.push('Inside a local page')
+  else if (parsed.topOrigin) where.push(`Inside ${hostLabel(parsed.topOrigin)}`)
 
   if (parsed.partition) {
     const match = /^persist:space-(.+)$/.exec(parsed.partition)
     const spaceName = match ? spaces?.find((sp) => sp.id === match[1])?.name : undefined
-    label = `${label} · ${spaceName || 'Isolated profile'}`
+    where.push(spaceName ? `${spaceName} profile` : 'Separate profile')
   }
 
-  return { label, hostForIcon: reqHost }
+  const detail = where.join(' · ')
+  return { label: detail ? `${reqHost}, ${detail}` : reqHost, detail, hostForIcon: reqHost }
 }

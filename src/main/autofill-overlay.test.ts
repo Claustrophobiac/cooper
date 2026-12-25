@@ -82,7 +82,7 @@ describe('buildAutofillMenu', () => {
       'example.com'
     )
     expect(contact.items).toHaveLength(1)
-    expect(contact.items[0]).toMatchObject({ kind: 'contact', title: 'Fill ada@example.com' })
+    expect(contact.items[0]).toMatchObject({ kind: 'contact', title: 'ada@example.com' })
     expect(contact.actions.get(contact.items[0].id)?.kind).toBe('contact')
   })
 })

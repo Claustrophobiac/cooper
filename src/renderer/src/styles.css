@@ -5269,6 +5269,14 @@ h2.settings-group-title {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.settings-list-under {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .settings-list-meta {
   flex: 1;
   min-width: 0;

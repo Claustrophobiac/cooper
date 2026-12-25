@@ -29,7 +29,8 @@ export interface BuiltAutofillMenu {
 export const AUTOFILL_OVERLAY_PAD = 18
 const ITEM_HEIGHT = 44
 const BOX_PADDING = 8
-const MAX_BOX_HEIGHT = 268
+/** Five and a half rows, so a cut-off row shows there is more to scroll. */
+const MAX_BOX_HEIGHT = 246
 
 const CONTACT_KINDS = new Set<ContactFieldKind>([
   'fullName',
@@ -100,7 +101,7 @@ export function buildAutofillMenu(
     if (!req.isNewPw) {
       for (const acc of data.accounts) {
         add(
-          { kind: 'account', title: acc.username || acc.host, subtitle: `Fill password for ${acc.host}` },
+          { kind: 'account', title: acc.username || acc.host, subtitle: acc.username ? acc.host : 'No username' },
           { kind: 'account', accountId: acc.id }
         )
       }
@@ -110,7 +111,7 @@ export function buildAutofillMenu(
         {
           kind: 'generate',
           title: 'Use strong password',
-          subtitle: 'Generate a 20-character random password'
+          subtitle: '20 random characters'
         },
         { kind: 'generate' }
       )
@@ -119,12 +120,11 @@ export function buildAutofillMenu(
 
   if (req.contactKind && data.contact && data.contact[req.contactKind]) {
     const c = data.contact
-    const summary = [c.fullName, c.email, c.phone].filter(Boolean).slice(0, 2).join(' · ')
     add(
       {
         kind: 'contact',
-        title: `Fill ${c[req.contactKind]}`,
-        subtitle: summary ? `Contact details (${summary})` : 'Saved contact details'
+        title: c[req.contactKind],
+        subtitle: 'From your contact details'
       },
       { kind: 'contact', contact: { ...c }, fieldKind: req.contactKind }
     )

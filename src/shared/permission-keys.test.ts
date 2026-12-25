@@ -46,22 +46,27 @@ describe('permission-keys', () => {
     ]
     expect(formatPermissionKey('https://meet.example', spaces)).toEqual({
       label: 'meet.example',
+      detail: '',
       hostForIcon: 'meet.example'
     })
     expect(formatPermissionKey('https://docs.example -> https://meet.example', spaces)).toEqual({
-      label: 'meet.example (in docs.example)',
+      label: 'meet.example, Inside docs.example',
+      detail: 'Inside docs.example',
       hostForIcon: 'meet.example'
     })
     expect(formatPermissionKey('persist:space-work|https://docs.example -> https://meet.example', spaces)).toEqual({
-      label: 'meet.example (in docs.example) · Work',
+      label: 'meet.example, Inside docs.example · Work profile',
+      detail: 'Inside docs.example · Work profile',
       hostForIcon: 'meet.example'
     })
     expect(formatPermissionKey('persist:space-deleted|https://meet.example', spaces)).toEqual({
-      label: 'meet.example · Isolated profile',
+      label: 'meet.example, Separate profile',
+      detail: 'Separate profile',
       hostForIcon: 'meet.example'
     })
     expect(formatPermissionKey('opaque -> https://meet.example', spaces)).toEqual({
-      label: 'meet.example (in local page)',
+      label: 'meet.example, Inside a local page',
+      detail: 'Inside a local page',
       hostForIcon: 'meet.example'
     })
   })

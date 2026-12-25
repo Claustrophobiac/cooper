@@ -2188,7 +2188,7 @@ function AgentSettings({ enabled, busy, run, notice, confirmEdits, onConfirmEdit
             <div className="settings-row">
               <div className="settings-row-text">
                 <span className="settings-row-label">Agent Access</span>
-                <span className="settings-row-hint">Let local agents organize your workspace and browse in isolated tabs (requires Node.js on PATH).</span>
+                <span className="settings-row-hint">Let local agents organize your workspace and browse in isolated tabs. Needs Node.js installed.</span>
               </div>
               <Toggle label="Agent Access" checked={enabled} disabled={busy} onChange={v => void toggle(v)} />
             </div>
@@ -3740,14 +3740,17 @@ function SitePermissionsRow({
         origins,
         (origin) => origin,
         (origin) => {
-          const { label: host, hostForIcon } = formatPermissionKey(origin, spaces)
+          const { label, detail, hostForIcon: host } = formatPermissionKey(origin, spaces)
           const entries = Object.entries(permissions[origin] ?? {}) as [SitePermissionKind, 'allow' | 'deny'][]
           return (
-            <ListRow key={origin} label={host} search="Saved permissions" sub>
-              <SiteLetter host={hostForIcon} />
-              <span className="settings-list-title">{host}</span>
+            <ListRow key={origin} label={label} search="Saved permissions" sub tall={!!detail}>
+              <SiteLetter host={host} />
+              <span className="settings-list-title">
+                {host}
+                {detail && <span className="settings-list-under">{detail}</span>}
+              </span>
               <span className="settings-list-meta">{permissionSummary(entries)}</span>
-              <RowMenu label={`Permissions for ${host}`}>
+              <RowMenu label={`Permissions for ${label}`}>
                 {(close) => (
                   <>
                     {entries.map(([kind, decision]) => (

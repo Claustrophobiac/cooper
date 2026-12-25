@@ -220,6 +220,9 @@ function Vault({
   const [phrase, setPhrase] = useState('')
   const [repeat, setRepeat] = useState('')
   const [message, setMessage] = useState('')
+  /** Stays in the toast while it fades out, so the pill doesn't collapse. */
+  const lastMessage = useRef('')
+  if (message) lastMessage.current = message
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState<VaultChange>()
   const [shown, setShown] = useState(false)
@@ -316,8 +319,9 @@ function Vault({
     if (secret?.id === current.id && secret.index === index) return setSecret(undefined)
     void run(async () => {
       const value = await api.revealPassword(current.id, index)
-      if (value && document.hasFocus()) setSecret({ id: current.id, value, index })
-      else setMessage('Password hidden. Verify your identity and keep this window active.')
+      if (!value) setMessage('Couldn’t verify it’s you. Password still hidden.')
+      else if (!document.hasFocus()) setMessage('Password hidden. Cooper wasn’t in front.')
+      else setSecret({ id: current.id, value, index })
     })
   }
   function edit(e?: SavedPasswordSummary) {
@@ -927,7 +931,7 @@ function Vault({
           )}
           <div className="pm-body">{body}</div>
           <p className="pm-toast" role="status" aria-busy={busy} data-show={message ? '' : undefined}>
-            {message}
+            {message || lastMessage.current}
           </p>
         </main>
       </fieldset>

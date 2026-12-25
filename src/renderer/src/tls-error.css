@@ -1,0 +1,64 @@
+/* The page shown when a site's certificate fails. */
+.tls-error {
+  height: 100vh;
+  padding: 24px;
+  overflow-y: auto;
+  display: grid;
+  place-items: safe center;
+  background: var(--bg);
+  color: var(--text);
+}
+.tls-error-card {
+  width: 100%;
+  max-width: 480px;
+  padding: 24px;
+  border-radius: var(--radius-xl);
+  background: var(--surface-card);
+}
+.tls-error-icon {
+  width: 32px;
+  height: 32px;
+  margin-bottom: 14px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  color: var(--danger);
+  background: oklch(from var(--danger) l c h / 0.12);
+}
+.tls-error-card h1 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 700;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.tls-error-card p {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.tls-error-card .tls-error-host {
+  margin: 4px 0 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.tls-error-card .tls-error-code {
+  margin-top: 8px;
+  font-size: var(--text-xs);
+  user-select: text;
+}
+.tls-error-actions {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tls-error-risky {
+  /* Its label, not its padding, lines up with the card's edge. */
+  margin: 0 -12px 0 auto;
+  color: var(--warning-text);
+  background: none;
+}

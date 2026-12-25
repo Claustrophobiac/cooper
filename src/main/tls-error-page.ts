@@ -23,32 +23,32 @@ export function describeCertificateError(
   switch (errorCode) {
     case -200:
       return {
-        title: 'This connection is not private',
-        summary: 'The site presented a security certificate issued for a different domain name.',
+        title: 'This certificate is for another site',
+        summary: 'Cooper blocked the page because its security certificate belongs to a different address. It may be set up wrong, or someone may be impersonating it.',
         codeLabel
       }
     case -201:
       return {
-        title: 'Security certificate expired or not yet valid',
-        summary: 'The site’s certificate date is invalid. Check your system clock or avoid entering sensitive data.',
+        title: 'This site’s certificate is out of date',
+        summary: 'Cooper blocked the page because its security certificate has expired or isn’t valid yet. If other sites fail too, check your computer’s clock.',
         codeLabel
       }
     case -202:
       return {
-        title: 'Untrusted security certificate',
-        summary: 'The site’s certificate is not signed by a trusted certificate authority. Someone on your network may be intercepting this connection.',
+        title: 'This site’s certificate isn’t trusted',
+        summary: 'Cooper blocked the page because it can’t confirm who issued the security certificate. Someone on your network may be intercepting the connection.',
         codeLabel
       }
     case -206:
       return {
-        title: 'Security certificate revoked',
-        summary: 'This site’s security certificate has been revoked and cannot be trusted.',
+        title: 'This site’s certificate was revoked',
+        summary: 'Cooper blocked the page because its security certificate was canceled and can no longer be trusted.',
         codeLabel
       }
     default:
       return {
-        title: 'Your connection is not private',
-        summary: 'Cooper blocked this page because its HTTPS certificate could not be verified, and refused to downgrade to unencrypted HTTP.',
+        title: 'This connection isn’t private',
+        summary: 'Cooper blocked the page because it couldn’t verify the site’s security certificate.',
         codeLabel
       }
   }
