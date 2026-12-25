@@ -1,8 +1,13 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 
 export type AgentProviderId = 'claude' | 'codex' | 'opencode' | 'antigravity'
+
+export interface AgentLauncher {
+  command: string
+  args: string[]
+}
 
 export interface AgentProviderStatus {
   id: AgentProviderId
@@ -55,13 +60,35 @@ function backupOnce(filePath: string): void {
   }
 }
 
+/**
+ * Finds `node.exe` by scanning absolute drive-letter PATH entries so relative,
+ * root-relative (`\foo`) and UNC entries can never hijack the launcher.
+ */
+export function findWindowsNode(
+  pathEnv: string | undefined = process.env.PATH,
+  fileExists: (file: string) => boolean = existsSync
+): string | null {
+  if (!pathEnv) return null
+  for (const raw of pathEnv.split(';')) {
+    const trimmed = raw.trim()
+    const dir = trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2
+      ? trimmed.slice(1, -1).trim()
+      : trimmed
+    if (!dir || dir.includes('"') || !/^[a-zA-Z]:[\\/]/.test(dir)) continue
+    const candidate = win32.join(dir, 'node.exe')
+    if (fileExists(candidate)) return candidate
+  }
+  return null
+}
+
 export function ensureAgentLauncher(opts: {
   userDataDir: string
-  execPath?: string
   agentJsPath: string
   configFile: string
   platform?: NodeJS.Platform
-}): string {
+  pathEnv?: string
+  fileExists?: (file: string) => boolean
+}): AgentLauncher {
   const platform = opts.platform ?? process.platform
   const binDir = join(opts.userDataDir, 'bin')
   mkdirSync(binDir, { recursive: true })
@@ -70,9 +97,10 @@ export function ensureAgentLauncher(opts: {
   // to prevent local TCC/Keychain hijacking).
   if (platform === 'win32') {
     const launcher = join(binDir, 'cooper-mcp.cmd')
-    const cli = join(binDir, 'cooper.cmd')
-    // Prevent cmd.exe from running a planted node.exe/node.bat in the caller's working directory.
-    const nodeGuard = [
+    // Remove legacy cooper.cmd so nothing forwards arbitrary CLI args through cmd.exe.
+    rmSync(join(binDir, 'cooper.cmd'), { force: true })
+    // Existing configs may still point at cooper-mcp.cmd; keep it MCP-only without %* forwarding.
+    const script = [
       '@echo off',
       'setlocal',
       'set NoDefaultCurrentDirectoryInExePath=1',
@@ -81,25 +109,19 @@ export function ensureAgentLauncher(opts: {
       'if not defined NODE_BIN (',
       '  echo Cooper Agent Access requires Node.js on PATH ^(https://nodejs.org^). 1>&2',
       '  exit /b 1',
-      ')'
-    ]
-    const script = [
-      ...nodeGuard,
-      'if "%~1"=="" (',
-      `  "%NODE_BIN%" ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} mcp`,
-      ') else (',
-      `  "%NODE_BIN%" ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} %*`,
       ')',
-      ''
-    ].join('\r\n')
-    const cliScript = [
-      ...nodeGuard,
-      `"%NODE_BIN%" ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} %*`,
+      'if "%~1"=="" if "%~2"=="" goto run_mcp',
+      'if "%~1"=="mcp" if "%~2"=="" goto run_mcp',
+      'echo Copy the updated Agent Access command from Cooper Settings. 1>&2',
+      'exit /b 1',
+      ':run_mcp',
+      `"%NODE_BIN%" ${cmdQuote(opts.agentJsPath)} ${cmdQuote(opts.configFile)} mcp`,
       ''
     ].join('\r\n')
     atomicWrite(launcher, script)
-    atomicWrite(cli, cliScript)
-    return launcher
+    const nodeExe = findWindowsNode(opts.pathEnv, opts.fileExists)
+    if (nodeExe) return { command: nodeExe, args: [opts.agentJsPath, opts.configFile] }
+    return { command: launcher, args: [] }
   }
   const launcher = join(binDir, 'cooper-mcp')
   const cli = join(binDir, 'cooper')
@@ -131,7 +153,7 @@ export function ensureAgentLauncher(opts: {
   chmodSync(launcher, 0o755)
   atomicWrite(cli, cliScript, 0o755)
   chmodSync(cli, 0o755)
-  return launcher
+  return { command: launcher, args: [] }
 }
 
 export function providerConfigPath(id: AgentProviderId, env: ConnectEnv = {}): string {
@@ -232,20 +254,21 @@ export function listProviderStatuses(env: ConnectEnv = {}): AgentProviderStatus[
   return PROVIDERS.map(id => getProviderStatus(id, env))
 }
 
-export function connectProvider(id: AgentProviderId, launcherPath: string, env: ConnectEnv = {}): AgentProviderStatus {
+export function connectProvider(id: AgentProviderId, launcher: AgentLauncher, env: ConnectEnv = {}): AgentProviderStatus {
   const paths = providerConfigPaths(id, env)
   // Check every file first so one broken config never leaves the rest half done.
   if (id !== 'codex') paths.forEach(readJsonObject)
-  for (const path of paths) connectConfig(id, launcherPath, path)
+  for (const path of paths) connectConfig(id, launcher, path)
   return getProviderStatus(id, env)
 }
 
-function connectConfig(id: AgentProviderId, launcherPath: string, configPath: string): void {
+function connectConfig(id: AgentProviderId, launcher: AgentLauncher, configPath: string): void {
   backupOnce(configPath)
+  const mcpArgs = [...launcher.args, 'mcp']
   if (id === 'codex') {
     const existing = existsSync(configPath) ? readFileSync(configPath, 'utf8') : ''
     const { content } = stripCodexCooperBlock(existing)
-    const block = `[mcp_servers.cooper]\ncommand = ${tomlString(launcherPath)}\nargs = ["mcp"]\n`
+    const block = `[mcp_servers.cooper]\ncommand = ${tomlString(launcher.command)}\nargs = [${mcpArgs.map(tomlString).join(', ')}]\n`
     const next = content ? `${content.trimEnd()}\n\n${block}` : block
     atomicWrite(configPath, next)
     return
@@ -255,17 +278,17 @@ function connectConfig(id: AgentProviderId, launcherPath: string, configPath: st
     const prev = obj.mcp && typeof obj.mcp === 'object' && !Array.isArray(obj.mcp)
       ? (obj.mcp as Record<string, unknown>)
       : {}
-    obj.mcp = { ...prev, cooper: { type: 'local', command: [launcherPath, 'mcp'] } }
+    obj.mcp = { ...prev, cooper: { type: 'local', command: [launcher.command, ...mcpArgs] } }
   } else if (id === 'claude') {
     const prev = obj.mcpServers && typeof obj.mcpServers === 'object' && !Array.isArray(obj.mcpServers)
       ? (obj.mcpServers as Record<string, unknown>)
       : {}
-    obj.mcpServers = { ...prev, cooper: { type: 'stdio', command: launcherPath, args: ['mcp'] } }
+    obj.mcpServers = { ...prev, cooper: { type: 'stdio', command: launcher.command, args: mcpArgs } }
   } else {
     const prev = obj.mcpServers && typeof obj.mcpServers === 'object' && !Array.isArray(obj.mcpServers)
       ? (obj.mcpServers as Record<string, unknown>)
       : {}
-    obj.mcpServers = { ...prev, cooper: { command: launcherPath, args: ['mcp'] } }
+    obj.mcpServers = { ...prev, cooper: { command: launcher.command, args: mcpArgs } }
   }
   atomicWrite(configPath, JSON.stringify(obj, null, 2) + '\n')
 }
@@ -299,20 +322,22 @@ function disconnectConfig(id: AgentProviderId, configPath: string): void {
 
 export function formatManualSetup(
   action: 'claude' | 'codex' | 'opencode' | 'mcp' | 'cli',
-  launcherPath: string,
+  launcher: AgentLauncher,
   platform: NodeJS.Platform = process.platform
 ): string {
-  const q = platform === 'win32' ? cmdQuote(launcherPath) : shQuote(launcherPath)
+  const quote = platform === 'win32' ? cmdQuote : shQuote
+  const quoted = [launcher.command, ...launcher.args].map(quote).join(' ')
+  const mcpArgs = [...launcher.args, 'mcp']
   switch (action) {
     case 'claude':
-      return `claude mcp add cooper -- ${q}`
+      return `claude mcp add cooper -- ${quoted} mcp`
     case 'codex':
-      return `codex mcp add cooper -- ${q}`
+      return `codex mcp add cooper -- ${quoted} mcp`
     case 'opencode':
-      return JSON.stringify({ mcp: { cooper: { type: 'local', command: [launcherPath] } } }, null, 2)
+      return JSON.stringify({ mcp: { cooper: { type: 'local', command: [launcher.command, ...mcpArgs] } } }, null, 2)
     case 'mcp':
-      return JSON.stringify({ mcpServers: { cooper: { command: launcherPath } } }, null, 2)
+      return JSON.stringify({ mcpServers: { cooper: { command: launcher.command, args: mcpArgs } } }, null, 2)
     case 'cli':
-      return `${q} workspace inspect --json`
+      return `${quoted} workspace inspect --json`
   }
 }

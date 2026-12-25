@@ -29,6 +29,8 @@ import {
   screenshotQualitySchema,
   pressKeySchema,
   keyModifierSchema,
+  CLIPBOARD_SHORTCUT_ERROR,
+  isClipboardShortcut,
   parseAgentRequest,
   type AgentRequest
 } from '../shared/agent-protocol'
@@ -306,7 +308,17 @@ export function parseBrowserCli(sub: string | undefined, rest: string[]): { oper
 
   if (options.length) throw new Error('Unexpected browser arguments: ' + options.join(' '))
   const operation = parseAgentRequest(params)
-  if (!operation) throw new Error('Invalid browser request. Check the command, tab ID, URL and options.')
+  if (!operation) {
+    if (
+      params.command === 'browser.press_key' &&
+      typeof params.key === 'string' &&
+      Array.isArray(params.modifiers) &&
+      isClipboardShortcut(params.key, params.modifiers.filter((m): m is string => typeof m === 'string'))
+    ) {
+      throw new Error(CLIPBOARD_SHORTCUT_ERROR)
+    }
+    throw new Error('Invalid browser request. Check the command, tab ID, URL and options.')
+  }
   return { operation, outFile, sessionId }
 }
 
@@ -638,19 +650,23 @@ export function createCooperMcpServer(configFile: string): McpServer {
     return call(op, extra.signal)
   })
   server.registerTool('browser_press_key', {
-    description: 'Press a keyboard key (e.g. Escape, Tab, Enter, ArrowDown, Space) with optional modifiers in an agent-owned tab.',
+    description: 'Press a keyboard key (e.g. Escape, Tab, Enter, ArrowDown, Space) with optional modifiers in an agent-owned tab. Copy, cut and paste shortcuts are blocked.',
     inputSchema: {
       tabId: tabIdSchema,
       key: pressKeySchema,
       modifiers: z.array(keyModifierSchema).max(4).optional()
     },
     annotations: { readOnlyHint: false }
-  }, ({ tabId, key, modifiers }, extra) => call({
-    command: 'browser.press_key',
-    tabId,
-    key,
-    ...(modifiers?.length ? { modifiers } : {})
-  }, extra.signal))
+  }, ({ tabId, key, modifiers }, extra) => {
+    // Reject locally so MCP callers receive the clear error rather than a dropped socket.
+    if (isClipboardShortcut(key, modifiers)) throw new Error(CLIPBOARD_SHORTCUT_ERROR)
+    return call({
+      command: 'browser.press_key',
+      tabId,
+      key,
+      ...(modifiers?.length ? { modifiers } : {})
+    }, extra.signal)
+  })
   server.registerTool('browser_fill', {
     description: 'Fill a text input, textarea, select or contenteditable element in an agent-owned tab by ref or CSS selector. File inputs are blocked. Optional submit presses Enter.',
     inputSchema: {

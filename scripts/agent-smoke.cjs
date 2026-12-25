@@ -185,7 +185,8 @@ if (!process.versions.electron) {
       const config = JSON.parse(copied).mcpServers.cooper
       assert.ok(!config.env)
       const cliEnv = { ...process.env, COOPER_AGENT_SESSION: `smoke-${Date.now()}` }
-      const runCli = (group, ...args) => promisify(execFile)(config.command, [group, ...args, '--json'], { env: cliEnv })
+      const cliBaseArgs = (config.args || []).at(-1) === 'mcp' ? config.args.slice(0, -1) : (config.args || [])
+      const runCli = (group, ...args) => promisify(execFile)(config.command, [...cliBaseArgs, group, ...args, '--json'], { env: cliEnv })
       const cli = (...args) => runCli('workspace', ...(args.length ? args : ['inspect']))
       const browserCli = (...args) => runCli('browser', ...args)
 

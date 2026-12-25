@@ -4,7 +4,12 @@ import { join } from 'node:path'
 import { createConnection } from 'node:net'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { isBrowserRequest, parseAgentRequest } from '../../shared/agent-protocol'
+import {
+  CLIPBOARD_SHORTCUT_ERROR,
+  isBrowserRequest,
+  isClipboardShortcut,
+  parseAgentRequest
+} from '../../shared/agent-protocol'
 import {
   buildAnnotateOverlayScript,
   buildFillScript,
@@ -18,7 +23,7 @@ import {
   sanitizeAgentUrl
 } from './browser-scripts'
 import { AgentError, listenForAgents } from './server'
-import { pickMatchingCdpChild, type CdpFrameTree } from './browser'
+import { pickMatchingCdpChild, virtualKeyCodeForKey, type CdpFrameTree } from './browser'
 
 describe('agent browser protocol validation', () => {
   it('accepts valid browser commands and marks them as browser requests', () => {
@@ -39,7 +44,15 @@ describe('agent browser protocol validation', () => {
       { command: 'browser.hover', tabId: 'tab_1', ref: 'e3' },
       { command: 'browser.hover', tabId: 'tab_1', selector: '.menu-trigger' },
       { command: 'browser.press_key', tabId: 'tab_1', key: 'Escape' },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'Tab' },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'a', modifiers: ['control'] },
       { command: 'browser.press_key', tabId: 'tab_1', key: 'a', modifiers: ['meta'] },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'v' },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'v', modifiers: ['shift'] },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'Delete' },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'Delete', modifiers: ['control'] },
+      { command: 'browser.press_key', tabId: 'tab_1', key: '.' },
+      { command: 'browser.press_key', tabId: 'tab_1', key: '-' },
       { command: 'browser.fill', tabId: 'tab_1', ref: 'e2', value: 'hello world', submit: true },
       { command: 'browser.fill', tabId: 'tab_1', selector: '#email', value: '' },
       { command: 'browser.scroll', tabId: 'tab_1', direction: 'down', amount: 400 },
@@ -90,12 +103,68 @@ describe('agent browser protocol validation', () => {
       { command: 'browser.screenshot', tabId: 'tab_1', format: 'webp' },
       { command: 'browser.screenshot', tabId: 'tab_1', quality: 10 },
       { command: 'browser.press_key', tabId: 'tab_1', key: 'F12' },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'v', modifiers: ['control'] },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'V', modifiers: ['control', 'shift'] },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'v', modifiers: ['meta'] },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'c', modifiers: ['control'] },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'C', modifiers: ['meta', 'alt'] },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'x', modifiers: ['control'] },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'X', modifiers: ['meta'] },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'Delete', modifiers: ['shift'] },
+      { command: 'browser.press_key', tabId: 'tab_1', key: 'Delete', modifiers: ['shift', 'control'] },
       { command: 'browser.hover', tabId: 'tab_1' },
       { command: 'browser.list', extra: true }
     ]
     for (const raw of invalid) {
       expect(parseAgentRequest(raw)).toBeNull()
     }
+  })
+
+  it('blocks clipboard shortcuts including Insert combinations and avoids VK 33-46 collisions for printable ASCII', () => {
+    expect(CLIPBOARD_SHORTCUT_ERROR).toMatch(/copy, cut or paste/i)
+    for (const [key, mods] of [
+      ['v', ['control']],
+      ['V', ['control', 'shift']],
+      ['c', ['meta']],
+      ['X', ['meta', 'alt']],
+      ['Delete', ['shift']],
+      ['Insert', ['shift']],
+      ['Insert', ['control']],
+      ['Insert', ['meta']]
+    ] as const) {
+      expect(isClipboardShortcut(key, mods), `${mods.join('+')}+${key}`).toBe(true)
+    }
+    for (const [key, mods] of [
+      ['a', ['control']],
+      ['a', ['meta']],
+      ['Tab', []],
+      ['Escape', []],
+      ['v', []],
+      ['v', ['shift']],
+      ['v', ['alt']],
+      ['Delete', []],
+      ['Delete', ['control']],
+      ['Insert', []],
+      ['Insert', ['alt']]
+    ] as const) {
+      expect(isClipboardShortcut(key, mods), `${mods.join('+')}+${key}`).toBe(false)
+    }
+
+    for (let code = 0x20; code <= 0x7e; code++) {
+      const ch = String.fromCharCode(code)
+      const vk = virtualKeyCodeForKey(ch)
+      expect(vk, `printable ASCII ${JSON.stringify(ch)} (${code})`).toBeGreaterThan(0)
+      expect(vk < 33 || vk > 46, `printable ASCII ${JSON.stringify(ch)} must not map to VK 33-46 (got ${vk})`).toBe(true)
+    }
+    expect(virtualKeyCodeForKey('-')).toBe(189)
+    expect(virtualKeyCodeForKey('_')).toBe(189)
+    expect(virtualKeyCodeForKey('.')).toBe(190)
+    expect(virtualKeyCodeForKey('>')).toBe(190)
+    expect(virtualKeyCodeForKey('!')).toBe(49)
+    expect(virtualKeyCodeForKey('a')).toBe(65)
+    expect(virtualKeyCodeForKey('Delete')).toBe(46)
+    expect(virtualKeyCodeForKey('Escape')).toBe(27)
+    expect(virtualKeyCodeForKey('Tab')).toBe(9)
   })
 })
 

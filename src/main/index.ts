@@ -9,8 +9,10 @@ import {
   ensureAgentLauncher,
   formatManualSetup,
   listProviderStatuses,
+  type AgentLauncher,
   type AgentProviderId
 } from './agents/connect'
+import { extractLocalHtmlTargets } from './local-files'
 import { checkpoint, restoreCopy } from './agents/checkpoints'
 import { inspectWorkspace, searchWorkspace, findDuplicates, findInactive } from './agents/workspace'
 import { isBrowserRequest } from '../shared/agent-protocol'
@@ -5235,7 +5237,6 @@ const agentCoordinator = new AgentCoordinator()
 // The toolbar face asks while a native approval prompt is open.
 agentCoordinator.onPromptChange = () => { if (!appQuitting) changed() }
 let agentServer: Awaited<ReturnType<typeof listenForAgents>> | undefined
-let agentLauncherPath: string | undefined
 let startingAgentServer = false
 let watchingAgentTabId: string | null = null
 let resumeAfterWatch: { kind: 'node' | 'pin'; id: string } | null = null
@@ -5343,16 +5344,14 @@ function stopAgents(persistOff = true) {
   }
 }
 
-function ensureCurrentAgentLauncher(): string {
+function ensureCurrentAgentLauncher(): AgentLauncher {
   const userDataDir = app.getPath('userData')
   const configFile = agentServer?.file ?? join(userDataDir, `agent-access-${RELEASE_CHANNEL}.json`)
-  agentLauncherPath = ensureAgentLauncher({
+  return ensureAgentLauncher({
     userDataDir,
-    execPath: process.execPath,
     agentJsPath: join(app.isPackaged ? process.resourcesPath : __dirname, 'agent.js'),
     configFile
   })
-  return agentLauncherPath
 }
 
 ipcMain.handle('cooper:agent-watch', (event, tabId: unknown) => {
@@ -9349,17 +9348,8 @@ function buildMenu(): void {
 
 let switchingBuild = false
 
-const HTML_FILE_EXTS = new Set(['.html', '.htm', '.xhtml', '.shtml', '.xht'])
 function extractExternalTargets(argv: readonly string[]): string[] {
-  const targets = extractExternalUrls(argv)
-  for (let i = 1; i < argv.length; i++) {
-    const raw = argv[i]?.trim()
-    if (!raw || raw.startsWith('-') || /^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) continue
-    if (HTML_FILE_EXTS.has(extname(raw).toLowerCase()) && existsSync(raw)) {
-      targets.push(pathToFileURL(raw).toString())
-    }
-  }
-  return targets
+  return [...extractExternalUrls(argv), ...extractLocalHtmlTargets(argv)]
 }
 
 let defaultBrowserWatchTimer: ReturnType<typeof setInterval> | null = null

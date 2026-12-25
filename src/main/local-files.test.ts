@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { allowLocalRequest } from './local-files'
+import { allowLocalRequest, extractLocalHtmlTargets } from './local-files'
 
 // Windows only accepts file URLs with a drive letter.
 const HOME = process.platform === 'win32' ? 'file:///C:/Users/me/' : 'file:///Users/me/'
@@ -91,5 +91,41 @@ describe('allowLocalRequest', () => {
     for (const escape of escapes) {
       expect(allowLocalRequest({ url: pathToFileURL(escape).href, resourceType: 'image' }, pageUrl), escape).toBe(false)
     }
+  })
+})
+
+describe('extractLocalHtmlTargets', () => {
+  it('skips UNC and double-slash network paths before calling existsSync', () => {
+    const probed: string[] = []
+    const result = extractLocalHtmlTargets(
+      [
+        'cooper',
+        '\\\\evil.example\\share\\a.html',
+        '//evil.example/share/a.html',
+        '\\/evil.example/share/a.html',
+        '/\\evil.example\\share\\a.html',
+        '  \\\\evil.example\\share\\b.htm  ',
+        '--flag=page.html',
+        'https://example.com/a.html',
+        '/tmp/notes.txt'
+      ],
+      p => {
+        probed.push(p)
+        return true
+      }
+    )
+    expect(result).toEqual([])
+    expect(probed).toEqual([])
+  })
+
+  it('returns file:// URLs for existing local HTML arguments', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cooper-local-argv-'))
+    tempDirs.push(root)
+    const htmlFile = join(root, 'page.html')
+    const missingFile = join(root, 'missing.htm')
+    writeFileSync(htmlFile, '<html></html>')
+    expect(extractLocalHtmlTargets(['cooper', htmlFile, missingFile])).toEqual([
+      pathToFileURL(htmlFile).toString()
+    ])
   })
 })

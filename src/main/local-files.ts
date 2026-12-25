@@ -1,6 +1,27 @@
-import { lstatSync, realpathSync } from 'node:fs'
-import { dirname, isAbsolute, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { existsSync, lstatSync, realpathSync } from 'node:fs'
+import { dirname, extname, isAbsolute, relative } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const HTML_FILE_EXTS = new Set(['.html', '.htm', '.xhtml', '.shtml', '.xht'])
+
+/** Extracts existing local HTML file paths from argv as file:// URLs without probing UNC/network paths. */
+export function extractLocalHtmlTargets(
+  argv: readonly string[],
+  fileExists: (path: string) => boolean = existsSync
+): string[] {
+  const targets: string[] = []
+  for (let i = 1; i < argv.length; i++) {
+    const raw = argv[i]?.trim()
+    if (!raw || raw.startsWith('-') || /^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) continue
+    // Skip UNC/network paths (\\host\share, //host/share, or mixed slashes) before existsSync
+    // so Windows never contacts another computer.
+    if (/^[\\/]{2}/.test(raw)) continue
+    if (HTML_FILE_EXTS.has(extname(raw).toLowerCase()) && fileExists(raw)) {
+      targets.push(pathToFileURL(raw).toString())
+    }
+  }
+  return targets
+}
 
 /** What a request for a file:// URL needs from Electron's request details. */
 export interface LocalRequest {

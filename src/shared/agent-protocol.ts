@@ -81,6 +81,19 @@ export const viewportHeightSchema = z.number().int().min(320).max(1440)
 export const screenshotFormatSchema = z.enum(['png', 'jpeg'])
 export const screenshotQualitySchema = z.number().int().min(30).max(95)
 export const keyModifierSchema = z.enum(['shift', 'control', 'alt', 'meta'])
+export const CLIPBOARD_SHORTCUT_ERROR = "Agents can't use copy, cut or paste shortcuts."
+
+/** Blocks OS clipboard shortcuts so agents and pages cannot read or overwrite the user's clipboard. */
+export function isClipboardShortcut(key: string, modifiers?: readonly string[]): boolean {
+  if (!modifiers?.length) return false
+  const lower = key.toLowerCase()
+  const hasPrimary = modifiers.includes('control') || modifiers.includes('meta')
+  const hasShift = modifiers.includes('shift')
+  if (hasPrimary && (lower === 'v' || lower === 'c' || lower === 'x')) return true
+  if (hasShift && lower === 'delete') return true
+  if ((hasShift || hasPrimary) && lower === 'insert') return true
+  return false
+}
 const NAMED_KEYS = new Set([
   'Enter', 'Return', 'Escape', 'Tab', 'Backspace', 'Delete', 'Space',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
@@ -185,7 +198,7 @@ const agentRequestSchema = z.union([
     tabId: tabIdSchema,
     key: pressKeySchema,
     modifiers: z.array(keyModifierSchema).max(4).optional()
-  }),
+  }).refine(v => !isClipboardShortcut(v.key, v.modifiers), CLIPBOARD_SHORTCUT_ERROR),
   z.strictObject({
     command: z.literal('browser.fill'),
     tabId: tabIdSchema,

@@ -128,6 +128,11 @@ describe('CLI parsers (workspace & browser)', () => {
     expect(() => parseBrowserCli('screenshot', [
       'tab_1', '--ref', 'e1', '--selector', '.hero'
     ])).toThrow(/Invalid browser request/)
+
+    // Clipboard shortcuts must surface a clear error in CLI
+    expect(() => parseBrowserCli('press-key', [
+      'tab_1', 'v', '--modifiers', 'control'
+    ])).toThrow(/copy, cut or paste/i)
   })
 })
 
@@ -291,6 +296,14 @@ describe('end-to-end MCP client <-> Cooper MCP server <-> local Unix socket', ()
     expect(blocks[0]).toMatchObject({ type: 'image', mimeType: 'image/png' })
     expect(JSON.parse(blocks[1].text!)).toMatchObject({ clipped: true, annotated: true, annotationCount: 4 })
     expect(receivedBrowserOps.map(o => o.command)).toEqual(['browser.open', 'browser.query', 'browser.screenshot'])
+
+    // 6. browser_press_key blocks clipboard shortcuts with a clear MCP error
+    const pasteRes = await client.callTool({
+      name: 'browser_press_key',
+      arguments: { tabId: 'tab_auth1', key: 'v', modifiers: ['control'] }
+    })
+    expect(pasteRes.isError).toBe(true)
+    expect((pasteRes.content as Array<{ type: string; text: string }>)[0].text).toMatch(/copy, cut or paste/i)
   })
 
   it('derives stable per-terminal CLI session IDs so browser commands chain while isolating distinct terminals', () => {

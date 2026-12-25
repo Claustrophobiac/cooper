@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { BaseWindow, WebContentsView, screen, session, type Session, type WebContents, type WebFrameMain } from 'electron'
-import type { AgentClient, BrowserRequest } from '../../shared/agent-protocol'
+import { CLIPBOARD_SHORTCUT_ERROR, isClipboardShortcut, type AgentClient, type BrowserRequest } from '../../shared/agent-protocol'
 import type { AgentTabSummary } from '../../shared/types'
 import { AgentError } from './server'
 import { pageAddress, redactPage, redactUrl } from './redact'
@@ -97,6 +97,30 @@ const ELECTRON_KEY_MAP: Record<string, string> = {
 const KEY_CODES: Record<string, number> = {
   Enter: 13, Return: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, Space: 32,
   ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, End: 35, Home: 36, PageUp: 33, PageDown: 34
+}
+// US-layout Windows virtual key codes for printable punctuation so ASCII codes
+// like '-' (45 = VK_INSERT) and '.' (46 = VK_DELETE) never collide with edit/nav keys.
+const PUNCTUATION_KEY_CODES: Record<string, number> = {
+  ' ': 32,
+  '!': 49, '@': 50, '#': 51, '$': 52, '%': 53, '^': 54, '&': 55, '*': 56, '(': 57, ')': 48,
+  ';': 186, ':': 186,
+  '=': 187, '+': 187,
+  ',': 188, '<': 188,
+  '-': 189, '_': 189,
+  '.': 190, '>': 190,
+  '/': 191, '?': 191,
+  '`': 192, '~': 192,
+  '[': 219, '{': 219,
+  '\\': 220, '|': 220,
+  ']': 221, '}': 221,
+  "'": 222, '"': 222
+}
+
+export function virtualKeyCodeForKey(key: string): number {
+  if (Object.hasOwn(KEY_CODES, key)) return KEY_CODES[key]
+  if (Object.hasOwn(PUNCTUATION_KEY_CODES, key)) return PUNCTUATION_KEY_CODES[key]
+  if (/^[a-zA-Z0-9]$/.test(key)) return key.toUpperCase().charCodeAt(0)
+  return 0
 }
 const MODIFIER_BITS = { alt: 1, control: 2, meta: 4, shift: 8 }
 
@@ -881,6 +905,9 @@ export class AgentBrowser {
   }
 
   private async sendKey(tab: AgentTab, key: string, modifiers: KeyModifier[], signal: AbortSignal): Promise<void> {
+    if (isClipboardShortcut(key, modifiers)) {
+      throw new AgentError(CLIPBOARD_SHORTCUT_ERROR)
+    }
     const wc = tab.view.webContents
     const typed = modifiers.some(m => m !== 'shift') ? '' : key === 'Enter' || key === 'Return' ? '\r' : key === 'Space' ? ' ' : key.length === 1 ? key : ''
     const focused = wc.focusedFrame
@@ -890,7 +917,7 @@ export class AgentBrowser {
     if (focused && this.canReadFrame(tab, focused)) {
       const base = {
         key: key === 'Space' ? ' ' : key === 'Return' ? 'Enter' : key,
-        windowsVirtualKeyCode: KEY_CODES[key] ?? key.toUpperCase().charCodeAt(0),
+        windowsVirtualKeyCode: virtualKeyCodeForKey(key),
         modifiers: modifiers.reduce((bits, m) => bits | MODIFIER_BITS[m], 0)
       }
       await within(withDevTools(wc, async send => {
