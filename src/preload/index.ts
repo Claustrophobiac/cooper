@@ -160,6 +160,7 @@ const api: CooperApi = {
   lockPasswords: call('lockPasswords'),
   passwordActivity: call('passwordActivity') as CooperApi['passwordActivity'],
   passwordPrompt: call('passwordPrompt') as CooperApi['passwordPrompt'],
+  passwordPromptHeight: call('passwordPromptHeight') as CooperApi['passwordPromptHeight'],
   answerPasswordPrompt: call('answerPasswordPrompt') as CooperApi['answerPasswordPrompt'],
   changePasswordEntry: call('changePasswordEntry') as CooperApi['changePasswordEntry'],
   passwordBackup: call('passwordBackup') as CooperApi['passwordBackup'],

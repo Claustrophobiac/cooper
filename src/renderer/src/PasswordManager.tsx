@@ -44,12 +44,21 @@ export function PasswordPrompt() {
   const [user, setUser] = useState('')
   const [leaving, setLeaving] = useState(false)
   const answered = useRef(false)
+  const card = useRef<HTMLFormElement>(null)
   useEffect(() => {
     void api.passwordPrompt().then((p) => {
       setPrompt(p)
       setUser(p?.username ?? '')
     })
   }, [])
+  useEffect(() => {
+    const el = card.current
+    if (!el) return
+    // The card plus its 10px margins. A long address makes it taller.
+    const observer = new ResizeObserver(() => void api.passwordPromptHeight(el.offsetHeight + 20).catch(() => {}))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [prompt])
   if (!prompt) return null
   const answer = (choice: 'save' | 'never' | 'cancel') => {
     if (answered.current) return
@@ -66,6 +75,7 @@ export function PasswordPrompt() {
   const verb = prompt.update ? 'Update' : 'Save'
   return (
     <form
+      ref={card}
       className="vault bubble"
       aria-label={`${verb} password`}
       data-leaving={leaving || undefined}

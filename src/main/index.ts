@@ -1019,8 +1019,7 @@ function layout(): void {
   if (downloadsOpen) downloadsView?.setBounds(r)
   if (settingsOpen) settingsView?.setBounds(r)
   if (passwordBubble && !passwordBubble.webContents.isDestroyed()) {
-    const pw = Math.min(354, width)
-    passwordBubble.setBounds({ x: Math.max(0, width - pw - 12), y: 40, width: pw, height: 268 })
+    placePasswordBubble()
   }
   if (HAS_CAPTION_CONTROLS && winControlsState.shown && winControlsView && !winControlsView.webContents.isDestroyed()) {
     winControlsView.setBounds(winControlsBounds(bounds))
@@ -5861,6 +5860,12 @@ const actions = {
   },
   passwordActivity() { passwords.activity() },
   passwordPrompt() { return passwords.prompt() },
+  /** The view catches every click inside it, so it's kept to the card's own height. */
+  passwordPromptHeight(height: number) {
+    if (!Number.isFinite(height)) return
+    passwordBubbleHeight = Math.round(Math.min(400, Math.max(100, height)))
+    placePasswordBubble()
+  },
   answerPasswordPrompt(choice: 'save' | 'never' | 'cancel', username: string) {
     return passwords.answer(choice, username)
   },
@@ -8144,6 +8149,12 @@ function rememberIcon(wc: WebContents, icon: string | undefined): void {
 }
 
 let passwordBubble: WebContentsView | null = null
+let passwordBubbleHeight = 214
+function placePasswordBubble(): void {
+  const available = win.getContentBounds().width
+  const width = Math.min(354, available)
+  passwordBubble?.setBounds({ x: Math.max(0, available - width - 12), y: 40, width, height: passwordBubbleHeight })
+}
 function displayPasswordPrompt(visible: boolean): void {
   if (passwordBubble) {
     const old = passwordBubble
@@ -8153,8 +8164,7 @@ function displayPasswordPrompt(visible: boolean): void {
   }
   if (!visible || win.isDestroyed()) return
   passwordBubble = overlayView('password-prompt')
-  const width = Math.min(354, win.getContentBounds().width)
-  passwordBubble.setBounds({ x: Math.max(0, win.getContentBounds().width - width - 12), y: 40, width, height: 268 })
+  placePasswordBubble()
   stackView(passwordBubble)
 }
 
@@ -8276,7 +8286,7 @@ ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
   if (signInControl(_e.sender, name, args)) return
   if (name === 'paletteTask' && (_e.sender !== palette?.webContents || _e.senderFrame !== _e.sender.mainFrame)) throw new Error('Access denied')
   if (/password/i.test(name)) {
-    const prompt = name === 'passwordPrompt' || name === 'answerPasswordPrompt'
+    const prompt = name === 'passwordPrompt' || name === 'passwordPromptHeight' || name === 'answerPasswordPrompt'
     const expected = prompt ? passwordBubble : settingsOpen ? settingsView : null
     if (_e.sender !== expected?.webContents || _e.senderFrame !== _e.sender.mainFrame) throw new Error('Access denied')
   }
