@@ -686,6 +686,17 @@ export type UiCommand =
       reduceMotion: boolean
     }
   | { type: 'tls-error-hide' }
+  | {
+      type: 'fullscreen-notice'
+      seq: number
+      host: string
+      hue: number
+      vivid: number
+      colorway: Colorway
+      highContrast: boolean
+      reduceMotion: boolean
+    }
+  | { type: 'fullscreen-notice-hide'; immediate?: boolean }
   | { type: 'tab-cycle'; session: number; forward: string[]; back: string[]; rows: { title: string; subtitle: string; pinned: boolean; favicon: string | null }[]
       index: number; start: number; total: number; hue: number; vivid: number; colorway: Colorway; highContrast: boolean }
   | { type: 'path-menu'; request: number; items: PathMenuItem[]; x: number; y: number; label?: string;

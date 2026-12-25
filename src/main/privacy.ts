@@ -20,6 +20,7 @@ import { isCertificateError } from './tls-error-page'
 import { isAllowedUiFileRequest, isExternalAppScheme } from './url-policy'
 import { OPAQUE_TOP_ORIGIN } from '../shared/permission-keys'
 import { safeDisplayHost } from '../shared/url'
+import { InitiatorTracker, filterCookieHeader, isPotentiallyTrustworthyUrl } from './link-initiator'
 
 const SAFE_AUTO_ALLOW_PERMISSIONS = new Set([
   'fullscreen',
@@ -130,6 +131,8 @@ export class PrivacyManager {
   private pageUrls = new Map<number, string>()
   private httpsUpgradedHosts = new Map<number, { host: string; originalHttpUrl: string }>()
   private httpsFailedHosts = new Set<string>()
+  private initiators = new InitiatorTracker()
+  private fullscreenRequestUrls = new Map<number, { url: string; at: number }>()
   private pendingPrompts = new Map<string, Promise<boolean>>()
   private externalPrompts = new WeakSet<WebContents>()
   private lastProxyJson = ''
@@ -223,15 +226,36 @@ export class PrivacyManager {
     this.httpsUpgradedHosts.set(wcId, { host, originalHttpUrl })
   }
 
+  /** Arms a one-shot page initiator for the load of `targetUrl` about to start on `wcId`. */
+  setNavigationInitiator(wcId: number, initiatorUrl: string, targetUrl: string): void {
+    if (!initiatorUrl) return
+    this.initiators.arm(wcId, initiatorUrl, targetUrl)
+  }
+
+  /** Clears any pending or active navigation initiator for `wcId` (e.g. user-typed loads). */
+  clearNavigationInitiator(wcId: number): void {
+    this.initiators.clear(wcId)
+  }
+
+  /** Consumes the most recent trusted fullscreen-requesting frame URL for `wcId`, if fresh. */
+  consumeFullscreenRequestUrl(wcId: number): string | undefined {
+    const rec = this.fullscreenRequestUrls.get(wcId)
+    this.fullscreenRequestUrls.delete(wcId)
+    if (!rec || Date.now() - rec.at > 5000) return undefined
+    return rec.url
+  }
+
   /** Attaches WebRTC policy & HTTPS-first fallback listener to a page/pin/peek WebContents. */
   attachWebContents(wc: WebContents): void {
-    this.applyWebRTC(wc)
     const wcId = wc.id
+    if (this.compatibility.has(wcId)) return
+    this.applyWebRTC(wc)
     const page = new PageCompatibility()
     this.compatibility.set(wcId, page)
     wc.on('did-navigate', (_event, url) => {
       if (page.origin !== siteOrigin(url)) page.begin(url)
       if (url.startsWith('file:')) this.pageUrls.set(wcId, url)
+      this.initiators.onCommitted(wcId, url)
     })
     wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
       if (!isMainFrame || errorCode === -3) return
@@ -264,6 +288,8 @@ export class PrivacyManager {
       this.compatibility.delete(wcId)
       this.pageUrls.delete(wcId)
       this.httpsUpgradedHosts.delete(wcId)
+      this.initiators.clear(wcId)
+      this.fullscreenRequestUrls.delete(wcId)
     })
   }
 
@@ -306,6 +332,9 @@ export class PrivacyManager {
     const httpUrls = ['http://*/*', 'https://*/*']
 
     const finish = (details: Electron.OnCompletedListenerDetails | Electron.OnErrorOccurredListenerDetails) => {
+      if (details.resourceType === 'mainFrame' && details.webContentsId !== undefined) {
+        this.initiators.onRequestFinished(details.webContentsId, details.id)
+      }
       finishRequest(details)
       this.pageCompatibility(details.webContentsId)?.finish(details)
       this.networkObserver?.(details)
@@ -351,6 +380,7 @@ export class PrivacyManager {
         if (details.resourceType === 'mainFrame') {
           this.pageCompatibility(wcId)?.begin(details.url, details.id)
           if (wcId !== undefined) {
+            this.initiators.claim(wcId, details.id, details.url)
             // Preserve the upgrade record when Electron re-enters onBeforeRequest for the
             // redirected https:// navigation of the same host.
             const upgraded = this.httpsUpgradedHosts.get(wcId)
@@ -476,6 +506,9 @@ export class PrivacyManager {
       const mediaTypes = 'mediaTypes' in details && Array.isArray(details.mediaTypes) ? details.mediaTypes : undefined
       const mapped = mapElectronPermission(permission, mediaTypes)
       if (mapped === 'allow') {
+        if (permission === 'fullscreen' && details.requestingUrl) {
+          this.fullscreenRequestUrls.set(wc.id, { url: details.requestingUrl, at: Date.now() })
+        }
         callback(true)
         return
       }
@@ -633,6 +666,53 @@ export class PrivacyManager {
             if (page) page.referrers++
             headers[refererKey] = trimmed
             modified = true
+          }
+        }
+      }
+
+      if (details.resourceType === 'mainFrame' && details.webContentsId !== undefined) {
+        const init = this.initiators.onMainFrameRequest(
+          details.webContentsId,
+          details.id,
+          details.url,
+          details.method ?? 'GET'
+        )
+        if (init) {
+          let existingSfsKey: string | null = null
+          const cookieKeys: string[] = []
+          for (const key in headers) {
+            const lower = key.toLowerCase()
+            if (lower === 'sec-fetch-site') existingSfsKey = key
+            else if (lower === 'cookie') cookieKeys.push(key)
+          }
+          if (existingSfsKey !== null || isPotentiallyTrustworthyUrl(details.url)) {
+            if (existingSfsKey !== null) delete headers[existingSfsKey]
+            headers['Sec-Fetch-Site'] = init.secFetchSite
+            modified = true
+          }
+          if ((init.withholdStrict || init.withholdLax) && cookieKeys.length > 0) {
+            const rawCookie = cookieKeys.map((k) => headers[k]).filter(Boolean).join('; ')
+            const cookieLookup =
+              ses.cookies && typeof ses.cookies.get === 'function'
+                ? ses.cookies.get({ url: details.url })
+                : Promise.reject(new Error('cookies.get unavailable'))
+            void cookieLookup.then(
+              (matched) => {
+                const filtered = filterCookieHeader(rawCookie, matched, {
+                  stripStrict: init.withholdStrict,
+                  stripLax: init.withholdLax
+                })
+                for (const k of cookieKeys) delete headers[k]
+                if (filtered) headers['Cookie'] = filtered
+                callback({ requestHeaders: headers })
+              },
+              () => {
+                // Fail closed if cookie store lookup fails on a cross-site navigation.
+                for (const k of cookieKeys) delete headers[k]
+                callback({ requestHeaders: headers })
+              }
+            )
+            return
           }
         }
       }

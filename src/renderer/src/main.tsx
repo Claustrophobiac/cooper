@@ -13,6 +13,7 @@ const loaders: Record<string, () => Promise<ReactNode>> = {
   'password-prompt': () => import('./PasswordManager').then((m) => <m.PasswordPrompt />),
   autofill: () => import('./AutofillMenu').then((m) => <m.AutofillMenu />),
   'tls-error': () => import('./TlsErrorView').then((m) => <m.TlsErrorView />),
+  'fullscreen-notice': () => import('./FullscreenNotice').then((m) => <m.FullscreenNotice />),
   settings: () => import('./SettingsView').then((m) => <m.SettingsView />),
   welcome: () => import('./WelcomeView').then((m) => <m.WelcomeView />),
   downloads: () => import('./DownloadsPage').then((m) => <m.DownloadsPage />),

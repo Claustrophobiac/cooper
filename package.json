@@ -52,7 +52,8 @@
     "electron-updater": "^6.8.11",
     "motion": "^15.0.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tldts-experimental": "^7.6.6"
   },
   "optionalDependencies": {
     "macos-haptics": "1.0.4"

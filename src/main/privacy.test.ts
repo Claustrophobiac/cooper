@@ -348,3 +348,135 @@ describe('site permission hardening', () => {
     expect(fileCb).toHaveBeenCalledWith({ cancel: true })
   })
 })
+
+describe('navigation initiator enforcement and fullscreen origin tracking', () => {
+  it('rewrites Sec-Fetch-Site and withholds SameSite=Strict cookies on cross-site opens and redirects, then clears after completion', async () => {
+    const onBeforeSendHeaders = vi.fn()
+    const onCompleted = vi.fn()
+    const cookiesGet = vi.fn(async () => [
+      { name: 'dup', value: 'STRICT_VAL', sameSite: 'strict' },
+      { name: 'strict_c', value: 'S1', sameSite: 'strict' },
+      { name: 'lax_c', value: 'L1', sameSite: 'lax' },
+      { name: 'dup', value: 'LAX_VAL', sameSite: 'lax' }
+    ])
+    const ses = {
+      cookies: { on: vi.fn(), get: cookiesGet },
+      webRequest: {
+        onBeforeSendHeaders,
+        onBeforeRequest: vi.fn(),
+        onHeadersReceived: vi.fn(),
+        onCompleted,
+        onErrorOccurred: vi.fn()
+      },
+      setPermissionCheckHandler: vi.fn(),
+      setPermissionRequestHandler: vi.fn()
+    } as unknown as Session
+    const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn() } as unknown as AdBlock
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      globalPrivacyControl: false,
+      trimReferrer: false,
+      blockThirdPartyCookies: false,
+      adBlock: false
+    }
+    const privacy = new PrivacyManager(blocker, () => settings, vi.fn(), () => null, 'native')
+    privacy.hookSession(ses)
+
+    const [, send] = onBeforeSendHeaders.mock.calls[0]
+    const [, completed] = onCompleted.mock.calls[0]
+    const invokeSend = (details: object) =>
+      new Promise<{ requestHeaders?: Record<string, string> }>((resolve) => send(details, resolve))
+
+    // Cross-site armed navigation: evil.example -> bank.example/redir -> bank.example/target
+    privacy.setNavigationInitiator(55, 'https://evil.example/start', 'https://bank.example/redir')
+    const hop1 = await invokeSend({
+      id: 700,
+      webContentsId: 55,
+      resourceType: 'mainFrame',
+      method: 'GET',
+      url: 'https://bank.example/redir',
+      requestHeaders: {
+        'Sec-Fetch-Site': 'none',
+        Cookie: 'dup=STRICT_VAL; strict_c=S1; lax_c=L1; dup=LAX_VAL'
+      }
+    })
+    expect(hop1.requestHeaders?.['Sec-Fetch-Site']).toBe('cross-site')
+    expect(hop1.requestHeaders?.Cookie).toBe('lax_c=L1; dup=LAX_VAL')
+
+    // Redirect hop with same request id keeps withholding Strict
+    const hop2 = await invokeSend({
+      id: 700,
+      webContentsId: 55,
+      resourceType: 'mainFrame',
+      method: 'GET',
+      url: 'https://bank.example/target',
+      requestHeaders: {
+        'Sec-Fetch-Site': 'none',
+        Cookie: 'dup=STRICT_VAL; strict_c=S1; lax_c=L1; dup=LAX_VAL'
+      }
+    })
+    expect(hop2.requestHeaders?.['Sec-Fetch-Site']).toBe('cross-site')
+    expect(hop2.requestHeaders?.Cookie).toBe('lax_c=L1; dup=LAX_VAL')
+
+    // Complete request 700 -> subsequent reload (request 701) is untouched
+    completed({ id: 700, webContentsId: 55, resourceType: 'mainFrame' })
+    const reload = await invokeSend({
+      id: 701,
+      webContentsId: 55,
+      resourceType: 'mainFrame',
+      method: 'GET',
+      url: 'https://bank.example/target',
+      requestHeaders: {
+        'Sec-Fetch-Site': 'none',
+        Cookie: 'dup=STRICT_VAL; strict_c=S1; lax_c=L1; dup=LAX_VAL'
+      }
+    })
+    expect(reload).toEqual({})
+
+    // Same-site armed navigation keeps Strict cookies and sets Sec-Fetch-Site: same-site
+    privacy.setNavigationInitiator(55, 'https://sub.bank.example/page', 'https://bank.example/target')
+    const sameSite = await invokeSend({
+      id: 702,
+      webContentsId: 55,
+      resourceType: 'mainFrame',
+      method: 'GET',
+      url: 'https://bank.example/target',
+      requestHeaders: {
+        'Sec-Fetch-Site': 'none',
+        Cookie: 'dup=STRICT_VAL; strict_c=S1; lax_c=L1; dup=LAX_VAL'
+      }
+    })
+    expect(sameSite.requestHeaders?.['Sec-Fetch-Site']).toBe('same-site')
+    expect(sameSite.requestHeaders?.Cookie).toBe('dup=STRICT_VAL; strict_c=S1; lax_c=L1; dup=LAX_VAL')
+  })
+
+  it('records and consumes the fullscreen-requesting frame URL from permission requests', () => {
+    const setPermissionRequestHandler = vi.fn()
+    const ses = {
+      cookies: { on: vi.fn() },
+      webRequest: {
+        onBeforeSendHeaders: vi.fn(),
+        onBeforeRequest: vi.fn(),
+        onHeadersReceived: vi.fn(),
+        onCompleted: vi.fn(),
+        onErrorOccurred: vi.fn()
+      },
+      setPermissionCheckHandler: vi.fn(),
+      setPermissionRequestHandler
+    } as unknown as Session
+    const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn() } as unknown as AdBlock
+    const privacy = new PrivacyManager(blocker, () => DEFAULT_SETTINGS, vi.fn(), () => null, 'native')
+    privacy.hookSession(ses)
+
+    const respond = vi.fn()
+    setPermissionRequestHandler.mock.calls[0][0](
+      { id: 12, isDestroyed: () => false, getURL: () => 'https://parent.example/' },
+      'fullscreen',
+      respond,
+      { requestingUrl: 'https://player.video.example/embed', isMainFrame: false }
+    )
+    expect(respond).toHaveBeenCalledWith(true)
+    expect(privacy.consumeFullscreenRequestUrl(12)).toBe('https://player.video.example/embed')
+    expect(privacy.consumeFullscreenRequestUrl(12)).toBeUndefined()
+  })
+})

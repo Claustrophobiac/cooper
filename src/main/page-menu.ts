@@ -33,7 +33,7 @@ export interface PageMenuDeps {
   extensionNodes: ExtensionMenuNode[]
   peekLink: (url: string) => void
   openLinkInBranch: (url: string) => void
-  openInNewPath: (input: string) => void
+  openInNewPath: (input: string, fromPage?: boolean) => void
   openMailto: (url: string) => void
   downloadUrl: (url: string) => void
   saveUrlAs: (url: string) => void
@@ -175,7 +175,7 @@ export function buildPageMenu(p: ContextMenuParams, deps: PageMenuDeps): Context
         })
       }
       items.push(
-        { icon: 'add', label: 'Open Link in New Path', click: () => deps.openInNewPath(p.linkURL) },
+        { icon: 'add', label: 'Open Link in New Path', click: () => deps.openInNewPath(p.linkURL, true) },
         { icon: 'save', label: 'Save Link As…', click: () => deps.saveUrlAs(p.linkURL) },
         { icon: 'copy', label: 'Copy Link', click: () => deps.copyLink(p.linkURL) }
       )
@@ -188,7 +188,7 @@ export function buildPageMenu(p: ContextMenuParams, deps: PageMenuDeps): Context
   if (isImageContext) {
     if (p.srcURL) {
       items.push(
-        { icon: 'image', label: 'Open Image in New Path', click: () => deps.openInNewPath(p.srcURL) },
+        { icon: 'image', label: 'Open Image in New Path', click: () => deps.openInNewPath(p.srcURL, true) },
         { icon: 'download', label: 'Download Image', click: () => deps.downloadUrl(p.srcURL) },
         { icon: 'save', label: 'Save Image As…', click: () => deps.saveUrlAs(p.srcURL) }
       )
@@ -252,7 +252,7 @@ export function buildPageMenu(p: ContextMenuParams, deps: PageMenuDeps): Context
     if (p.srcURL) {
       sep()
       if (/^https?:/i.test(p.srcURL)) {
-        items.push({ icon: mediaIcon, label: `Open ${kind} in New Path`, click: () => deps.openInNewPath(p.srcURL) })
+        items.push({ icon: mediaIcon, label: `Open ${kind} in New Path`, click: () => deps.openInNewPath(p.srcURL, true) })
         if (mf?.canSave) {
           items.push({ icon: 'save', label: `Save ${kind} As…`, click: () => deps.saveUrlAs(p.srcURL) })
         }
@@ -350,7 +350,7 @@ export function buildPageMenu(p: ContextMenuParams, deps: PageMenuDeps): Context
       })
     }
     if (/^https?:/i.test(p.frameURL)) {
-      items.push({ icon: 'add', label: 'Open Frame in New Path', click: () => deps.openInNewPath(p.frameURL) })
+      items.push({ icon: 'add', label: 'Open Frame in New Path', click: () => deps.openInNewPath(p.frameURL, true) })
     }
     sep()
   }

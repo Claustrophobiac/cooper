@@ -4,6 +4,7 @@ import { LINK_PEEK_FALLBACK_MS, peekRect } from './peek-frame'
 import { mailbox } from './mail-accounts'
 import { isAuthUrl, siteOf } from './detour'
 import { HARDENED_POPUP_WINDOW_OPTIONS, isAllowedWindowOpenUrl, isHttpUrl } from './url-policy'
+import { formatPopupWindowTitle } from './popup-title'
 
 function gmail(raw: string): URL | null {
   const u = URL.parse(raw)
@@ -51,7 +52,7 @@ interface Host {
   attach(view: WebContentsView): void
   changed(): void
   account(url: string): void
-  path(url: string): void
+  path(url: string, initiatorUrl?: string): void
   native(): boolean
   hosts(): readonly string[]
 }
@@ -124,13 +125,26 @@ class SignIn {
         void this.dismiss()
       }
     })
+    const updateExternalTitle = (rawUrl: string, pageTitle?: string) => {
+      if (!this.external || this.external.isDestroyed()) return
+      this.external.setTitle(
+        formatPopupWindowTitle({
+          url: rawUrl,
+          pageTitle: pageTitle ?? (this.page.isDestroyed() ? '' : this.page.getTitle()),
+          openerUrl: this.source
+        })
+      )
+    }
     const update = (raw: string) => {
       const u = URL.parse(raw)
       this.origin = u && /^https?:$/.test(u.protocol) ? u.origin : 'Sign in'
-      if (this.external && !this.external.isDestroyed()) this.external.setTitle(this.origin)
+      updateExternalTitle(raw)
       this.draw()
     }
     update(url)
+    this.page.on('page-title-updated', (_, title) => {
+      updateExternalTitle(this.page.isDestroyed() ? url : this.page.getURL(), title)
+    })
     this.page.on('did-navigate', (_, href) => {
       this.progress = Math.max(this.progress, 0.45)
       update(href)
@@ -145,7 +159,7 @@ class SignIn {
       if (main && code !== -3) this.popOut()
     })
     this.page.on('enter-html-full-screen', () => this.popOut())
-    this.page.setWindowOpenHandler(({ url, disposition, postBody }) => {
+    this.page.setWindowOpenHandler(({ url, disposition, postBody, referrer }) => {
       if (!isAllowedWindowOpenUrl(url, {
         allowBlank: true,
         allowWebBlob: true,
@@ -154,7 +168,7 @@ class SignIn {
       if (postBody || disposition === 'new-window' || isAuthUrl(url, host.hosts())) {
         return { action: 'allow', overrideBrowserWindowOptions: HARDENED_POPUP_WINDOW_OPTIONS }
       }
-      if (isHttpUrl(url)) host.path(url)
+      if (isHttpUrl(url)) host.path(url, referrer?.url || this.page.getURL())
       return { action: 'deny' }
     })
     ui.on('render-process-gone', () => this.popOut())
@@ -308,7 +322,16 @@ class SignIn {
     this.waiting = undefined
     this.layout()
     this.view.setBorderRadius(0)
-    const win = this.external = new BaseWindow({ width: 520, height: 720, title: this.origin, autoHideMenuBar: true })
+    const win = this.external = new BaseWindow({
+      width: 520,
+      height: 720,
+      title: formatPopupWindowTitle({
+        url: this.page.getURL(),
+        pageTitle: this.page.getTitle(),
+        openerUrl: this.source
+      }),
+      autoHideMenuBar: true
+    })
     win.removeMenu()
     win.contentView.addChildView(this.view)
     const resize = () => {

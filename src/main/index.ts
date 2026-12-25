@@ -49,6 +49,7 @@ import {
   sanitizeUiImageUrl
 } from './url-policy'
 import { buildTlsErrorPayload } from './tls-error-page'
+import { formatPopupWindowTitle, fullscreenNoticeHost } from './popup-title'
 import { permissionKeyInvolvesOrigin } from '../shared/permission-keys'
 import {
   buildAutofillMenu,
@@ -957,6 +958,7 @@ function resizeVideoWindow(enter: boolean): void {
 
 function clearFullscreenPage(): void {
   const view = fullscreenPage
+  hideFullscreenNotice(true)
   if (videoWindow && !win.isDestroyed()) resizeVideoWindow(false)
   videoWindow = null
   fullscreenPage = null
@@ -965,10 +967,102 @@ function clearFullscreenPage(): void {
   }
 }
 
+let fullscreenNoticeView: WebContentsView | null = null
+let fullscreenNoticeVisible = false
+let fullscreenNoticeHideTimer: ReturnType<typeof setTimeout> | undefined
+let fullscreenNoticeRemoveTimer: ReturnType<typeof setTimeout> | undefined
+let fullscreenNoticeSeq = 0
+const FULLSCREEN_NOTICE_MS = 4000
+
+function fullscreenNoticeBounds(bounds?: Electron.Rectangle): Electron.Rectangle {
+  const { width } = bounds ?? win.getContentBounds()
+  const w = Math.min(520, Math.max(220, width - 32))
+  return { x: Math.round((width - w) / 2), y: 14, width: w, height: 68 }
+}
+
+function ensureFullscreenNoticeView(): WebContentsView {
+  if (!fullscreenNoticeView || fullscreenNoticeView.webContents.isDestroyed()) {
+    fullscreenNoticeView = overlayView('fullscreen-notice')
+    fullscreenNoticeView.webContents.on('focus', () => {
+      if (fullscreenPage && !fullscreenPage.webContents.isDestroyed()) {
+        fullscreenPage.webContents.focus()
+      }
+    })
+    fullscreenNoticeView.webContents.on('before-input-event', (e, i) => {
+      if (i.type === 'keyDown' && i.key === 'Escape' && fullscreenPage && !fullscreenPage.webContents.isDestroyed()) {
+        e.preventDefault()
+        void fullscreenPage.webContents.executeJavaScript('document.exitFullscreen?.()', true).catch(() => {})
+      }
+    })
+  }
+  return fullscreenNoticeView
+}
+
+function showFullscreenNotice(host: string): void {
+  if (!win || win.isDestroyed()) return
+  clearTimeout(fullscreenNoticeHideTimer)
+  clearTimeout(fullscreenNoticeRemoveTimer)
+  const seq = ++fullscreenNoticeSeq
+  const view = ensureFullscreenNoticeView()
+  fullscreenNoticeVisible = true
+  view.setBounds(fullscreenNoticeBounds())
+  sendOverlay(view, {
+    type: 'fullscreen-notice',
+    seq,
+    host,
+    ...activeTint(),
+    highContrast: settings.highContrastText,
+    reduceMotion: reducedMotion()
+  })
+  const attach = () => {
+    if (!fullscreenNoticeVisible || seq !== fullscreenNoticeSeq || win.isDestroyed() || view.webContents.isDestroyed()) return
+    view.setBounds(fullscreenNoticeBounds())
+    stackView(view)
+  }
+  if (overlayLoaded.has(view.webContents)) attach()
+  else view.webContents.once('did-finish-load', attach)
+  fullscreenNoticeHideTimer = setTimeout(() => {
+    if (seq === fullscreenNoticeSeq) hideFullscreenNotice(false)
+  }, FULLSCREEN_NOTICE_MS)
+}
+
+function hideFullscreenNotice(immediate = false): void {
+  clearTimeout(fullscreenNoticeHideTimer)
+  clearTimeout(fullscreenNoticeRemoveTimer)
+  fullscreenNoticeHideTimer = undefined
+  fullscreenNoticeRemoveTimer = undefined
+  const wasVisible = fullscreenNoticeVisible
+  fullscreenNoticeVisible = false
+  const view = fullscreenNoticeView
+  if (!view || !win || win.isDestroyed()) return
+  if (!wasVisible) {
+    if (win.contentView.children.includes(view)) win.contentView.removeChildView(view)
+    return
+  }
+  const instant = immediate || reducedMotion() || view.webContents.isDestroyed()
+  if (!view.webContents.isDestroyed()) {
+    sendOverlay(view, { type: 'fullscreen-notice-hide', immediate: instant })
+  }
+  if (instant) {
+    if (win.contentView.children.includes(view)) win.contentView.removeChildView(view)
+    return
+  }
+  fullscreenNoticeRemoveTimer = setTimeout(() => {
+    fullscreenNoticeRemoveTimer = undefined
+    if (!fullscreenNoticeVisible && fullscreenNoticeView && !win.isDestroyed()) {
+      if (win.contentView.children.includes(fullscreenNoticeView)) {
+        win.contentView.removeChildView(fullscreenNoticeView)
+      }
+    }
+  }, 200)
+}
+
 function watchPageFullscreen(view: WebContentsView): void {
   const wc = view.webContents
   wc.on('enter-html-full-screen', () => {
     if (win.isDestroyed() || !win.contentView.children.includes(view)) return
+    const requestingUrl = privacy.consumeFullscreenRequestUrl(wc.id)
+    const host = fullscreenNoticeHost(requestingUrl, wc.getURL())
     clearFullscreenPage()
     fullscreenPage = view
     lastFullscreenEsc = 0
@@ -980,10 +1074,15 @@ function watchPageFullscreen(view: WebContentsView): void {
         usedSimpleFullscreen.add(view)
         resizeVideoWindow(true)
         layout()
+        showFullscreenNotice(host)
       })
       return
     }
     layout()
+    showFullscreenNotice(host)
+  })
+  wc.on('did-navigate', () => {
+    if (fullscreenPage === view) hideFullscreenNotice(true)
   })
   const leave = () => {
     if (fullscreenPage !== view) return
@@ -1033,6 +1132,9 @@ function layout(): void {
     fullscreenPage.setBorderRadius(0)
     fullscreenPage.setBounds({ x: 0, y: 0, width, height })
   }
+  if (fullscreenNoticeVisible && fullscreenNoticeView && !fullscreenNoticeView.webContents.isDestroyed()) {
+    fullscreenNoticeView.setBounds(fullscreenNoticeBounds(bounds))
+  }
   if (pipPlaceholderAttached && pipPlaceholderView) {
     pipPlaceholderView.setBounds(r)
     pipPlaceholderView.setVisible(!covered)
@@ -1060,7 +1162,7 @@ function viewLayer(view: WebContentsView): number {
   if (view === linkPeekPage) return VIEW_LAYER.linkPeekPage
   if (view === findBar) return VIEW_LAYER.find
   if (view === swipeView) return VIEW_LAYER.swipe
-  if (view === tipView || view === linkHintView) return VIEW_LAYER.tip
+  if (view === tipView || view === linkHintView || view === fullscreenNoticeView) return VIEW_LAYER.tip
   // Beside the sidebar, so it rides with the sidebar when that floats over the page.
   if (view === rowCardView) return VIEW_LAYER.sidebarPeek
   if (view === passwordBubble || view === autofillView) return VIEW_LAYER.popover
@@ -1335,6 +1437,7 @@ function syncTlsErrorOverlay(bounds?: Electron.Rectangle, covered = settingsOpen
 
 function reloadWebContents(wc: WebContents | undefined, ignoreCache = false): void {
   if (!wc || wc.isDestroyed()) return
+  privacy.clearNavigationInitiator(wc.id)
   const blocked = tlsBlocked.get(wc)
   if (blocked) {
     clearTlsError(wc)
@@ -2282,6 +2385,7 @@ function switchMailboxLink(wc: WebContents, url: string) {
 }
 
 function activateMailbox(wc: WebContents, target: string) {
+  privacy.clearNavigationInitiator(wc.id)
   const pin = pinMeta.get(wc)?.pinId
   const id = pin ?? metaOf.get(wc)?.nodeId
   if (!id) { void wc.loadURL(target).catch(() => {}); return }
@@ -2320,6 +2424,14 @@ function activateMailbox(wc: WebContents, target: string) {
   changed()
 }
 
+/** Remembers the initiating page URL for unloaded or newly created nodes until their first load. */
+const pendingNodeInitiators = new WeakMap<PathNode, { initiatorUrl: string; targetUrl: string }>()
+
+function recordNodeInitiator(node: PathNode, initiatorUrl: string | undefined, targetUrl = node.url): void {
+  if (!initiatorUrl) return
+  pendingNodeInitiators.set(node, { initiatorUrl, targetUrl })
+}
+
 function pagePopups(wc: WebContents) {
   return popupPolicy(wc, {
     shell: reload => overlayView('peek', reload),
@@ -2329,13 +2441,14 @@ function pagePopups(wc: WebContents) {
     parent: win, extensions, attach: stackView, hosts: () => settings.signInHosts, native: () => settings.nativeSignIn,
     changed() { if (!appQuitting && !win.isDestroyed()) { layout(); changed() } },
     account: url => activateMailbox(wc, url),
-    path(url) {
+    path(url, initiatorUrl) {
       const node = engine.node(metaOf.get(wc)?.nodeId ?? '')
       const spaceId = engine.pins.get(pinMeta.get(wc)?.pinId ?? '')?.spaceId ??
         engine.paths.get(node?.pathId ?? '')?.spaceId ?? engine.activeSpace.id
       const focus = !downloadsOpen && !settingsOpen && !paletteOpen && wc === (linkPeekPage?.webContents ?? activeWebContents())
       const path = engine.createPath(spaceId, null, { position: settings.newPathPosition, background: !focus })
       const target = engine.addNode(path.id, null, url, { focus })
+      recordNodeInitiator(target, initiatorUrl || wc.getURL(), url)
       if (focus) showNode(target.id, true)
       else changed()
     }
@@ -2468,6 +2581,7 @@ function createPage(nodeId: string): WebContentsView {
     const decision = handlePopup(details)
     if (decision) return decision
     const { url, disposition } = details
+    const initiator = details.referrer?.url || wc.getURL()
     if (handleMailto(url, wc)) return { action: 'deny' }
     if (isExternalAppScheme(url)) {
       void privacy.confirmExternal(wc, url, wc.getURL()).then(ok => { if (ok) void shell.openExternal(url) })
@@ -2476,7 +2590,7 @@ function createPage(nodeId: string): WebContentsView {
     const openerIsLocal = URL.parse(wc.getURL())?.protocol === 'file:'
     if (disposition === 'new-window') {
       if (settings.shiftClickPeek && shiftHeld) {
-        if (isHttpUrl(url)) openLinkPeek(url, meta.nodeId)
+        if (isHttpUrl(url)) openLinkPeek(url, meta.nodeId, initiator)
         return { action: 'deny' }
       }
       if (!isAllowedWindowOpenUrl(url, {
@@ -2499,10 +2613,11 @@ function createPage(nodeId: string): WebContentsView {
     // ⌘-click / middle-click arrive as background-tab.
     if (disposition === 'background-tab') {
       if (settings.cmdClickLink === 'new-path') {
-        openInNewPath(url)
+        openInNewPath(url, undefined, initiator)
         return { action: 'deny' }
       }
       const child = engine.addNode(parent.pathId, parent.id, url, { focus: false })
+      recordNodeInitiator(child, initiator, url)
       if (settings.cmdClickLink === 'foreground') showNode(child.id)
       else {
         peekTitle(child.id)
@@ -2511,6 +2626,7 @@ function createPage(nodeId: string): WebContentsView {
       return { action: 'deny' }
     }
     const child = engine.addNode(parent.pathId, parent.id, url, { focus: false })
+    recordNodeInitiator(child, initiator, url)
     showNode(child.id)
     return { action: 'deny' }
   })
@@ -2535,8 +2651,10 @@ function pumpPeekQueue(): void {
     if (!node || node.title || pages.has(nodeId)) continue
     const url = node.url
     const partition = partitionFor(nodeId)
+    const pendingInit = pendingNodeInitiators.get(node)
+    const initiatorUrl = pendingInit && pendingInit.targetUrl === url ? pendingInit.initiatorUrl : undefined
     peekRunning++
-    void peekPage(partition ? session.fromPartition(partition) : session.defaultSession, url)
+    void peekPage(partition ? session.fromPartition(partition) : session.defaultSession, url, initiatorUrl)
       .then((head) => {
         const n = engine.node(nodeId)
         if (!head?.title || !n || n.title || n.url !== url || pages.has(nodeId)) return
@@ -2902,7 +3020,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     if (targetSite && targetSite !== homeSite && targetSite !== curSite &&
         !isAuthUrl(curPin.url, settings.signInHosts) && !isAuthUrl(url, settings.signInHosts)) {
       e.preventDefault()
-      openLinkPeek(url)
+      openLinkPeek(url, undefined, wc.getURL())
     }
   })
   wc.on('did-start-loading', () => {
@@ -3007,6 +3125,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     const decision = handlePopup(details)
     if (decision) return decision
     const { url, disposition } = details
+    const initiator = details.referrer?.url || wc.getURL()
     if (handleMailto(url, wc)) return { action: 'deny' }
     if (isExternalAppScheme(url)) {
       void privacy.confirmExternal(wc, url, wc.getURL()).then(ok => { if (ok) void shell.openExternal(url) })
@@ -3015,7 +3134,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     const openerIsLocal = URL.parse(wc.getURL())?.protocol === 'file:'
     if (disposition === 'new-window') {
       if (settings.shiftClickPeek && shiftHeld) {
-        if (isHttpUrl(url)) openLinkPeek(url)
+        if (isHttpUrl(url)) openLinkPeek(url, undefined, initiator)
         return { action: 'deny' }
       }
       if (!isAllowedWindowOpenUrl(url, {
@@ -3033,12 +3152,12 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
       return { action: 'deny' }
     }
     if (disposition === 'background-tab') {
-      openInNewPath(url)
+      openInNewPath(url, undefined, initiator)
       return { action: 'deny' }
     }
     // New-tab links from a pinned tab always open in Peek (no path clutter).
-    if (isHttpUrl(url)) openLinkPeek(url)
-    else openInNewPath(url)
+    if (isHttpUrl(url)) openLinkPeek(url, undefined, initiator)
+    else openInNewPath(url, undefined, initiator)
     return { action: 'deny' }
   })
 
@@ -3113,9 +3232,19 @@ function ensureView(nodeId: string): WebContentsView | null {
     restoreScroll(view.webContents, node.scrollY)
     const saved = unloadedHistories.get(node)
     unloadedHistories.delete(node)
+    const pendingInit = pendingNodeInitiators.get(node)
+    pendingNodeInitiators.delete(node)
     if (saved && saved.entries[saved.index ?? 0]?.url === node.url) {
+      privacy.clearNavigationInitiator(view.webContents.id)
       void view.webContents.navigationHistory.restore(saved)
-    } else void view.webContents.loadURL(node.url)
+    } else {
+      if (pendingInit && pendingInit.targetUrl === node.url) {
+        privacy.setNavigationInitiator(view.webContents.id, pendingInit.initiatorUrl, node.url)
+      } else {
+        privacy.clearNavigationInitiator(view.webContents.id)
+      }
+      void view.webContents.loadURL(node.url)
+    }
     prefetchable.delete(node)
     activity.set(node, { since: Date.now(), visits: activity.get(node)?.visits ?? 0 })
   }
@@ -3503,11 +3632,13 @@ function newPath(folderId?: string | null, sectionId?: string | null): ReturnTyp
   return path
 }
 
-function openInNewPath(input: string, engineId?: SearchEngineId): void {
+function openInNewPath(input: string, engineId?: SearchEngineId, initiatorUrl?: string): void {
   const url = resolveInput(input, engineId)
   if (!url) return
   const path = engine.createPath(engine.activeSpace.id, null, { position: settings.newPathPosition })
-  showNode(engine.addNode(path.id, null, url, { focus: true }).id, true)
+  const node = engine.addNode(path.id, null, url, { focus: true })
+  if (initiatorUrl) recordNodeInitiator(node, initiatorUrl, url)
+  showNode(node.id, true)
 }
 
 /** Cooper's own views, the only ones allowed to call its actions. */
@@ -4142,7 +4273,7 @@ function detachPeekShell(): void {
   if (linkPeekShell) win.contentView.removeChildView(linkPeekShell)
 }
 
-function openLinkPeek(url: string, fromNodeId?: string): void {
+function openLinkPeek(url: string, fromNodeId?: string, initiatorUrl?: string): void {
   if (!isHttpUrl(url)) return
   dismissAutofill()
   setShiftHeld(false)
@@ -4155,6 +4286,8 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
     linkPeekLoading = true
     linkPeekProgress = 0.12
     syncLinkPeek()
+    if (initiatorUrl) privacy.setNavigationInitiator(linkPeekPage.webContents.id, initiatorUrl, url)
+    else privacy.clearNavigationInitiator(linkPeekPage.webContents.id)
     void linkPeekPage.webContents.loadURL(url)
     if (linkPeekPhase === 'open') linkPeekPage.webContents.focus()
     return
@@ -4281,7 +4414,11 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
       })) return { action: 'deny' }
       return { action: 'allow', overrideBrowserWindowOptions: HARDENED_POPUP_WINDOW_OPTIONS }
     }
-    if (isHttpUrl(nextUrl)) void wc.loadURL(nextUrl)
+    if (isHttpUrl(nextUrl)) {
+      const nextInitiator = details.referrer?.url || wc.getURL()
+      privacy.setNavigationInitiator(wc.id, nextInitiator, nextUrl)
+      void wc.loadURL(nextUrl)
+    }
     return { action: 'deny' }
   })
 
@@ -4293,6 +4430,8 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   linkPeekShellAttached = true
   stackView(shellView)
   syncLinkPeek()
+  if (initiatorUrl) privacy.setNavigationInitiator(wc.id, initiatorUrl, url)
+  else privacy.clearNavigationInitiator(wc.id)
   void wc.loadURL(url)
 
   const settle = () => {
@@ -4678,6 +4817,7 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
   const parentId = nodeIdOf(wc)
   const isLinkPeek = wc === linkPeekPage?.webContents
   const pageUrl = wc.getURL()
+  const initiator = p.frameURL && p.frameURL !== 'about:blank' ? p.frameURL : pageUrl
   const items = buildPageMenu(p, {
     isMac: IS_MAC,
     pageUrl,
@@ -4686,18 +4826,20 @@ function pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
     canOpenInBranch: !!(parentId && engine.node(parentId)),
     websiteCommands: metaOf.has(wc) && !engine.inDetour(metaOf.get(wc)!.nodeId) ? websiteMenu(pageUrl, wc) : [],
     extensionNodes: extensions.contextMenuNodes(wc, p),
-    peekLink: (url) => openLinkPeek(url, parentId),
+    peekLink: (url) => openLinkPeek(url, parentId, initiator),
     openLinkInBranch: (url) => {
       if (!isAllowedWindowOpenUrl(url, { allowWebBlob: true, allowLocalFile: URL.parse(pageUrl)?.protocol === 'file:' })) return
       const parent = parentId && engine.node(parentId)
       if (parent) {
-        peekTitle(engine.addNode(parent.pathId, parent.id, url, { focus: false }).id)
+        const child = engine.addNode(parent.pathId, parent.id, url, { focus: false })
+        recordNodeInitiator(child, initiator, url)
+        peekTitle(child.id)
         changed()
       }
     },
-    openInNewPath: (input) => {
+    openInNewPath: (input, fromPage) => {
       if (!isAllowedWindowOpenUrl(input, { allowWebBlob: true, allowLocalFile: URL.parse(pageUrl)?.protocol === 'file:' })) return
-      openInNewPath(input)
+      openInNewPath(input, undefined, fromPage ? initiator : undefined)
     },
     openMailto: (url) => { handleMailto(url, null) },
     downloadUrl: (url) => downloads.downloadURL(wc, url),
@@ -6528,6 +6670,7 @@ const actions = {
     if (!pin) return
     const view = pinViews.get(pinId)
     if (view && !view.webContents.isDestroyed()) {
+      privacy.clearNavigationInitiator(view.webContents.id)
       void view.webContents.loadURL(pin.pinnedUrl)
     }
     changed()
@@ -6540,6 +6683,7 @@ const actions = {
     engine.setPinUrl(pinId, url)
     const view = pinViews.get(pinId)
     if (view && !view.webContents.isDestroyed()) {
+      privacy.clearNavigationInitiator(view.webContents.id)
       void view.webContents.loadURL(url)
     }
     changed()
@@ -6551,7 +6695,10 @@ const actions = {
     deferredPins.delete(pinId)
     engine.updatePin(pinId, { url })
     const view = pinViews.get(pinId)
-    if (view && !view.webContents.isDestroyed()) void view.webContents.loadURL(url)
+    if (view && !view.webContents.isDestroyed()) {
+      privacy.clearNavigationInitiator(view.webContents.id)
+      void view.webContents.loadURL(url)
+    }
     showPin(pinId)
     changed()
   },
@@ -6749,11 +6896,14 @@ const actions = {
   /** ⌘L: change this node's page in place. */
   navigateNode(nodeId: string, input: string) {
     const url = resolveInput(input)
-    if (!url || !engine.node(nodeId)) return
+    const node = engine.node(nodeId)
+    if (!url || !node) return
+    pendingNodeInitiators.delete(node)
     engine.endDetour(nodeId)
     engine.updateNode(nodeId, { url, title: '', favicon: null })
     const view = pages.get(nodeId)
     if (view) {
+      privacy.clearNavigationInitiator(view.webContents.id)
       metaOf.get(view.webContents)!.programmatic = true
       void view.webContents.loadURL(url)
     }
@@ -8011,6 +8161,39 @@ ipcMain.on('cooper:scroll', (e, y: number) => {
   scheduleSave(1500)
 })
 
+/**
+ * Keeps a page-opened native popup window's title prefixed with the real punycode-safe
+ * host of its current page, updated on navigation and title changes and not overridable.
+ * Only a committed page counts: until then the opener can still draw in the window, so
+ * naming the address being loaded would put a trusted name on the opener's content.
+ */
+function lockPopupWindowTitle(popupWin: BrowserWindow, openerUrl: string): void {
+  const wc = popupWin.webContents
+  let currentUrl = ''
+  let currentTitle = ''
+  const apply = () => {
+    if (popupWin.isDestroyed()) return
+    popupWin.setTitle(formatPopupWindowTitle({ url: currentUrl, pageTitle: currentTitle, openerUrl }))
+  }
+  apply()
+  popupWin.on('page-title-updated', (event, title) => {
+    event.preventDefault()
+    currentTitle = title
+    apply()
+  })
+  wc.on('did-navigate', (_e, url) => {
+    currentUrl = url
+    currentTitle = wc.isDestroyed() ? '' : wc.getTitle()
+    apply()
+  })
+  wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+    if (!isMainFrame) return
+    currentUrl = url
+    currentTitle = wc.isDestroyed() ? '' : wc.getTitle()
+    apply()
+  })
+}
+
 // ⌘ / ⇧ held anywhere in the window: the sidebar marks where a modified link click will land.
 let cmdHeld = false
 // Tracked for every webContents in the window (pages, pins, sidebar, palette,
@@ -8021,6 +8204,13 @@ app.on('web-contents-created', (_e, wc) => {
   // Never allow <webview> guests in any WebContents.
   wc.on('will-attach-webview', (event) => {
     event.preventDefault()
+  })
+  wc.on('did-create-window', (popupWin) => {
+    if (uiContents.has(wc)) return
+    if (privacy && !popupWin.webContents.isDestroyed()) {
+      privacy.attachWebContents(popupWin.webContents)
+    }
+    lockPopupWindowTitle(popupWin, wc.getURL())
   })
   // Default hardened popup handler for child windows opened via `{ action: 'allow' }`.
   // Cooper's own pages, pins, peek, sign-in, and extension windows override this after creation.
@@ -8641,6 +8831,7 @@ ipcMain.on('cooper:tls-error-action', (e, action: unknown) => {
   }
   if (action === 'continue-http' && info.originalHttpUrl) {
     clearTlsError(wc)
+    privacy.clearNavigationInitiator(wc.id)
     privacy.allowHttpDowngradeForHost(info.originalHttpUrl)
     void wc.loadURL(info.originalHttpUrl).catch(() => {})
   }
@@ -8696,11 +8887,13 @@ ipcMain.on('cooper:destination', (event, url: unknown) => {
   }
 
   // Return before showing another WebContents so the renderer can finish the click.
+  const initiator = event.senderFrame?.url || wc.getURL()
   event.returnValue = videoTransition(source.url, url) ? 'pause' : 'open'
   setImmediate(() => {
     if (engine.node(source.id) !== source || wc.isDestroyed()) return
-    const target = relatedPage(engine, source, url) ??
-      engine.addNode(source.pathId, source.id, url, { focus: false })
+    const existing = relatedPage(engine, source, url)
+    const target = existing ?? engine.addNode(source.pathId, source.id, url, { focus: false })
+    if (!existing) recordNodeInitiator(target, initiator, url)
     if (attached === source.id) showNode(target.id)
     else changed()
   })
@@ -8735,19 +8928,21 @@ ipcMain.on('cooper:peek-link', (e, url: unknown) => {
   const fromNode = nodeIdOf(e.sender) ?? (e.sender === linkPeekPage?.webContents ? (linkPeekParentNodeId ?? undefined) : undefined)
   const isKnownPage = Boolean(fromNode || pinMeta.has(e.sender) || e.sender === linkPeekPage?.webContents)
   if (!isKnownPage) return
+  const initiator = e.senderFrame?.url || e.sender.getURL()
   if (!settings.shiftClickPeek) {
     // If Shift+Click Peek is disabled in Settings, fall back to opening as a child branch.
     const parentId = nodeIdOf(e.sender)
     const parent = parentId ? engine.node(parentId) : undefined
     if (parent) {
       const child = engine.addNode(parent.pathId, parent.id, url, { focus: true })
+      recordNodeInitiator(child, initiator, url)
       showNode(child.id)
     } else {
-      openInNewPath(url)
+      openInNewPath(url, undefined, initiator)
     }
     return
   }
-  openLinkPeek(url, fromNode)
+  openLinkPeek(url, fromNode, initiator)
 })
 
 ipcMain.handle('cooper', (_e, name: ActionName, ...args: unknown[]) => {
