@@ -4954,6 +4954,9 @@ h2.settings-group-title {
   background: oklch(from var(--focus) l c h / 0.13);
   transition: transform 1000ms linear;
 }
+.media-row .media-row-fill[data-jump] {
+  transition: none;
+}
 .media-row[data-muted] .media-row-fill {
   background: oklch(from var(--text) l c h / 0.045);
 }
@@ -5035,7 +5038,10 @@ h2.settings-group-title {
   text-overflow: clip;
 }
 .media-row-sub {
-  flex-shrink: 0;
+  /* Gives up its space before the title loses any. */
+  flex-shrink: 1000;
+  min-width: 0;
+  overflow: hidden;
   font-size: var(--text-sm);
   color: var(--muted);
 }

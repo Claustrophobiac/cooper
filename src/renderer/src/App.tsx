@@ -3040,20 +3040,27 @@ function NodeRow({
             <span className="node-title">{main}</span>
           </span>
         )}
-        {sound && (
-          // Sound sits at the row's right end; on hover it steps aside for the close button.
-          <button
-            className="row-sound"
-            aria-label={sound === 'muted' ? 'Unmute page' : 'Mute page'}
-            title={sound === 'muted' ? 'Unmute' : 'Mute'}
-            onClick={(e) => {
-              e.stopPropagation()
-              void api.toggleMute(node.id)
-            }}
-          >
-            {sound === 'muted' ? <IconVolumeOff size={14} aria-hidden /> : <IconVolume size={14} aria-hidden />}
-          </button>
-        )}
+        <AnimatePresence initial={false}>
+          {sound && (
+            // Sound sits at the row's right end; on hover it steps aside for the close button.
+            <m.button
+              key="sound"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="row-sound"
+              aria-label={sound === 'muted' ? 'Unmute page' : 'Mute page'}
+              title={sound === 'muted' ? 'Unmute' : 'Mute'}
+              onClick={(e) => {
+                e.stopPropagation()
+                void api.toggleMute(node.id)
+              }}
+            >
+              {sound === 'muted' ? <IconVolumeOff size={14} aria-hidden /> : <IconVolume size={14} aria-hidden />}
+            </m.button>
+          )}
+        </AnimatePresence>
         {active && (ctx.cmdHeld || ctx.shiftHeld) && !editingThis && !renaming ? (
           ctx.cmdHeld ? (
             // ⌘/Ctrl held: a link clicked now opens under this page, or in a new path.

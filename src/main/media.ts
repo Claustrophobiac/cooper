@@ -28,6 +28,10 @@ export interface RawProbeResult {
   canNext: boolean
   /** True when the page has a real MediaSession title or playing state. */
   hasMediaSession: boolean
+  /** The page claims to be playing, but the media element it loaded is stopped. */
+  sessionOnly?: boolean
+  /** The primary media element played to its end. */
+  ended?: boolean
   /** True when the detected media element is just a tiny short SFX (< 3s). */
   isShortClip: boolean
   /** Intrinsic pixel width of the primary video element (0 if audio-only). */
@@ -64,9 +68,19 @@ export interface TrackedMedia {
   canPrevious: boolean
   canNext: boolean
   lastPlayedAt: number
+  /** Playing something the user could hear (a muted Cooper tab still counts). */
+  sound: boolean
+  /** This page's media has really made sound, so it isn't a video without a sound track. */
+  heard: boolean
+  /** Left out of the sidebar: silent, or stopped while the user was on the tab. */
+  quiet: boolean
+  endedAt: number | null
+  /** Hidden by the user, until they next visit the tab. */
   dismissed: boolean
-  dismissedTrackKey: string | null
 }
+
+/** A finished row waits this long, so a playlist's next track can take it over. */
+const ENDED_GRACE_MS = 10_000
 
 export function mediaKey(kind: MediaSourceKind, targetId: string): string {
   return `${kind}:${targetId}`
@@ -119,6 +133,8 @@ const FILTER_PREVIEWS_JS = `
     if (el.closest('ytd-video-preview, ytd-moving-thumbnail-renderer, #inline-preview-player, #video-preview')) return false;
     return !youtubeBrowse || !!el.closest('ytd-miniplayer, .ytp-player-minimized');
   }) : candidates;
+  // A stalled element that has already played is buffering, not paused.
+  const isPlayingEl = (el) => !el.paused && !el.ended && !el.error && (el.readyState >= 2 || el.currentTime > 0);
 `
 
 // The first marked node is the isolated video, even inside an open shadow root.
@@ -179,7 +195,7 @@ const PROBE_MEDIA_JS = `(() => {
   ${FILTER_PREVIEWS_JS}
 
   const scoreEl = (el) => {
-    const playing = !el.paused && !el.ended && el.readyState >= 2;
+    const playing = isPlayingEl(el);
     const unmuted = !el.muted && el.volume > 0;
     const isVideo = el.tagName === 'VIDEO' && el.videoWidth > 0 && el.videoHeight > 0;
     const dur = Number.isFinite(el.duration) ? el.duration : 0;
@@ -200,7 +216,7 @@ const PROBE_MEDIA_JS = `(() => {
   let anyPlaying = false;
   let anyUnmutedPlaying = false;
   for (const el of mediaEls) {
-    const playing = !el.paused && !el.ended && el.readyState >= 2;
+    const playing = isPlayingEl(el);
     if (playing) {
       anyPlaying = true;
       if (!el.muted && el.volume > 0) anyUnmutedPlaying = true;
@@ -300,6 +316,8 @@ const PROBE_MEDIA_JS = `(() => {
 
   const msPlaying = !youtubeBrowse && !isolated && ms && ms.playbackState === 'playing';
   const playing = anyPlaying || msPlaying;
+  const sessionOnly = !!(msPlaying && !anyPlaying && primary && primary.readyState >= 1);
+  const ended = !!(primary && primary.ended && !anyPlaying);
   const unmutedPlaying = anyUnmutedPlaying || (msPlaying && !anyPlaying);
   const rawDur = primary ? primary.duration : 0;
   const duration = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 0;
@@ -312,6 +330,8 @@ const PROBE_MEDIA_JS = `(() => {
     hasMedia,
     playing,
     unmutedPlaying,
+    sessionOnly,
+    ended,
     hasVideo,
     title: md && typeof md.title === 'string' && md.title.trim() ? md.title.trim() : null,
     artist: md && typeof md.artist === 'string' && md.artist.trim() ? md.artist.trim() : null,
@@ -390,7 +410,7 @@ function buildControlJs(action: 'toggle' | 'pause' | 'prev' | 'next' | 'seek', v
     const candidates = [];
     collectMedia(document, 0, candidates);
     ${FILTER_PREVIEWS_JS}
-    const playingEls = mediaEls.filter((el) => !el.paused && !el.ended && el.readyState >= 2);
+    const playingEls = mediaEls.filter(isPlayingEl);
     const primary = playingEls[0] || mediaEls.find((el) => el.readyState >= 1 && (el.currentTime > 0 || el.duration > 0)) || mediaEls[0] || null;
     const handlers = window.__cooperMediaHandlers || Object.create(null);
     if (youtubeBrowse && !primary) return false;
@@ -415,7 +435,8 @@ function buildControlJs(action: 'toggle' | 'pause' | 'prev' | 'next' | 'seek', v
     }
 
     if (cmd.action === 'toggle') {
-      const isPlaying = playingEls.length > 0 || (ms && ms.playbackState === 'playing');
+      // 0 means the row shows Play, so a site still claiming to play is wrong.
+      const isPlaying = playingEls.length > 0 || (cmd.value !== 0 && ms && ms.playbackState === 'playing');
       if (isPlaying) {
         if (typeof handlers.pause === 'function') {
           try { handlers.pause({ action: 'pause' }); } catch {}
@@ -499,18 +520,12 @@ export function shouldTrackMedia(
   return probe.playing && (probe.hasMediaSession || probe.unmutedPlaying || opts.audible)
 }
 
-/** Sort sessions so actively playing tabs always come first, newest first. */
-export function sortMediaSessions(sessions: MediaSessionInfo[]): MediaSessionInfo[] {
-  return [...sessions].sort((a, b) => {
-    if (a.playing !== b.playing) return a.playing ? -1 : 1
-    return b.lastPlayedAt - a.lastPlayedAt
-  })
-}
-
 export class MediaTracker {
   private sessions = new Map<string, TrackedMedia>()
   private pipCommands = new WeakMap<WebContents, number>()
   private probing = new Map<string, symbol>()
+  /** Pauses reported while a probe was already reading the page. */
+  private missedPause = new Set<string>()
   private audioSince = new Map<string, number>()
   private lastProbe = new Map<string, { at: number; hint?: 'playing' | 'paused' }>()
   private followupTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -531,6 +546,12 @@ export class MediaTracker {
   isPlaying(kind: MediaSourceKind, targetId: string): boolean {
     const s = this.sessions.get(mediaKey(kind, targetId))
     return !!s && s.playing
+  }
+
+  /** Playing with its sound on, including through quiet passages. */
+  hasSound(kind: MediaSourceKind, targetId: string): boolean {
+    const s = this.getSession(kind, targetId)
+    return !!s && s.playing && s.sound && s.heard
   }
 
   getSession(kind: MediaSourceKind, targetId: string): TrackedMedia | undefined {
@@ -600,7 +621,10 @@ export class MediaTracker {
     hint?: 'playing' | 'paused'
   ): void {
     const key = mediaKey(kind, targetId)
-    if (this.probing.has(key)) return
+    if (this.probing.has(key)) {
+      if (hint === 'paused') this.missedPause.add(key)
+      return
+    }
     const prev = this.lastProbe.get(key)
     const now = Date.now()
     if (prev && now - prev.at < 150 && (hint === undefined || prev.hint === hint)) return
@@ -628,6 +652,7 @@ export class MediaTracker {
     this.lastProbe.delete(key)
     this.audioSince.delete(key)
     this.probing.delete(key)
+    this.missedPause.delete(key)
   }
 
   /** Clear media state when a tab navigates to a new document. */
@@ -665,7 +690,6 @@ export class MediaTracker {
       this.sessions.delete(key)
     } else {
       entry.dismissed = true
-      entry.dismissedTrackKey = this.trackSignature(entry)
     }
     this.syncPollTimer()
     this.onChanged()
@@ -685,7 +709,8 @@ export class MediaTracker {
     const entry = this.sessions.get(key)
     const direct = pipFrameId !== undefined && (action === 'toggle' || action === 'seek')
     const frame = this.resolveTargetFrame(wc, direct ? pipFrameId : entry?.frameTreeNodeId ?? null)
-    const js = buildControlJs(action, value, direct)
+    const resume = entry ? !entry.playing : undefined
+    const js = buildControlJs(action, action === 'toggle' && resume !== undefined ? Number(!resume) : value, direct)
     const command = (this.pipCommands.get(wc) ?? 0) + 1
     if (direct) this.pipCommands.set(wc, command)
     try {
@@ -723,23 +748,25 @@ export class MediaTracker {
     }
     if (direct && (this.pipCommands.get(wc) !== command || wc.isDestroyed())) return
     // Optimistically update seek / toggle / pause so controls feel instantaneous, then re-probe.
-    if (entry) {
-      if (action === 'pause') {
-        if (entry.playing) {
-          entry.playing = false
-          entry.updatedAt = Date.now()
+    // A probe may have replaced the entry while the page was responding.
+    const current = this.sessions.get(key)
+    if (current) {
+      const now = Date.now()
+      if (action === 'pause' || (action === 'toggle' && resume !== undefined)) {
+        const playing = action === 'toggle' && !!resume
+        if (current.playing !== playing) {
+          if (current.playing) {
+            const elapsed = Math.max(0, (now - current.updatedAt) / 1000) * (current.playbackRate || 1)
+            current.currentTime = Math.min(current.duration || Infinity, current.currentTime + elapsed)
+          } else current.lastPlayedAt = now
+          current.playing = playing
+          current.updatedAt = now
           this.syncPollTimer()
           this.onChanged()
         }
-      } else if (action === 'toggle') {
-        entry.playing = !entry.playing
-        entry.updatedAt = Date.now()
-        if (entry.playing) entry.lastPlayedAt = entry.updatedAt
-        this.syncPollTimer()
-        this.onChanged()
       } else if (action === 'seek' && typeof value === 'number' && Number.isFinite(value)) {
-        entry.currentTime = Math.max(0, entry.duration ? Math.min(entry.duration, value) : value)
-        entry.updatedAt = Date.now()
+        current.currentTime = Math.max(0, current.duration ? Math.min(current.duration, value) : value)
+        current.updatedAt = now
         this.onChanged()
       }
     }
@@ -753,7 +780,6 @@ export class MediaTracker {
   ): MediaSessionInfo[] {
     const out: MediaSessionInfo[] = []
     for (const entry of this.sessions.values()) {
-      if (entry.dismissed) continue
       if (entry.wc.isDestroyed()) {
         this.sessions.delete(entry.key)
         continue
@@ -763,6 +789,15 @@ export class MediaTracker {
         this.sessions.delete(entry.key)
         continue
       }
+      if (tab.isActiveTab) {
+        // The user is here: forget Hide, and note whether anything will still be playing when they leave.
+        entry.dismissed = false
+        entry.quiet = !(entry.playing && entry.sound)
+      }
+      if (entry.dismissed) continue
+      const floating = isFloating ? isFloating(entry.kind, entry.targetId) : false
+      const finished = entry.endedAt !== null && Date.now() - entry.endedAt >= ENDED_GRACE_MS
+      if ((entry.quiet || finished) && !tab.isActiveTab && !floating) continue
       const title = entry.title || cleanFallbackTitle(tab.title, tab.url)
       const subtitle = entry.artist || entry.album || siteLabel(tab.url) || ''
       const artwork = entry.artwork || youtubeThumbnail(tab.url)
@@ -772,7 +807,7 @@ export class MediaTracker {
         targetId: entry.targetId,
         spaceId: tab.spaceId,
         isActiveTab: tab.isActiveTab,
-        floating: isFloating ? isFloating(entry.kind, entry.targetId) : false,
+        floating,
         title,
         subtitle,
         artwork,
@@ -790,7 +825,8 @@ export class MediaTracker {
         lastPlayedAt: entry.lastPlayedAt
       })
     }
-    return sortMediaSessions(out)
+    // Newest first, and never reordered by play or pause, so a row can't move from under the pointer.
+    return out.reverse()
   }
 
   dispose(): void {
@@ -803,11 +839,15 @@ export class MediaTracker {
     this.lastProbe.clear()
     this.audioSince.clear()
     this.probing.clear()
+    this.missedPause.clear()
     this.sessions.clear()
   }
 
-  private trackSignature(entry: Pick<TrackedMedia, 'title' | 'artist' | 'artwork'>): string {
-    return `${entry.title ?? ''}|${entry.artist ?? ''}|${entry.artwork ?? ''}`
+  /** Refresh the sidebar once a finished row's wait is over. */
+  private expireEnded(wc: WebContents, endedAt: number): void {
+    setTimeout(() => {
+      if ([...this.sessions.values()].some((s) => s.wc === wc && s.endedAt === endedAt)) this.onChanged()
+    }, ENDED_GRACE_MS)
   }
 
   private subframes(wc: WebContents): WebFrameMain[] {
@@ -906,6 +946,11 @@ export class MediaTracker {
       // Give metadata a chance to arrive, and outwait Chromium's audible tail.
       const stillAudible = audible && wc.isCurrentlyAudible()
       const now = Date.now()
+      // Some sites leave their session "playing" after the element stops. Believe it only
+      // while the tab makes sound, or when Cooper has muted the tab and can't tell.
+      if (result.sessionOnly && !audible && !wc.isAudioMuted()) {
+        result = { ...result, playing: false, unmutedPlaying: false }
+      }
       if (!existing && stillAudible && !result.hasMedia && !result.isShortClip) {
         const since = this.audioSince.get(key) ?? now
         const remaining = 3000 - (now - since)
@@ -931,6 +976,8 @@ export class MediaTracker {
       // Chromium keeps `isCurrentlyAudible()` true for ~1.5s after pausing to prevent flicker.
       const playing = result.hasMedia ? result.playing : stillAudible
       const prevPlaying = existing?.playing ?? false
+      const sound = playing && (result.unmutedPlaying || stillAudible)
+      const endedAt = result.ended && !playing ? (existing?.endedAt ?? now) : null
       const next: TrackedMedia = {
         key,
         kind,
@@ -954,17 +1001,11 @@ export class MediaTracker {
         canPrevious: result.canPrevious,
         canNext: result.canNext,
         lastPlayedAt: playing && !prevPlaying ? now : (existing?.lastPlayedAt ?? now),
-        dismissed: existing?.dismissed ?? false,
-        dismissedTrackKey: existing?.dismissedTrackKey ?? null
-      }
-
-      // Un-dismiss if playback resumed from paused or switched to a new track while playing.
-      if (next.dismissed && playing) {
-        const sig = this.trackSignature(next)
-        if (!prevPlaying || (next.dismissedTrackKey && sig !== next.dismissedTrackKey)) {
-          next.dismissed = false
-          next.dismissedTrackKey = null
-        }
+        sound,
+        heard: existing?.heard || (playing && stillAudible),
+        quiet: sound ? false : (existing?.quiet ?? true),
+        endedAt,
+        dismissed: existing?.dismissed ?? false
       }
 
       const expectedTime =
@@ -975,6 +1016,9 @@ export class MediaTracker {
       const meaningfulChange =
         !existing ||
         existing.playing !== next.playing ||
+        existing.sound !== next.sound ||
+        existing.heard !== next.heard ||
+        existing.endedAt !== next.endedAt ||
         existing.title !== next.title ||
         existing.artist !== next.artist ||
         existing.album !== next.album ||
@@ -988,10 +1032,14 @@ export class MediaTracker {
         Math.abs(expectedTime - next.currentTime) >= 1.5
 
       this.sessions.set(key, next)
+      if (endedAt !== null && existing?.endedAt !== endedAt) this.expireEnded(wc, endedAt)
       this.syncPollTimer()
       if (meaningfulChange) this.onChanged()
     } finally {
-      if (this.probing.get(key) === token) this.probing.delete(key)
+      if (this.probing.get(key) === token) {
+        this.probing.delete(key)
+        if (this.missedPause.delete(key)) void this.probe(kind, targetId, wc, 'paused')
+      }
     }
   }
 

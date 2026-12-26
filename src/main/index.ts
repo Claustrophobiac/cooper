@@ -780,7 +780,8 @@ function snapshot(): Snapshot {
     liveNodeIds: [...pages.keys()],
     loadingNodeIds: [...loading],
     loadProgress: Object.fromEntries(progress),
-    audibleNodeIds: [...audible],
+    // Sound level alone would blink the speaker off in every quiet scene.
+    audibleNodeIds: [...pages.keys()].filter(id => audible.has(id) || media.hasSound('node', id)),
     mutedNodeIds: [...muted],
     detourNodeIds: engine.detourNodeIds,
     canGoBack: !!back,

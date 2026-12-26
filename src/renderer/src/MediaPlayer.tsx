@@ -11,7 +11,7 @@ import {
   IconX
 } from './icons'
 import { AnimatePresence, m } from 'motion/react'
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { shortcutHint } from '../../shared/shortcuts'
 import type { MediaSessionInfo } from '../../shared/types'
 
@@ -114,6 +114,12 @@ const MediaRow = memo(function MediaRow({ session, hidden, showFloat }: {
   const target = { kind: session.kind, targetId: session.targetId }
   const position = estimatePosition(session, now)
   const progress = hasDuration ? Math.min(1, Math.max(0, position / session.duration)) : 0
+  // Glide along with playback, but jump straight to a seek or a new track.
+  const shown = useRef({ title: session.title, position })
+  const jumped = shown.current.title !== session.title || Math.abs(position - shown.current.position) > 3
+  useEffect(() => {
+    shown.current = { title: session.title, position }
+  })
   const showPrev = session.canPrevious || hasDuration
   const showNext = session.canNext || hasDuration
   const buttons = 2 + (showPrev ? 1 : 0) + (showNext ? 1 : 0) + (showFloat ? 1 : 0)
@@ -143,7 +149,12 @@ const MediaRow = memo(function MediaRow({ session, hidden, showFloat }: {
       }}
     >
       {hasDuration && (
-        <span className="media-row-fill" aria-hidden style={{ transform: `scaleX(${progress.toFixed(4)})` }} />
+        <span
+          className="media-row-fill"
+          data-jump={jumped || undefined}
+          aria-hidden
+          style={{ transform: `scaleX(${progress.toFixed(4)})` }}
+        />
       )}
 
       <span className="media-art" aria-hidden>
