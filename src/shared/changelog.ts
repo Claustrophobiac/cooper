@@ -93,6 +93,8 @@ export const CHANGELOG: ChangelogEntry[] = [
       }
     ],
     fixes: [
+      'The sidebar player shows only media you can hear. Its rows stay in place, leave when playback ends, and stay hidden once you hide them, until you visit the tab.',
+      'The sound icon on a path stays on through quiet parts of a video.',
       'Cooper won’t start if its app files were changed.',
       'A saved web page can only show pictures, styles and scripts from its own folder.',
       'The save password prompt has a new look and no longer blocks clicks below it.',
