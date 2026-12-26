@@ -132,16 +132,12 @@ export function searchNodes(
   if (history && history.length > 0) {
     const activeSpace = active ? engine.spaces.get(active) : undefined
     const activeHue = activeSpace?.hue ?? 110
-    const backfillEmpty = wordPatterns.length === 0 && best.size < Math.min(limit, 8)
-    let addedEmpty = 0
 
     for (const item of history) {
       if (!item.url || seenUrls.has(item.url)) continue
       if (wordPatterns.length === 0) {
-        if (!backfillEmpty) break
-        if (best.size + addedEmpty >= Math.min(limit, 8)) break
+        if (best.size >= Math.min(limit, 8)) break
         seenUrls.add(item.url)
-        addedEmpty++
         best.set(`history ${item.url}`, {
           nodeId: historyHitId(item.url),
           pathId: '',

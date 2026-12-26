@@ -65,9 +65,8 @@ section option::checkmark { display: none }
 .stepper button:disabled { opacity: .35; cursor: default }
 /* Toggle: Settings' switch. */
 .toggle { flex-shrink: 0; width: 32px; height: 20px; padding: 2px; border-radius: 10px; background: var(--hover); transition: background-color 150ms ease }
-.toggle:hover { background: var(--hover) }
 .toggle span { display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); opacity: .7; transition: translate 180ms cubic-bezier(.23, 1, .32, 1), opacity 150ms ease }
-.toggle[aria-checked=true], .toggle[aria-checked=true]:hover { background: var(--accent) }
+.toggle[aria-checked=true] { background: var(--accent) }
 .toggle[aria-checked=true] span { translate: 12px 0; background: var(--paper); opacity: 1 }
 @media (prefers-reduced-motion: reduce) { .toggle, .toggle span { transition: none } }
 aside { position: fixed; inset: 0 auto auto 0; height: 2px; z-index: 2; background: var(--accent) }

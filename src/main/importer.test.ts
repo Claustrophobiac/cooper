@@ -13,7 +13,6 @@ import {
   detectChromiumExtensions,
   detectInstalledBrowsers,
   extractBrowserProfile,
-  firefoxPrTimeToUnixMs,
   matchBuiltinSearchEngine,
   parseArcSidebar,
   parseChromiumBookmarks,
@@ -27,8 +26,7 @@ import {
   readChromiumOpenTabs,
   readChromiumPasswords,
   readFirefoxOpenTabs,
-  readFirefoxPlaces,
-  webkitMicrosToUnixMs
+  readFirefoxPlaces
 } from './importer'
 import { Store } from './store'
 
@@ -147,6 +145,13 @@ describe('parseNetscapeBookmarksHtml', () => {
   })
 })
 
+describe('bookmark titles', () => {
+  it('decodes each entity once', () => {
+    const res = parseNetscapeBookmarksHtml('<DL><p><DT><H3>HTML</H3><DL><p><DT><A HREF="https://a.com">The &amp;lt;b&amp;gt; tag &#39;x&#39;</A></DL><p></DL>')
+    expect(res.folders[0].links[0].title).toBe("The &lt;b&gt; tag 'x'")
+  })
+})
+
 describe('parseSafariBookmarksJson & parseCooperHistoryJson', () => {
   it('extracts Safari favorites and skips History/ReadingList', () => {
     const res = parseSafariBookmarksJson({
@@ -220,13 +225,11 @@ describe('SQLite history & Firefox places readers', () => {
     const db = new DatabaseSync(dbPath)
     db.exec('CREATE TABLE urls (url TEXT, title TEXT, visit_count INTEGER, hidden INTEGER, last_visit_time INTEGER)')
     const unixMs = 1765000000000
-    const webkitMicros = (unixMs + 11644473600000) * 1000
     const webkitBigInt = BigInt(unixMs + 11644473600000) * 1000n
     db.prepare('INSERT INTO urls VALUES (?, ?, ?, ?, ?)').run('https://github.com/trending', 'Trending', 12, 0, webkitBigInt)
     db.prepare('INSERT INTO urls VALUES (?, ?, ?, ?, ?)').run('chrome://settings', 'Settings', 3, 0, webkitBigInt)
     db.close()
 
-    expect(webkitMicrosToUnixMs(webkitMicros)).toBe(unixMs)
     const items = readChromiumHistory(dbPath, 'Chrome')
     expect(items).toEqual([
       {
@@ -255,7 +258,6 @@ describe('SQLite history & Firefox places readers', () => {
     db.prepare('INSERT INTO moz_bookmarks VALUES (3, 1, 1, 2, 0, ?, ?)').run('Mozilla Home', 'item1_______')
     db.close()
 
-    expect(firefoxPrTimeToUnixMs(prTime)).toBe(unixMs)
     const res = readFirefoxPlaces(dbPath, 'Firefox')
     expect(res.bookmarks.pins).toEqual([{ url: 'https://mozilla.org', title: 'Mozilla Home' }])
     expect(res.history).toHaveLength(1)

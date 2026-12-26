@@ -129,6 +129,7 @@ import type {
   SectionSummary,
   SettingsSection,
   SettingsTarget,
+  SiteControlsState,
   Snapshot,
   Suggestions,
   PathMenuItem,
@@ -194,7 +195,7 @@ import {
 import { historyUrlFromHitId, searchNodes } from './search'
 import { Store } from './store'
 import { RecentTabs, tabProfile, type TabCycle } from './tab-cycle'
-import { SPACE_HUES, PathEngine, type TabRef, type TopRef } from './paths'
+import { SPACE_HUES, PathEngine, type TabRef } from './paths'
 import { SidebarStream } from '../shared/sidebar-state'
 import { windowColor } from '../shared/tint'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
@@ -527,7 +528,7 @@ function resolveMediaTab(kind: MediaSourceKind, targetId: string): MediaTabConte
     if (!pin || !view || view.webContents.isDestroyed()) return null
     return {
       spaceId: pin.spaceId,
-      title: pin.customTitle && pin.title ? pin.title : pin.title,
+      title: pin.title,
       favicon: pin.favicon,
       url: pin.url || pin.pinnedUrl,
       muted: pinMuted.has(targetId),
@@ -794,7 +795,6 @@ function snapshot(): Snapshot {
     livePinIds: [...pinViews.keys()].filter(id => !warming.has(id)),
     signInIds: [...pages, ...pinViews].filter(([, view]) => hasSignIn(view.webContents)).map(([id]) => id),
     loadingPinIds: [...pinLoading].filter(id => !warming.has(id)),
-    audiblePinIds: [...pinAudible],
     mutedPinIds: [...pinMuted],
     sections: engine.sectionsInSpace(space.id),
     folders: engine.foldersInSpace(space.id),
@@ -1192,17 +1192,18 @@ img, video, picture, canvas, iframe, [style*="background-image"] {
   filter: invert(1) hue-rotate(180deg) !important;
 }
 `
-const darkCssKey = new WeakMap<WebContents, string>()
+/** The dark style on each page. It has no key until Electron has added it. */
+const darkStyles = new WeakMap<WebContents, { key?: string }>()
 
 /** Darkens pages that have no dark theme of their own when Cooper is dark. */
 function syncPageDark(wc: WebContents): void {
   if (wc.isDestroyed()) return
   const want = readerStates.get(wc) !== 'open' && !!settings?.forceDarkPages && nativeTheme.shouldUseDarkColors
-  const existing = darkCssKey.get(wc)
+  const existing = darkStyles.get(wc)
   if (!want) {
     if (existing) {
-      darkCssKey.delete(wc)
-      void wc.removeInsertedCSS(existing).catch(() => {})
+      darkStyles.delete(wc)
+      if (existing.key) void wc.removeInsertedCSS(existing.key).catch(() => {})
     }
     return
   }
@@ -1223,11 +1224,27 @@ function syncPageDark(wc: WebContents): void {
       })()`
     )
     .then(async (isLight) => {
-      if (!isLight || readerStates.get(wc) === 'open' || wc.isDestroyed() || darkCssKey.has(wc) || !settings.forceDarkPages || !nativeTheme.shouldUseDarkColors) return
-      const key = await wc.insertCSS(FORCE_DARK_CSS)
-      if (!wc.isDestroyed()) darkCssKey.set(wc, key)
+      if (!isLight || readerStates.get(wc) === 'open' || wc.isDestroyed() || darkStyles.has(wc) || !settings.forceDarkPages || !nativeTheme.shouldUseDarkColors) return
+      // Claimed before the wait, so a second check can't add the style twice.
+      const style: { key?: string } = {}
+      darkStyles.set(wc, style)
+      try {
+        style.key = await wc.insertCSS(FORCE_DARK_CSS)
+      } catch {
+        if (darkStyles.get(wc) === style) darkStyles.delete(wc)
+        return
+      }
+      // Turned off, or the page changed, while it was being added.
+      if (!wc.isDestroyed() && darkStyles.get(wc) !== style) await wc.removeInsertedCSS(style.key)
     })
     .catch(() => {})
+}
+
+/** A new page starts without the style. Frames loading inside the page don't count. */
+function forgetDarkOnNavigation(wc: WebContents): void {
+  wc.on('did-start-navigation', (e) => {
+    if (e.isMainFrame && !e.isSameDocument) darkStyles.delete(wc)
+  })
 }
 
 function syncAllDark(): void {
@@ -1474,16 +1491,15 @@ function pipTrackSignature(target: PipTarget): string {
   return `${tab?.url ?? ''}|${s?.title ?? ''}|${s?.artist ?? ''}|${s?.artwork ?? ''}`
 }
 
-function removePipPlaceholder(): number {
+function removePipPlaceholder(): void {
   pipRevealSeq++
   if (!pipPlaceholderAttached || !pipPlaceholderView || !win || win.isDestroyed()) {
     pipPlaceholderAttached = false
-    return -1
+    return
   }
   const idx = win.contentView.children.indexOf(pipPlaceholderView)
   if (idx >= 0) win.contentView.removeChildView(pipPlaceholderView)
   pipPlaceholderAttached = false
-  return idx
 }
 
 function cancelPipAnim(): void {
@@ -2341,6 +2357,14 @@ function closeMovedViews(): boolean {
   return showing !== attached
 }
 
+/** Paths about to move to another profile drop the mailboxes they had open in this one. */
+function forgetMovedAccounts(paths: ReturnType<PathEngine['pathsInFolder']>, spaceId: string): void {
+  for (const path of paths) {
+    if (path.spaceId === spaceId) continue
+    for (const node of engine.pathNodes(path.id)) accounts.release(node.id, true)
+  }
+}
+
 function hostOf(url: string): string {
   try {
     return new URL(url).hostname
@@ -2511,6 +2535,7 @@ function createPage(nodeId: string): WebContentsView {
     syncPageDark(wc)
   })
   wc.on('did-finish-load', () => syncPageDark(wc))
+  forgetDarkOnNavigation(wc)
   wc.on('did-frame-finish-load', (_e, isMainFrame) => isMainFrame && bumpProgress(meta.nodeId, 0.9))
   wc.on('found-in-page', (_e, r) => {
     if (pages.get(meta.nodeId) !== view) return
@@ -2568,7 +2593,6 @@ function createPage(nodeId: string): WebContentsView {
     clearTlsError(wc)
     loading.add(meta.nodeId)
     progress.set(meta.nodeId, 0.12)
-    darkCssKey.delete(wc)
     changed()
   })
   wc.on('did-stop-loading', () => {
@@ -2917,7 +2941,9 @@ function destroyPinView(pinId: string): void {
   if (pipRestorePending && samePipTarget(pipRestorePending.target, { kind: 'pin', targetId: pinId })) pipRestorePending = null
   if (isFloatingTarget('pin', pinId)) closeFloatingVideo({ skipReattach: true, destroying: true })
   pipDismissals.clear({ kind: 'pin', targetId: pinId })
-  closing.add(view.webContents)
+  // After an automatic close Electron has already cleared view.webContents.
+  const wc = view.webContents
+  if (wc) closing.add(wc)
   pinViews.delete(pinId)
   pinLoading.delete(pinId)
   pinAudible.delete(pinId)
@@ -2929,7 +2955,7 @@ function destroyPinView(pinId: string): void {
     activePinId = null
     setHoveredLink('')
   }
-  if (!view.webContents.isDestroyed()) view.webContents.close()
+  if (wc && !wc.isDestroyed()) wc.close()
 }
 
 function partitionForSpace(spaceId: string): string | undefined {
@@ -3029,7 +3055,6 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     if (pinViews.get(pinId) !== view) return
     pinLoading.add(pinId)
     if (speculative.has(wc)) return
-    darkCssKey.delete(wc)
     changed()
   })
   wc.on('did-stop-loading', () => {
@@ -3099,19 +3124,18 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
   wc.on('media-started-playing', () => {
     speculative.get(wc)?.()
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
-    pinAudible.add(pinId)
     pipDismissals.clear({ kind: 'pin', targetId: pinId })
     media.onMediaStarted('pin', pinId, wc)
     changed()
   })
   wc.on('media-paused', () => {
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
-    pinAudible.delete(pinId)
     media.onMediaPaused('pin', pinId, wc)
     changed()
   })
   wc.on('dom-ready', () => syncPageDark(wc))
   wc.on('did-finish-load', () => syncPageDark(wc))
+  forgetDarkOnNavigation(wc)
   wc.on('found-in-page', (_e, r) => {
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (findOpen && activePinId === pinId) {
@@ -3955,14 +3979,12 @@ async function applyImportPayload(
     }
     const section = engine.createSection(targetSpaceId, `Imported from ${payload.browserName}`, 'icon:bookmark')
     sectionId = section.id
-    const createdFolderIds: string[] = []
 
     for (const folder of payload.bookmarks.folders) {
       if (pathsAdded >= MAX_TOTAL_BOOKMARK_PATHS) break
       const uniqueLinks = folder.links.filter((l) => !existingUrls.has(l.url))
       if (uniqueLinks.length === 0) continue
       const f = engine.createFolder(targetSpaceId, folder.name, section.id)
-      createdFolderIds.push(f.id)
       foldersAdded++
       for (const link of uniqueLinks) {
         if (pathsAdded >= MAX_TOTAL_BOOKMARK_PATHS) break
@@ -3979,7 +4001,6 @@ async function applyImportPayload(
       engine.closeSection(section.id)
       sectionId = null
     } else {
-      for (const fid of createdFolderIds) engine.setFolderCollapsed(fid, true)
       engine.setSectionCollapsed(section.id, true)
     }
   }
@@ -4358,7 +4379,6 @@ function openLinkPeek(url: string, fromNodeId?: string, initiatorUrl?: string): 
   wc.on('did-start-loading', () => {
     linkPeekLoading = true
     linkPeekProgress = 0.12
-    darkCssKey.delete(wc)
     syncLinkPeek()
   })
   wc.on('did-stop-loading', () => {
@@ -4397,6 +4417,7 @@ function openLinkPeek(url: string, fromNodeId?: string, initiatorUrl?: string): 
     syncPageDark(wc)
   })
   wc.on('did-finish-load', () => syncPageDark(wc))
+  forgetDarkOnNavigation(wc)
   wc.on('did-frame-finish-load', (_e, isMainFrame) => isMainFrame && bump(0.9))
   const handlePopup = pagePopups(wc)
   wc.setWindowOpenHandler(details => {
@@ -4599,14 +4620,13 @@ function openExpandedPeek(
   }
 
   // Temporarily clear flag so showNode doesn't detach our expanding shell.
-  const wasAttached = linkPeekShellAttached
   if (keepShell) linkPeekShellAttached = false
   showNode(newNodeId, !parent)
 
   if (!keepShell) return
 
   // Re-stack the shell directly above the newly opened page so the snapshot expands over it.
-  linkPeekShellAttached = wasAttached || true
+  linkPeekShellAttached = true
   const shellView = ensureLinkPeekShell()
   shellView.setBorderRadius(pageRadius())
   shellView.setBounds(pageRect())
@@ -5905,6 +5925,7 @@ const actions = {
     if (batch.passwordIds?.length && !await passwords.removeByIds(batch.passwordIds)) return false
     importBatches.delete(batchId)
     saveImportBatches()
+    const showing = { pin: activePinId, node: attached, path: engine.currentPathId }
     for (const pid of batch.pinIds) {
       destroyPinView(pid)
       engine.removePin(pid)
@@ -5926,6 +5947,10 @@ const actions = {
     }
     if (batch.createdSpaceId && engine.spaces.has(batch.createdSpaceId) && engine.spaces.size > 1) {
       store.clearReadingProgress(batch.createdSpaceId)
+      for (const p of engine.pinsInSpace(batch.createdSpaceId)) {
+        accounts.release(p.id, true)
+        destroyPinView(p.id)
+      }
       const removedNodes = engine.deleteSpace(batch.createdSpaceId)
       for (const nid of removedNodes) destroyView(nid)
     }
@@ -5941,7 +5966,11 @@ const actions = {
       patch.searchEngine = batch.prevSearchEngine
     }
     if (Object.keys(patch).length > 0) saveSettings(patch)
-    changed()
+    // Only when the undo took away the page on screen.
+    const lost = activePinId !== showing.pin || attached !== showing.node ||
+      (!activePinId && engine.currentPathId !== showing.path)
+    if (lost) refreshCurrent()
+    else changed()
     command({ type: 'toast', label: 'Undid browser import' }, false)
     return true
   },
@@ -6148,6 +6177,28 @@ const actions = {
     else refreshCurrent()
     command({ type: 'toast', label: scope === 'all' ? 'Cleared history for all profiles' : 'Cleared history' }, false)
   },
+  getSiteControls(): SiteControlsState | null {
+    if (settingsOpen || downloadsOpen || welcomeOpen || watchingAgentTabId) return null
+    const wc = activeWebContents()
+    const wcUrl = wc?.getURL() || ''
+    const fallbackUrl = activePinId
+      ? (engine.pins.get(activePinId)?.url ?? '')
+      : (attached ?? parked)
+        ? (engine.node((attached ?? parked)!)?.url ?? '')
+        : ''
+    const origin = siteOrigin(wcUrl || fallbackUrl)
+    if (!origin) return null
+    // Unloaded pages have no session of their own yet, so ask for their profile's.
+    const partition = partitionForSpace(engine.activeSpace.id)
+    const key = privacy.permissionKey(wc?.session ?? (partition ? session.fromPartition(partition) : session.defaultSession), origin, origin)!
+    const saved = settings.sitePermissions[key]
+    return {
+      key,
+      host: new URL(origin).host,
+      permissions: saved ? { ...saved } : {},
+      allowNotifications: settings.allowNotifications
+    }
+  },
   setSitePermission(origin: string, kind: SitePermissionKind, value: PermissionDecision | null): Settings {
     const next = { ...settings.sitePermissions }
     const existing = { ...(next[origin] ?? {}) }
@@ -6193,9 +6244,6 @@ const actions = {
   },
   savePassword(input: SavePasswordInput): Promise<SavedPasswordSummary[]> {
     return passwords.save(input)
-  },
-  deletePassword(id: string): Promise<SavedPasswordSummary[]> {
-    return passwords.change(id, 'trash')
   },
   importPasswordsCsv(): Promise<{ imported: number; skipped: number } | null> {
     return passwords.importCsv()
@@ -6472,11 +6520,6 @@ const actions = {
       showCurrent()
     }
   },
-  /** Drag and drop: put a path before another, or last. */
-  reorderPath(pathId: string, beforePathId: string | null) {
-    engine.reorderPath(pathId, beforePathId)
-    changed()
-  },
   placePath(
     pathId: string,
     target: { folderId: string | null; sectionId?: string | null; ref?: ItemRef | null; pos?: PlacePos }
@@ -6542,22 +6585,15 @@ const actions = {
     engine.toggleFolder(folderId)
     changed()
   },
-  movePathToFolder(pathId: string, folderId: string | null, before: TopRef | null = null) {
-    engine.movePathToFolder(pathId, folderId, before)
-    if (folderId) engine.setFolderCollapsed(folderId, false)
-    changed()
-  },
-  reorderFolder(folderId: string, before: TopRef | null) {
-    engine.reorderFolder(folderId, before)
-    changed()
-  },
   placeFolder(folderId: string, target: { sectionId: string | null; ref?: ItemRef | null; pos?: PlacePos }) {
     engine.placeFolder(folderId, target)
     if (target.sectionId) engine.setSectionCollapsed(target.sectionId, false)
     changed()
   },
   moveFolder(folderId: string, spaceId: string) {
-    const wasCurrent = engine.pathsInFolder(folderId).some((t) => t.id === engine.currentPathId)
+    const paths = engine.pathsInFolder(folderId)
+    const wasCurrent = paths.some((t) => t.id === engine.currentPathId)
+    forgetMovedAccounts(paths, spaceId)
     engine.moveFolder(folderId, spaceId)
     closeMovedViews()
     if (wasCurrent) {
@@ -6615,7 +6651,9 @@ const actions = {
     changed()
   },
   moveSection(sectionId: string, spaceId: string) {
-    const wasCurrent = engine.allPathsInSection(sectionId).some((t) => t.id === engine.currentPathId)
+    const paths = engine.allPathsInSection(sectionId)
+    const wasCurrent = paths.some((t) => t.id === engine.currentPathId)
+    forgetMovedAccounts(paths, spaceId)
     engine.moveSection(sectionId, spaceId)
     closeMovedViews()
     if (wasCurrent) {
@@ -6645,7 +6683,7 @@ const actions = {
 
   // ── pinned tabs ──
 
-  pinNode(nodeId: string, opts?: { removePath?: boolean; beforePinId?: string | null }) {
+  pinNode(nodeId: string, opts?: { beforePinId?: string | null }) {
     const node = engine.node(nodeId)
     const path = node && engine.paths.get(node.pathId)
     if (!node || !path) return
@@ -6867,7 +6905,6 @@ const actions = {
           ]
         : []),
       { type: 'separator' },
-      { icon: 'add', label: 'Open in New Path', click: () => openInNewPath(pin.url || pin.pinnedUrl) },
       ...(otherSpaces.length
         ? [
             {
@@ -6949,10 +6986,6 @@ const actions = {
   },
   renamePath(pathId: string, title: string) {
     engine.renamePath(pathId, title)
-    changed()
-  },
-  togglePath(pathId: string) {
-    engine.togglePath(pathId)
     changed()
   },
   back() {
@@ -7044,9 +7077,8 @@ const actions = {
   },
   movePath(pathId: string, spaceId: string) {
     const wasCurrent = engine.currentPathId === pathId
-    if (engine.paths.get(pathId)?.spaceId !== spaceId) {
-      for (const node of engine.pathNodes(pathId)) accounts.release(node.id, true)
-    }
+    const path = engine.paths.get(pathId)
+    if (path) forgetMovedAccounts([path], spaceId)
     engine.movePath(pathId, spaceId)
     closeMovedViews()
     if (wasCurrent) {
@@ -7409,7 +7441,10 @@ const actions = {
         icon: 'folderMinus',
         label: 'Remove from Folder',
         click: () => {
-          for (const id of ids) actions.placePath(id, { folderId: null, sectionId: null, ref: null })
+          // Leaves the folder but stays in the folder's Space.
+          for (const p of valid) {
+            if (p.folderId) actions.placePath(p.id, { folderId: null, sectionId: engine.sectionOfPath(p), ref: null })
+          }
         }
       })
       if (foldersInSpace.length) folderSub.push({ type: 'separator' })
@@ -7438,12 +7473,14 @@ const actions = {
 
     if (sectionsInSpace.length) {
       const secSub: ContextCommand[] = []
-      if (valid.some((p) => p.sectionId !== null)) {
+      if (valid.some((p) => engine.sectionOfPath(p))) {
         secSub.push({
           icon: 'spaceMinus',
           label: 'Remove from Space',
           click: () => {
-            for (const id of ids) actions.placePath(id, { folderId: null, sectionId: null, ref: null })
+            for (const p of valid) {
+              if (engine.sectionOfPath(p)) actions.placePath(p.id, { folderId: null, sectionId: null, ref: null })
+            }
           }
         })
         secSub.push({ type: 'separator' })
@@ -8559,6 +8596,19 @@ ipcMain.on('cooper:page-flags', (e) => {
     gpc: Boolean(settings?.globalPrivacyControl),
     allowPasskeys: settings?.allowPasskeys !== false
   }
+})
+
+const QUERYABLE_PERMISSIONS = new Set<SitePermissionKind>(['camera', 'microphone', 'geolocation', 'clipboard'])
+
+ipcMain.handle('cooper:permission-state', (e, kind: unknown): 'granted' | 'denied' | 'prompt' => {
+  const wc = e.sender
+  const frame = e.senderFrame
+  if (!privacy || wc.isDestroyed() || !frame || frame.isDestroyed() || frame.detached) return 'denied'
+  if (typeof kind !== 'string' || !QUERYABLE_PERMISSIONS.has(kind as SitePermissionKind)) return 'denied'
+  if (speculative.has(wc) || privacy.isAgentWebContents(wc.id)) return 'denied'
+  const isPage = metaOf.has(wc) || pinMeta.has(wc) || wc === linkPeekPage?.webContents
+  if (!isPage) return 'denied'
+  return privacy.permissionState(wc.session, wc.getURL(), frame.url, kind as SitePermissionKind)
 })
 
 /** Each page's icon with the site that set it. A row keeps its old icon after moving to another site; the password prompt mustn't. */

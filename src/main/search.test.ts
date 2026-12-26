@@ -69,6 +69,16 @@ describe('searchNodes', () => {
   })
 })
 
+describe('empty query with imported history', () => {
+  it('fills the list up to eight', () => {
+    const { e } = fixture()
+    const history = Array.from({ length: 10 }, (_, i) => ({
+      url: `https://site${i}.com/`, title: `Site ${i}`, visitCount: 1, lastVisitedAt: NOW - DAY, source: 'Arc'
+    }))
+    expect(searchNodes(e, '', { now: NOW, history })).toHaveLength(8)
+  })
+})
+
 describe('dateBucket', () => {
   it('groups by day ranges then month', () => {
     expect(dateBucket(NOW - 1000, NOW)).toBe('Today')

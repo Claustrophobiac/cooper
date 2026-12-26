@@ -324,6 +324,32 @@ export class PrivacyManager {
     this.shouldBlockAgentRequest = shouldBlockAgentRequest
   }
 
+  isAgentWebContents(wcId: number): boolean {
+    return Boolean(this.isAgentWc?.(wcId))
+  }
+
+  /** Where answers for a page, or a frame inside it, are saved. Null for pages that can't have any. */
+  permissionKey(ses: Session, topUrl: string, requestingUrl: string): string | null {
+    const requestingOrigin = siteOrigin(requestingUrl)
+    if (!requestingOrigin) return null
+    return permissionStorageKey({
+      topOrigin: topUrl ? siteOrigin(topUrl) || OPAQUE_TOP_ORIGIN : requestingOrigin,
+      requestingOrigin,
+      partition: this.sessionPartitions.get(ses)
+    })
+  }
+
+  permissionState(ses: Session, topUrl: string, frameUrl: string, kind: SitePermissionKind): 'granted' | 'denied' | 'prompt' {
+    const key = this.permissionKey(ses, topUrl, frameUrl)
+    if (!key) return 'denied'
+    const s = this.getSettings()
+    if (kind === 'notifications' && !s.allowNotifications) return 'denied'
+    const decision = s.sitePermissions[key]?.[kind]
+    if (decision === 'allow') return 'granted'
+    if (decision === 'deny') return 'denied'
+    return 'prompt'
+  }
+
   /** Hooks a session once for webRequest, permissions, adblock cosmetics, YouTube's view choice, and proxy. */
   hookSession(ses: Session, partition?: string): void {
     if (partition) this.sessionPartitions.set(ses, partition)

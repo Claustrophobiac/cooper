@@ -67,7 +67,7 @@ function render() {
   update?.({full:{
     spaces:[{...space}],activeSpaceId:'studio',sections:structuredClone(sections),folders:structuredClone(folders),paths,
     pins:['Folio','Linear','GitHub','Mail'].map((title,i)=>({id:'pin'+i,title,favicon:icon(i),url:'https://'+title+'.example',pinnedUrl:'https://'+title+'.example',spaceId:'studio',order:i})),
-    activePinId:null,livePinIds:['pin0','pin1','pin2','pin3'],loadingPinIds:[],audiblePinIds:[],mutedPinIds:[],signInIds:[],
+    activePinId:null,livePinIds:['pin0','pin1','pin2','pin3'],loadingPinIds:[],mutedPinIds:[],signInIds:[],
     currentNodeId:current.id,currentPathId:current.pathId,liveNodeIds:paths.flatMap(p=>p.nodes.map(n=>n.id)),
     loadingNodeIds:[],loadProgress:{},audibleNodeIds:[],mutedNodeIds:[],detourNodeIds:[],canGoBack:true,
     sidebarVisible:true,sidebarWidth,prefs:{...DEFAULT_SETTINGS,colorway:space.hue===285?'graphite':'soft'},

@@ -32,7 +32,7 @@ export type ChromeContextType =
   | 'page_action'
   | 'action'
 
-export interface ChromeContextMenuProps {
+interface ChromeContextMenuProps {
   id: string
   type?: 'normal' | 'checkbox' | 'radio' | 'separator'
   title?: string
@@ -57,7 +57,7 @@ export interface ExtensionMenuNode {
   click?: () => void
 }
 
-export interface RuntimeInstalledDetails {
+interface RuntimeInstalledDetails {
   reason: 'install' | 'update' | 'chrome_update' | 'shared_module_update'
   previousVersion?: string
 }
@@ -197,7 +197,7 @@ export function formatContextMenuTitle(title: string, selectionText?: string): s
   return title.split('%s').join(clipped)
 }
 
-export function matchesContextConditions(
+function matchesContextConditions(
   props: ChromeContextMenuProps,
   conditions: { contexts: Set<ChromeContextType>; targetUrl?: string; documentUrl?: string }
 ): boolean {

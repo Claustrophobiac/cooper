@@ -14,6 +14,10 @@ describe('parseHead', () => {
     expect(parseHead(html, 'https://www.anthropic.com/legal/privacy').title).toBe("Privacy Policy \\ Anthropic & Co 'x'")
   })
 
+  it('leaves impossible character codes as they are', () => {
+    expect(parseHead('<title>a &#9999999; b &#x110000;</title>', 'https://a.com').title).toBe('a &#9999999; b &#x110000;')
+  })
+
   it('prefers og:title only when there is no <title>', () => {
     expect(parseHead('<meta property="og:title" content="OG Name"><title>Real</title>', 'https://a.com').title).toBe('Real')
     expect(parseHead('<meta property="og:title" content="OG Name">', 'https://a.com').title).toBe('OG Name')

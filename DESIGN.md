@@ -11,6 +11,7 @@ Most interface color derives from two values: `--h` (the active space's hue) and
 | Token | Use |
 |---|---|
 | `--bg`, `--bg-deep` | Window and sidebar background |
+| `--bg-page` | The page area: empty, Settings and Downloads. A touch darker than the sidebar |
 | `--text` | Primary text |
 | `--muted` | Secondary text |
 | `--faint` | Tertiary text, such as counts |

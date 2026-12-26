@@ -5,6 +5,7 @@ it('hides sign-in secrets in addresses and leaves ordinary ones untouched', () =
   expect(redactUrl('https://a.test/reset?token=abc&page=2')).toBe('https://a.test/reset?token=%5Bredacted%5D&page=2')
   expect(redactUrl('https://a.test/cb#access_token=abc&expires_in=1')).toBe('https://a.test/cb')
   expect(redactUrl('https://a.test/#/login?code=abc')).toBe('https://a.test/')
+  expect(redactUrl('https://user:pass@a.test/x?page=2')).toBe('https://a.test/x?page=2')
   for (const url of ['https://a.test/?q=a%20b#section', 'https://a.test/#/inbox?page=2', 'mailto:a@b.test', 'nonsense']) {
     expect(redactUrl(url)).toBe(url)
   }

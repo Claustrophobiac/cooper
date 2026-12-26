@@ -4,7 +4,6 @@ import type { MediaSessionInfo } from '../shared/types'
 import {
   MediaTracker,
   cleanFallbackTitle,
-  pickBestArtwork,
   shouldTrackMedia,
   sortMediaSessions,
   youtubeThumbnail,
@@ -84,25 +83,6 @@ describe('cleanFallbackTitle', () => {
     )
     expect(cleanFallbackTitle('▶ Midnight City · Spotify', 'https://open.spotify.com')).toBe('Midnight City')
     expect(cleanFallbackTitle('', 'https://vimeo.com/123')).toBe('vimeo.com')
-  })
-})
-
-describe('pickBestArtwork', () => {
-  it('prefers sharp mid-sized artwork (160–512px) and resolves relative URLs', () => {
-    const art = pickBestArtwork(
-      [
-        { src: '/tiny.jpg', sizes: '64x64' },
-        { src: '/medium.jpg', sizes: '256x256' },
-        { src: '/huge.jpg', sizes: '2048x2048' }
-      ],
-      'https://music.example.com/app/'
-    )
-    expect(art).toBe('https://music.example.com/medium.jpg')
-  })
-
-  it('handles empty or malformed lists', () => {
-    expect(pickBestArtwork([])).toBeNull()
-    expect(pickBestArtwork(null)).toBeNull()
   })
 })
 

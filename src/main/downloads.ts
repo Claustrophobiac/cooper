@@ -21,7 +21,7 @@ interface Entry {
 export interface DownloadHistory {
   load(): DownloadInfo[]
   save(d: DownloadInfo): void
-  remove(ids: string[] | 'all'): void
+  remove(ids: string[]): void
 }
 
 /** Picks "file (2).zip" if "file.zip" is taken. */

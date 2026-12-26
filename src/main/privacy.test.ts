@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import type { Session, WebContents } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS } from '../shared/settings'
+import { DEFAULT_SETTINGS, type SitePermissionKind } from '../shared/settings'
 import type { AdBlock } from './adblock'
 import { PrivacyManager, permissionStorageKey, shouldFallbackToHttp } from './privacy'
 
@@ -527,5 +527,86 @@ describe('navigation initiator enforcement and fullscreen origin tracking', () =
     expect(respond).toHaveBeenCalledWith(true)
     expect(privacy.consumeFullscreenRequestUrl(12)).toBe('https://player.video.example/embed')
     expect(privacy.consumeFullscreenRequestUrl(12)).toBeUndefined()
+  })
+})
+
+describe('site permission state', () => {
+  function setup(overrides: Partial<typeof DEFAULT_SETTINGS> = {}) {
+    const settings = { ...DEFAULT_SETTINGS, ...overrides }
+    const setPermissionCheckHandler = vi.fn()
+    const session = {
+      cookies: { on: vi.fn() },
+      webRequest: {
+        onBeforeSendHeaders: vi.fn(),
+        onBeforeRequest: vi.fn(),
+        onHeadersReceived: vi.fn(),
+        onCompleted: vi.fn(),
+        onErrorOccurred: vi.fn()
+      },
+      setPermissionCheckHandler,
+      setPermissionRequestHandler: vi.fn()
+    } as unknown as Session
+    const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn() } as unknown as AdBlock
+    const privacy = new PrivacyManager(blocker, () => settings, vi.fn(), () => null, 'native')
+    privacy.hookSession(session)
+    const check = setPermissionCheckHandler.mock.calls[0][0] as (
+      wc: unknown,
+      permission: string,
+      origin: string,
+      details?: { mediaType?: string }
+    ) => boolean
+    const state = (url: string, kind: SitePermissionKind, top = url, ses = session) => privacy.permissionState(ses, top, url, kind)
+    return { privacy, session, check, state }
+  }
+
+  it('reports prompt for undecided sites, granted for allow, and denied for deny', () => {
+    const { state } = setup({
+      sitePermissions: {
+        'https://web.whatsapp.com': { microphone: 'allow', camera: 'deny' }
+      }
+    })
+    expect(state('https://web.whatsapp.com', 'geolocation')).toBe('prompt')
+    expect(state('https://example.com/path?a=1', 'microphone')).toBe('prompt')
+    expect(state('https://web.whatsapp.com', 'microphone')).toBe('granted')
+    expect(state('https://web.whatsapp.com', 'camera')).toBe('denied')
+  })
+
+  it('reports denied for invalid or non-http(s) origins', () => {
+    const { state } = setup({
+      sitePermissions: { 'https://example.com': { microphone: 'allow' } }
+    })
+    for (const bad of ['', 'not-a-url', 'file:///tmp/index.html', 'about:blank', 'chrome://settings']) {
+      expect(state(bad, 'microphone')).toBe('denied')
+    }
+  })
+
+  it('keeps the synchronous check handler false for undecided sites', () => {
+    const { check } = setup({
+      sitePermissions: {
+        'https://allowed.example': { microphone: 'allow' },
+        'https://denied.example': { microphone: 'deny' }
+      }
+    })
+    expect(check(null, 'media', 'https://undecided.example', { mediaType: 'audio' })).toBe(false)
+    expect(check(null, 'geolocation', 'https://undecided.example')).toBe(false)
+    expect(check(null, 'media', 'https://allowed.example', { mediaType: 'audio' })).toBe(true)
+    expect(check(null, 'media', 'https://denied.example', { mediaType: 'audio' })).toBe(false)
+  })
+
+  it('keeps embedded sites and separate profiles apart', () => {
+    const { privacy, session, state } = setup({
+      sitePermissions: {
+        'https://meet.example': { microphone: 'allow' },
+        'https://docs.example -> https://meet.example': { microphone: 'deny' },
+        'persist:space-work|https://meet.example': { microphone: 'deny' }
+      }
+    })
+    expect(state('https://meet.example/room', 'microphone')).toBe('granted')
+    expect(state('https://meet.example/room', 'microphone', 'https://docs.example/a')).toBe('denied')
+    expect(state('https://meet.example/room', 'microphone', 'https://other.example/')).toBe('prompt')
+    const work = { ...session } as Session
+    privacy.hookSession(work, 'persist:space-work')
+    expect(state('https://meet.example/room', 'microphone', undefined, work)).toBe('denied')
+    expect(privacy.permissionKey(work, 'https://meet.example/a', 'https://meet.example/a')).toBe('persist:space-work|https://meet.example')
   })
 })

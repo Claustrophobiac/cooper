@@ -20,7 +20,7 @@ function decode(s: string): string {
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
       if (e[0] === '#') {
         const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
-        return Number.isFinite(n) ? String.fromCodePoint(n) : m
+        return n <= 0x10ffff ? String.fromCodePoint(n) : m // Past Unicode's end it would throw.
       }
       return ENTITIES[e.toLowerCase()] ?? m
     })

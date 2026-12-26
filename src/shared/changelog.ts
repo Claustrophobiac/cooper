@@ -65,6 +65,12 @@ export const CHANGELOG: ChangelogEntry[] = [
     spotlight: { headline: 'Harder to fool.', polish: true },
     highlights: [
       {
+        icon: 'sparkles',
+        title: 'Choose what each site can use',
+        body: 'A new button at the bottom of the sidebar sets the microphone, camera, location and notifications for the site you’re on. Sites like WhatsApp can now ask for your microphone.',
+        link: { section: 'privacy', group: 'Site permissions' }
+      },
+      {
         icon: 'window',
         title: 'See which site you’re on',
         body: 'Pop-up windows now start their title with the site’s real address. When a site fills your screen, Cooper tells you which one it is and how to leave.'
@@ -91,7 +97,11 @@ export const CHANGELOG: ChangelogEntry[] = [
       'A saved web page can only show pictures, styles and scripts from its own folder.',
       'The save password prompt has a new look and no longer blocks clicks below it.',
       'The password vault has a close button.',
-      'On Mac, a swipe goes back or forward only once you lift your fingers.'
+      'On Mac, a swipe goes back or forward only once you lift your fingers.',
+      'Pages Cooper darkens no longer get stuck in inverted colors.',
+      'Undoing a browser import takes you back to a page instead of leaving a blank window.',
+      'Deleted files are marked in the downloads list.',
+      'Taking several tabs out of a folder keeps them in their Space.'
     ]
   },
   {
