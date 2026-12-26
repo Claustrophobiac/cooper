@@ -48,6 +48,8 @@
   --tint: 0.08;
   --bg: oklch(0.915 calc(0.055 * var(--tint)) var(--h));
   --bg-deep: oklch(0.885 calc(0.06 * var(--tint)) var(--h));
+  /* The page's spot: empty, or holding Settings or Downloads. A touch darker than the sidebar so it reads as its own surface. */
+  --bg-page: oklch(from var(--bg-deep) calc(l - 0.02) c h);
   --text: oklch(0.27 calc(0.025 * var(--tint)) var(--h));
   --muted: oklch(0.6 calc(0.045 * var(--tint)) var(--h));
   --faint: oklch(0.76 calc(0.045 * var(--tint)) var(--h));
@@ -141,6 +143,7 @@
 :root[data-colorway='mono'] {
   --bg: #ffffff;
   --bg-deep: #ffffff;
+  --bg-page: oklch(0.975 0 0);
   --text: #000000;
   --muted: oklch(0.46 0 0);
   --faint: oklch(0.64 0 0);
@@ -163,6 +166,7 @@
   :root[data-colorway='mono']:not([data-theme='light']) {
     --bg: #000000;
     --bg-deep: #000000;
+    --bg-page: oklch(0.12 0 0);
     --text: #ffffff;
     --muted: oklch(0.68 0 0);
     --faint: oklch(0.46 0 0);
@@ -206,16 +210,19 @@
   background: var(--field-focus);
 }
 :root[data-colorway='mono'] :is(.settings-row-sub, .settings-list-row[data-sub], .settings-add-row) {
-  background: oklch(0.982 0 0);
+  background: oklch(0.988 0 0);
 }
 :root[data-colorway='mono'] .settings-add-row:hover:not(:disabled) {
   background: var(--surface-card);
 }
-:root[data-colorway='mono'] .page-well {
-  background: oklch(0.975 0 0);
+/* The light page tone is 0.05 darker than --bg, so quiet text and icons step down with it to stay as readable. */
+:root:not([data-colorway='mono'], [data-high-contrast]) :is(.settings, .dlpage) {
+  --muted: light-dark(oklch(0.55 calc(0.045 * var(--tint)) var(--h)), oklch(0.68 calc(0.04 * var(--tint)) var(--h)));
+  --icon: light-dark(oklch(0.67 calc(0.03 * var(--tint)) var(--h)), oklch(0.53 calc(0.025 * var(--tint)) var(--h)));
 }
-:root[data-colorway='mono'] .page-well[data-overlay] {
-  background: var(--bg);
+/* The page tone sits right at mono's usual card gray, so cards there go white. */
+:root[data-colorway='mono'] :is(.settings, .dlpage) {
+  --surface-card: #ffffff;
 }
 :root[data-colorway='mono'] .pin-editor {
   background: var(--surface-card);
@@ -228,7 +235,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root[data-colorway='mono']:not([data-theme='light']) :is(.settings-row-sub, .settings-list-row[data-sub], .settings-add-row) {
-    background: oklch(0.13 0 0);
+    background: oklch(0.148 0 0);
   }
   :root[data-colorway='mono']:not([data-theme='light']) .settings-add-row:hover:not(:disabled) {
     background: var(--surface-card);
@@ -236,11 +243,8 @@
   :root[data-colorway='mono']:not([data-theme='light']) .settings-seg-btn[aria-checked='true'] {
     background: oklch(0.24 0 0);
   }
-  :root[data-colorway='mono']:not([data-theme='light']) .page-well {
-    background: oklch(0.12 0 0);
-  }
-  :root[data-colorway='mono']:not([data-theme='light']) .page-well[data-overlay] {
-    background: var(--bg);
+  :root[data-colorway='mono']:not([data-theme='light']) :is(.settings, .dlpage) {
+    --surface-card: oklch(0.175 0 0);
   }
   :root[data-colorway='mono']:not([data-theme='light']) .link-peek-pill {
     background: oklch(0.195 0 0 / 0.96);
@@ -2367,13 +2371,13 @@ kbd {
 /* A fast scroll can outrun drawing, and the gap shows whatever is underneath.
    These views are see-through, so without this that's the website behind them. */
 :root:has(.dlpage, .settings) {
-  background: var(--bg);
+  background: var(--bg-page);
 }
 .dlpage {
   position: fixed;
   inset: 0;
   overflow-y: auto;
-  background: var(--bg);
+  background: var(--bg-page);
   color: var(--text);
 }
 .dlpage::-webkit-scrollbar {
@@ -2494,7 +2498,7 @@ kbd {
   inset: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  background: var(--bg);
+  background: var(--bg-page);
   color: var(--text);
 }
 .settings-inner {
@@ -3980,14 +3984,14 @@ h2.settings-group-title {
 
 
 /* The page area while the page on screen is unloaded (middle-clicked). */
-/* The page's spot, a touch darker than the sidebar so an empty page area
-   still reads as its own surface. Lines up with the page view's bounds. */
+/* The page's spot. Lines up with the page view's bounds, and shares its color
+   with Settings and Downloads in case one drops out for a frame. */
 .page-well {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
-  background: oklch(from var(--bg-deep) calc(l - 0.02) c h);
+  background: var(--bg-page);
   pointer-events: none;
 }
 .page-well[data-card] {
@@ -3995,10 +3999,6 @@ h2.settings-group-title {
   right: 4px;
   bottom: 4px;
   border-radius: var(--radius-lg);
-}
-/* Behind Settings and Downloads: their colour, in case one drops out for a frame. */
-.page-well[data-overlay] {
-  background: var(--bg);
 }
 :root:is([data-platform='win32'], [data-platform='linux']) .page-well[data-card] {
   border-radius: var(--radius-xs);
