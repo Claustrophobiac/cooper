@@ -2,8 +2,8 @@
 // Every parameter is serialized with JSON.stringify; no agent text is ever evaluated as code.
 
 export const AGENT_WORLD_ID = 999
-export const MAX_SNAPSHOT_ELEMENTS = 200
-export const MAX_SNAPSHOT_TEXT = 12000
+const MAX_SNAPSHOT_ELEMENTS = 200
+const MAX_SNAPSHOT_TEXT = 12000
 
 export function isAllowedAgentUrl(raw: string): boolean {
   if (!raw || /[\p{Cc}\p{Cf}]/u.test(raw)) return false
@@ -204,7 +204,6 @@ export function buildSnapshotScript(readOnly = false): string {
       '[tabindex]:not([tabindex="-1"])'
     ].join(',');
     const elements = [];
-    let seq = 0;
     for (const el of __queryAllDeep(query, ${MAX_SNAPSHOT_ELEMENTS} * 3)) {
       if (elements.length >= ${MAX_SNAPSHOT_ELEMENTS}) break;
       if (!__isVisible(el)) continue;
@@ -216,8 +215,6 @@ export function buildSnapshotScript(readOnly = false): string {
         const ref = 'e' + (++__store.seq);
         __store.map.set(ref, el);
         entry.ref = ref;
-      } else {
-        seq++;
       }
       if (tag !== role) entry.tag = tag;
       if (name) entry.name = name;

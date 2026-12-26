@@ -214,19 +214,9 @@ const agentRequestSchema = z.union([
 
 export type AgentRequest = z.infer<typeof agentRequestSchema>
 export type BrowserRequest = Extract<AgentRequest, { command: `browser.${string}` }>
-export type WorkspaceRequest = Exclude<AgentRequest, BrowserRequest>
 
 export function isBrowserRequest(req: AgentRequest): req is BrowserRequest {
   return req.command.startsWith('browser.')
-}
-
-export function isReadOnlyWorkspaceRequest(req: WorkspaceRequest): boolean {
-  return req.command === 'workspace.inspect' ||
-    req.command === 'workspace.search' ||
-    req.command === 'workspace.find_duplicates' ||
-    req.command === 'workspace.find_inactive' ||
-    req.command === 'workspace.checkpoints' ||
-    req.command === 'workspace.preview'
 }
 
 export function parseAgentRequest(raw: unknown): AgentRequest | null {

@@ -19,7 +19,6 @@ import {
 import { describeAccess, guardExtensionApis, mayOpenExtensionPage, type ExtensionGuard } from './extension-guard'
 import { guardWebStore, isExtensionId } from './web-store-guard'
 
-export type { ContextMenuTabInfo, ExtensionMenuNode }
 
 // electron-chrome-extensions 4.10 compares origins literally. A check for
 // https://account.proton.me/* must also succeed with an existing https://*/*

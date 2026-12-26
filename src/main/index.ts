@@ -175,7 +175,7 @@ import {
 import { historyUrlFromHitId, searchNodes } from './search'
 import { Store } from './store'
 import { RecentTabs, tabProfile, type TabCycle } from './tab-cycle'
-import { SPACE_HUES, PathEngine, type TabRef, type TopRef } from './paths'
+import { SPACE_HUES, PathEngine, type TabRef } from './paths'
 import { SidebarStream } from '../shared/sidebar-state'
 import { windowColor } from '../shared/tint'
 import { SPACE_VIVID_MAX, SPACE_VIVID_MIN } from '../shared/types'
@@ -508,7 +508,7 @@ function resolveMediaTab(kind: MediaSourceKind, targetId: string): MediaTabConte
     if (!pin || !view || view.webContents.isDestroyed()) return null
     return {
       spaceId: pin.spaceId,
-      title: pin.customTitle && pin.title ? pin.title : pin.title,
+      title: pin.title,
       favicon: pin.favicon,
       url: pin.url || pin.pinnedUrl,
       muted: pinMuted.has(targetId),
@@ -771,7 +771,6 @@ function snapshot(): Snapshot {
     livePinIds: [...pinViews.keys()].filter(id => !warming.has(id)),
     signInIds: [...pages, ...pinViews].filter(([, view]) => hasSignIn(view.webContents)).map(([id]) => id),
     loadingPinIds: [...pinLoading].filter(id => !warming.has(id)),
-    audiblePinIds: [...pinAudible],
     mutedPinIds: [...pinMuted],
     sections: engine.sectionsInSpace(space.id),
     folders: engine.foldersInSpace(space.id),
@@ -1289,16 +1288,15 @@ function pipTrackSignature(target: PipTarget): string {
   return `${tab?.url ?? ''}|${s?.title ?? ''}|${s?.artist ?? ''}|${s?.artwork ?? ''}`
 }
 
-function removePipPlaceholder(): number {
+function removePipPlaceholder(): void {
   pipRevealSeq++
   if (!pipPlaceholderAttached || !pipPlaceholderView || !win || win.isDestroyed()) {
     pipPlaceholderAttached = false
-    return -1
+    return
   }
   const idx = win.contentView.children.indexOf(pipPlaceholderView)
   if (idx >= 0) win.contentView.removeChildView(pipPlaceholderView)
   pipPlaceholderAttached = false
-  return idx
 }
 
 function cancelPipAnim(): void {
@@ -3696,14 +3694,12 @@ async function applyImportPayload(
     }
     const section = engine.createSection(targetSpaceId, `Imported from ${payload.browserName}`, 'icon:bookmark')
     sectionId = section.id
-    const createdFolderIds: string[] = []
 
     for (const folder of payload.bookmarks.folders) {
       if (pathsAdded >= MAX_TOTAL_BOOKMARK_PATHS) break
       const uniqueLinks = folder.links.filter((l) => !existingUrls.has(l.url))
       if (uniqueLinks.length === 0) continue
       const f = engine.createFolder(targetSpaceId, folder.name, section.id)
-      createdFolderIds.push(f.id)
       foldersAdded++
       for (const link of uniqueLinks) {
         if (pathsAdded >= MAX_TOTAL_BOOKMARK_PATHS) break
@@ -3720,7 +3716,6 @@ async function applyImportPayload(
       engine.closeSection(section.id)
       sectionId = null
     } else {
-      for (const fid of createdFolderIds) engine.setFolderCollapsed(fid, true)
       engine.setSectionCollapsed(section.id, true)
     }
   }
@@ -4319,14 +4314,13 @@ function openExpandedPeek(
   }
 
   // Temporarily clear flag so showNode doesn't detach our expanding shell.
-  const wasAttached = linkPeekShellAttached
   if (keepShell) linkPeekShellAttached = false
   showNode(newNodeId, !parent)
 
   if (!keepShell) return
 
   // Re-stack the shell directly above the newly opened page so the snapshot expands over it.
-  linkPeekShellAttached = wasAttached || true
+  linkPeekShellAttached = true
   const shellView = ensureLinkPeekShell()
   shellView.setBorderRadius(pageRadius())
   shellView.setBounds(pageRect())
@@ -4943,7 +4937,6 @@ const agentCoordinator = new AgentCoordinator()
 // The toolbar face asks while a native approval prompt is open.
 agentCoordinator.onPromptChange = () => { if (!appQuitting) changed() }
 let agentServer: Awaited<ReturnType<typeof listenForAgents>> | undefined
-let agentLauncherPath: string | undefined
 let startingAgentServer = false
 let watchingAgentTabId: string | null = null
 let resumeAfterWatch: { kind: 'node' | 'pin'; id: string } | null = null
@@ -5054,13 +5047,12 @@ function stopAgents(persistOff = true) {
 function ensureCurrentAgentLauncher(): string {
   const userDataDir = app.getPath('userData')
   const configFile = agentServer?.file ?? join(userDataDir, `agent-access-${RELEASE_CHANNEL}.json`)
-  agentLauncherPath = ensureAgentLauncher({
+  return ensureAgentLauncher({
     userDataDir,
     execPath: process.execPath,
     agentJsPath: join(app.isPackaged ? process.resourcesPath : __dirname, 'agent.js'),
     configFile
   })
-  return agentLauncherPath
 }
 
 ipcMain.handle('cooper:agent-watch', (event, tabId: unknown) => {
@@ -5917,9 +5909,6 @@ const actions = {
   savePassword(input: SavePasswordInput): Promise<SavedPasswordSummary[]> {
     return passwords.save(input)
   },
-  deletePassword(id: string): Promise<SavedPasswordSummary[]> {
-    return passwords.change(id, 'trash')
-  },
   importPasswordsCsv(): Promise<{ imported: number; skipped: number } | null> {
     return passwords.importCsv()
   },
@@ -6195,11 +6184,6 @@ const actions = {
       showCurrent()
     }
   },
-  /** Drag and drop: put a path before another, or last. */
-  reorderPath(pathId: string, beforePathId: string | null) {
-    engine.reorderPath(pathId, beforePathId)
-    changed()
-  },
   placePath(
     pathId: string,
     target: { folderId: string | null; sectionId?: string | null; ref?: ItemRef | null; pos?: PlacePos }
@@ -6263,15 +6247,6 @@ const actions = {
   },
   toggleFolder(folderId: string) {
     engine.toggleFolder(folderId)
-    changed()
-  },
-  movePathToFolder(pathId: string, folderId: string | null, before: TopRef | null = null) {
-    engine.movePathToFolder(pathId, folderId, before)
-    if (folderId) engine.setFolderCollapsed(folderId, false)
-    changed()
-  },
-  reorderFolder(folderId: string, before: TopRef | null) {
-    engine.reorderFolder(folderId, before)
     changed()
   },
   placeFolder(folderId: string, target: { sectionId: string | null; ref?: ItemRef | null; pos?: PlacePos }) {
@@ -6368,7 +6343,7 @@ const actions = {
 
   // ── pinned tabs ──
 
-  pinNode(nodeId: string, opts?: { removePath?: boolean; beforePinId?: string | null }) {
+  pinNode(nodeId: string, opts?: { beforePinId?: string | null }) {
     const node = engine.node(nodeId)
     const path = node && engine.paths.get(node.pathId)
     if (!node || !path) return
@@ -6664,10 +6639,6 @@ const actions = {
   },
   renamePath(pathId: string, title: string) {
     engine.renamePath(pathId, title)
-    changed()
-  },
-  togglePath(pathId: string) {
-    engine.togglePath(pathId)
     changed()
   },
   back() {

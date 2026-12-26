@@ -26,14 +26,12 @@ export interface ToastMessage {
 const lifeFor = (t: ToastMessage) =>
   t.whatsNew ? 8000 : t.checkpointId ? 6500 : t.undo ? 5000 : t.label.startsWith('Press') ? 3000 : 2500
 
-/** The kind of message, read from its first word: picks the icon. */
-const groupOf = (t: ToastMessage) => (t.undo && !t.filingId ? 'closed' : t.label.split(' ')[0])
-
 function ToastIcon({ t }: { t: ToastMessage }) {
   const p = { size: 15, 'aria-hidden': true } as const
   if (t.whatsNew) return <IconSparkles {...p} />
   if (t.undo && !t.filingId) return <IconArrowBackUp {...p} />
-  const g = groupOf(t)
+  // The first word says what kind of message it is.
+  const g = t.label.split(' ')[0]
   if (g === 'Zoom') return <IconZoomIn {...p} />
   if (g === 'Copied') return <IconLink {...p} />
   if (g === 'Moved') return <IconStack2 {...p} />

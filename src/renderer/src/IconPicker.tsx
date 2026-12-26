@@ -42,7 +42,7 @@ const EMOJIS = [
 ]
 
 /** A folder's icon: its own pick, or the folder itself (open while expanded). */
-export function FolderGlyph({ icon, open = false }: { icon: string; open?: boolean }) {
+function FolderGlyph({ icon, open = false }: { icon: string; open?: boolean }) {
   const builtIn = icon ? ICONS.find((x) => x.id === icon) : undefined
   if (builtIn) {
     const Glyph = builtIn.Icon

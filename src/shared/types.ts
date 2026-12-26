@@ -371,8 +371,6 @@ export interface SavedPasswordSummary extends PasswordOptions {
 export interface PasswordVaultStatus {
   unlocked: boolean
   unavailable: number
-  count: number
-  touchIdAvailable: boolean
   encryptionAvailable: boolean
   applePasswordsAvailable: boolean
 }
@@ -445,7 +443,6 @@ export interface Snapshot {
   livePinIds: string[]
   signInIds?: string[]
   loadingPinIds: string[]
-  audiblePinIds: string[]
   mutedPinIds: string[]
   /** Sidebar Spaces (sections) of the active profile, in display order. */
   sections: Section[]
@@ -736,8 +733,6 @@ export interface CooperApi {
     beforePathId?: string | null,
     opts?: { folderId?: string | null; sectionId?: string | null; beforeFolderId?: string | null; ref?: ItemRef | null; pos?: PlacePos }
   ): Promise<void>
-  /** Drag and drop: put a path before another, or last when null. */
-  reorderPath(pathId: string, beforePathId: string | null): Promise<void>
   placePath(
     pathId: string,
     target: { folderId: string | null; sectionId?: string | null; ref?: ItemRef | null; pos?: PlacePos }
@@ -751,12 +746,6 @@ export interface CooperApi {
   newTopPath(): Promise<void>
   renameFolder(folderId: string, name: string): Promise<void>
   toggleFolder(folderId: string): Promise<void>
-  movePathToFolder(
-    pathId: string,
-    folderId: string | null,
-    before?: { kind: 'folder' | 'path'; id: string } | null
-  ): Promise<void>
-  reorderFolder(folderId: string, before: { kind: 'folder' | 'path'; id: string } | null): Promise<void>
   placeFolder(folderId: string, target: { sectionId: string | null; ref?: ItemRef | null; pos?: PlacePos }): Promise<void>
   moveFolder(folderId: string, spaceId: string): Promise<void>
   saveFolderDomains(folderId: string, domains: string[], moveExisting: boolean): Promise<string | null>
@@ -781,7 +770,7 @@ export interface CooperApi {
   /** Opens the native right-click menu for a sidebar Space. */
   sectionMenu(sectionId: string): Promise<void>
   /** Pinned favorite tabs at the top of the sidebar. */
-  pinNode(nodeId: string, opts?: { removePath?: boolean; beforePinId?: string | null }): Promise<void>
+  pinNode(nodeId: string, opts?: { beforePinId?: string | null }): Promise<void>
   pinUrl(url: string, opts?: { title?: string; favicon?: string | null; beforePinId?: string | null }): Promise<void>
   selectPin(pinId: string): Promise<void>
   resetPin(pinId: string): Promise<void>
@@ -792,7 +781,6 @@ export interface CooperApi {
   reloadPin(pinId: string): Promise<void>
   hoverPin(pinId: string | null): Promise<void>
   unloadPin(pinId: string): Promise<void>
-  toggleMutePin(pinId: string): Promise<void>
   /** Unpin; as a path by default, optionally dropped at a spot in the list or under a page. */
   unpin(pinId: string, asPath?: boolean, place?: UnpinPlace): Promise<void>
   reorderPin(pinId: string, beforePinId: string | null): Promise<void>
@@ -804,7 +792,6 @@ export interface CooperApi {
   closePath(pathId: string): Promise<void>
   closeSelection(rowIds: string[]): Promise<void>
   renamePath(pathId: string, title: string): Promise<void>
-  togglePath(pathId: string): Promise<void>
   back(): Promise<void>
   forward(): Promise<void>
   reload(): Promise<void>
@@ -926,7 +913,6 @@ export interface CooperApi {
   revealPassword(id: string, historyIndex?: number): Promise<string | null>
   copyPassword(id: string): Promise<boolean>
   savePassword(input: SavePasswordInput): Promise<SavedPasswordSummary[]>
-  deletePassword(id: string): Promise<SavedPasswordSummary[]>
   importPasswordsCsv(): Promise<{ imported: number; skipped: number } | null>
   exportPasswordsCsv(): Promise<boolean>
   generatePassword(length?: number, mode?: 'random' | 'letters' | 'phrase'): Promise<string>

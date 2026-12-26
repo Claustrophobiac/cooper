@@ -107,45 +107,6 @@ export function cleanFallbackTitle(title: string, url: string): string {
   return t.trim() || title.trim()
 }
 
-/** Choose the sharpest mid-sized artwork URL from MediaMetadata.artwork. */
-export function pickBestArtwork(
-  list: ReadonlyArray<{ src?: string; sizes?: string }> | null | undefined,
-  baseUrl?: string
-): string | null {
-  if (!Array.isArray(list) || list.length === 0) return null
-  let best: string | null = null
-  let bestScore = -1
-  for (const item of list) {
-    if (!item || typeof item.src !== 'string' || !item.src.trim()) continue
-    let w = 0
-    if (typeof item.sizes === 'string') {
-      const m = /(\d+)x(\d+)/i.exec(item.sizes)
-      if (m) w = Math.max(Number(m[1]), Number(m[2]))
-    }
-    const score =
-      w === 0
-        ? 100
-        : w >= 160 && w <= 512
-          ? 1000 + w
-          : w > 512
-            ? 900 - Math.min(400, (w - 512) / 10)
-            : w
-    if (score > bestScore) {
-      bestScore = score
-      best = item.src.trim()
-    }
-  }
-  if (!best) return null
-  if (baseUrl) {
-    try {
-      return new URL(best, baseUrl).href
-    } catch {
-      return best
-    }
-  }
-  return best
-}
-
 const YOUTUBE_BROWSE = /^https?:\/\/(?:(?:www|m)\.)?youtube\.com\/(?:(?:results|feed|playlist|hashtag)(?:\/|[?#]|$)|[?#]|$)/i
 
 // Use the same candidates for detection and controls so a hover preview

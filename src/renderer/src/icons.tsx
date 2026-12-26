@@ -75,11 +75,6 @@ export const IconArrowUpRight = icon(
   solidIcons.ArrowUpRight
 )
 
-export const IconArrowBigDown = icon(
-  <path d="M11 3.25H13C14.55 3.25 15.25 3.95 15.25 5.5V10.5H18.75C20.35 10.5 20.9 11.85 19.75 13L13.6 19.15Q12 20.75 10.4 19.15L4.25 13C3.1 11.85 3.65 10.5 5.25 10.5H8.75V5.5C8.75 3.95 9.45 3.25 11 3.25Z" />,
-  solidIcons.ArrowBigDown
-)
-
 export const IconCircleArrowLeft = icon(
   <>
     <circle cx="12" cy="12" r="9" />
@@ -133,25 +128,12 @@ export const IconLink = icon(
   solidIcons.Link
 )
 
-export const IconHome = icon(
-  <path d="M3 12q0-3 2.5-5l3-2.5q3.5-3 7 0l3 2.5Q21 9 21 12v4q0 5-5 5H8q-5 0-5-5ZM9.5 16h5" />,
-  solidIcons.Home
-)
-
 export const IconSearch = icon(
   <>
     <circle cx="10.6" cy="10.6" r="7.8" />
     <path d="M16.3 16.3 21 21" />
   </>,
   solidIcons.Search
-)
-
-export const IconCompass = icon(
-  <>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M8.1 15.1l2.1-4.4q.2-.35.6-.55l4.3-2.05q1.45-.7.8.8l-2.1 4.4q-.2.35-.6.55l-4.3 2.05q-1.45.7-.8-.8Z" />
-  </>,
-  solidIcons.Compass
 )
 
 export const IconWorld = icon(
@@ -186,15 +168,6 @@ export const IconClock = icon(
     <path d="M12 6.8v4.6q0 .7-.55 1.15L8.6 15" />
   </>,
   solidIcons.Clock
-)
-
-export const IconRoute = icon(
-  <>
-    <path d="M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
-    <path d="M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4" />
-    <path d="M11 19h5.5a3.5 3.5 0 0 0 0 -7h-8a3.5 3.5 0 0 1 0 -7h4.5" />
-  </>,
-  solidIcons.Route
 )
 
 export const IconRefresh = icon(
@@ -279,11 +252,6 @@ export const IconLayoutGrid = icon(
   solidIcons.LayoutGrid
 )
 
-export const IconLayoutSidebar = icon(
-  <path d="M7 4H17C20.02 4 21.5 5.48 21.5 8.5V15.5C21.5 18.52 20.02 20 17 20H7C3.98 20 2.5 18.52 2.5 15.5V8.5C2.5 5.48 3.98 4 7 4ZM9 4.5V19.5" />,
-  solidIcons.LayoutSidebar
-)
-
 export const IconBoxMultiple = icon(
   <>
     <path d="M11.5,2.5H17.5c2.68,0,4,1.32,4,4V12.5c0,2.68,-1.32,4,-4,4H11.5c-2.68,0,-4,-1.32,-4,-4V6.5c0,-2.68,1.32,-4,4,-4Z" />
@@ -356,26 +324,6 @@ export const IconSelect = icon(
   solidIcons.Select
 )
 
-export const IconFolder = icon(
-  <path d="M2.5 14V9c0-3.8 1.2-5.2 5-5.2h.8c3.3 0 3.1 2.4 6.2 2.4H17c3.2 0 4.5 1.4 4.5 4.6v4.4c0 3.6-1.4 5-5 5h-9c-3.6 0-5-1.4-5-5V14Z" />,
-  solidIcons.Folder
-)
-
-export const IconFolderOpen = icon(
-  <path d="M20.5 10.6C20.5 7.5 19.3 6.2 16.2 6.2H14.5C11.4 6.2 11.6 3.8 8.3 3.8H7.5C3.7 3.8 2.5 5.2 2.5 9V17.8C2.5 19.4 3.1 20.2 4.3 20.2M4.3 20.2C5.5 20.2 5.95 19.5 6.35 18.15L7.85 13.1C8.45 11.1 9.35 10.6 11.45 10.6H20.1C22 10.6 22.55 11.35 22 13.2L20.75 17.4C20.1 19.55 19.1 20.2 16.8 20.2H4.3Z" />,
-  solidIcons.FolderOpen
-)
-
-export const IconAddToFolder = icon(
-  <path d="M2.5 14V9c0-3.8 1.2-5.2 5-5.2h.8c3.3 0 3.1 2.4 6.2 2.4H17c3.2 0 4.5 1.4 4.5 4.6V11M2.5 14v1q0 5 5 5h3M3 10.8h10M14 17.5h8M18 13.5v8" />,
-  solidIcons.AddToFolder
-)
-
-export const IconRemoveFromFolder = icon(
-  <path d="M2.5 14V9c0-3.8 1.2-5.2 5-5.2h.8c3.3 0 3.1 2.4 6.2 2.4H17c3.2 0 4.5 1.4 4.5 4.6V11M2.5 14v1q0 5 5 5h3M3 10.8h10M15.2 14.7l5.6 5.6M20.8 14.7l-5.6 5.6" />,
-  solidIcons.RemoveFromFolder
-)
-
 export const IconStack = icon(
   <path d="M4 9q-2.6-1.3 0-2.6l6-3q2-1 4 0l6 3q2.6 1.3 0 2.6l-6 3q-2 1-4 0ZM3 12.5l7 3.5q2 1 4 0l7-3.5M3 17l7 3.5q2 1 4 0l7-3.5" />,
   solidIcons.Stack
@@ -403,16 +351,6 @@ export const IconPath = icon(
     <path d="M12.5 6H21.5M13.5 14H21.5M13.5 20.5H21.5" />
   </>,
   solidIcons.Path
-)
-
-export const IconBinaryTree = icon(
-  <>
-    <circle cx="12" cy="5.5" r="2.9" />
-    <circle cx="5.8" cy="18.5" r="2.9" />
-    <circle cx="18.2" cy="18.5" r="2.9" />
-    <path d="M12 8.4v1q0 2.6-3 2.6t-3.2 3.6M12 9.4q0 2.6 3 2.6t3.2 3.6" />
-  </>,
-  solidIcons.BinaryTree
 )
 
 export const IconGitBranch = icon(
@@ -453,11 +391,6 @@ export const IconPinnedOff = icon(
   solidIcons.PinnedOff
 )
 
-export const IconBookmark = icon(
-  <path d="M5 8q0-5 5-5h4q5 0 5 5v10.5q0 3.8-3 1.8l-2.3-1.6q-1.7-1.2-3.4 0L8 20.3q-3 2-3-1.8Z" />,
-  solidIcons.Bookmark
-)
-
 export const IconFileText = icon(
   <path d="M4 8q0-5.5 5-5.5h3q2 0 3.5 1.5l3 3Q20 8.5 20 10.5V16q0 5.5-5 5.5H9q-5 0-5-5.5ZM13 3v3.5q0 3 3 3h3M8 13h8M8 17h5" />,
   solidIcons.FileText
@@ -491,11 +424,6 @@ export const IconFileExport = icon(
 export const IconFileDownload = icon(
   <path d="M4 8q0-5.5 5-5.5h3q2 0 3.5 1.5l3 3Q20 8.5 20 10.5V16q0 5.5-5 5.5H9q-5 0-5-5.5ZM13 3v3.5q0 3 3 3h3M12 11v7m-3-3 3 3 3-3" />,
   solidIcons.FileDownload
-)
-
-export const IconDownload = icon(
-  <path d="M12 3v11m-4.5-4 3.3 3.4q1.2 1.2 2.4 0l3.3-3.4M3.5 15.5q0 5 5 5h7q5 0 5-5" />,
-  solidIcons.Download
 )
 
 export const IconDeviceFloppy = icon(
@@ -589,11 +517,6 @@ export const IconKeyboard = icon(
 export const IconCommand = icon(
   <path d="M7 9a2 2 0 1 1 2 -2v10a2 2 0 1 1 -2 -2h10a2 2 0 1 1 -2 2v-10a2 2 0 1 1 2 2h-10" />,
   solidIcons.Command
-)
-
-export const IconAsterisk = icon(
-  <path d="M12 3.5v17M4.64 7.75l14.72 8.5M4.64 16.25l14.72-8.5" />,
-  solidIcons.Asterisk
 )
 
 export const IconPlus = icon(
@@ -919,14 +842,6 @@ export const IconBook = icon(
   solidIcons.Book
 )
 
-export const IconBriefcase = icon(
-  <>
-    <path d="M6.5,6.5H17.5c2.68,0,4,1.32,4,4V16.5c0,2.68,-1.32,4,-4,4H6.5c-2.68,0,-4,-1.32,-4,-4V10.5c0,-2.68,1.32,-4,4,-4Z" />
-    <path d="M8.5 6.5q0-4 3.5-4t3.5 4M3 12q9 4 18 0M12 13v2" />
-  </>,
-  solidIcons.Briefcase
-)
-
 export const IconGift = icon(
   <>
     <path d="M5,8H19c1.68,0,2.5,0.82,2.5,2.5V10.5c0,1.68,-0.82,2.5,-2.5,2.5H5c-1.68,0,-2.5,-0.82,-2.5,-2.5V10.5c0,-1.68,0.82,-2.5,2.5,-2.5Z" />
@@ -946,11 +861,6 @@ export const IconMoodSmile = icon(
 export const IconBolt = icon(
   <path d="M12 4q2-2.5 2 .5V10h4q2.3 0 .8 2L12 20q-2 2.5-2-.5V14H6q-2.3 0-.8-2Z" />,
   solidIcons.Bolt
-)
-
-export const IconFlame = icon(
-  <path d="M10.6 2.5C10 7 4.6 9.1 4.6 14a7.4 7.4 0 0 0 14.8 0c0-5.1-4.5-9.5-8.8-11.5ZM12.6 11.4c-.2 2.3-4 3.8-4 6.6a3.4 3.4 0 0 0 6.8 0c0-2.6-1.2-4.9-2.8-6.6Z" />,
-  solidIcons.Flame
 )
 
 export const IconSparkles = icon(

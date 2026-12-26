@@ -17,7 +17,7 @@ const EYES: Record<AgentFaceState, [Eye, Eye]> = {
 }
 const BLINKS: ReadonlySet<AgentFaceState> = new Set(['glance', 'scan', 'ask', 'gaze'])
 
-// Soft spring, chosen in prototypes/agent-face.html.
+// A soft spring.
 const STIFFNESS = 180
 const DAMPING = 24
 // Values: 14 eye numbers, then squash, lift and blink.

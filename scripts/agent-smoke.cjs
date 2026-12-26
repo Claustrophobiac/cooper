@@ -141,7 +141,7 @@ if (!process.versions.electron) {
     return { server, baseUrl: `http://127.0.0.1:${port}` }
   }
   async function run() {
-    let copied, prompts = 0, allow = false, allowMode = 1
+    let copied, prompts = 0, allow = false
     const otherOriginServer = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
       if (req.url === '/pay') {
@@ -160,7 +160,7 @@ if (!process.versions.electron) {
       if (options.message.startsWith('Undo this') || options.message.startsWith('Restore into') || options.message.startsWith('Delete this checkpoint')) return { response: 1 }
       assert.match(options.message, /^(Allow (a local tool|“[^”]+”)|Apply \d+ changes?)/)
       prompts++
-      return { response: allow ? allowMode : 0 }
+      return { response: allow ? 1 : 0 }
     }
     try {
       require(join(__dirname, '../out/main/index.js'))
@@ -594,15 +594,6 @@ if (!process.versions.electron) {
 
       await sidebar("cooper.openSettings('developer')")
       await until(() => settings("document.querySelectorAll('.agent-activity li').length > 0"), 'activity list')
-      if (process.env.COOPER_SHOT) {
-        for (const theme of ['light', 'dark']) {
-          await settings(`cooper.updateSettings({ theme: '${theme}' })`)
-          await settings("document.querySelector('.agent-activity').scrollIntoView({ block: 'center' })")
-          await new Promise(resolve => setTimeout(resolve, 700))
-          const image = await view('#settings').capturePage()
-          require('node:fs').writeFileSync(join(process.env.COOPER_SHOT, `activity-${theme}.png`), image.toPNG())
-        }
-      }
 
       // Watch agent tab from sidebar, then click Stop in sidebar to terminate all agents
       await until(() => sidebar("!document.querySelector('[data-agent]')"), 'activity marks cleared')

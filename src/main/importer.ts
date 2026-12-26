@@ -285,17 +285,6 @@ export function isImportableUrl(raw: string): boolean {
   }
 }
 
-export function webkitMicrosToUnixMs(micros: number): number {
-  if (!Number.isFinite(micros) || micros <= 0) return 0
-  const ms = Math.round(micros / 1000 - WEBKIT_EPOCH_OFFSET_MS)
-  return ms > 0 ? ms : 0
-}
-
-export function firefoxPrTimeToUnixMs(micros: number): number {
-  if (!Number.isFinite(micros) || micros <= 0) return 0
-  return Math.round(micros / 1000)
-}
-
 function readJsonSafe(filePath: string): unknown {
   try {
     return JSON.parse(readFileSync(filePath, 'utf8'))
@@ -913,10 +902,8 @@ export function readFirefoxPlaces(
     })
   }
 
-  const byId = new Map<number, (typeof data.bookmarkRows)[number]>()
   const children = new Map<number, (typeof data.bookmarkRows)[number][]>()
   for (const row of data.bookmarkRows) {
-    byId.set(row.id, row)
     let list = children.get(row.parent)
     if (!list) {
       list = []

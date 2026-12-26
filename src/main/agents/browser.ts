@@ -251,14 +251,6 @@ export class AgentBrowser {
     private onTabClosed?: (tabId: string, view: WebContentsView) => void
   ) {}
 
-  get hasTabs(): boolean {
-    return this.tabs.size > 0
-  }
-
-  get watchingId(): string | null {
-    return this.watchedTabId
-  }
-
   ownsWebContents(wcId: number): boolean {
     return this.webContentsToTab.has(wcId)
   }

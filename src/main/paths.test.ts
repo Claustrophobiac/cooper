@@ -314,14 +314,13 @@ describe('moving pages', () => {
   })
 
   it('moving the page on screen keeps it on screen in its new path', () => {
-    const { e, path, google, sencha, other, coffee } = twoPaths()
+    const { e, path, sencha, other, coffee } = twoPaths()
     e.select(sencha.id)
     e.moveNode(sencha.id, coffee.id)
     expect(e.currentPathId).toBe(other.id)
     expect(e.currentNode?.id).toBe(sencha.id)
     expect(e.paths.get(path.id)?.currentNodeId).not.toBe(sencha.id)
     expect(e.node(e.paths.get(path.id)!.currentNodeId!)).toBeDefined()
-    void google
   })
 
   it('a page dropped on no page becomes its own path', () => {
@@ -396,14 +395,6 @@ describe('reordering paths', () => {
     expect(e.pathsInSpace(work.id).map((t) => t.id)).toEqual([a.id, w.id])
   })
 
-  it('afterPathId finds the next path or null at the end', () => {
-    const { e, a, b, c } = three()
-    expect(e.afterPathId(c.id)).toBe(b.id)
-    expect(e.afterPathId(b.id)).toBe(a.id)
-    expect(e.afterPathId(a.id)).toBeNull()
-    expect(e.afterPathId('missing')).toBeNull()
-  })
-
   it('duplicating a top page opens a new path right below it', () => {
     const { e, a, b, c, ids } = three()
     const bRoot = e.children(null, b.id)[0]
@@ -476,9 +467,9 @@ describe('folders', () => {
     e.toggleFolder(f.id)
     expect(e.folders.get(f.id)?.collapsed).toBe(true)
 
-    e.reorderFolder(f.id, { kind: 'path', id: a.id })
+    e.placeFolder(f.id, { sectionId: null, ref: { kind: 'path', id: a.id } })
     expect(topIds()).toEqual([`path:${c.id}`, `path:${b.id}`, `folder:${f.id}`, `path:${a.id}`])
-    e.reorderFolder(f.id, null)
+    e.placeFolder(f.id, { sectionId: null, ref: null })
     expect(topIds()).toEqual([`path:${c.id}`, `path:${b.id}`, `path:${a.id}`, `folder:${f.id}`])
   })
 

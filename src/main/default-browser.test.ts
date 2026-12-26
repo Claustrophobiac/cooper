@@ -29,12 +29,10 @@ describe('defaultBrowserIdentity', () => {
   it('uses distinct names and ProgIds for stable and beta channels', () => {
     expect(defaultBrowserIdentity('stable')).toEqual({
       appName: 'Cooper',
-      appId: 'com.cooper.browser',
       progId: 'com.cooper.browser.URL'
     })
     expect(defaultBrowserIdentity('beta')).toEqual({
       appName: 'Cooper Beta',
-      appId: 'com.cooper.browser.beta',
       progId: 'com.cooper.browser.beta.URL'
     })
   })

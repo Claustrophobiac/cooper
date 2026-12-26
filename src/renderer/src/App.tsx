@@ -1132,7 +1132,7 @@ function activeHttpUrl(s: Snapshot): string | null {
   }
 }
 
-export function SidebarFooter({
+function SidebarFooter({
   snapshot: s, activeId, activePageUrl, actionPartition, renamingSpace, setRenamingSpace, toast, clearToast
 }: {
   snapshot: Pick<Snapshot, 'spaces' | 'prefs' | 'update' | 'downloads' | 'agentMark'>
@@ -2432,7 +2432,7 @@ function PinnedBar({
           void api.reorderPin(draggingPin, null)
           draggingPin = null
         } else if (draggingNode) {
-          void api.pinNode(draggingNode.id, { removePath: draggingNode.wholePath, beforePinId: null })
+          void api.pinNode(draggingNode.id, { beforePinId: null })
           draggingNode = null
         }
       }}
@@ -3238,10 +3238,3 @@ function SearchIcon() {
 function SidebarIcon() {
   return <IconLayoutSidebarSolid size={16} aria-hidden />
 }
-
-/**
- * Swiping back/forward: a snapshot of the page (main sends it; the real page
- * hides once it's up) slides aside and shrinks, pulling against resistance,
- * over a darker well with a chevron. The chevron firms up once letting go will
- * go. This view sits under the page, so it can draw there.
- */

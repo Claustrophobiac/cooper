@@ -276,11 +276,7 @@ export class Store {
     this.stmts.upDownload.run(d.id, d.filename, d.url, d.state, d.received, d.total, d.savePath, d.startedAt)
   }
 
-  deleteDownloads(ids: string[] | 'all'): void {
-    if (ids === 'all') {
-      this.db.exec('DELETE FROM downloads')
-      return
-    }
+  deleteDownloads(ids: string[]): void {
     if (ids.length === 0) return
     if (ids.length === 1) {
       this.stmts.delDownload.run(ids[0])

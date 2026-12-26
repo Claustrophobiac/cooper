@@ -10,7 +10,7 @@ const EASE_OUT = [0.23, 1, 0.32, 1] as const
 /** The popover lists the latest few; the downloads page has them all. */
 const RECENT = 8
 
-export function size(n: number): string {
+function size(n: number): string {
   if (n < 1024) return `${n} B`
   if (n < 1024 ** 2) return `${(n / 1024).toFixed(0)} KB`
   if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0)} MB`

@@ -40,7 +40,7 @@ const KNOWN_PATHS: [host: string, path: RegExp][] = [
 
 const AUTH_PATH = /(^|[/])(oauth2?|authorize|signin|sign-in|login|log-in|sso|saml|openid|3ds|threeds|3d_secure|callback|checkout|payment|mfa|2fa|two-factor|verify)([/_.]|$)/i
 const AUTH_HOST = /^(login|auth|sso|signin|accounts|id|secure)\./i
-const AUTH_PARAMS = ['code', 'state', 'id_token', 'access_token', 'SAMLRequest', 'SAMLResponse', 'ticket', 'oauth_token']
+const AUTH_PARAMS = ['id_token', 'access_token', 'SAMLRequest', 'SAMLResponse', 'ticket', 'oauth_token']
 
 function parse(url: string): URL | null {
   try {
@@ -67,7 +67,7 @@ export function isAuthUrl(url: string, extraHosts: readonly string[] = []): bool
   const params = u.searchParams
   if (params.has('code') && params.has('state')) return true
   const hash = new URLSearchParams(u.hash.slice(1))
-  return AUTH_PARAMS.slice(2).some((p) => params.has(p) || hash.has(p))
+  return AUTH_PARAMS.some((p) => params.has(p) || hash.has(p))
 }
 
 const TWO_PART_TLDS = /\.(co|com|org|net|ac|gov|edu)\.[a-z]{2}$/i

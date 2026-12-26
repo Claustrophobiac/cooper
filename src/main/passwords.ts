@@ -1,4 +1,4 @@
-import { clipboard, dialog, safeStorage, shell, systemPreferences, type BaseWindow } from 'electron'
+import { clipboard, dialog, safeStorage, shell, type BaseWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -229,8 +229,6 @@ export class PasswordVault {
     return {
       unlocked: this.isOpen(),
       unavailable: this.unavailable,
-      count: this.summaries?.length ?? 0,
-      touchIdAvailable: process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
       encryptionAvailable: secureStorage(),
       applePasswordsAvailable: APPLE_PASSWORDS_AVAILABLE
     }

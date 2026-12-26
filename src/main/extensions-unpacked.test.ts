@@ -42,11 +42,8 @@ describe('validateUnpackedExtensionDir', () => {
     const res = validateUnpackedExtensionDir(dir)
     expect(res.ok).toBe(true)
     if (!res.ok) return
-    expect(res.path).toBe(normalizeUnpackedPath(dir))
     expect(res.fallbackName).toBe('Cooper Helper')
     expect(res.fallbackVersion).toBe('1.2.3')
-    expect(res.manifest.manifest_version).toBe(3)
-    expect(res.manifest.background?.service_worker).toBe('bg.js')
     expect(res.keyId).toBeNull()
   })
 

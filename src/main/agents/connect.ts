@@ -104,13 +104,11 @@ export function ensureAgentLauncher(opts: {
     ''
   ].join('\n')
   atomicWrite(launcher, script, 0o755)
-  chmodSync(launcher, 0o755)
   atomicWrite(cli, cliScript, 0o755)
-  chmodSync(cli, 0o755)
   return launcher
 }
 
-export function providerConfigPath(id: AgentProviderId, env: ConnectEnv = {}): string {
+function providerConfigPath(id: AgentProviderId, env: ConnectEnv = {}): string {
   const home = env.homeDir ?? homedir()
   const platform = env.platform ?? process.platform
   switch (id) {
@@ -197,7 +195,7 @@ function isConnected(id: AgentProviderId, configPath: string): boolean {
   }
 }
 
-export function getProviderStatus(id: AgentProviderId, env: ConnectEnv = {}): AgentProviderStatus {
+function getProviderStatus(id: AgentProviderId, env: ConnectEnv = {}): AgentProviderStatus {
   const paths = providerConfigPaths(id, env)
   const [configPath] = paths
   const detected = existsSync(configPath) || (id !== 'claude' && existsSync(dirname(configPath)))

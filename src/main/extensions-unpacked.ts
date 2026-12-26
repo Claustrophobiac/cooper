@@ -2,28 +2,15 @@ import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 
-export interface UnpackedManifest {
-  name: string
-  version: string
-  manifest_version: number
-  key?: string
-  background?: {
-    service_worker?: string
-  }
-}
-
 export type UnpackedValidationResult =
   | {
       ok: true
-      path: string
-      manifest: UnpackedManifest
       fallbackName: string
       fallbackVersion: string
       keyId: string | null
     }
   | {
       ok: false
-      path: string
       error: string
       fallbackName: string
       fallbackVersion: string
@@ -79,7 +66,6 @@ export function validateUnpackedExtensionDir(dirPath: string): UnpackedValidatio
   } catch {
     return {
       ok: false,
-      path: normalized,
       error: 'Folder not found on disk.',
       fallbackName: dirLabel,
       fallbackVersion: ''
@@ -88,7 +74,6 @@ export function validateUnpackedExtensionDir(dirPath: string): UnpackedValidatio
   if (!stat.isDirectory()) {
     return {
       ok: false,
-      path: normalized,
       error: 'Selected path is not a folder.',
       fallbackName: dirLabel,
       fallbackVersion: ''
@@ -102,7 +87,6 @@ export function validateUnpackedExtensionDir(dirPath: string): UnpackedValidatio
   } catch {
     return {
       ok: false,
-      path: normalized,
       error: `No manifest.json found in “${dirLabel}”.`,
       fallbackName: dirLabel,
       fallbackVersion: ''
@@ -111,7 +95,6 @@ export function validateUnpackedExtensionDir(dirPath: string): UnpackedValidatio
   if (!manifestStat.isFile()) {
     return {
       ok: false,
-      path: normalized,
       error: `No manifest.json file found in “${dirLabel}”.`,
       fallbackName: dirLabel,
       fallbackVersion: ''
@@ -126,7 +109,6 @@ export function validateUnpackedExtensionDir(dirPath: string): UnpackedValidatio
     const msg = err instanceof Error ? err.message : 'invalid JSON'
     return {
       ok: false,
-      path: normalized,
       error: `Could not read manifest.json: ${msg}`,
       fallbackName: dirLabel,
       fallbackVersion: ''
@@ -136,7 +118,6 @@ export function validateUnpackedExtensionDir(dirPath: string): UnpackedValidatio
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return {
       ok: false,
-      path: normalized,
       error: 'manifest.json must contain a JSON object.',
       fallbackName: dirLabel,
       fallbackVersion: ''
@@ -150,7 +131,6 @@ export function validateUnpackedExtensionDir(dirPath: string): UnpackedValidatio
   if (typeof obj.manifest_version !== 'number' || !Number.isInteger(obj.manifest_version)) {
     return {
       ok: false,
-      path: normalized,
       error: 'manifest.json is missing a numeric manifest_version.',
       fallbackName,
       fallbackVersion
@@ -160,7 +140,6 @@ export function validateUnpackedExtensionDir(dirPath: string): UnpackedValidatio
   if (typeof obj.name !== 'string' || !obj.name.trim()) {
     return {
       ok: false,
-      path: normalized,
       error: 'manifest.json is missing a name.',
       fallbackName,
       fallbackVersion
@@ -170,36 +149,17 @@ export function validateUnpackedExtensionDir(dirPath: string): UnpackedValidatio
   if (typeof obj.version !== 'string' || !obj.version.trim()) {
     return {
       ok: false,
-      path: normalized,
       error: 'manifest.json is missing a version.',
       fallbackName,
       fallbackVersion
     }
   }
 
-  const manifest: UnpackedManifest = {
-    name: obj.name.trim(),
-    version: fallbackVersion,
-    manifest_version: obj.manifest_version,
-    key: typeof obj.key === 'string' ? obj.key : undefined,
-    background:
-      obj.background && typeof obj.background === 'object' && !Array.isArray(obj.background)
-        ? {
-            service_worker:
-              typeof (obj.background as Record<string, unknown>).service_worker === 'string'
-                ? ((obj.background as Record<string, unknown>).service_worker as string)
-                : undefined
-          }
-        : undefined
-  }
-
   return {
     ok: true,
-    path: normalized,
-    manifest,
     fallbackName,
     fallbackVersion,
-    keyId: extensionIdFromManifestKey(manifest.key)
+    keyId: extensionIdFromManifestKey(obj.key)
   }
 }
 

@@ -41,18 +41,6 @@ export function primaryModLabel(platform = currentPlatform()): string {
   return isMac(platform) ? '⌘' : 'Ctrl'
 }
 
-export function altModLabel(platform = currentPlatform()): string {
-  return isMac(platform) ? '⌥' : 'Alt'
-}
-
-export function shiftModLabel(platform = currentPlatform()): string {
-  return isMac(platform) ? '⇧' : 'Shift'
-}
-
-export function ctrlModLabel(platform = currentPlatform()): string {
-  return isMac(platform) ? '⌃' : 'Ctrl'
-}
-
 export function fileManagerName(platform = currentPlatform()): string {
   if (isMac(platform)) return 'Finder'
   if (isWin(platform)) return 'Explorer'

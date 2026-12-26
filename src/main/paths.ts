@@ -382,77 +382,64 @@ export class PathEngine {
   }
 
   /** An order value that puts an item above every other top-level item in the space. */
-  private topOrder(spaceId: string, except?: string): number {
+  private topOrder(spaceId: string): number {
     let min = Infinity
-    for (const s of this.sectionsBySpace.get(spaceId) ?? []) if (s.id !== except && s.order < min) min = s.order
+    for (const s of this.sectionsBySpace.get(spaceId) ?? []) if (s.order < min) min = s.order
     for (const f of this.foldersBySpace.get(spaceId) ?? [])
-      if (f.sectionId === null && f.id !== except && f.order < min) min = f.order
+      if (f.sectionId === null && f.order < min) min = f.order
     for (const t of this.pathsBySpace.get(spaceId) ?? [])
-      if (t.folderId === null && t.sectionId === null && t.id !== except && t.order < min) min = t.order
+      if (t.folderId === null && t.sectionId === null && t.order < min) min = t.order
     return min === Infinity ? 0 : min - 1
   }
 
-  private bottomOrder(spaceId: string, except?: string): number {
+  private bottomOrder(spaceId: string): number {
     let max = -Infinity
-    for (const s of this.sectionsBySpace.get(spaceId) ?? []) if (s.id !== except && s.order > max) max = s.order
+    for (const s of this.sectionsBySpace.get(spaceId) ?? []) if (s.order > max) max = s.order
     for (const f of this.foldersBySpace.get(spaceId) ?? [])
-      if (f.sectionId === null && f.id !== except && f.order > max) max = f.order
+      if (f.sectionId === null && f.order > max) max = f.order
     for (const t of this.pathsBySpace.get(spaceId) ?? [])
-      if (t.folderId === null && t.sectionId === null && t.id !== except && t.order > max) max = t.order
+      if (t.folderId === null && t.sectionId === null && t.order > max) max = t.order
     return max === -Infinity ? 0 : max + 1
   }
 
-  private topOrderInSection(sectionId: string, except?: string): number {
+  private topOrderInSection(sectionId: string): number {
     const sec = this.sections.get(sectionId)
     if (!sec) return 0
     let min = Infinity
     for (const f of this.foldersBySpace.get(sec.spaceId) ?? [])
-      if (f.sectionId === sectionId && f.id !== except && f.order < min) min = f.order
+      if (f.sectionId === sectionId && f.order < min) min = f.order
     for (const t of this.pathsBySpace.get(sec.spaceId) ?? [])
-      if (t.folderId === null && t.sectionId === sectionId && t.id !== except && t.order < min) min = t.order
+      if (t.folderId === null && t.sectionId === sectionId && t.order < min) min = t.order
     return min === Infinity ? 0 : min - 1
   }
 
-  private bottomOrderInSection(sectionId: string, except?: string): number {
+  private bottomOrderInSection(sectionId: string): number {
     const sec = this.sections.get(sectionId)
     if (!sec) return 0
     let max = -Infinity
     for (const f of this.foldersBySpace.get(sec.spaceId) ?? [])
-      if (f.sectionId === sectionId && f.id !== except && f.order > max) max = f.order
+      if (f.sectionId === sectionId && f.order > max) max = f.order
     for (const t of this.pathsBySpace.get(sec.spaceId) ?? [])
-      if (t.folderId === null && t.sectionId === sectionId && t.id !== except && t.order > max) max = t.order
+      if (t.folderId === null && t.sectionId === sectionId && t.order > max) max = t.order
     return max === -Infinity ? 0 : max + 1
   }
 
-  private topOrderInFolder(folderId: string, except?: string): number {
+  private topOrderInFolder(folderId: string): number {
     const folder = this.folders.get(folderId)
     if (!folder) return 0
     let min = Infinity
     for (const t of this.pathsBySpace.get(folder.spaceId) ?? [])
-      if (t.folderId === folderId && t.id !== except && t.order < min) min = t.order
+      if (t.folderId === folderId && t.order < min) min = t.order
     return min === Infinity ? 0 : min - 1
   }
 
-  private bottomOrderInFolder(folderId: string, except?: string): number {
+  private bottomOrderInFolder(folderId: string): number {
     const folder = this.folders.get(folderId)
     if (!folder) return 0
     let max = -Infinity
     for (const t of this.pathsBySpace.get(folder.spaceId) ?? [])
-      if (t.folderId === folderId && t.id !== except && t.order > max) max = t.order
+      if (t.folderId === folderId && t.order > max) max = t.order
     return max === -Infinity ? 0 : max + 1
-  }
-
-  /** The path immediately below `pathId` in its container, or null if it's last. */
-  afterPathId(pathId: string): string | null {
-    const path = this.paths.get(pathId)
-    if (!path) return null
-    const list = path.folderId
-      ? this.pathsInFolder(path.folderId)
-      : path.sectionId
-        ? this.directPathsInSection(path.sectionId)
-        : this.rootPathsInSpace(path.spaceId)
-    const i = list.findIndex((t) => t.id === pathId)
-    return i >= 0 ? (list[i + 1]?.id ?? null) : null
   }
 
   /** The slot immediately after `path` in its container (folder, section, or top level). */
@@ -587,11 +574,6 @@ export class PathEngine {
       list.splice(idx, 0, { kind: 'folder', item: folder })
       this.renumberItems(list)
     }
-  }
-
-  /** Reorders a folder among top-level items in its space, before `before` or last. */
-  reorderFolder(folderId: string, before: TopRef | null): void {
-    this.placeFolder(folderId, { sectionId: null, ref: before, pos: 'before' })
   }
 
   /** Reorders a sidebar Space among top-level items in its profile, before/after `ref` or last. */
@@ -1483,13 +1465,6 @@ export class PathEngine {
       const root = this.children(null, pathId)[0]
       path.title = root?.title ?? ''
     }
-    this.markPath(path)
-  }
-
-  togglePath(pathId: string): void {
-    const path = this.paths.get(pathId)
-    if (!path) return
-    path.collapsed = !path.collapsed
     this.markPath(path)
   }
 

@@ -17,7 +17,6 @@ export function linuxDesktopFile(channel: ReleaseChannel): string {
 
 export interface DefaultBrowserIdentity {
   appName: string
-  appId: string
   progId: string
 }
 
@@ -26,19 +25,16 @@ export function defaultBrowserIdentity(channel: ReleaseChannel): DefaultBrowserI
     case 'beta':
       return {
         appName: 'Cooper Beta',
-        appId: 'com.cooper.browser.beta',
         progId: 'com.cooper.browser.beta.URL'
       }
     case 'dev':
       return {
         appName: 'Cooper Dev',
-        appId: 'com.cooper.browser.dev',
         progId: 'com.cooper.browser.dev.URL'
       }
     default:
       return {
         appName: 'Cooper',
-        appId: 'com.cooper.browser',
         progId: 'com.cooper.browser.URL'
       }
   }

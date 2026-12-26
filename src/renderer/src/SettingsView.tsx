@@ -4595,7 +4595,6 @@ function Row({
   hint,
   info,
   hintError,
-  muted,
   children
 }: {
   label: string
@@ -4607,12 +4606,11 @@ function Row({
   /** The longer explanation, shown in a tooltip beside the label. */
   info?: string
   hintError?: boolean
-  muted?: boolean
   children?: React.ReactNode
 }) {
   if (!useMatch(label, keywords, detail, hint, info).show) return null
   return (
-    <div className="settings-row" data-muted={muted || undefined}>
+    <div className="settings-row">
       <div className="settings-row-text">
         <span className="settings-row-label">
           {label}

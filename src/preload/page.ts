@@ -441,13 +441,7 @@ function findScopeInputs(el: HTMLInputElement): HTMLInputElement[] {
   return Array.from(root.querySelectorAll('input')).filter(isVisibleInput)
 }
 
-const pairedUsernameCache = new WeakMap<HTMLInputElement, HTMLInputElement | null>()
-
-function findPairedUsername(pwInput: HTMLInputElement, useCache = false): HTMLInputElement | null {
-  if (useCache && pairedUsernameCache.has(pwInput)) {
-    const cached = pairedUsernameCache.get(pwInput) ?? null
-    if (!cached || cached.isConnected) return cached
-  }
+function findPairedUsername(pwInput: HTMLInputElement): HTMLInputElement | null {
   const root: ParentNode = pwInput.form ?? document
   const raw = root.querySelectorAll('input')
   let idx = -1
@@ -474,7 +468,6 @@ function findPairedUsername(pwInput: HTMLInputElement, useCache = false): HTMLIn
       }
     }
   }
-  pairedUsernameCache.set(pwInput, found)
   return found
 }
 
@@ -559,7 +552,6 @@ function showAutofillMenu(target: HTMLInputElement, items: MenuItem[], login: bo
   const width = Math.min(innerWidth - 16, Math.max(220, Math.min(320, rect.width)))
   const left = Math.max(8, Math.min(innerWidth - width - 8, rect.left))
   host.style.left = left + 'px'
-  host.style.top = `${Math.min(window.innerHeight - 160, rect.bottom + 4)}px`
   host.style.width = width + 'px'
   host.style.zIndex = '2147483647'
   host.style.pointerEvents = 'auto'
@@ -597,12 +589,12 @@ function showAutofillMenu(target: HTMLInputElement, items: MenuItem[], login: bo
       display: flex;
       flex-direction: column;
       gap: 1px;
-      transition: background var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
+      transition: background 250ms cubic-bezier(0.22, 1, 0.36, 1);
     }
     .item:hover, .item.selected { background: rgba(120, 130, 150, 0.18); }
     .box { max-height: 270px; overflow: auto }
     .item { flex-shrink: 0 }
-    .key { position: absolute; width: 21px; height: 21px; padding: 2px; border: none; border-radius: 6px; background: Canvas; color: CanvasText; cursor: pointer; opacity: .8; transition: opacity var(--duration-fast, 250ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)); }
+    .key { position: absolute; width: 21px; height: 21px; padding: 2px; border: none; border-radius: 6px; background: Canvas; color: CanvasText; cursor: pointer; opacity: .8; transition: opacity 250ms cubic-bezier(0.22, 1, 0.36, 1); }
     .key:hover { opacity: 1 }
     @media (prefers-color-scheme: dark) { .sub { color: #b5b5bf } }
     .title { font-size: 12.5px; font-weight: 500; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
