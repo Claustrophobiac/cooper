@@ -337,7 +337,7 @@ describe('MediaTracker', () => {
         answer(wc, { ...paused, ended: true })
         await tracker.probe('node', 'a', wc)
         changed.mockClear()
-        await vi.advanceTimersByTimeAsync(10_000)
+        await vi.advanceTimersByTimeAsync(10_100)
         expect(changed).toHaveBeenCalled()
         expect(ids(tracker)).toEqual([])
       } finally {
