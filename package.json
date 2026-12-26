@@ -55,5 +55,12 @@
   },
   "optionalDependencies": {
     "macos-haptics": "1.0.4"
+  },
+  "overrides": {
+    "adm-zip": "^0.6.1",
+    "minimatch@^9": "^11.0.27",
+    "minimatch@^10": "^11.0.27",
+    "semver@~7.7.3": "^7.8.6",
+    "tar": "^8.2.1"
   }
 }
