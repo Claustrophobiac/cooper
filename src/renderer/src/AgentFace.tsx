@@ -161,7 +161,11 @@ export const AgentFace = memo(function AgentFace({ state, working = false, size 
       }, 2400 + Math.random() * 2600)
     }
     schedule()
-    return () => { clearTimeout(timer); clearTimeout(open) }
+    return () => {
+      clearTimeout(timer)
+      clearTimeout(open)
+      sim.current!.target[BLINK] = 0 // Mid-blink, the eyes would stay shut.
+    }
   }, [state, working])
 
   // Clear the frame too: effects can run again on the same face (Strict Mode, hot reload), and a

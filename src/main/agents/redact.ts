@@ -8,9 +8,9 @@ export function redactUrl(raw: string): string {
   let url: URL
   try { url = new URL(raw) } catch { return raw }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return raw
+  let changed = !!(url.username || url.password)
   url.username = ''
   url.password = ''
-  let changed = false
   for (const key of new Set(url.searchParams.keys())) {
     if (!isSensitiveParam(key)) continue
     url.searchParams.set(key, HIDDEN)

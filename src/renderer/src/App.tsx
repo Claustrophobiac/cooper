@@ -3187,7 +3187,7 @@ function InlineInput({
         if (done.current) return
         done.current = true
         if (commitOnBlur) onSubmit(e.currentTarget.value)
-        else if (initial) onCancel()
+        else onCancel()
       }}
     />
   )

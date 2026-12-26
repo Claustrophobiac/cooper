@@ -947,13 +947,13 @@ export function readFirefoxPlaces(
 }
 
 function unescapeHtml(s: string): string {
+  // &amp; goes last, or a title that shows “&lt;” would be decoded twice.
   return s
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
     .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n)))
+    .replace(/&amp;/g, '&')
 }
 
 /** Parses a standard Netscape Bookmarks HTML file (Safari, Chrome, Firefox, Cooper export). */

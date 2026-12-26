@@ -145,6 +145,13 @@ describe('parseNetscapeBookmarksHtml', () => {
   })
 })
 
+describe('bookmark titles', () => {
+  it('decodes each entity once', () => {
+    const res = parseNetscapeBookmarksHtml('<DL><p><DT><H3>HTML</H3><DL><p><DT><A HREF="https://a.com">The &amp;lt;b&amp;gt; tag &#39;x&#39;</A></DL><p></DL>')
+    expect(res.folders[0].links[0].title).toBe("The &lt;b&gt; tag 'x'")
+  })
+})
+
 describe('parseSafariBookmarksJson & parseCooperHistoryJson', () => {
   it('extracts Safari favorites and skips History/ReadingList', () => {
     const res = parseSafariBookmarksJson({

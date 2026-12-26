@@ -195,9 +195,10 @@ export const DownloadsButton = memo(function DownloadsButton({
             )}
             <div className="downloads-list">
               {items.slice(0, RECENT).map((d) => {
-                const Glyph = d.state === 'completed' ? IconFileCheck : d.state === 'progressing' ? IconFileDownload : IconFileX
+                const openable = d.state === 'completed' && !d.missing
+                const Glyph = openable ? IconFileCheck : d.state === 'progressing' ? IconFileDownload : IconFileX
                 const hint =
-                  d.state === 'completed'
+                  openable
                     ? `Click to open · ${altClickLabel()} to show in ${fileManagerName()}`
                     : d.url
                 return (
@@ -205,10 +206,12 @@ export const DownloadsButton = memo(function DownloadsButton({
                     key={d.id}
                     className="row download-row download-line"
                     data-state={d.state}
+                    data-missing={d.missing || undefined}
                     title={`${d.filename} — ${status(d)}\n${hint}`}
-                    onClick={(e) =>
-                      e.altKey || d.state !== 'completed' ? api.revealDownload(d.id) : api.openDownload(d.id)
-                    }
+                    onClick={(e) => {
+                      if (openable && !e.altKey) void api.openDownload(d.id)
+                      else if (!d.missing) void api.revealDownload(d.id)
+                    }}
                   >
                     <Fill p={progressOf(d)} state={d.state} />
                     <span className="download-glyph" aria-hidden>

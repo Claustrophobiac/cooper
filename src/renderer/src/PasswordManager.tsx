@@ -685,7 +685,7 @@ function Vault({
               </code>
               <button
                 className="icon-btn pm-icon"
-                aria-label={visibleSecret ? 'Hide password' : 'Show password'}
+                aria-label={visibleSecret?.index === undefined && visibleSecret ? 'Hide password' : 'Show password'}
                 onClick={() => reveal()}
               >
                 {visibleSecret?.index === undefined && visibleSecret ? <IconEyeOff size={15} /> : <IconEye size={15} />}

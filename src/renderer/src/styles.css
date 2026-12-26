@@ -2363,7 +2363,7 @@ kbd {
   gap: 12px;
   background: var(--surface-card);
 }
-.dlpage-row[data-missing] .download-name {
+.download-row[data-missing] .download-name {
   color: var(--muted);
   text-decoration: line-through;
 }
@@ -2391,7 +2391,6 @@ kbd {
   box-shadow:
     0 0 0 1px oklch(0.3 calc(0.03 * var(--tint)) var(--h) / 0.14),
     0 6px 20px rgb(0 0 0 / 0.18);
-  animation: peek-in 140ms var(--ease-out);
 }
 .findbar-input {
   flex: 1;

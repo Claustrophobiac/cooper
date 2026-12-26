@@ -53,7 +53,7 @@ import {
   SEARCH_ENGINES,
   type Settings
 } from '../../shared/settings'
-import { SHORTCUT_BY_ID, type ShortcutId } from '../../shared/shortcuts'
+import { PALETTE_COMMANDS, SHORTCUT_BY_ID, type ShortcutId } from '../../shared/shortcuts'
 import type {
   CooperApi,
   Snapshot,
@@ -810,7 +810,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
       const terms = [aliases, row, group].join('|')
       return action(id, label, IconSettings, () => api.openSettings(section, { group, row }), {
         group: 'Settings',
-        detail: 'Open ' + titleCase(section) + ' settings',
+        detail: 'Open ' + PALETTE_COMMANDS[`settings:${section}`].replace(' Settings', ' settings'),
         aliases: terms,
         score: direction ? matchScore(settingQuery, label, terms) : undefined
       })
@@ -818,13 +818,7 @@ export function buildPalette(c: Context, raw: string, hits: SearchHit[]) {
     ...(Object.keys(sections) as SettingsSection[]).map((key) =>
       action(
         'settings:' + key,
-        key === 'about'
-          ? 'About Cooper'
-          : key === 'shortcuts'
-            ? 'Keyboard Shortcuts'
-            : key === 'whatsnew'
-              ? 'What’s New'
-              : titleCase(key) + ' Settings',
+        PALETTE_COMMANDS[`settings:${key}`],
         IconSettings,
         () => api.openSettings(key),
         { aliases: sections[key], group: 'Settings' }

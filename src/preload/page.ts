@@ -576,8 +576,6 @@ function showAutofillMenu(target: HTMLInputElement, items: MenuItem[], login: bo
         color: #f2f2f4;
         box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 12px 32px rgba(0, 0, 0, 0.5);
       }
-      .sub { color: #9c9ca4; }
-      .item:hover { background: rgba(255, 255, 255, 0.09); }
     }
     .item {
       all: unset;
@@ -596,9 +594,9 @@ function showAutofillMenu(target: HTMLInputElement, items: MenuItem[], login: bo
     .item { flex-shrink: 0 }
     .key { position: absolute; width: 21px; height: 21px; padding: 2px; border: none; border-radius: 6px; background: Canvas; color: CanvasText; cursor: pointer; opacity: .8; transition: opacity 250ms cubic-bezier(0.22, 1, 0.36, 1); }
     .key:hover { opacity: 1 }
-    @media (prefers-color-scheme: dark) { .sub { color: #b5b5bf } }
     .title { font-size: 12.5px; font-weight: 500; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sub { font-size: 11px; color: #6e6e73; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    @media (prefers-color-scheme: dark) { .sub { color: #b5b5bf } }
   `
   const box = document.createElement('div')
   box.className = 'box'

@@ -2154,6 +2154,14 @@ function closeMovedViews(): boolean {
   return showing !== attached
 }
 
+/** Paths about to move to another profile drop the mailboxes they had open in this one. */
+function forgetMovedAccounts(paths: ReturnType<PathEngine['pathsInFolder']>, spaceId: string): void {
+  for (const path of paths) {
+    if (path.spaceId === spaceId) continue
+    for (const node of engine.pathNodes(path.id)) accounts.release(node.id, true)
+  }
+}
+
 function hostOf(url: string): string {
   try {
     return new URL(url).hostname
@@ -5601,6 +5609,7 @@ const actions = {
     if (batch.passwordIds?.length && !await passwords.removeByIds(batch.passwordIds)) return false
     importBatches.delete(batchId)
     saveImportBatches()
+    const showing = { pin: activePinId, node: attached, path: engine.currentPathId }
     for (const pid of batch.pinIds) {
       destroyPinView(pid)
       engine.removePin(pid)
@@ -5622,6 +5631,10 @@ const actions = {
     }
     if (batch.createdSpaceId && engine.spaces.has(batch.createdSpaceId) && engine.spaces.size > 1) {
       store.clearReadingProgress(batch.createdSpaceId)
+      for (const p of engine.pinsInSpace(batch.createdSpaceId)) {
+        accounts.release(p.id, true)
+        destroyPinView(p.id)
+      }
       const removedNodes = engine.deleteSpace(batch.createdSpaceId)
       for (const nid of removedNodes) destroyView(nid)
     }
@@ -5637,7 +5650,11 @@ const actions = {
       patch.searchEngine = batch.prevSearchEngine
     }
     if (Object.keys(patch).length > 0) saveSettings(patch)
-    changed()
+    // Only when the undo took away the page on screen.
+    const lost = activePinId !== showing.pin || attached !== showing.node ||
+      (!activePinId && engine.currentPathId !== showing.path)
+    if (lost) refreshCurrent()
+    else changed()
     command({ type: 'toast', label: 'Undid browser import' }, false)
     return true
   },
@@ -6255,7 +6272,9 @@ const actions = {
     changed()
   },
   moveFolder(folderId: string, spaceId: string) {
-    const wasCurrent = engine.pathsInFolder(folderId).some((t) => t.id === engine.currentPathId)
+    const paths = engine.pathsInFolder(folderId)
+    const wasCurrent = paths.some((t) => t.id === engine.currentPathId)
+    forgetMovedAccounts(paths, spaceId)
     engine.moveFolder(folderId, spaceId)
     closeMovedViews()
     if (wasCurrent) {
@@ -6313,7 +6332,9 @@ const actions = {
     changed()
   },
   moveSection(sectionId: string, spaceId: string) {
-    const wasCurrent = engine.allPathsInSection(sectionId).some((t) => t.id === engine.currentPathId)
+    const paths = engine.allPathsInSection(sectionId)
+    const wasCurrent = paths.some((t) => t.id === engine.currentPathId)
+    forgetMovedAccounts(paths, spaceId)
     engine.moveSection(sectionId, spaceId)
     closeMovedViews()
     if (wasCurrent) {
@@ -6560,7 +6581,6 @@ const actions = {
           ]
         : []),
       { type: 'separator' },
-      { icon: 'add', label: 'Open in New Path', click: () => openInNewPath(pin.url || pin.pinnedUrl) },
       ...(otherSpaces.length
         ? [
             {
@@ -6730,9 +6750,8 @@ const actions = {
   },
   movePath(pathId: string, spaceId: string) {
     const wasCurrent = engine.currentPathId === pathId
-    if (engine.paths.get(pathId)?.spaceId !== spaceId) {
-      for (const node of engine.pathNodes(pathId)) accounts.release(node.id, true)
-    }
+    const path = engine.paths.get(pathId)
+    if (path) forgetMovedAccounts([path], spaceId)
     engine.movePath(pathId, spaceId)
     closeMovedViews()
     if (wasCurrent) {
@@ -7095,7 +7114,10 @@ const actions = {
         icon: 'folderMinus',
         label: 'Remove from Folder',
         click: () => {
-          for (const id of ids) actions.placePath(id, { folderId: null, sectionId: null, ref: null })
+          // Leaves the folder but stays in the folder's Space.
+          for (const p of valid) {
+            if (p.folderId) actions.placePath(p.id, { folderId: null, sectionId: engine.sectionOfPath(p), ref: null })
+          }
         }
       })
       if (foldersInSpace.length) folderSub.push({ type: 'separator' })
@@ -7124,12 +7146,14 @@ const actions = {
 
     if (sectionsInSpace.length) {
       const secSub: ContextCommand[] = []
-      if (valid.some((p) => p.sectionId !== null)) {
+      if (valid.some((p) => engine.sectionOfPath(p))) {
         secSub.push({
           icon: 'spaceMinus',
           label: 'Remove from Space',
           click: () => {
-            for (const id of ids) actions.placePath(id, { folderId: null, sectionId: null, ref: null })
+            for (const p of valid) {
+              if (engine.sectionOfPath(p)) actions.placePath(p.id, { folderId: null, sectionId: null, ref: null })
+            }
           }
         })
         secSub.push({ type: 'separator' })
