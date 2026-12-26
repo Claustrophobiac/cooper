@@ -848,7 +848,7 @@ export class MediaTracker {
   private expireEnded(wc: WebContents, endedAt: number): void {
     setTimeout(() => {
       if ([...this.sessions.values()].some((s) => s.wc === wc && s.endedAt === endedAt)) this.onChanged()
-    }, ENDED_GRACE_MS)
+    }, ENDED_GRACE_MS + 50) // Timers can fire a touch early, and nothing would check again.
   }
 
   private subframes(wc: WebContents): WebFrameMain[] {
