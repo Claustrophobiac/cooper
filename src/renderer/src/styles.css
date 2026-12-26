@@ -862,42 +862,13 @@ button {
 .section-row[data-drop='after']::after {
   bottom: 0;
 }
-/* Below the paths: a filled tile for the whole drag, lit when it's the target. */
-.paths[data-drag]::after {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  height: 34px;
-  margin: 8px 4px 0;
-  border-radius: var(--radius-md);
-  background: var(--hover);
-  color: var(--muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
-}
-.paths[data-drag='new']::after {
-  content: 'New path';
-}
-.paths[data-drag='end']::after {
-  content: 'Move to the end';
-}
-.paths[data-drag='unpin']::after {
-  content: 'Unpin into a path';
-}
-.paths[data-drop]::after {
-  background: var(--active);
-  color: var(--text);
-}
-
 /* ── Drag motion: subtle, and only ever on opacity / transform ── */
 /* What's being carried steps back. */
 .sidebar [data-drag-source] {
   opacity: 0.4;
   transition: opacity 150ms ease-out;
 }
-/* Drop lines grow in from their middle; targets and zones fade in. */
+/* Drop lines grow in from their middle; targets fade in. */
 .node-row[data-drop='before']::before,
 .folder-row[data-drop='before']::before,
 .section-row[data-drop='before']::before,
@@ -912,8 +883,7 @@ button {
 .node-row[data-drop='into'],
 .folder-row[data-drop='into'],
 .section-row[data-drop='into'],
-.folder-empty[data-drop='into'],
-.paths[data-drag]::after {
+.folder-empty[data-drop='into'] {
   animation: drop-zone-in 140ms ease-out;
 }
 @keyframes drop-line-in {
@@ -4665,18 +4635,11 @@ h2.settings-group-title {
   flex-shrink: 0;
   padding: 2px 8px 8px;
 }
-.pin-bar[data-empty] {
-  padding-bottom: 6px;
-}
 .pin-bar[data-drop] .pin-grid {
   /* The spread paints the same tint into the grid's margin, past the tiles. */
   border-radius: var(--radius-lg);
   background: color-mix(in oklch, var(--focus) 12%, transparent);
   box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus) 12%, transparent);
-}
-.pin-bar[data-drop] .pin-drop-empty {
-  background: var(--active);
-  color: var(--text);
 }
 .pin-grid {
   display: grid;
@@ -4903,17 +4866,6 @@ h2.settings-group-title {
     transform: translate(var(--tx), 0);
     transition-property: opacity;
   }
-}
-.pin-drop-empty {
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-lg);
-  background: var(--hover);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--muted);
-  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 /* Cmd+L on a pin: the active tile opens out across its row into a field. */
 .pin-address {

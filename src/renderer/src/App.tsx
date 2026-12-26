@@ -85,10 +85,6 @@ export function App() {
   const [s, setS] = useState<Snapshot | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [renamingSpace, setRenamingSpace] = useState<string | null>(null)
-  const [dropOnList, setDropOnList] = useState(false)
-  const [draggingNodeActive, setDraggingNodeActive] = useState(false)
-  // What a drop below the paths would do, shown as a tile for the whole sidebar drag.
-  const [listDrag, setListDrag] = useState<'new' | 'end' | 'unpin' | null>(null)
   // Only boolean collapse state lives in React; live drag width mutates refs imperatively for 0 re-renders/frame.
   const [edgeCollapsing, setEdgeCollapsing] = useState(false)
   const sidebarRef = useRef<HTMLDivElement>(null)
@@ -116,24 +112,9 @@ export function App() {
       setEdgeCollapsing(false)
     }
   }, [])
-  // However a drag ends (dropped on a page, cancelled), the list hint goes.
+  // However a drag ends (dropped on a page, cancelled), forget what was carried.
   useEffect(() => {
-    const onStart = () => {
-      if (draggingNode) setDraggingNodeActive(true)
-      setListDrag(
-        draggingPin
-          ? 'unpin'
-          : draggingSection || draggingFolder || draggingNode?.wholePath
-            ? 'end'
-            : draggingNode
-              ? 'new'
-              : null
-      )
-    }
     const off = () => {
-      setDropOnList(false)
-      setDraggingNodeActive(false)
-      setListDrag(null)
       draggingNode = null
       draggingFolder = null
       draggingSection = null
@@ -172,14 +153,12 @@ export function App() {
     }
 
     window.addEventListener('dragstart', markSource, true)
-    window.addEventListener('dragstart', onStart, false)
     window.addEventListener('drop', noteDrop, true)
     window.addEventListener('dragend', releaseSource, true)
     window.addEventListener('dragend', off, true)
     window.addEventListener('drop', offAfterDrop, true)
     return () => {
       window.removeEventListener('dragstart', markSource, true)
-      window.removeEventListener('dragstart', onStart, false)
       window.removeEventListener('drop', noteDrop, true)
       window.removeEventListener('dragend', releaseSource, true)
       window.removeEventListener('dragend', off, true)
@@ -914,33 +893,17 @@ export function App() {
                 setEditing={setEditing}
                 menuPinId={menuPinId}
                 openPinMenu={openPinMenu}
-                showDropZone={draggingNodeActive}
               />
               <nav
                 className="paths"
                 aria-label={`Paths in ${activeSpace.name}`}
-                data-drag={listDrag ?? undefined}
-                data-drop={
-                  dropOnList
-                    ? draggingPin
-                      ? 'unpin'
-                      : draggingSection || draggingFolder || draggingNode?.wholePath
-                        ? 'end'
-                        : 'new'
-                    : undefined
-                }
                 // Dropped below the paths: a pin unpins into a path, a space/folder/path moves to the end, a page becomes the last path.
                 onDragOver={(e) => {
                   if (!draggingNode && !draggingFolder && !draggingSection && !draggingPin) return
                   e.preventDefault()
                   e.dataTransfer.dropEffect = 'move'
-                  setDropOnList(true)
-                }}
-                onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropOnList(false)
                 }}
                 onDrop={(e) => {
-                  setDropOnList(false)
                   if (!draggingNode && !draggingFolder && !draggingSection && !draggingPin) return
                   e.preventDefault()
                   if (draggingPin) {
@@ -2406,8 +2369,7 @@ function PinnedBar({
   editing,
   setEditing,
   menuPinId,
-  openPinMenu,
-  showDropZone
+  openPinMenu
 }: {
   s: Snapshot
   livePins: Set<string>
@@ -2416,7 +2378,6 @@ function PinnedBar({
   setEditing: (e: Editing | null) => void
   menuPinId: string | null
   openPinMenu: (pinId: string) => void
-  showDropZone: boolean
 }) {
   const [dropOnBar, setDropOnBar] = useState(false)
   const [dropPinId, setDropPinId] = useState<string | null>(null)
@@ -2442,13 +2403,12 @@ function PinnedBar({
   const reloadKey = shortcutHint('reload', s.prefs.shortcuts) || null
   const addressPin = editing?.kind === 'pin-address' ? s.pins.find((p) => p.id === editing.pinId) ?? null : null
 
-  if (s.pins.length === 0 && !showDropZone) return null
+  if (s.pins.length === 0) return null
 
   return (
     <div
       ref={barRef}
       className="pin-bar"
-      data-empty={s.pins.length === 0 || undefined}
       data-drop={dropOnBar || undefined}
       onDragOver={(e) => {
         if (!draggingNode && !draggingPin) return
@@ -2477,149 +2437,145 @@ function PinnedBar({
         }
       }}
     >
-      {s.pins.length > 0 ? (
-        <div ref={gridRef} className="pin-grid" role="list" aria-label="Pinned tabs">
-          {s.pins.map((pin) => {
-            const active = s.activePinId === pin.id && !s.downloadsOpen && !s.settingsOpen && !s.watchingAgentTabId
-            const live = livePins.has(pin.id)
-            const loading = loadingPins.has(pin.id)
-            const away = pin.url !== pin.pinnedUrl
-            const name = pin.customTitle && pin.title ? pin.title : pageLabel(pin.title, pin.url || pin.pinnedUrl)
-            const label = pin.unread ? `${pin.unread.count} unread · ${name}` : name
-            const host = siteLabel(pin.pinnedUrl)
-            return (
-              <div
-                key={pin.id}
-                role="listitem"
-                className="pin-tile"
-                data-pin-id={pin.id}
-                {...agentMark(s, pin.id)}
-                draggable
-                data-active={active || undefined}
-                data-fresh={freshPins.includes(pin.id) || undefined}
-                data-unloaded={!live && !active ? '' : undefined}
-                data-loading={loading || undefined}
-                data-menu-open={menuPinId === pin.id || undefined}
-                data-drop={dropPinId === pin.id ? 'before' : undefined}
-                aria-label={label}
-                onMouseEnter={(e) => {
-                  if (draggingPin || draggingNode || menuPinId) return
-                  if (!live) void api.hoverPin(pin.id)
-                  tip.enter(
-                    e.currentTarget,
-                    active
-                      ? away
-                        ? { id: pin.id, verb: 'Back to', name: host, key: backKey }
-                        : { id: pin.id, verb: 'Reload', name, key: reloadKey }
-                      : { id: pin.id, verb: live ? 'Switch to' : 'Wake', name, key: null }
-                  )
-                }}
-                onMouseLeave={() => { tip.leave(); void api.hoverPin(null) }}
-                onMouseDownCapture={() => tip.dismiss()}
-                onClick={() => void api.selectPin(pin.id)}
-                onDoubleClick={() => {
-                  if (away) void api.resetPin(pin.id)
-                }}
-                onMouseDown={(e) => e.button === 1 && e.preventDefault()}
-                onAuxClick={(e) => {
-                  if (e.button !== 1) return
-                  e.preventDefault()
-                  void api.unloadPin(pin.id)
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  tip.dismiss()
-                  openPinMenu(pin.id)
-                }}
-                onDragStart={(e) => {
-                  e.stopPropagation()
-                  tip.dismiss()
-                  draggingPin = pin.id
-                  e.dataTransfer.setData(PIN_DRAG_TYPE, pin.id)
-                  e.dataTransfer.effectAllowed = 'move'
-                }}
-                onDragEnd={() => {
+      <div ref={gridRef} className="pin-grid" role="list" aria-label="Pinned tabs">
+        {s.pins.map((pin) => {
+          const active = s.activePinId === pin.id && !s.downloadsOpen && !s.settingsOpen && !s.watchingAgentTabId
+          const live = livePins.has(pin.id)
+          const loading = loadingPins.has(pin.id)
+          const away = pin.url !== pin.pinnedUrl
+          const name = pin.customTitle && pin.title ? pin.title : pageLabel(pin.title, pin.url || pin.pinnedUrl)
+          const label = pin.unread ? `${pin.unread.count} unread · ${name}` : name
+          const host = siteLabel(pin.pinnedUrl)
+          return (
+            <div
+              key={pin.id}
+              role="listitem"
+              className="pin-tile"
+              data-pin-id={pin.id}
+              {...agentMark(s, pin.id)}
+              draggable
+              data-active={active || undefined}
+              data-fresh={freshPins.includes(pin.id) || undefined}
+              data-unloaded={!live && !active ? '' : undefined}
+              data-loading={loading || undefined}
+              data-menu-open={menuPinId === pin.id || undefined}
+              data-drop={dropPinId === pin.id ? 'before' : undefined}
+              aria-label={label}
+              onMouseEnter={(e) => {
+                if (draggingPin || draggingNode || menuPinId) return
+                if (!live) void api.hoverPin(pin.id)
+                tip.enter(
+                  e.currentTarget,
+                  active
+                    ? away
+                      ? { id: pin.id, verb: 'Back to', name: host, key: backKey }
+                      : { id: pin.id, verb: 'Reload', name, key: reloadKey }
+                    : { id: pin.id, verb: live ? 'Switch to' : 'Wake', name, key: null }
+                )
+              }}
+              onMouseLeave={() => { tip.leave(); void api.hoverPin(null) }}
+              onMouseDownCapture={() => tip.dismiss()}
+              onClick={() => void api.selectPin(pin.id)}
+              onDoubleClick={() => {
+                if (away) void api.resetPin(pin.id)
+              }}
+              onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+              onAuxClick={(e) => {
+                if (e.button !== 1) return
+                e.preventDefault()
+                void api.unloadPin(pin.id)
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                tip.dismiss()
+                openPinMenu(pin.id)
+              }}
+              onDragStart={(e) => {
+                e.stopPropagation()
+                tip.dismiss()
+                draggingPin = pin.id
+                e.dataTransfer.setData(PIN_DRAG_TYPE, pin.id)
+                e.dataTransfer.effectAllowed = 'move'
+              }}
+              onDragEnd={() => {
+                draggingPin = null
+                setDropPinId(null)
+              }}
+              onDragOver={(e) => {
+                if (!draggingPin && !draggingNode) return
+                if (draggingPin === pin.id) return setDropPinId(null)
+                e.preventDefault()
+                e.stopPropagation()
+                e.dataTransfer.dropEffect = 'move'
+                setDropPinId(pin.id)
+                setDropOnBar(false)
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropPinId(null)
+              }}
+              onDrop={(e) => {
+                setDropPinId(null)
+                setDropOnBar(false)
+                e.preventDefault()
+                e.stopPropagation()
+                if (draggingPin) {
+                  void api.reorderPin(draggingPin, pin.id)
                   draggingPin = null
-                  setDropPinId(null)
-                }}
-                onDragOver={(e) => {
-                  if (!draggingPin && !draggingNode) return
-                  if (draggingPin === pin.id) return setDropPinId(null)
-                  e.preventDefault()
-                  e.stopPropagation()
-                  e.dataTransfer.dropEffect = 'move'
-                  setDropPinId(pin.id)
-                  setDropOnBar(false)
-                }}
-                onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropPinId(null)
-                }}
-                onDrop={(e) => {
-                  setDropPinId(null)
-                  setDropOnBar(false)
-                  e.preventDefault()
-                  e.stopPropagation()
-                  if (draggingPin) {
-                    void api.reorderPin(draggingPin, pin.id)
-                    draggingPin = null
-                  } else if (draggingNode) {
-                    void api.pinNode(draggingNode.id, { removePath: draggingNode.wholePath, beforePinId: pin.id })
-                    draggingNode = null
-                  }
-                }}
-              >
-                <PinGlyph pin={pin} lettersOnly={s.prefs.pathIcons === 'letters'} />
-                {s.signInIds?.includes(pin.id) ? <SignInKey /> : away && <span className="pin-away-dash" aria-hidden />}
-                {active && (
-                  // Hovering the pin in focus swaps its favicon for Reload; when it
-                  // has wandered off its pinned page, Back takes the left half.
-                  <span className="pin-actions">
-                    {away && (
-                      <>
-                        <button
-                          className="pin-act"
-                          aria-label="Back to pinned page"
-                          onMouseEnter={(e) => {
-                            if (draggingPin || draggingNode || menuPinId) return
-                            tip.enter(e.currentTarget, { id: pin.id, verb: 'Back to', name: host, key: backKey })
-                          }}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            tip.dismiss()
-                            void api.resetPin(pin.id)
-                          }}
-                          onDoubleClick={(e) => e.stopPropagation()}
-                        >
-                          <IconArrowBackUp size={15} aria-hidden />
-                        </button>
-                      </>
-                    )}
-                    <button
-                      className="pin-act"
-                      aria-label="Reload"
-                      onMouseEnter={(e) => {
-                        if (draggingPin || draggingNode || menuPinId) return
-                        tip.enter(e.currentTarget, { id: pin.id, verb: 'Reload', name, key: reloadKey })
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        tip.dismiss()
-                        void api.reloadPin(pin.id)
-                      }}
-                      onDoubleClick={(e) => e.stopPropagation()}
-                    >
-                      <IconReload size={14} aria-hidden />
-                    </button>
-                  </span>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      ) : (
-        <div className="pin-drop-empty">Drop here to pin</div>
-      )}
+                } else if (draggingNode) {
+                  void api.pinNode(draggingNode.id, { beforePinId: pin.id })
+                  draggingNode = null
+                }
+              }}
+            >
+              <PinGlyph pin={pin} lettersOnly={s.prefs.pathIcons === 'letters'} />
+              {s.signInIds?.includes(pin.id) ? <SignInKey /> : away && <span className="pin-away-dash" aria-hidden />}
+              {active && (
+                // Hovering the pin in focus swaps its favicon for Reload; when it
+                // has wandered off its pinned page, Back takes the left half.
+                <span className="pin-actions">
+                  {away && (
+                    <>
+                      <button
+                        className="pin-act"
+                        aria-label="Back to pinned page"
+                        onMouseEnter={(e) => {
+                          if (draggingPin || draggingNode || menuPinId) return
+                          tip.enter(e.currentTarget, { id: pin.id, verb: 'Back to', name: host, key: backKey })
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          tip.dismiss()
+                          void api.resetPin(pin.id)
+                        }}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                      >
+                        <IconArrowBackUp size={15} aria-hidden />
+                      </button>
+                    </>
+                  )}
+                  <button
+                    className="pin-act"
+                    aria-label="Reload"
+                    onMouseEnter={(e) => {
+                      if (draggingPin || draggingNode || menuPinId) return
+                      tip.enter(e.currentTarget, { id: pin.id, verb: 'Reload', name, key: reloadKey })
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      tip.dismiss()
+                      void api.reloadPin(pin.id)
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                  >
+                    <IconReload size={14} aria-hidden />
+                  </button>
+                </span>
+              )}
+            </div>
+          )
+        })}
+      </div>
 
       {addressPin && (
         <PinAddress

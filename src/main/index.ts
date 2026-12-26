@@ -1066,17 +1066,18 @@ img, video, picture, canvas, iframe, [style*="background-image"] {
   filter: invert(1) hue-rotate(180deg) !important;
 }
 `
-const darkCssKey = new WeakMap<WebContents, string>()
+/** The dark style on each page. It has no key until Electron has added it. */
+const darkStyles = new WeakMap<WebContents, { key?: string }>()
 
 /** Darkens pages that have no dark theme of their own when Cooper is dark. */
 function syncPageDark(wc: WebContents): void {
   if (wc.isDestroyed()) return
   const want = readerStates.get(wc) !== 'open' && !!settings?.forceDarkPages && nativeTheme.shouldUseDarkColors
-  const existing = darkCssKey.get(wc)
+  const existing = darkStyles.get(wc)
   if (!want) {
     if (existing) {
-      darkCssKey.delete(wc)
-      void wc.removeInsertedCSS(existing).catch(() => {})
+      darkStyles.delete(wc)
+      if (existing.key) void wc.removeInsertedCSS(existing.key).catch(() => {})
     }
     return
   }
@@ -1097,11 +1098,27 @@ function syncPageDark(wc: WebContents): void {
       })()`
     )
     .then(async (isLight) => {
-      if (!isLight || readerStates.get(wc) === 'open' || wc.isDestroyed() || darkCssKey.has(wc) || !settings.forceDarkPages || !nativeTheme.shouldUseDarkColors) return
-      const key = await wc.insertCSS(FORCE_DARK_CSS)
-      if (!wc.isDestroyed()) darkCssKey.set(wc, key)
+      if (!isLight || readerStates.get(wc) === 'open' || wc.isDestroyed() || darkStyles.has(wc) || !settings.forceDarkPages || !nativeTheme.shouldUseDarkColors) return
+      // Claimed before the wait, so a second check can't add the style twice.
+      const style: { key?: string } = {}
+      darkStyles.set(wc, style)
+      try {
+        style.key = await wc.insertCSS(FORCE_DARK_CSS)
+      } catch {
+        if (darkStyles.get(wc) === style) darkStyles.delete(wc)
+        return
+      }
+      // Turned off, or the page changed, while it was being added.
+      if (!wc.isDestroyed() && darkStyles.get(wc) !== style) await wc.removeInsertedCSS(style.key)
     })
     .catch(() => {})
+}
+
+/** A new page starts without the style. Frames loading inside the page don't count. */
+function forgetDarkOnNavigation(wc: WebContents): void {
+  wc.on('did-start-navigation', (e) => {
+    if (e.isMainFrame && !e.isSameDocument) darkStyles.delete(wc)
+  })
 }
 
 function syncAllDark(): void {
@@ -2298,6 +2315,7 @@ function createPage(nodeId: string): WebContentsView {
     syncPageDark(wc)
   })
   wc.on('did-finish-load', () => syncPageDark(wc))
+  forgetDarkOnNavigation(wc)
   wc.on('did-frame-finish-load', (_e, isMainFrame) => isMainFrame && bumpProgress(meta.nodeId, 0.9))
   wc.on('found-in-page', (_e, r) => {
     if (pages.get(meta.nodeId) !== view) return
@@ -2354,7 +2372,6 @@ function createPage(nodeId: string): WebContentsView {
     if (pages.get(meta.nodeId) !== view) return
     loading.add(meta.nodeId)
     progress.set(meta.nodeId, 0.12)
-    darkCssKey.delete(wc)
     changed()
   })
   wc.on('did-stop-loading', () => {
@@ -2680,7 +2697,9 @@ function destroyPinView(pinId: string): void {
   if (pipRestorePending && samePipTarget(pipRestorePending.target, { kind: 'pin', targetId: pinId })) pipRestorePending = null
   if (isFloatingTarget('pin', pinId)) closeFloatingVideo({ skipReattach: true, destroying: true })
   pipDismissals.clear({ kind: 'pin', targetId: pinId })
-  closing.add(view.webContents)
+  // After an automatic close Electron has already cleared view.webContents.
+  const wc = view.webContents
+  if (wc) closing.add(wc)
   pinViews.delete(pinId)
   pinLoading.delete(pinId)
   pinAudible.delete(pinId)
@@ -2692,7 +2711,7 @@ function destroyPinView(pinId: string): void {
     activePinId = null
     setHoveredLink('')
   }
-  if (!view.webContents.isDestroyed()) view.webContents.close()
+  if (wc && !wc.isDestroyed()) wc.close()
 }
 
 function partitionForSpace(spaceId: string): string | undefined {
@@ -2792,7 +2811,6 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
     if (pinViews.get(pinId) !== view) return
     pinLoading.add(pinId)
     if (speculative.has(wc)) return
-    darkCssKey.delete(wc)
     changed()
   })
   wc.on('did-stop-loading', () => {
@@ -2857,19 +2875,18 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
   wc.on('media-started-playing', () => {
     speculative.get(wc)?.()
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
-    pinAudible.add(pinId)
     pipDismissals.clear({ kind: 'pin', targetId: pinId })
     media.onMediaStarted('pin', pinId, wc)
     changed()
   })
   wc.on('media-paused', () => {
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
-    pinAudible.delete(pinId)
     media.onMediaPaused('pin', pinId, wc)
     changed()
   })
   wc.on('dom-ready', () => syncPageDark(wc))
   wc.on('did-finish-load', () => syncPageDark(wc))
+  forgetDarkOnNavigation(wc)
   wc.on('found-in-page', (_e, r) => {
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     if (findOpen && activePinId === pinId) {
@@ -4079,7 +4096,6 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
   wc.on('did-start-loading', () => {
     linkPeekLoading = true
     linkPeekProgress = 0.12
-    darkCssKey.delete(wc)
     syncLinkPeek()
   })
   wc.on('did-stop-loading', () => {
@@ -4117,6 +4133,7 @@ function openLinkPeek(url: string, fromNodeId?: string): void {
     syncPageDark(wc)
   })
   wc.on('did-finish-load', () => syncPageDark(wc))
+  forgetDarkOnNavigation(wc)
   wc.on('did-frame-finish-load', (_e, isMainFrame) => isMainFrame && bump(0.9))
   const handlePopup = pagePopups(wc)
   wc.setWindowOpenHandler(details => {
