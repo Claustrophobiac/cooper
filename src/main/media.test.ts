@@ -1,11 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { WebContents } from 'electron'
-import type { MediaSessionInfo } from '../shared/types'
 import {
   MediaTracker,
   cleanFallbackTitle,
   shouldTrackMedia,
-  sortMediaSessions,
   youtubeThumbnail,
   type RawProbeResult
 } from './media'
@@ -43,6 +41,7 @@ function mockWebContents(probeResult: RawProbeResult | null, audible = false, ur
     isDestroyed: () => false,
     getURL: () => url,
     isCurrentlyAudible: () => audible,
+    isAudioMuted: () => false,
     mainFrame
   } as unknown as WebContents
 }
@@ -111,41 +110,6 @@ describe('shouldTrackMedia', () => {
   })
 })
 
-describe('sortMediaSessions', () => {
-  const make = (id: string, playing: boolean, lastPlayedAt: number): MediaSessionInfo => ({
-    id,
-    kind: 'node',
-    targetId: id,
-    spaceId: 'sp1',
-    isActiveTab: false,
-    title: id,
-    subtitle: '',
-    artwork: null,
-    favicon: null,
-    url: 'https://example.com',
-    playing,
-    muted: false,
-    hasVideo: false,
-    currentTime: 0,
-    duration: 120,
-    playbackRate: 1,
-    updatedAt: lastPlayedAt,
-    canPrevious: false,
-    canNext: false,
-    lastPlayedAt
-  })
-
-  it('places playing sessions first, newest first within each group', () => {
-    const sorted = sortMediaSessions([
-      make('paused-new', false, 500),
-      make('playing-old', true, 100),
-      make('playing-new', true, 400),
-      make('paused-old', false, 200)
-    ])
-    expect(sorted.map((s) => s.id)).toEqual(['playing-new', 'playing-old', 'paused-new', 'paused-old'])
-  })
-})
-
 describe('MediaTracker', () => {
   it.each([
     ['short clip', baseProbe({ hasMedia: true, playing: true, unmutedPlaying: true, duration: 0.6, isShortClip: true })],
@@ -211,7 +175,7 @@ describe('MediaTracker', () => {
     }
   })
 
-  it('tracks, rekeys, dismisses, and un-dismisses sessions on new track', async () => {
+  it('tracks, rekeys, dismisses, and keeps a hidden session hidden until its tab is visited', async () => {
     const onChanged = vi.fn()
     const tracker = new MediaTracker(onChanged)
     let currentProbe = baseProbe({
@@ -231,13 +195,14 @@ describe('MediaTracker', () => {
     ;(wc.mainFrame.executeJavaScript as ReturnType<typeof vi.fn>).mockImplementation(async () => currentProbe)
 
     await tracker.probe('node', 'n1', wc, 'playing')
-    const resolve = (_kind: 'node' | 'pin', id: string) => ({
+    let visiting = false
+    const resolve = () => ({
       spaceId: 's1',
       title: 'Fallback',
       favicon: 'https://example.com/fav.ico',
       url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
       muted: false,
-      isActiveTab: id === 'n1'
+      isActiveTab: visiting
     })
 
     let list = tracker.list(resolve)
@@ -268,9 +233,13 @@ describe('MediaTracker', () => {
     await tracker.probe('node', 'n2', wc)
     expect(tracker.list(resolve)).toHaveLength(0)
 
-    // Reappears automatically when a new track starts playing.
+    // The next track doesn't bring it back, but visiting the tab does.
     currentProbe = { ...currentProbe, title: 'Track Two', artwork: 'https://img.example.com/2.jpg' }
     await tracker.probe('node', 'n2', wc)
+    expect(tracker.list(resolve)).toHaveLength(0)
+    visiting = true
+    tracker.list(resolve)
+    visiting = false
     list = tracker.list(resolve)
     expect(list).toHaveLength(1)
     expect(list[0].title).toBe('Track Two')
@@ -280,6 +249,124 @@ describe('MediaTracker', () => {
     expect(tracker.list(resolve)).toHaveLength(0)
 
     tracker.dispose()
+  })
+
+  describe('sidebar rows', () => {
+    const song = baseProbe({ hasMedia: true, playing: true, unmutedPlaying: true, title: 'Song', duration: 60, hasMediaSession: true })
+    const paused = { ...song, playing: false, unmutedPlaying: false }
+    const tab = (active = '') => (_kind: 'node' | 'pin', id: string) => ({
+      spaceId: 's1', title: id, favicon: null, url: 'https://example.com/', muted: false, isActiveTab: id === active
+    })
+    const ids = (tracker: MediaTracker, active?: string) =>
+      tracker.list(tab(active)).filter((s) => !s.isActiveTab).map((s) => s.targetId)
+    const answer = (wc: WebContents, result: RawProbeResult) =>
+      vi.mocked(wc.mainFrame.executeJavaScript).mockResolvedValue(result)
+
+    it('drops media paused in its own tab, but keeps a row paused from elsewhere', async () => {
+      const tracker = new MediaTracker(() => {})
+      const wc = mockWebContents(song)
+      await tracker.probe('node', 'a', wc)
+      answer(wc, paused)
+      await tracker.probe('node', 'a', wc)
+      expect(ids(tracker)).toEqual(['a'])
+      expect(tracker.list(tab('a'))).toHaveLength(1)
+      expect(ids(tracker)).toEqual([])
+      answer(wc, song)
+      await tracker.probe('node', 'a', wc)
+      expect(ids(tracker)).toEqual(['a'])
+      tracker.dispose()
+    })
+
+    it('leaves out silent autoplay until it makes sound', async () => {
+      const tracker = new MediaTracker(() => {})
+      const wc = mockWebContents({ ...song, unmutedPlaying: false })
+      await tracker.probe('node', 'a', wc)
+      expect(tracker.isPlaying('node', 'a')).toBe(true)
+      expect(ids(tracker)).toEqual([])
+      answer(wc, song)
+      await tracker.probe('node', 'a', wc)
+      expect(ids(tracker)).toEqual(['a'])
+      tracker.dispose()
+    })
+
+    it('counts as having sound through quiet passages, until paused or muted on the page', async () => {
+      const tracker = new MediaTracker(() => {})
+      const wc = mockWebContents(song)
+      await tracker.probe('node', 'a', wc)
+      expect(tracker.hasSound('node', 'a')).toBe(false)
+      const level = vi.spyOn(wc, 'isCurrentlyAudible').mockReturnValue(true)
+      await tracker.probe('node', 'a', wc)
+      level.mockReturnValue(false)
+      await tracker.probe('node', 'a', wc)
+      expect(tracker.hasSound('node', 'a')).toBe(true)
+      for (const silent of [paused, { ...song, unmutedPlaying: false }]) {
+        answer(wc, silent)
+        await tracker.probe('node', 'a', wc)
+        expect(tracker.hasSound('node', 'a')).toBe(false)
+      }
+      tracker.dispose()
+    })
+
+    it('keeps rows in place when one is paused', async () => {
+      const tracker = new MediaTracker(() => {})
+      const b = mockWebContents(song)
+      await tracker.probe('node', 'a', mockWebContents(song))
+      await tracker.probe('node', 'b', b)
+      expect(ids(tracker)).toEqual(['b', 'a'])
+      answer(b, paused)
+      await tracker.probe('node', 'b', b)
+      expect(ids(tracker)).toEqual(['b', 'a'])
+      tracker.dispose()
+    })
+
+    it('removes a finished row after a wait, unless something else starts', async () => {
+      vi.useFakeTimers()
+      const changed = vi.fn()
+      const tracker = new MediaTracker(changed)
+      const wc = mockWebContents(song)
+      try {
+        await tracker.probe('node', 'a', wc)
+        answer(wc, { ...paused, ended: true })
+        await tracker.probe('node', 'a', wc)
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(ids(tracker)).toEqual(['a'])
+        answer(wc, song)
+        await tracker.probe('node', 'a', wc)
+        await vi.advanceTimersByTimeAsync(9000)
+        expect(ids(tracker)).toEqual(['a'])
+        answer(wc, { ...paused, ended: true })
+        await tracker.probe('node', 'a', wc)
+        changed.mockClear()
+        await vi.advanceTimersByTimeAsync(10_000)
+        expect(changed).toHaveBeenCalled()
+        expect(ids(tracker)).toEqual([])
+      } finally {
+        tracker.dispose()
+        vi.useRealTimers()
+      }
+    })
+
+    it('does not believe a site that claims to play a stopped element in silence', async () => {
+      const tracker = new MediaTracker(() => {})
+      await tracker.probe('node', 'a', mockWebContents({ ...song, sessionOnly: true }))
+      expect(tracker.getSession('node', 'a')).toBeUndefined()
+      await tracker.probe('node', 'b', mockWebContents({ ...song, sessionOnly: true }, true))
+      expect(tracker.isPlaying('node', 'b')).toBe(true)
+      tracker.dispose()
+    })
+
+    it('rechecks a pause that arrives while the page is being read', async () => {
+      const tracker = new MediaTracker(() => {})
+      const wc = mockWebContents(song)
+      await tracker.probe('node', 'a', wc)
+      const reading = tracker.probe('node', 'a', wc)
+      tracker.onMediaPaused('node', 'a', wc)
+      await Promise.resolve()
+      answer(wc, paused)
+      await reading
+      await vi.waitFor(() => expect(tracker.isPlaying('node', 'a')).toBe(false))
+      tracker.dispose()
+    })
   })
 
   it('coalesces overlapping audio, media-started, and DOM play events into a single probe burst', async () => {

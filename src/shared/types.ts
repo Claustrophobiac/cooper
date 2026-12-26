@@ -457,7 +457,7 @@ export interface Snapshot {
   loadingNodeIds: string[]
   /** Estimated load progress (0–1) for pages that are loading. */
   loadProgress: Record<string, number>
-  /** Pages playing sound. */
+  /** Pages playing sound, or media with sound that is in a quiet passage. */
   audibleNodeIds: string[]
   /** Pages muted from their row. */
   mutedNodeIds: string[]
@@ -507,7 +507,7 @@ export interface Snapshot {
   /** Settings has a row in the sidebar; it stays while you're on another page. */
   settingsRow: boolean
   downloads: DownloadInfo[]
-  /** Active or recently paused media playing in live tabs (nodes or pins), playing first. */
+  /** Active or recently paused media in live tabs (nodes or pins), newest first. */
   mediaSessions: MediaSessionInfo[]
   /** Whether local Agent Access is currently enabled. */
   agentAccessEnabled: boolean
