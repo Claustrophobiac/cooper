@@ -218,6 +218,21 @@ export class PrivacyManager {
     this.networkObserver = networkObserver
   }
 
+  isAgentWebContents(wcId: number): boolean {
+    return Boolean(this.isAgentWc?.(wcId))
+  }
+
+  permissionState(rawOrigin: string, kind: SitePermissionKind): 'granted' | 'denied' | 'prompt' {
+    const origin = siteOrigin(rawOrigin)
+    if (!origin) return 'denied'
+    const s = this.getSettings()
+    if (kind === 'notifications' && !s.allowNotifications) return 'denied'
+    const decision = s.sitePermissions[origin]?.[kind]
+    if (decision === 'allow') return 'granted'
+    if (decision === 'deny') return 'denied'
+    return 'prompt'
+  }
+
   /** Hooks a session once for webRequest, permissions, adblock cosmetics, YouTube's view choice, and proxy. */
   hookSession(ses: Session): void {
     if (this.sessions.has(ses)) return

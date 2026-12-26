@@ -109,6 +109,7 @@ import type {
   SectionSummary,
   SettingsSection,
   SettingsTarget,
+  SiteControlsState,
   Snapshot,
   Suggestions,
   PathMenuItem,
@@ -5834,6 +5835,25 @@ const actions = {
     else refreshCurrent()
     command({ type: 'toast', label: scope === 'all' ? 'Cleared history for all profiles' : 'Cleared history' }, false)
   },
+  getSiteControls(): SiteControlsState | null {
+    if (settingsOpen || downloadsOpen || welcomeOpen || watchingAgentTabId) return null
+    const wc = activeWebContents()
+    const wcUrl = wc?.getURL() || ''
+    const fallbackUrl = activePinId
+      ? (engine.pins.get(activePinId)?.url ?? '')
+      : (attached ?? parked)
+        ? (engine.node((attached ?? parked)!)?.url ?? '')
+        : ''
+    const origin = siteOrigin(wcUrl || fallbackUrl)
+    if (!origin) return null
+    const saved = settings.sitePermissions[origin]
+    return {
+      origin,
+      host: new URL(origin).host,
+      permissions: saved ? { ...saved } : {},
+      allowNotifications: settings.allowNotifications
+    }
+  },
   setSitePermission(origin: string, kind: SitePermissionKind, value: PermissionDecision | null): Settings {
     const next = { ...settings.sitePermissions }
     const existing = { ...(next[origin] ?? {}) }
@@ -8139,6 +8159,19 @@ ipcMain.on('cooper:page-flags', (e) => {
     gpc: Boolean(settings?.globalPrivacyControl),
     allowPasskeys: settings?.allowPasskeys !== false
   }
+})
+
+const QUERYABLE_PERMISSIONS = new Set<SitePermissionKind>(['camera', 'microphone', 'geolocation', 'clipboard'])
+
+ipcMain.handle('cooper:permission-state', (e, kind: unknown): 'granted' | 'denied' | 'prompt' => {
+  const wc = e.sender
+  const frame = e.senderFrame
+  if (!privacy || wc.isDestroyed() || !frame || frame.isDestroyed() || frame.detached) return 'denied'
+  if (typeof kind !== 'string' || !QUERYABLE_PERMISSIONS.has(kind as SitePermissionKind)) return 'denied'
+  if (speculative.has(wc) || privacy.isAgentWebContents(wc.id)) return 'denied'
+  const isPage = metaOf.has(wc) || pinMeta.has(wc) || wc === linkPeekPage?.webContents
+  if (!isPage) return 'denied'
+  return privacy.permissionState(frame.url, kind as SitePermissionKind)
 })
 
 /** Each page's icon with the site that set it. A row keeps its old icon after moving to another site; the password prompt mustn't. */

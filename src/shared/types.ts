@@ -337,6 +337,13 @@ export interface PrivacyStats {
   customFilterCount: number
 }
 
+export interface SiteControlsState {
+  origin: string
+  host: string
+  permissions: Partial<Record<SitePermissionKind, PermissionDecision>>
+  allowNotifications: boolean
+}
+
 export type ClearDataScope = 'active' | 'all'
 
 export interface PasswordOptions {
@@ -903,6 +910,7 @@ export interface CooperApi {
   clearBrowsingData(kind: 'cache' | 'site-data', scope?: ClearDataScope): Promise<void>
   exportHistory(format: 'json' | 'html'): Promise<boolean>
   clearHistory(scope?: ClearDataScope): Promise<void>
+  getSiteControls(): Promise<SiteControlsState | null>
   setSitePermission(origin: string, kind: SitePermissionKind, value: PermissionDecision | null): Promise<Settings>
   forgetSitePermissions(origin?: string): Promise<Settings>
   // passwords

@@ -717,6 +717,24 @@ export const IconVideo = icon(
   solidIcons.Video
 )
 
+export const IconMicrophone = icon(
+  <>
+    <rect x="8.5" y="2.5" width="7" height="12" rx="3.5" />
+    <path d="M4.5 11.5q0 6.5 7.5 6.5t7.5-6.5M12 18v3.5" />
+  </>
+)
+
+export const IconMapPin = icon(
+  <>
+    <path d="M12 21.5q-7.5-6-7.5-11.5a7.5 7.5 0 0 1 15 0q0 5.5-7.5 11.5Z" />
+    <circle cx="12" cy="10" r="2.6" />
+  </>
+)
+
+export const IconBell = icon(
+  <path d="M6 10a6 6 0 0 1 12 0q0 4 1.6 5.6 1.2 1.9-1.1 1.9h-13q-2.3 0-1.1-1.9Q6 14 6 10ZM10 21h4" />
+)
+
 export const IconPictureInPicture = icon(
   <>
     <path d="M7,4H17c3.02,0,4.5,1.48,4.5,4.5V15.5c0,3.02,-1.48,4.5,-4.5,4.5H7c-3.02,0,-4.5,-1.48,-4.5,-4.5V8.5c0,-3.02,1.48,-4.5,4.5,-4.5Z" />

@@ -140,3 +140,66 @@ describe('links to other apps', () => {
     expect(electron.dialog.showMessageBox).not.toHaveBeenCalled()
   })
 })
+
+describe('site permission state', () => {
+  function setup(overrides: Partial<typeof DEFAULT_SETTINGS> = {}) {
+    const settings = { ...DEFAULT_SETTINGS, ...overrides }
+    const setPermissionCheckHandler = vi.fn()
+    const session = {
+      cookies: { on: vi.fn() },
+      webRequest: {
+        onBeforeSendHeaders: vi.fn(),
+        onBeforeRequest: vi.fn(),
+        onHeadersReceived: vi.fn(),
+        onCompleted: vi.fn(),
+        onErrorOccurred: vi.fn()
+      },
+      setPermissionCheckHandler,
+      setPermissionRequestHandler: vi.fn()
+    } as unknown as Session
+    const blocker = { add: vi.fn(), setIgnoreCheck: vi.fn() } as unknown as AdBlock
+    const privacy = new PrivacyManager(blocker, () => settings, vi.fn(), () => null, 'native')
+    privacy.hookSession(session)
+    const check = setPermissionCheckHandler.mock.calls[0][0] as (
+      wc: unknown,
+      permission: string,
+      origin: string,
+      details?: { mediaType?: string }
+    ) => boolean
+    return { privacy, check }
+  }
+
+  it('reports prompt for undecided sites, granted for allow, and denied for deny', () => {
+    const { privacy } = setup({
+      sitePermissions: {
+        'https://web.whatsapp.com': { microphone: 'allow', camera: 'deny' }
+      }
+    })
+    expect(privacy.permissionState('https://web.whatsapp.com', 'geolocation')).toBe('prompt')
+    expect(privacy.permissionState('https://example.com/path?a=1', 'microphone')).toBe('prompt')
+    expect(privacy.permissionState('https://web.whatsapp.com', 'microphone')).toBe('granted')
+    expect(privacy.permissionState('https://web.whatsapp.com', 'camera')).toBe('denied')
+  })
+
+  it('reports denied for invalid or non-http(s) origins', () => {
+    const { privacy } = setup({
+      sitePermissions: { 'https://example.com': { microphone: 'allow' } }
+    })
+    for (const bad of ['', 'not-a-url', 'file:///tmp/index.html', 'about:blank', 'chrome://settings']) {
+      expect(privacy.permissionState(bad, 'microphone')).toBe('denied')
+    }
+  })
+
+  it('keeps the synchronous check handler false for undecided sites', () => {
+    const { check } = setup({
+      sitePermissions: {
+        'https://allowed.example': { microphone: 'allow' },
+        'https://denied.example': { microphone: 'deny' }
+      }
+    })
+    expect(check(null, 'media', 'https://undecided.example', { mediaType: 'audio' })).toBe(false)
+    expect(check(null, 'geolocation', 'https://undecided.example')).toBe(false)
+    expect(check(null, 'media', 'https://allowed.example', { mediaType: 'audio' })).toBe(true)
+    expect(check(null, 'media', 'https://denied.example', { mediaType: 'audio' })).toBe(false)
+  })
+})

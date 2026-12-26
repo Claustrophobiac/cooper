@@ -1,6 +1,74 @@
 import './reader'
-import { ipcRenderer, webFrame } from 'electron'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { keyPath } from '../shared/iconPaths'
+
+// Report undecided permissions as "prompt" instead of "denied" (Electron's sync
+// permission check handler can only return a boolean).
+try {
+  const queryableKinds = new Set(['camera', 'microphone', 'geolocation', 'clipboard'])
+  contextBridge.executeInMainWorld({
+    func: (askState: (kind: string) => Promise<string>) => {
+      if (typeof Permissions === 'undefined' || !Permissions.prototype) return
+      const orig = Permissions.prototype.query
+      if (typeof orig !== 'function') return
+      const mapped: Record<string, string> = {
+        camera: 'camera',
+        microphone: 'microphone',
+        geolocation: 'geolocation',
+        'clipboard-read': 'clipboard'
+      }
+      function query(this: Permissions, permissionDesc: PermissionDescriptor) {
+        const res = orig.apply(this, arguments as unknown as [PermissionDescriptor])
+        let kind: string | undefined
+        try {
+          const name = permissionDesc && typeof permissionDesc === 'object' ? permissionDesc.name : undefined
+          if (typeof name === 'string' && Object.prototype.hasOwnProperty.call(mapped, name)) {
+            kind = mapped[name]
+          }
+        } catch {
+          return res
+        }
+        if (!kind) return res
+        return res.then((status) => {
+          if (!status || status.state !== 'denied') return status
+          return askState(kind!).then(
+            (state) => {
+              if (state === 'prompt') {
+                try {
+                  Object.defineProperty(status, 'state', {
+                    get: () => 'prompt',
+                    enumerable: true,
+                    configurable: true
+                  })
+                } catch {}
+              }
+              return status
+            },
+            () => status
+          )
+        })
+      }
+      Object.defineProperty(query, 'toString', {
+        value: () => 'function query() { [native code] }',
+        configurable: true
+      })
+      Object.defineProperty(Permissions.prototype, 'query', {
+        value: query,
+        writable: true,
+        enumerable: true,
+        configurable: true
+      })
+    },
+    args: [
+      (kind: unknown) =>
+        typeof kind === 'string' && queryableKinds.has(kind)
+          ? (ipcRenderer.invoke('cooper:permission-state', kind) as Promise<string>)
+          : Promise.resolve('denied')
+    ]
+  })
+} catch {
+  // Ignore if main world execution is unavailable.
+}
 
 // Apply page-level privacy flags (GPC + Passkeys toggle) and MediaSession hook in a single main-world script.
 {

@@ -153,6 +153,7 @@ const api: CooperApi = {
   clearBrowsingData: call('clearBrowsingData'),
   exportHistory: call('exportHistory') as CooperApi['exportHistory'],
   clearHistory: call('clearHistory'),
+  getSiteControls: call('getSiteControls') as CooperApi['getSiteControls'],
   setSitePermission: call('setSitePermission') as CooperApi['setSitePermission'],
   forgetSitePermissions: call('forgetSitePermissions') as CooperApi['forgetSitePermissions'],
   getPasswordVaultStatus: call('getPasswordVaultStatus') as CooperApi['getPasswordVaultStatus'],

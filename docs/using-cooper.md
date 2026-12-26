@@ -37,3 +37,5 @@ Back, Forward and swipe gestures stay within the current page. When Cooper autom
 In Settings → General → Memory usage, choose Memory Saver, Balanced (default), or Performance. Cooper uses system memory, recent visits and path activity to decide which inactive pages to unload. Unloaded pages keep their URL, title and favicon and reload when opened. Right-click a page and choose **Keep Loaded** to exempt it from automatic unloading.
 
 Balanced and Performance can prefetch public HTML after a brief hover over an automatically unloaded page. Manually unloaded pages wait for you to open them.
+
+Use the sliders button in the sidebar footer to view or change microphone, camera, location and notification permissions for the current site.

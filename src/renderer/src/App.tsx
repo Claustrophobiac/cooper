@@ -49,6 +49,7 @@ import { matchSiteShortcut, resolveInput, siteLabel } from '../../shared/url'
 import { groupTabs, visibleRowsInOrder } from './tab-selection'
 import { DownloadsButton } from './Downloads'
 import { ExtensionsButton } from './ExtensionsButton'
+import { SiteControlsButton } from './SiteControlsButton'
 import { AutoFileSites } from './AutoFileSites'
 import { Favicon } from './Favicon'
 import { FolderIconButton } from './IconPicker'
@@ -1138,6 +1139,7 @@ export function App() {
         <SidebarFooter
           snapshot={s}
           activeId={activeSpace.id}
+          activePageUrl={activeHttpUrl(s)}
           actionPartition={actionPartition}
           renamingSpace={renamingSpace}
           setRenamingSpace={setRenamingSpace}
@@ -1151,11 +1153,29 @@ export function App() {
   )
 }
 
+function activeHttpUrl(s: Snapshot): string | null {
+  if (s.downloadsOpen || s.settingsOpen || s.watchingAgentTabId) return null
+  const url = s.activePinId
+    ? s.pins.find((p) => p.id === s.activePinId)?.url
+    : s.currentNodeId
+      ? (s.paths.find((p) => p.id === s.currentPathId)?.nodes.find((n) => n.id === s.currentNodeId)?.url ??
+        s.paths.flatMap((p) => p.nodes).find((n) => n.id === s.currentNodeId)?.url)
+      : undefined
+  if (!url) return null
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null
+  } catch {
+    return null
+  }
+}
+
 export function SidebarFooter({
-  snapshot: s, activeId, actionPartition, renamingSpace, setRenamingSpace, toast, clearToast
+  snapshot: s, activeId, activePageUrl, actionPartition, renamingSpace, setRenamingSpace, toast, clearToast
 }: {
   snapshot: Pick<Snapshot, 'spaces' | 'prefs' | 'update' | 'downloads' | 'agentMark'>
   activeId: string
+  activePageUrl?: string | null
   actionPartition?: string
   renamingSpace: string | null
   setRenamingSpace: (id: string | null) => void
@@ -1173,6 +1193,7 @@ export function SidebarFooter({
         setRenamingId={setRenamingSpace}
       />
       <div className="spacebar-end">
+        {activePageUrl && <SiteControlsButton activeUrl={activePageUrl} />}
         <ExtensionsButton partition={actionPartition} />
         <UpdatePill update={s.update} />
         <DownloadsButton
