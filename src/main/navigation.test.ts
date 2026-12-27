@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeSettings } from '../shared/settings'
-import { branchLink, destinationKey, relatedPage, safeHistory, videoTransition } from './navigation'
+import { branchLink, destinationKey, modClickStays, relatedPage, safeHistory, videoTransition } from './navigation'
 import { PathEngine } from './paths'
 
 const prefs = normalizeSettings({})
@@ -34,6 +34,22 @@ describe('links within a website', () => {
     expect(branchLink(watch, 'https://example.com/article', custom)).toBe(true)
     expect(branchLink('https://music.youtube.com/', 'https://music.youtube.com/album', custom)).toBe(true)
     expect(branchLink(watch, youtube + '/watch?v=def', normalizeSettings({
+      sameSiteLinks: 'replace', linkExceptions: { 'youtube.com': 'branch' }
+    }))).toBe(true)
+  })
+
+  it('stays on the page for a modified click only where a plain click opens a new one', () => {
+    const next = youtube + '/watch?v=def'
+    const stays = normalizeSettings({ sameSiteLinks: 'replace' })
+    expect(modClickStays(watch, next, prefs)).toBe(true)
+    expect(modClickStays(watch, 'https://example.com/article', prefs)).toBe(true)
+    expect(modClickStays(watch, watch + '&t=42', prefs)).toBe(false)
+    expect(modClickStays(watch, youtube + '/signin', prefs)).toBe(false)
+    expect(modClickStays(watch, next, stays)).toBe(false)
+    expect(modClickStays(watch, 'https://example.com/article', stays)).toBe(false)
+    // A website exception wins over the default, both ways.
+    expect(modClickStays(watch, next, normalizeSettings({ linkExceptions: { 'youtube.com': 'replace' } }))).toBe(false)
+    expect(modClickStays(watch, next, normalizeSettings({
       sameSiteLinks: 'replace', linkExceptions: { 'youtube.com': 'branch' }
     }))).toBe(true)
   })

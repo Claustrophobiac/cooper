@@ -1,5 +1,5 @@
 import type { LinkHintKind } from '../../shared/types'
-import { IconEye, IconGitBranch, IconPath } from './icons'
+import { IconEye, IconFileText, IconGitBranch, IconPath } from './icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { paintRoot } from './tint'
 
@@ -69,6 +69,11 @@ export function LinkHint() {
         <>
           <IconEye size={12} aria-hidden />
           Peek this link
+        </>
+      ) : kind === 'stay' ? (
+        <>
+          <IconFileText size={12} aria-hidden />
+          Stays on this page
         </>
       ) : kind === 'new-path' ? (
         <>

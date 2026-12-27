@@ -6,7 +6,8 @@ Shortcuts are shown for Mac. On Windows and Linux, use Ctrl in place of ⌘ and 
 |---|---|
 | `+` / ⌘T | New Path. The empty row is the address bar |
 | Click a link | Opens a child for a new destination by default |
-| ⌘-click / middle-click | Adds a child node in the background. It stays unloaded, but its title and icon are fetched right away |
+| ⌘-click a link | Does the opposite of a click: stays on the same page where a click would open a child. On websites set to **Stay on same page**, it opens the link like a middle-click |
+| Middle-click a link | Adds a child node in the background. It stays unloaded, but its title and icon are fetched right away |
 | Ctrl+Tab / Ctrl+Shift+Tab | Tap to return to the previous page or pin in this profile. Hold Ctrl and press Tab to browse recent pages, add Shift to reverse, release Ctrl to switch, or press Esc to cancel |
 | ⌘[ / ⌘] | Back / Forward within the active page only |
 | Select the parent, then follow another link | Creates a sibling branch |

@@ -1254,7 +1254,7 @@ export function SettingsView() {
                   <Row
                     label={`${modClickLabel()} a link`}
                     keywords="Also applies to middle-clicks."
-                    info={`What ${modClickLabel()}ing a link does. Also applies to middle-clicking links on a page.`}
+                    info={`Where a click adds to your path, ${modClickLabel()} stays on the same page. Where a click stays on the same page, ${modClickLabel()} does this. Middle-click always does this.`}
                   >
                     <select
                       aria-label={`${modClickLabel()} a link`}
@@ -1289,8 +1289,8 @@ export function SettingsView() {
                   </Row>
                   <Row
                     label={`Show branch hint when holding ${primaryModLabel()}`}
-                    keywords={`Mark where a ${modClickLabel()} will branch.`}
-                    info={`Marks the current row and cursor when holding ${primaryModLabel()} over a link, so you can see where the new page will go.`}
+                    keywords={`Mark where a ${modClickLabel()} will branch or stay on the same page.`}
+                    info={`Marks the current row and cursor when holding ${primaryModLabel()} over a link, so you can see where it will open.`}
                   >
                     <Toggle checked={s.showCmdHint} onChange={(v) => update({ showCmdHint: v })} />
                   </Row>

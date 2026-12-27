@@ -305,7 +305,7 @@ export interface UpdateState {
 }
 
 /** What the label by the cursor says a modified link click will do. */
-export type LinkHintKind = 'branch' | 'new-path' | 'peek'
+export type LinkHintKind = 'stay' | 'branch' | 'new-path' | 'peek'
 
 /** Fixed destinations for the credits in Settings → About. */
 export type AboutLink = 'creator' | 'license' | 'chromium' | 'electron' | 'credits'
@@ -700,7 +700,8 @@ export type UiCommand =
   /** A still of the tab taken just before its video floated, shown in the tab meanwhile. */
   | { type: 'pip-snapshot'; snapshot: PipSnapshot | null }
   /** ⌘ went down or up: a link clicked now branches off the current page. */
-  | { type: 'cmd-held'; held: boolean }
+  /** What a ⌘-click would do right now, or null when ⌘ isn't held. */
+  | { type: 'cmd-held'; kind: LinkHintKind | null }
   /** ⇧ went down or up: a link clicked now opens in Peek. */
   | { type: 'shift-held'; held: boolean }
   /** Swipe back/forward, for the bubble: the swipe's travel (progress 1 =
