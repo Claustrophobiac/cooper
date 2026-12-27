@@ -93,6 +93,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       }
     ],
     fixes: [
+      '⌘-click (Ctrl-click on Windows and Linux) now stays on the same page where a click would open a new one. Middle-click still opens links in the background.',
       'The sidebar player shows only media you can hear. Its rows stay in place, leave when playback ends, and stay hidden once you hide them, until you visit the tab.',
       'The sound icon on a path stays on through quiet parts of a video.',
       'Cooper won’t start if its app files were changed.',

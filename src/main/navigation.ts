@@ -64,6 +64,11 @@ export function branchLink(from: string, to: string, prefs: Preferences): boolea
   )
 }
 
+/** ⌘-click does the opposite of a click: where a click would open a new page, it stays on this one. */
+export function modClickStays(from: string, to: string, prefs: Preferences): boolean {
+  return linkMode(from, prefs) === 'branch' && branchLink(from, to, prefs)
+}
+
 export function videoTransition(from: string, to: string): boolean {
   if (!URL.canParse(from) || !URL.canParse(to) || siteOf(from) !== siteOf(to)) return false
   const a = videoId(new URL(from))

@@ -9,6 +9,7 @@ import {
   resolveSafeFormUrl,
   safeQueryAll
 } from './form-safety'
+import { hasPrimaryMod, isMac } from '../shared/platform'
 
 // Report undecided permissions as "prompt" instead of "denied" (Electron's sync
 // permission check handler can only return a boolean).
@@ -185,17 +186,49 @@ function openDestination(url: string, e: Event): void {
   }
 }
 
+/** The ordinary link under an event, where it goes, and whether it asks for a new tab. */
+function plainLink(e: Event): { link: HTMLAnchorElement; url: string; newTab: boolean } | null {
+  const target = e.composedPath()[0]
+  if (!(target instanceof Element) || target.closest('button,input,select,textarea,[contenteditable],[role="button"],[role="tab"],[aria-expanded]')) return null
+  const link = target.closest('a[href]')
+  if (!(link instanceof HTMLAnchorElement) || link.matches('[download],[ping],[data-method],[data-turbo-method],[data-confirm]')) return null
+  const frame = (link.target || document.querySelector('base')?.target || '_self').toLowerCase()
+  if (frame !== '_self' && frame !== '_blank') return null
+  const url = peekableLink(target)
+  return url && url !== location.href ? { link, url, newTab: frame === '_blank' } : null
+}
+
 window.addEventListener('click', (e) => {
   if (!e.isTrusted || !e.cancelable || e.defaultPrevented || e.button || e.metaKey || e.shiftKey || e.ctrlKey || e.altKey) return
-  const target = e.composedPath()[0]
-  if (!(target instanceof Element) || target.closest('button,input,select,textarea,[contenteditable],[role="button"],[role="tab"],[aria-expanded]')) return
-  const link = target.closest('a[href]')
-  if (!(link instanceof HTMLAnchorElement) || link.matches('[download],[ping],[data-method],[data-turbo-method],[data-confirm]')) return
-  const frame = link.target || document.querySelector('base')?.target
-  if (frame && frame !== '_self') return
-  const url = peekableLink(target)
-  if (url && url !== location.href) openDestination(url, e)
+  const found = plainLink(e)
+  if (found && !found.newTab) openDestination(found.url, e)
 }, true)
+
+// ⌘-click (Ctrl-click elsewhere) stays on this page where a plain click would open a new one.
+window.addEventListener('click', (e) => {
+  if (!e.isTrusted || !e.cancelable || e.defaultPrevented || e.button || e.shiftKey || e.altKey) return
+  if (!hasPrimaryMod(e) || (isMac() ? e.ctrlKey : e.metaKey)) return
+  const found = plainLink(e)
+  if (!found || !ipcRenderer.sendSync('cooper:mod-click-stays', found.url)) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  // After this event, so Chromium doesn't apply the held key to the new click.
+  // Clicking the link lets sites that update without a reload handle it themselves.
+  setTimeout(() => {
+    if (found.newTab || !found.link.isConnected) location.assign(found.url)
+    else found.link.click()
+  })
+}, true)
+
+// The label by the cursor needs to know whether the link under it is one of those.
+let hoveredPlainLink = ''
+window.addEventListener('mouseover', (e) => {
+  if (!e.isTrusted) return
+  const url = plainLink(e)?.url ?? ''
+  if (url === hoveredPlainLink) return
+  hoveredPlainLink = url
+  ipcRenderer.send('cooper:plain-link', url)
+}, { capture: true, passive: true })
 
 window.addEventListener('submit', (e) => {
   const form = e.target

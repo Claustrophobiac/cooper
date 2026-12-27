@@ -233,7 +233,7 @@ export interface Settings {
   autoFoldMode: AutoFoldMode
   /** Where new paths appear in the sidebar or folder. */
   newPathPosition: NewPathPosition
-  /** What ⌘-click / middle-click on a web page link does. */
+  /** What middle-click on a link does, and ⌘-click where a plain click stays on the page. */
   cmdClickLink: CmdClickLinkMode
   /** Whether clicking a link on the same site branches or stays on the current page. */
   sameSiteLinks: SameSiteLinksMode

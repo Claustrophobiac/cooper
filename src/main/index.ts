@@ -145,7 +145,7 @@ import { MailAccounts, mailbox } from './mail-accounts'
 import { LINK_PEEK_FALLBACK_MS, peekRect } from './peek-frame'
 import { signInControl, hasSignIn, layoutSignIns, popupPolicy, signInLayer, signInPage, inboxTarget } from './sign-in-popup'
 import { decideNavigation, isAuthUrl, siteOf } from './detour'
-import { branchLink, linkMode, relatedPage, safeHistory, videoTransition } from './navigation'
+import { branchLink, linkMode, modClickStays, relatedPage, safeHistory, videoTransition } from './navigation'
 import { AdBlock } from './adblock'
 import { Downloads } from './downloads'
 import { Extensions } from './extensions'
@@ -1257,8 +1257,9 @@ const overlayLoaded = new WeakSet<WebContents>()
 const overlayPending = new WeakMap<WebContents, UiCommand[]>()
 
 function sendOverlay(view: WebContentsView | null, cmd: UiCommand): void {
-  if (!view || view.webContents.isDestroyed()) return
-  const wc = view.webContents
+  // Closing the window clears view.webContents before the quit steps run.
+  const wc = view?.webContents
+  if (!wc || wc.isDestroyed()) return
   if (overlayLoaded.has(wc)) {
     wc.send('command', cmd)
     return
@@ -2637,7 +2638,7 @@ function createPage(nodeId: string): WebContentsView {
     }
     const parent = engine.node(meta.nodeId)
     if (!parent) return { action: 'deny' }
-    // ⌘-click / middle-click arrive as background-tab.
+    // Middle-click arrives as background-tab, and so does a ⌘-click that didn't stay on the page.
     if (disposition === 'background-tab') {
       if (settings.cmdClickLink === 'new-path') {
         openInNewPath(url, undefined, initiator)
@@ -8373,7 +8374,6 @@ function setCmdHeld(held: boolean): void {
   if (next === cmdHeld) return
   cmdHeld = next
   if (next) modifierPressedAt = Date.now()
-  sidebar.webContents.send('command', { type: 'cmd-held', held: next } satisfies UiCommand)
   syncLinkHint()
 }
 
@@ -8397,10 +8397,42 @@ function setHoveredLink(url: string): void {
   hoveredLink = url
   syncLinkHint()
 }
+/** Whether a ⌘-click on this link stays on the page. Pins and sign-in steps keep their own behavior. */
+function staysOnModClick(wc: WebContents, url: string): boolean {
+  const node = engine.node(metaOf.get(wc)?.nodeId ?? '')
+  return !!node && node.id === attached && !engine.inDetour(node.id) && modClickStays(wc.getURL(), url, settings)
+}
+ipcMain.on('cooper:mod-click-stays', (e, url: unknown) => {
+  e.returnValue = typeof url === 'string' && e.senderFrame === e.sender.mainFrame && staysOnModClick(e.sender, url)
+})
+/** The ordinary link under the cursor in each page, or '' for none. */
+const plainLinks = new WeakMap<WebContents, string>()
+ipcMain.on('cooper:plain-link', (e, url: unknown) => {
+  if (typeof url !== 'string' || e.senderFrame !== e.sender.mainFrame) return
+  plainLinks.set(e.sender, url)
+  // Leaving a link: Chromium clears its address a moment later, so wait rather than flash another label.
+  if (e.sender === activeWebContents()) setTimeout(syncLinkHint, url ? 0 : 100)
+})
+/** What a ⌘-click does: on the link under the cursor, or on this website's links in general. */
+function cmdClickKind(): LinkHintKind {
+  const wc = activeWebContents()
+  if (wc) {
+    const link = plainLinks.get(wc)
+    const node = engine.node(metaOf.get(wc)?.nodeId ?? '')
+    if (hoveredLink ? !!link && staysOnModClick(wc, link)
+      : !!node && !engine.inDetour(node.id) && linkMode(node.url, settings) === 'branch') return 'stay'
+  }
+  return settings.cmdClickLink === 'new-path' ? 'new-path' : 'branch'
+}
+let sentCmdKind: LinkHintKind | null = null
 function syncLinkHint(): void {
-  const cmdKind = settings.cmdClickLink === 'new-path' ? 'new-path' : 'branch'
+  const cmdKind = cmdHeld ? cmdClickKind() : null
+  if (cmdKind !== sentCmdKind) {
+    sentCmdKind = cmdKind
+    sidebar.webContents.send('command', { type: 'cmd-held', kind: cmdKind } satisfies UiCommand)
+  }
   const kind: LinkHintKind | null =
-    !hoveredLink || !win.isFocused() || linkPeekOpen ? null : cmdHeld ? cmdKind : shiftHeld ? 'peek' : null
+    !hoveredLink || !win.isFocused() || linkPeekOpen ? null : cmdKind ?? (shiftHeld ? 'peek' : null)
   if (kind === linkHintKind) return
   linkHintKind = kind
   if (!kind) {
@@ -8833,7 +8865,7 @@ function displayPasswordPrompt(visible: boolean): void {
     const old = passwordBubble
     passwordBubble = null
     if (!win.isDestroyed()) win.contentView.removeChildView(old)
-    if (!old.webContents.isDestroyed()) old.webContents.close()
+    if (old.webContents && !old.webContents.isDestroyed()) old.webContents.close()
   }
   if (!visible || win.isDestroyed()) return
   passwordBubble = overlayView('password-prompt')
@@ -9684,9 +9716,11 @@ app.whenReady().then(() => {
     (label) => command({ type: 'toast', label }, false),
     () => {
       dismissAutofill()
-      if (settingsView && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('command', { type: 'vault-locked' })
-      for (const view of [...pages.values(), ...pinViews.values()]) {
-        if (!view.webContents.isDestroyed()) view.webContents.send('cooper:vault-locked')
+      // This also runs while quitting, after a closed window has cleared view.webContents.
+      const ui = settingsView?.webContents
+      if (ui && !ui.isDestroyed()) ui.send('command', { type: 'vault-locked' })
+      for (const { webContents: wc } of [...pages.values(), ...pinViews.values()]) {
+        if (wc && !wc.isDestroyed()) wc.send('cooper:vault-locked')
       }
     },
     displayPasswordPrompt

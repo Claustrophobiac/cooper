@@ -10,6 +10,7 @@ import {
   IconChevronRight,
   IconCopy,
   IconEye,
+  IconFileText,
   IconGitBranch,
   IconLayoutSidebarSolid,
   IconMenu2,
@@ -28,6 +29,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type {
   AgentTabSummary,
   Folder,
+  LinkHintKind,
   PeekBackdrop,
   Pin,
   SearchHit,
@@ -177,7 +179,7 @@ export function App() {
   const [openOverrides, setOpenOverrides] = useState<Map<string, boolean>>(new Map())
   const snapRef = useRef<Snapshot | null>(null)
   snapRef.current = s
-  const [cmdHeld, setCmdHeld] = useState(false)
+  const [cmdKind, setCmdKind] = useState<LinkHintKind | null>(null)
   const [shiftHeld, setShiftHeld] = useState(false)
   const [menuNodeId, setMenuNodeId] = useState<string | null>(null)
   const [menuFolderId, setMenuFolderId] = useState<string | null>(null)
@@ -341,7 +343,7 @@ export function App() {
         })
       }
       if (c.type === 'rename-space') setRenamingSpace(c.spaceId)
-      if (c.type === 'cmd-held') setCmdHeld(c.held)
+      if (c.type === 'cmd-held') setCmdKind(c.kind)
       if (c.type === 'shift-held') setShiftHeld(c.held)
     })
     return () => {
@@ -758,7 +760,7 @@ export function App() {
     audibleNodes,
     detourNodes,
     todayMs,
-    cmdHeld,
+    cmdKind,
     shiftHeld,
     editing,
     setEditing,
@@ -1481,7 +1483,7 @@ interface TreeCtx {
   openOverrides: Map<string, boolean>
   toggleFold: (id: string, currentlyOpen?: boolean) => void
   /** ⌘ is down: the current page's row shows where a ⌘-click lands. */
-  cmdHeld: boolean
+  cmdKind: LinkHintKind | null
   /** ⇧ is down: the current page's row shows that a Shift-click opens Peek. */
   shiftHeld: boolean
   menuNodeId: string | null
@@ -3061,16 +3063,18 @@ function NodeRow({
             </m.button>
           )}
         </AnimatePresence>
-        {active && (ctx.cmdHeld || ctx.shiftHeld) && !editingThis && !renaming ? (
-          ctx.cmdHeld ? (
-            // ⌘/Ctrl held: a link clicked now opens under this page, or in a new path.
+        {active && (ctx.cmdKind || ctx.shiftHeld) && !editingThis && !renaming ? (
+          ctx.cmdKind ? (
+            // ⌘/Ctrl held: a link clicked now stays here, opens under this page, or in a new path.
             <span
               className="close-btn branch-hint"
-              title={`${modClickLabel()}ed links open ${s.prefs.cmdClickLink === 'new-path' ? 'in a new path' : 'under this page'}`}
+              title={`${modClickLabel()}ed links ${ctx.cmdKind === 'stay' ? 'stay on this page' : ctx.cmdKind === 'new-path' ? 'open in a new path' : 'open under this page'}`}
             >
-              {s.prefs.cmdClickLink === 'new-path'
-                ? <IconPath size={12} aria-hidden />
-                : <IconGitBranch size={12} aria-hidden />}
+              {ctx.cmdKind === 'stay'
+                ? <IconFileText size={12} aria-hidden />
+                : ctx.cmdKind === 'new-path'
+                  ? <IconPath size={12} aria-hidden />
+                  : <IconGitBranch size={12} aria-hidden />}
             </span>
           ) : (
             // ⇧ held: a link clicked now opens in Peek.
