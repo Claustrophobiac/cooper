@@ -2489,6 +2489,7 @@ function createPage(nodeId: string): WebContentsView {
       sandbox: true,
       contextIsolation: true,
       disableHtmlFullscreenWindowResize: IS_MAC,
+      scrollBounce: IS_MAC,
       preload: join(__dirname, '../preload/page.js'),
       partition: partitionFor(nodeId)
     }
@@ -2983,6 +2984,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
       sandbox: true,
       contextIsolation: true,
       disableHtmlFullscreenWindowResize: IS_MAC,
+      scrollBounce: IS_MAC,
       preload: join(__dirname, '../preload/page.js'),
       partition: partitionForSpace(pin.spaceId)
     }
@@ -4351,6 +4353,7 @@ function openLinkPeek(url: string, fromNodeId?: string, initiatorUrl?: string): 
   const view = new WebContentsView({
     webPreferences: {
       disableHtmlFullscreenWindowResize: IS_MAC,
+      scrollBounce: IS_MAC,
       preload: join(__dirname, '../preload/page.js'),
       sandbox: true,
       contextIsolation: true,
