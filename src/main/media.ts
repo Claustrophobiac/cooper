@@ -687,11 +687,8 @@ export class MediaTracker {
     const key = mediaKey(kind, targetId)
     const entry = this.sessions.get(key)
     if (!entry) return
-    if (!entry.playing) {
-      this.sessions.delete(key)
-    } else {
-      entry.dismissed = true
-    }
+    // A paused player can resume in the background before its tab is visited.
+    entry.dismissed = true
     this.syncPollTimer()
     this.onChanged()
   }
@@ -798,7 +795,7 @@ export class MediaTracker {
       if (entry.dismissed) continue
       const floating = isFloating ? isFloating(entry.kind, entry.targetId) : false
       const finished = entry.endedAt !== null && Date.now() - entry.endedAt >= ENDED_GRACE_MS
-      if ((entry.quiet || finished) && !tab.isActiveTab && !floating) continue
+      if ((!entry.heard || entry.quiet || finished) && !tab.isActiveTab && !floating) continue
       const title = entry.title || cleanFallbackTitle(tab.title, tab.url)
       const subtitle = entry.artist || entry.album || siteLabel(tab.url) || ''
       const artwork = sanitizeUiImageUrl(entry.artwork) || youtubeThumbnail(tab.url)

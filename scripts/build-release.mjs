@@ -154,5 +154,11 @@ if (customBaseUrl) {
   )
 }
 
+// The legacy macOS packaging tools are Intel-only. Use native tools when
+// cross-building previews on Apple Silicon, leaving native CI builds unchanged.
+if (process.platform === 'darwin' && process.arch === 'arm64') {
+  if (platform === 'win') builderArgs.push('-c.toolsets.nsis=1.2.1')
+  if (platform === 'linux') builderArgs.push('-c.toolsets.appimage=1.0.3')
+}
 builderArgs.push(...extraBuilderArgs)
 run('npx', builderArgs, builderEnv)

@@ -62,6 +62,10 @@ if (!process.versions.electron) {
     return { response: 0 }
   }
   require('../out/main/index.js')
+  // Verify both channels choose the shared identity before isolating this
+  // unsigned Electron test from the installed browser's Keychain item.
+  assert.equal(app.name, 'Cooper')
+  if (process.platform === 'darwin') app.setName('Cooper Profile Switch Test')
   setTimeout(() => app.exit(2), 45000).unref()
   if (!app.hasSingleInstanceLock()) {
     app.once('quit', () => mark(channel + '-waiter-quit'))

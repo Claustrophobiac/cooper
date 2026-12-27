@@ -262,9 +262,35 @@ describe('MediaTracker', () => {
     const answer = (wc: WebContents, result: RawProbeResult) =>
       vi.mocked(wc.mainFrame.executeJavaScript).mockResolvedValue(result)
 
+    it('keeps a paused row hidden through a background resume until the next visit', async () => {
+      const tracker = new MediaTracker(() => {})
+      const wc = mockWebContents(song, true)
+      await tracker.probe('node', 'a', wc)
+      answer(wc, paused)
+      await tracker.probe('node', 'a', wc)
+      expect(ids(tracker)).toEqual(['a'])
+      tracker.dismiss('node', 'a')
+      expect(ids(tracker)).toEqual([])
+      answer(wc, song)
+      await tracker.probe('node', 'a', wc)
+      expect(ids(tracker)).toEqual([])
+      tracker.list(tab('a'))
+      expect(ids(tracker)).toEqual(['a'])
+      tracker.dispose()
+    })
+
+    it('excludes an unmuted video that has never produced audio', async () => {
+      const tracker = new MediaTracker(() => {})
+      const wc = mockWebContents({ ...song, hasVideo: true }, false)
+      await tracker.probe('node', 'a', wc)
+      expect(tracker.hasSound('node', 'a')).toBe(false)
+      expect(ids(tracker)).toEqual([])
+      tracker.dispose()
+    })
+
     it('drops media paused in its own tab, but keeps a row paused from elsewhere', async () => {
       const tracker = new MediaTracker(() => {})
-      const wc = mockWebContents(song)
+      const wc = mockWebContents(song, true)
       await tracker.probe('node', 'a', wc)
       answer(wc, paused)
       await tracker.probe('node', 'a', wc)
@@ -283,6 +309,7 @@ describe('MediaTracker', () => {
       await tracker.probe('node', 'a', wc)
       expect(tracker.isPlaying('node', 'a')).toBe(true)
       expect(ids(tracker)).toEqual([])
+      vi.spyOn(wc, 'isCurrentlyAudible').mockReturnValue(true)
       answer(wc, song)
       await tracker.probe('node', 'a', wc)
       expect(ids(tracker)).toEqual(['a'])
@@ -309,8 +336,8 @@ describe('MediaTracker', () => {
 
     it('keeps rows in place when one is paused', async () => {
       const tracker = new MediaTracker(() => {})
-      const b = mockWebContents(song)
-      await tracker.probe('node', 'a', mockWebContents(song))
+      const b = mockWebContents(song, true)
+      await tracker.probe('node', 'a', mockWebContents(song, true))
       await tracker.probe('node', 'b', b)
       expect(ids(tracker)).toEqual(['b', 'a'])
       answer(b, paused)
@@ -323,7 +350,7 @@ describe('MediaTracker', () => {
       vi.useFakeTimers()
       const changed = vi.fn()
       const tracker = new MediaTracker(changed)
-      const wc = mockWebContents(song)
+      const wc = mockWebContents(song, true)
       try {
         await tracker.probe('node', 'a', wc)
         answer(wc, { ...paused, ended: true })

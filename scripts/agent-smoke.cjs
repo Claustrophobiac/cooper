@@ -226,7 +226,9 @@ if (!process.versions.electron) {
 
       // Read-only active personal tab inspection ALWAYS prompts once
       await sidebar(`cooper.openInput(${JSON.stringify(fixture.baseUrl + '/page2')})`)
-      await until(() => webContents.getAllWebContents().some(w => w.getURL().endsWith('/page2') && !w.isLoading()), 'personal active tab')
+      const loadedPage = url => webContents.getAllWebContents().find(w => w.getURL() === url && !w.isLoading())
+      await until(() => loadedPage(fixture.baseUrl + '/page2'), 'personal active tab')
+      const personal = loadedPage(fixture.baseUrl + '/page2')
       const promptsBeforeActive = prompts
       const activeSnap = await call('browser_inspect_active')
       await until(() => sidebar("!!document.querySelector('.node-row[data-agent=reading],.pin-tile[data-agent=reading]')"), 'active page read mark')
@@ -501,11 +503,15 @@ if (!process.versions.electron) {
       // Clicks land at any zoom, on wrapped links and through labels, and never hit whatever covers the target
       const { hostname } = new URL(fixture.baseUrl)
       const zoom = Math.log(1.5) / Math.log(1.2)
-      const personal = webContents.getAllWebContents().find(w => w.getURL().endsWith('/page2'))
+      const normalScale = await personal.executeJavaScript('window.devicePixelRatio')
       personal.setZoomLevel(zoom)
       for (const path of ['/target', '/label', '/wrapped']) {
         await call('browser_navigate', { tabId: authTab.tabId, url: fixture.baseUrl + path })
-        const live = webContents.getAllWebContents().find(w => w.getURL().endsWith(path))
+        await until(() => loadedPage(fixture.baseUrl + path), 'signed-in page ' + path)
+        const live = loadedPage(fixture.baseUrl + path)
+        // Host zoom propagates asynchronously to the new renderer.
+        await until(async () => Math.abs(await live.executeJavaScript('window.devicePixelRatio') - normalScale * 1.5) < 0.01,
+          'renderer at 150% on ' + path)
         assert.equal(Math.round(live.getZoomFactor() * 100), 150, 'signed-in tab shares zoom for ' + hostname)
         await call('browser_click', { tabId: authTab.tabId, selector: '#go' })
         await until(() => live.getTitle() === 'HIT', 'zoomed click on ' + path)
@@ -542,8 +548,10 @@ if (!process.versions.electron) {
       await call('browser_navigate', { tabId: authTab.tabId, url: fixture.baseUrl + '/cookies' })
 
       // Reading the personal page hides tokens, card details and codes, and keeps the rest
-      await sidebar(`cooper.openInput(${JSON.stringify(fixture.baseUrl + '/private?token=URLTOKEN')})`)
-      await until(() => webContents.getAllWebContents().some(w => w.getURL().includes('/private') && !w.isLoading()), 'private page')
+      // A checkout under /private/tmp also has "/private" in every local renderer URL.
+      const privateUrl = fixture.baseUrl + '/private?token=URLTOKEN'
+      await sidebar(`cooper.openInput(${JSON.stringify(privateUrl)})`)
+      await until(() => loadedPage(privateUrl), 'private page')
       const personalRead = await call('browser_inspect_active')
       assert.equal(personalRead.url, fixture.baseUrl + '/private')
       for (const secret of ['URLTOKEN', 'LINKTOKEN', '4242', '4111', '987']) assert.ok(!JSON.stringify(personalRead).includes(secret), secret)
