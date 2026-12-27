@@ -17,6 +17,13 @@ so git ignores the files and a fresh checkout shows Inter instead. To add the fo
 `TimelessSansVF.woff2` from [timeless.co](https://timeless.co) into `src/renderer/src/assets/fonts/`
 and `site/assets/fonts/`. Release builds fetch it from the private `cooper-fonts` repository.
 
+Pushing to `main` doesn't publish the site, because Cloudflare's copy wouldn't have the font.
+Publish it from a checkout that does. The trimmed site font is in `cooper-fonts/site`.
+
+```sh
+npx wrangler pages deploy site --project-name cooper-browser --branch main
+```
+
 ## Desktop versions
 
 Use **Cooper** for everyday browsing, or **Cooper Beta** to test upcoming builds
