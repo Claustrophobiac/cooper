@@ -1109,15 +1109,15 @@ export class AgentBrowser {
     const tab = this.tabs.get(tabId)
     if (!tab) return false
     this.tabs.delete(tabId)
-    if (!tab.view.webContents.isDestroyed()) {
-      this.webContentsToTab.delete(tab.view.webContents.id)
-    }
+    // A watched tab sits in the main window; closing that clears its webContents.
+    const wc = tab.view.webContents
+    if (wc && !wc.isDestroyed()) this.webContentsToTab.delete(wc.id)
     if (this.watchedTabId === tabId) this.watchedTabId = null
     this.onTabClosed?.(tabId, tab.view)
     if (this.host && !this.host.isDestroyed() && this.host.contentView.children.includes(tab.view)) {
       this.host.contentView.removeChildView(tab.view)
     }
-    if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close()
+    if (wc && !wc.isDestroyed()) wc.close()
     this.cleanupHostIfIdle()
     this.onChange()
     return true

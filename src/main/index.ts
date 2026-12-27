@@ -1130,8 +1130,9 @@ const overlayLoaded = new WeakSet<WebContents>()
 const overlayPending = new WeakMap<WebContents, UiCommand[]>()
 
 function sendOverlay(view: WebContentsView | null, cmd: UiCommand): void {
-  if (!view || view.webContents.isDestroyed()) return
-  const wc = view.webContents
+  // Closing the window clears view.webContents before the quit steps run.
+  const wc = view?.webContents
+  if (!wc || wc.isDestroyed()) return
   if (overlayLoaded.has(wc)) {
     wc.send('command', cmd)
     return
@@ -8206,7 +8207,7 @@ function displayPasswordPrompt(visible: boolean): void {
     const old = passwordBubble
     passwordBubble = null
     if (!win.isDestroyed()) win.contentView.removeChildView(old)
-    if (!old.webContents.isDestroyed()) old.webContents.close()
+    if (old.webContents && !old.webContents.isDestroyed()) old.webContents.close()
   }
   if (!visible || win.isDestroyed()) return
   passwordBubble = overlayView('password-prompt')
@@ -8982,9 +8983,11 @@ app.whenReady().then(() => {
     () => settings.downloadsDir || app.getPath('downloads'),
     (label) => command({ type: 'toast', label }, false),
     () => {
-      if (settingsView && !settingsView.webContents.isDestroyed()) settingsView.webContents.send('command', { type: 'vault-locked' })
-      for (const view of [...pages.values(), ...pinViews.values()]) {
-        if (!view.webContents.isDestroyed()) view.webContents.send('cooper:vault-locked')
+      // This also runs while quitting, after a closed window has cleared view.webContents.
+      const ui = settingsView?.webContents
+      if (ui && !ui.isDestroyed()) ui.send('command', { type: 'vault-locked' })
+      for (const { webContents: wc } of [...pages.values(), ...pinViews.values()]) {
+        if (wc && !wc.isDestroyed()) wc.send('cooper:vault-locked')
       }
     },
     displayPasswordPrompt
