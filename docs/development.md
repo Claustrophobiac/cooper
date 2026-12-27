@@ -10,6 +10,13 @@ npm run typecheck
 npm run build && node scripts/navigation-smoke.cjs  # isolated Electron navigation checks
 ```
 
+### Timeless Sans
+
+The app and site use Timeless Sans. Its license allows embedding but not a public repository,
+so git ignores the files and a fresh checkout shows Inter instead. To add the font, copy
+`TimelessSansVF.woff2` from [timeless.co](https://timeless.co) into `src/renderer/src/assets/fonts/`
+and `site/assets/fonts/`. Release builds fetch it from the private `cooper-fonts` repository.
+
 ## Desktop versions
 
 Use **Cooper** for everyday browsing, or **Cooper Beta** to test upcoming builds

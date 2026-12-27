@@ -1,5 +1,13 @@
 @import '@fontsource-variable/inter';
 
+/* Inter stays as the fallback for scripts Timeless Sans doesn't cover. */
+@font-face {
+  font-family: 'Timeless Sans';
+  src: url('./assets/fonts/TimelessSansVF.woff2') format('woff2');
+  font-weight: 300 800;
+  font-display: block;
+}
+
 /* Only switch the control's own glyph. A selected row can contain independent buttons. */
 :is(
   button:enabled:active,
@@ -293,7 +301,7 @@ body,
 body {
   background: transparent;
   color: var(--text);
-  font: var(--text-md)/1.3 'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  font: var(--text-md)/1.3 'Timeless Sans', 'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   font-weight: 500;
   -webkit-font-smoothing: antialiased;
   user-select: none;

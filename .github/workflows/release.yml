@@ -74,6 +74,15 @@ jobs:
 
       - run: npm ci
 
+      # Not in this public repository: the font's license doesn't allow it.
+      - name: Add Timeless Sans
+        uses: actions/checkout@v4
+        with:
+          repository: Claustrophobiac/cooper-fonts
+          ssh-key: ${{ secrets.FONTS_DEPLOY_KEY }}
+          path: src/renderer/src/assets/fonts
+          persist-credentials: false
+
       - name: Prepare Apple notarization key (when configured)
         if: ${{ env.APPLE_API_KEY_RAW != '' }}
         shell: bash
@@ -133,6 +142,15 @@ jobs:
 
       - run: npm ci
 
+      # Not in this public repository: the font's license doesn't allow it.
+      - name: Add Timeless Sans
+        uses: actions/checkout@v4
+        with:
+          repository: Claustrophobiac/cooper-fonts
+          ssh-key: ${{ secrets.FONTS_DEPLOY_KEY }}
+          path: src/renderer/src/assets/fonts
+          persist-credentials: false
+
       # Note: Once approved by SignPath Foundation (https://signpath.org/open-source),
       # submit the NSIS installer below to `signpath/github-action-submit-signing-request`
       # before uploading the signed asset to the publish job.
@@ -170,6 +188,15 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y rpm
 
       - run: npm ci
+
+      # Not in this public repository: the font's license doesn't allow it.
+      - name: Add Timeless Sans
+        uses: actions/checkout@v4
+        with:
+          repository: Claustrophobiac/cooper-fonts
+          ssh-key: ${{ secrets.FONTS_DEPLOY_KEY }}
+          path: src/renderer/src/assets/fonts
+          persist-credentials: false
 
       - name: Build Linux installers
         env:

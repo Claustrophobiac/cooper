@@ -31,7 +31,7 @@ Most interface color derives from two values: `--h` (the active space's hue) and
 
 ## Text
 
-The typeface is Inter. Body text is `--text-md`.
+The typeface is Timeless Sans, in its Grotesk style. Inter covers the characters it lacks. Body text is `--text-md`.
 
 | Token | Size | Use |
 |---|---|---|
