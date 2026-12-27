@@ -31,20 +31,20 @@ Most interface color derives from two values: `--h` (the active space's hue) and
 
 ## Text
 
-The typeface is Inter. Body text is `--text-md`.
+The typeface is Timeless Sans, in its Grotesk style. Inter covers the characters it lacks. Body text is `--text-md`.
 
 | Token | Size | Use |
 |---|---|---|
-| `--text-2xs` | 10px | Letters inside small tiles, tiny key hints |
-| `--text-xs` | 11px | Badges, counts, captions |
-| `--text-sm` | 12px | Hints, secondary lines, shortcut keys |
-| `--text-md` | 13px | Body, rows, buttons, fields |
-| `--text-lg` | 15px | Popover and dialog titles, large inputs |
-| `--text-xl` | 20px | Page titles |
+| `--text-2xs` | 11px | Letters inside small tiles, tiny key hints |
+| `--text-xs` | 12px | Badges, counts, captions |
+| `--text-sm` | 13px | Hints, secondary lines, shortcut keys |
+| `--text-md` | 14px | Body, rows, buttons, fields |
+| `--text-lg` | 16px | Popover and dialog titles, large inputs |
+| `--text-xl` | 22px | Page titles |
 
 `--text` is a color; `--text-sm` and the rest are sizes.
 
-Show hierarchy with weight and color before size: 600 for labels and controls, 700 for headings, 500 for quieter text. Use `font-variant-numeric: tabular-nums` for numbers that change.
+Show hierarchy with weight and color before size: 500 for labels and controls, 600 for headings, 420 (the font's Regular) for quieter text. Use `font-variant-numeric: tabular-nums` for numbers that change.
 
 ## Corners
 
