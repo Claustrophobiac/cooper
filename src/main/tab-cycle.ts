@@ -28,7 +28,7 @@ export class RecentTabs {
     this.visits.set(key, { kind, targetId })
   }
 
-  start(engine: PathEngine, active: RecentTab | null): TabCycle | null {
+  start(engine: PathEngine, active: RecentTab | null, visible = 4): TabCycle | null {
     const profile = engine.activeSpace.id
     const tabs: RecentTab[] = []
     for (const [key, tab] of this.visits) {
@@ -39,37 +39,48 @@ export class RecentTabs {
     tabs.reverse()
     const index = tabs.findIndex(t => t.kind === active?.kind && t.targetId === active.targetId)
     if (!tabs.length || (index >= 0 && tabs.length === 1)) return null
-    return new TabCycle(tabs, index, profile)
+    return new TabCycle(tabs, index, profile, visible)
   }
 }
 
-const VISIBLE_ROWS = 5
+/** How many whole cards the strip holds. Matches .tab-strip in the renderer's styles.css. */
+export function cardsThatFit(windowWidth: number): number {
+  return Math.max(1, Math.floor((Math.min(1040, windowWidth - 48) - 26) / 238))
+}
 
 /** The snapshot stays fixed until release. Only the committed target becomes a visit. */
 export class TabCycle {
   private static nextSession = 0
   readonly session = ++TabCycle.nextSession
+  /** The first whole card in view. */
   start = 0
 
-  get visibleTabs(): RecentTab[] {
-    return this.tabs.slice(this.start, this.start + VISIBLE_ROWS)
+  constructor(readonly tabs: RecentTab[], public index: number, readonly profile: string, readonly visible: number) {}
+
+  /** One card further on each side: they peek in at the edges and slide into view. */
+  get first(): number {
+    return Math.max(0, this.start - 1)
   }
 
-  // Keep the window stationary under the pointer. Only stepping recenters it.
+  get shownTabs(): RecentTab[] {
+    return this.tabs.slice(this.first, this.start + this.visible + 1)
+  }
+
+  // Keep the strip still under the pointer. Only stepping moves it.
   pointAt(index: number): boolean {
-    const end = Math.min(this.start + VISIBLE_ROWS, this.tabs.length)
-    if (!Number.isInteger(index) || index < this.start || index >= end) return false
+    if (!Number.isInteger(index) || index < this.first || index >= this.first + this.shownTabs.length) return false
     this.index = index
     return true
   }
-
-  constructor(readonly tabs: RecentTab[], public index: number, readonly profile: string) {}
 
   step(direction: 1 | -1): RecentTab {
     const count = this.tabs.length
     const from = this.index < 0 && direction < 0 ? 0 : this.index
     this.index = (from + direction + count) % count
-    this.start = Math.max(0, Math.min(this.index - Math.floor(VISIBLE_ROWS / 2), count - VISIBLE_ROWS))
+    // Move only when the selection nears an edge, leaving a card of context beside it where there's room.
+    const margin = this.visible > 2 ? 1 : 0
+    const furthest = Math.max(0, count - this.visible)
+    this.start = Math.min(furthest, Math.max(0, this.index - this.visible + 1 + margin, Math.min(this.start, this.index - margin)))
     return this.tabs[this.index]
   }
 }
