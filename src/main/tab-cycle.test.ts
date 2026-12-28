@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RecentTabs } from './tab-cycle'
+import { cardsThatFit, RecentTabs } from './tab-cycle'
 import { PathEngine } from './paths'
 
 function setup() {
@@ -35,7 +35,7 @@ describe('recent tab cycling', () => {
     expect(recent.start(engine, active)!.step(1).targetId).toBe(child.id)
   })
 
-  it('holds the visible rows still on hover and resumes stepping from the pointed row', () => {
+  it('holds the strip still on hover and resumes stepping from the pointed card', () => {
     const { engine, recent, active } = setup()
     for (let i = 0; i < 5; i++) {
       recent.visit('pin', engine.createPin(engine.activeSpace.id, 'https://test.example/' + i).id)
@@ -43,17 +43,36 @@ describe('recent tab cycling', () => {
     recent.visit(active.kind, active.targetId)
     const cycle = recent.start(engine, active)!
     cycle.step(1)
-    const rows = cycle.visibleTabs
-    expect(rows).toHaveLength(5)
+    const cards = cycle.shownTabs
+    expect(cards).toEqual(cycle.tabs.slice(0, 5))
     expect(cycle.pointAt(4)).toBe(true)
-    expect(cycle.visibleTabs).toEqual(rows)
+    expect(cycle.shownTabs).toEqual(cards)
     expect(cycle.step(1)).toEqual(cycle.tabs[5])
     expect(cycle.start).toBe(3)
-    for (const invalid of [2, 3.5, NaN, 8]) expect(cycle.pointAt(invalid)).toBe(false)
+    expect(cycle.first).toBe(2)
+    for (const invalid of [1, 3.5, NaN, 8]) expect(cycle.pointAt(invalid)).toBe(false)
     expect(cycle.index).toBe(5)
     expect(cycle.pointAt(3)).toBe(true)
-    expect(cycle.step(-1)).toEqual(rows[2])
+    expect(cycle.step(-1)).toEqual(cycle.tabs[2])
     expect(recent.start(engine, active)!.session).not.toBe(cycle.session)
+  })
+
+  it('always keeps the selected card fully in view, however few fit', () => {
+    expect([400, 800, 1400].map(cardsThatFit)).toEqual([1, 3, 4])
+    const { engine, recent, active } = setup()
+    for (let i = 0; i < 5; i++) {
+      recent.visit('pin', engine.createPin(engine.activeSpace.id, 'https://test.example/' + i).id)
+    }
+    for (const visible of [1, 2, 3, 4, 20]) {
+      for (const direction of [1, -1] as const) {
+        const cycle = recent.start(engine, active, visible)!
+        for (let i = 0; i < 20; i++) {
+          cycle.step(direction)
+          expect(cycle.index).toBeGreaterThanOrEqual(cycle.start)
+          expect(cycle.index).toBeLessThan(cycle.start + visible)
+        }
+      }
+    }
   })
 
   it('skips closed pages, other profiles and never visited background pages', () => {

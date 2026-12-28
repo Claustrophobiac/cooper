@@ -100,7 +100,7 @@ import {
   type Settings,
   type SitePermissionKind
 } from '../shared/settings'
-import { PALETTE_COMMANDS, acceleratorKeys, eventToAccelerator, resolveShortcut, shortcutHint, type ShortcutId } from '../shared/shortcuts'
+import { PALETTE_COMMANDS, eventToAccelerator, resolveShortcut, shortcutHint, type ShortcutId } from '../shared/shortcuts'
 import type {
   AppInfo,
   ClearDataScope,
@@ -194,7 +194,8 @@ import {
 } from './importer'
 import { historyUrlFromHitId, searchNodes } from './search'
 import { Store } from './store'
-import { RecentTabs, tabProfile, type TabCycle } from './tab-cycle'
+import { PagePictures } from './page-pictures'
+import { cardsThatFit, RecentTabs, tabProfile, type TabCycle } from './tab-cycle'
 import { SPACE_HUES, PathEngine, type TabRef } from './paths'
 import { SidebarStream } from '../shared/sidebar-state'
 import { windowColor } from '../shared/tint'
@@ -2515,6 +2516,7 @@ function createPage(nodeId: string): WebContentsView {
   const meta: PageMeta = { nodeId, programmatic: false, lastGesture: 0, traversing: false, endedAt: 0, autoplay: false }
   metaOf.set(wc, meta)
   watchReader(wc)
+  watchPicture(wc)
 
   wc.on('will-navigate', (e, url) => {
     if (switchMailboxLink(wc, url)) { e.preventDefault(); return }
@@ -2825,6 +2827,7 @@ function detach(): void {
     watchingAgentTabId = null
     resumeAfterWatch = null
   }
+  void takePicture()
   const leaving = attached && engine.node(attached)
   if (leaving) activity.set(leaving, { since: Date.now(), visits: activity.get(leaving)?.visits ?? 1 })
   removePipPlaceholder()
@@ -2999,6 +3002,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
   pinMeta.set(wc, pmeta)
   pinActivity.set(wc, new PinActivity())
   watchReader(wc)
+  watchPicture(wc)
   pinViews.set(pinId, view)
   if (background) {
     wc.setAudioMuted(true)
@@ -3513,6 +3517,58 @@ function goToTab(n: number): void {
   if (tab) showTab(tab)
 }
 
+const pagePictures = new PagePictures()
+let picturesCleared = 0
+
+/** Pictures the page on screen for the Ctrl+Tab strip. The view may be taken away while this runs. */
+async function takePicture(): Promise<void> {
+  const target = activeTabTarget()
+  const wc = target && viewOfTarget(target)?.webContents
+  if (!wc || wc.isDestroyed() || wc.isLoadingMainFrame() || isFloatingTarget(target.kind, target.targetId)) return
+  const page = target.kind === 'pin' ? engine.pins.get(target.targetId) : engine.node(target.targetId)
+  if (!page?.url) return
+  const { url } = page
+  const address = wc.getURL()
+  const cleared = picturesCleared
+  try {
+    const img = await wc.capturePage()
+    // The page may have moved on, leaving a picture of something else.
+    if (img.isEmpty() || cleared !== picturesCleared || wc.isDestroyed() || wc.getURL() !== address) return
+    const { width, height } = img.getSize()
+    // Cover the 224 x 140 card at twice its size.
+    const scale = Math.min(1, Math.max(448 / width, 280 / height))
+    const small = img.resize({ width: Math.round(width * scale), quality: 'good' })
+    pagePictures.set(target.targetId, url, 'data:image/jpeg;base64,' + small.toJPEG(80).toString('base64'))
+    if (cycleVisible) renderCycle()
+  } catch {
+    // The card shows the site's icon instead.
+  }
+}
+
+function clearPictures(): void {
+  picturesCleared++
+  pagePictures.clear()
+}
+
+/** Following a link reuses the view, so picture a page once it settles and again as it goes. */
+function watchPicture(wc: WebContents): void {
+  let timer: NodeJS.Timeout | undefined
+  const settled = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      if (activeWebContents() === wc) void takePicture()
+    }, 500)
+  }
+  wc.on('did-stop-loading', settled)
+  wc.on('did-navigate-in-page', (_e, _url, main) => { if (main) settled() })
+  wc.on('did-start-navigation', e => {
+    if (!e.isMainFrame || e.isSameDocument) return
+    clearTimeout(timer)
+    if (activeWebContents() === wc) void takePicture()
+  })
+  wc.once('destroyed', () => clearTimeout(timer))
+}
+
 let recentTabs: RecentTabs
 let cycle: TabCycle | null = null
 let cycleView: WebContentsView | null = null
@@ -3522,9 +3578,9 @@ let cycleTimer: NodeJS.Timeout | undefined
 
 function renderCycle(): void {
   if (!cycle || !cycleView) return
-  const { tabs, index, session, start } = cycle
-  // Send only the visible rows, even for profiles with thousands of pages.
-  const rows = cycle.visibleTabs.map(({ kind, targetId }) => {
+  const { tabs, index, session, start, first, visible } = cycle
+  // Send only the cards in and beside the strip, even for profiles with thousands of pages.
+  const rows = cycle.shownTabs.map(({ kind, targetId }) => {
     const pin = kind === 'pin' ? engine.pins.get(targetId) : undefined
     const node = kind === 'node' ? engine.node(targetId) : undefined
     const page = pin ?? node
@@ -3533,15 +3589,13 @@ function renderCycle(): void {
     return {
       title,
       favicon: page?.favicon ?? null,
-      subtitle: pin ? 'Pinned' : path && path !== title ? path : siteLabel(page?.url ?? '') || 'Path',
-      pinned: !!pin
+      picture: pagePictures.get(targetId, page?.url ?? ''),
+      subtitle: pin ? 'Pinned' : path && path !== title ? path : siteLabel(page?.url ?? '') || 'Path'
     }
   })
   sendOverlay(cycleView, {
-    type: 'tab-cycle', session, rows, index, start, total: tabs.length, ...activeTint(),
-    forward: acceleratorKeys(resolveShortcut('nextTab', settings.shortcuts)),
-    back: acceleratorKeys(resolveShortcut('previousTab', settings.shortcuts)),
-    highContrast: settings.highContrastText
+    type: 'tab-cycle', session, rows, index, start, first, visible, total: tabs.length, ...activeTint(),
+    highContrast: settings.highContrastText, reduceMotion: settings.reduceMotion
   })
 }
 
@@ -3581,9 +3635,10 @@ function finishCycle(commit: boolean): void {
 function cycleTab(direction: 1 | -1, held = false): void {
   if (welcomeOpen || recordingShortcut || (cycle && !held)) return
   if (!cycle) {
-    cycle = recentTabs.start(engine, activeTabTarget())
+    cycle = recentTabs.start(engine, activeTabTarget(), cardsThatFit(win.getContentBounds().width))
     if (!cycle) return
     if (held) {
+      void takePicture()
       cycleTimer = setTimeout(() => {
         if (!cycle || win.isDestroyed()) return
         if (!cycleView || cycleView.webContents.isDestroyed()) {
@@ -6108,6 +6163,7 @@ const actions = {
     })
     if (response !== 0) return
     await Promise.all(targetSessions.map((ses) => ses.clearStorageData()))
+    clearPictures()
     command(
       { type: 'toast', label: scope === 'all' ? 'Cleared cookies and site data for all profiles' : 'Cleared cookies and site data' },
       false
@@ -6159,6 +6215,7 @@ const actions = {
     if (response !== 0) return
     for (const [id, { keep, unloaded }] of visitedPins) pinUsage.set(id, { keep, unloaded })
     if (visitedPins.length) savePinUsage()
+    clearPictures()
     workspacePlans.clear()
     store.clearCheckpoints(progressScope)
     refreshHistory()

@@ -702,8 +702,10 @@ export type UiCommand =
       reduceMotion: boolean
     }
   | { type: 'fullscreen-notice-hide'; immediate?: boolean }
-  | { type: 'tab-cycle'; session: number; forward: string[]; back: string[]; rows: { title: string; subtitle: string; pinned: boolean; favicon: string | null }[]
-      index: number; start: number; total: number; hue: number; vivid: number; colorway: Colorway; highContrast: boolean }
+  /** `rows` begins at `first`; `start` is the first whole card in view and `visible` how many fit. */
+  | { type: 'tab-cycle'; session: number; rows: { title: string; subtitle: string; favicon: string | null; picture: string | null }[]
+      index: number; start: number; first: number; visible: number; total: number
+      hue: number; vivid: number; colorway: Colorway; highContrast: boolean; reduceMotion: boolean }
   | { type: 'path-menu'; request: number; items: PathMenuItem[]; x: number; y: number; label?: string;
       hue: number; vivid: number; colorway: Colorway; highContrast: boolean; reduceMotion: boolean }
   | { type: 'path-menu-dismiss' }

@@ -72,6 +72,11 @@ export const CHANGELOG: ChangelogEntry[] = [
       },
       {
         icon: 'window',
+        title: 'See your recent pages',
+        body: 'Hold Ctrl and press Tab to flip through pictures of the pages you used last. The pictures stay in memory and are never saved to your computer.'
+      },
+      {
+        icon: 'window',
         title: 'See which site you’re on',
         body: 'Pop-up windows now start their title with the site’s real address. When a site fills your screen, Cooper tells you which one it is and how to leave.'
       },
