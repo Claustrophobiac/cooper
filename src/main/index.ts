@@ -38,7 +38,7 @@ import {
   type WebContents
 } from 'electron'
 import { isDeepStrictEqual } from 'node:util'
-import { budget, eligible, rankedPins, speculative, weight, type PinUsage } from './pin-preload'
+import { budget, eligible, hoverOnly, rankedPins, speculative, weight, type PinUsage } from './pin-preload'
 import { PinActivity } from './pin-activity'
 import { evictionBatch, pressureLevel, sleepyPin, type Pressure, type Candidate } from './memory'
 import { insertionIndex, VIEW_LAYER } from './view-stack'
@@ -2909,6 +2909,7 @@ function preparePins() {
     pinReadyAt = now + 3000
   }
   const limit = budget(settings, systemGiB, powerMonitor.isOnBatteryPower())
+  const onHover = hoverOnly(settings)
   let count = 0
   let loading = false
   let leaving = false
@@ -2920,7 +2921,8 @@ function preparePins() {
     if (pin?.spaceId !== profile) state.left ??= now
     else state.left = undefined
     if (!pin || deferredPins.has(id) || (state.left && (busy || now - state.left >= 5000)) ||
-        (!keep && (pressure !== 'normal' || count >= limit))) {
+        (!keep && (pressure !== 'normal' || count >= limit ||
+          (onHover && id !== hoverPinId && (hoverPinId || now - state.started > 30000))))) {
       destroyPinView(id)
       continue
     }
@@ -2934,7 +2936,7 @@ function preparePins() {
   const wait = Math.max(pinReadyAt, nextPinAt) - now
   if (wait > 0) return schedulePins(wait)
   const pins = rankedPins(engine.pinsInSpace(profile), pinUsage, hoverPinId, now)
-  const candidate = pins.find(p => (pinUsage.get(p.id)?.keep || count < limit) &&
+  const candidate = pins.find(p => (pinUsage.get(p.id)?.keep || (count < limit && (!onHover || p.id === hoverPinId))) &&
     !pinViews.has(p.id) && !deferredPins.has(p.id) && eligible(p.pinnedUrl, settings.signInHosts))
   if (!candidate) return
   samplePressure()

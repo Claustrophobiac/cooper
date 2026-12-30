@@ -78,7 +78,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         icon: 'bolt',
         title: 'Lighter when you step away',
-        body: 'Pinned tabs you haven’t used for a while now go to sleep, and closed panels give their memory back. Pins with an unsent draft or audio playing stay awake. For mail and chat, right-click the pin and choose Keep Loaded so notifications still arrive.',
+        body: 'Pinned tabs you haven’t used for a while now go to sleep, and closed panels give their memory back. Cooper also waits until you point at a pin before loading it. Pins with an unsent draft or audio playing stay awake. For mail and chat, right-click the pin and choose Keep Loaded so notifications still arrive.',
         link: { section: 'general' }
       },
       {
