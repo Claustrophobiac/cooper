@@ -35,7 +35,7 @@ Cooper opens ordinary destination links and recognizable GET searches independen
 
 Back, Forward and swipe gestures stay within the current page. When Cooper automatically unloads a page, it keeps eligible history URLs and titles in memory for that session. It excludes recognized authentication and payment steps and omits serialized form state.
 
-In Settings → General → Memory usage, choose Memory Saver, Balanced (default), or Performance. Cooper uses system memory, recent visits and path activity to decide which inactive pages to unload. Unloaded pages keep their URL, title and favicon and reload when opened. Right-click a page and choose **Keep Loaded** to exempt it from automatic unloading.
+In Settings → General → Memory usage, choose Memory Saver, Balanced (default), or Performance. Cooper uses system memory, recent visits and path activity to decide which inactive pages to unload. Unloaded pages keep their URL, title and favicon and reload when opened. Pinned tabs wait longer: 2 hours in Balanced, 30 minutes in Memory Saver, and until memory runs critically low in Performance. A sleeping pin can't notify you. Right-click a page or pinned tab and choose **Keep Loaded** to exempt it from automatic unloading.
 
 Balanced and Performance can prefetch public HTML after a brief hover over an automatically unloaded page. Manually unloaded pages wait for you to open them.
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeSettings } from '../shared/settings'
-import { canPrefetch, evictionBatch, pressureLevel, type Candidate } from './memory'
+import { canPrefetch, evictionBatch, pressureLevel, sleepyPin, type Candidate } from './memory'
 import { Store } from './store'
 import { PathEngine } from './paths'
 
@@ -49,6 +49,17 @@ describe('adaptive memory', () => {
     const pages = [page('draft', { protected: true }), page('new', { idleMs: 1000 })]
     expect(evictionBatch('performance', 'high', pages)).toEqual([])
     expect(evictionBatch('performance', 'critical', pages)).toEqual(['new'])
+  })
+
+  it('puts the longest unused pin to sleep, after longer than a page waits', () => {
+    const pins = [page('recent', { idleMs: 60_000 }), page('hour', { idleMs: 60 * 60_000 }),
+      page('day', { idleMs: 24 * 60 * 60_000 }), page('draft', { idleMs: Infinity, protected: true })]
+    expect(sleepyPin('balanced', 'normal', pins)).toBe('day')
+    expect(sleepyPin('balanced', 'high', pins.slice(0, 2))).toBeNull()
+    expect(sleepyPin('saver', 'normal', pins.slice(0, 2))).toBe('hour')
+    expect(sleepyPin('performance', 'normal', pins)).toBeNull()
+    expect(sleepyPin('performance', 'critical', pins)).toBe('day')
+    expect(sleepyPin('saver', 'critical', pins.slice(3))).toBeNull()
   })
 
   it('releases costly peers outside the active path ahead of neighbors', () => {

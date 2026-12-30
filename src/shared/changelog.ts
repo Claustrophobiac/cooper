@@ -76,6 +76,12 @@ export const CHANGELOG: ChangelogEntry[] = [
         body: 'Hold Ctrl and press Tab to flip through pictures of the pages you used last. The pictures stay in memory and are never saved to your computer.'
       },
       {
+        icon: 'bolt',
+        title: 'Lighter when you step away',
+        body: 'Pinned tabs you haven’t used for a while now go to sleep, and closed panels give their memory back. Pins with an unsent draft or audio playing stay awake. For mail and chat, right-click the pin and choose Keep Loaded so notifications still arrive.',
+        link: { section: 'general' }
+      },
+      {
         icon: 'window',
         title: 'See which site you’re on',
         body: 'Pop-up windows now start their title with the site’s real address. When a site fills your screen, Cooper tells you which one it is and how to leave.'

@@ -3,10 +3,29 @@ import { canPrefetch } from './memory'
 
 // Document-scoped signals. Never retain form values, file paths or request bodies.
 export const editing = new WeakSet<WebContents>()
+/** Pages that refused to close. Only leaving the document clears this. */
+const objected = new WeakSet<WebContents>()
 export const captureRequested = new WeakSet<WebContents>()
 export const cacheableDocument = new WeakMap<WebContents, string>()
 export const submittedUrls = new WeakMap<WebContents, Set<string>>()
 const uploads = new WeakMap<WebContents, Set<number>>()
+
+export function setEditing(wc: WebContents, draft: boolean): void {
+  if (draft) editing.add(wc)
+  else if (!objected.has(wc)) editing.delete(wc)
+}
+
+export function objectToClose(wc: WebContents): void {
+  objected.add(wc)
+  editing.add(wc)
+}
+
+/** A new document starts with nothing typed and no camera or microphone. */
+export function forgetDocument(wc: WebContents): void {
+  objected.delete(wc)
+  editing.delete(wc)
+  captureRequested.delete(wc)
+}
 
 export function uploading(wc: WebContents): boolean {
   return !!uploads.get(wc)?.size

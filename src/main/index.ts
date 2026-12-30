@@ -40,7 +40,7 @@ import {
 import { isDeepStrictEqual } from 'node:util'
 import { budget, eligible, rankedPins, speculative, weight, type PinUsage } from './pin-preload'
 import { PinActivity } from './pin-activity'
-import { evictionBatch, pressureLevel, type Pressure, type Candidate } from './memory'
+import { evictionBatch, pressureLevel, sleepyPin, type Pressure, type Candidate } from './memory'
 import { insertionIndex, VIEW_LAYER } from './view-stack'
 import {
   HARDENED_POPUP_WINDOW_OPTIONS,
@@ -68,7 +68,7 @@ import {
   winControlsBounds,
   type WinControlsState
 } from './win-controls'
-import { cacheableDocument, captureRequested, editing, submittedUrls, uploading } from './page-activity'
+import { cacheableDocument, captureRequested, editing, forgetDocument, objectToClose, setEditing, submittedUrls, uploading } from './page-activity'
 import roman from '@fontsource-variable/newsreader/files/newsreader-latin-standard-normal.woff2?asset'
 import italic from '@fontsource-variable/newsreader/files/newsreader-latin-standard-italic.woff2?asset'
 import extended from '@fontsource-variable/newsreader/files/newsreader-latin-ext-standard-normal.woff2?asset'
@@ -505,7 +505,7 @@ interface PageMeta {
 }
 const metaOf = new WeakMap<WebContents, PageMeta>()
 
-/** Pinned favorite tabs (top of sidebar): persistent views, reclaimable under critical pressure, external links → Peek. */
+/** Pinned favorite tabs (top of sidebar): views that sleep after a long time unused, external links → Peek. */
 const pinViews = new Map<string, WebContentsView>()
 const pinActivity = new WeakMap<WebContents, PinActivity>()
 const pinMeta = new WeakMap<WebContents, { pinId: string; lastGesture: number }>()
@@ -1182,6 +1182,40 @@ function viewLayer(view: WebContentsView): number {
 function stackView(view: WebContentsView): void {
   const index = insertionIndex(win.contentView.children as WebContentsView[], view, viewLayer)
   win.contentView.addChildView(view, index)
+  overlayIdle.delete(view)
+}
+
+const overlayIdle = new WeakMap<WebContentsView, number>()
+
+/** Closed overlays keep a whole process alive, so let go of the ones nobody has come back to. */
+function releaseOverlays(): void {
+  if (appQuitting || win.isDestroyed()) return
+  const now = Date.now()
+  const release = (view: WebContentsView | null, minutes: number, keep = false): WebContentsView | null => {
+    if (!view) return null
+    if (keep || win.contentView.children.includes(view)) {
+      overlayIdle.delete(view)
+      return view
+    }
+    const since = overlayIdle.get(view) ?? now
+    overlayIdle.set(view, since)
+    if (now - since < minutes * 60_000) return view
+    view.webContents?.close()
+    return null
+  }
+  // While its row is in the sidebar, a page comes back as you left it.
+  settingsView = release(settingsView, 1, settingsRow)
+  downloadsView = release(downloadsView, 1, downloadsRow)
+  welcomeView = release(welcomeView, 1, welcomeOpen)
+  findBar = release(findBar, 1, findOpen)
+  // These answer a gesture, where a wait would show. The palette always stays.
+  pathMenuView = release(pathMenuView, 10, !!pendingPathMenu)
+  cycleView = release(cycleView, 10, !!cycle)
+  rowCardView = release(rowCardView, 10, !!rowCardNode)
+  linkPeekShell = release(linkPeekShell, 10, linkPeekShellAttached)
+  tipView = release(tipView, 10, tipOpen)
+  linkHintView = release(linkHintView, 10, !!linkHintFollow)
+  swipeView = release(swipeView, 10, swipeViewOpen)
 }
 
 const FORCE_DARK_CSS = `
@@ -2525,8 +2559,7 @@ function createPage(nodeId: string): WebContentsView {
   wc.on('did-navigate', (_e, url) => {
     if (pages.get(meta.nodeId) !== view) return
     clearTlsError(wc)
-    editing.delete(wc)
-    captureRequested.delete(wc)
+    forgetDocument(wc)
     if (isFloatingTarget('node', meta.nodeId)) closeFloatingVideo()
     pipDismissals.clear({ kind: 'node', targetId: meta.nodeId })
     media.onNavigated('node', meta.nodeId)
@@ -2911,31 +2944,45 @@ function preparePins() {
   schedulePins(1000)
 }
 
+/** When each pin was last on screen. */
+const pinSeen = new WeakMap<WebContentsView, number>()
+
 function reclaimPins() {
-  if (pressure !== 'critical') return
+  const now = Date.now()
+  const candidates = []
   for (const [id, view] of pinViews) {
     const wc = view.webContents
-    if (warming.has(id) || id === activePinId || pinUsage.get(id)?.keep || wc.isDestroyed() ||
+    if (id === activePinId || !pinSeen.has(view)) pinSeen.set(view, now)
+    if (warming.has(id) || wc.isDestroyed()) continue
+    if (id !== activePinId && editing.has(wc)) wc.send('cooper:check-drafts')
+    candidates.push({
+      id, idleMs: now - pinSeen.get(view)!,
+      protected: id === activePinId || !!pinUsage.get(id)?.keep ||
         closing.has(wc) || hasSignIn(wc) || hasProtectedAccount(id) || isFloatingTarget('pin', id) ||
         editing.has(wc) || uploading(wc) || captureRequested.has(wc) || wc.isBeingCaptured() ||
-        pinAudible.has(id) || wc.isCurrentlyAudible() || media.isPlaying('pin', id)) continue
-    closing.add(wc)
-    const complete = () => {
-      if (appQuitting || pinViews.get(id) !== view) return
-      const selected = activePinId === id
-      destroyPinView(id)
-      if (selected) showPin(id)
-      else changed()
-    }
-    wc.once('will-prevent-unload', () => {
-      closing.delete(wc)
-      editing.add(wc)
-      wc.off('destroyed', complete)
+        pinAudible.has(id) || wc.isCurrentlyAudible() || media.isPlaying('pin', id)
     })
-    wc.once('destroyed', complete)
-    wc.close({ waitForBeforeUnload: true })
-    break
   }
+  const id = sleepyPin(settings.memoryMode, pressure, candidates)
+  if (!id) return
+  const view = pinViews.get(id)!
+  const wc = view.webContents
+  closing.add(wc)
+  const complete = () => {
+    if (appQuitting || pinViews.get(id) !== view) return
+    const selected = activePinId === id
+    destroyPinView(id)
+    deferredPins.add(id) // or preloading would wake it again
+    if (selected) showPin(id)
+    else changed()
+  }
+  wc.once('will-prevent-unload', () => {
+    closing.delete(wc)
+    objectToClose(wc)
+    wc.off('destroyed', complete)
+  })
+  wc.once('destroyed', complete)
+  wc.close({ waitForBeforeUnload: true })
 }
 
 function destroyPinView(pinId: string): void {
@@ -3084,6 +3131,7 @@ function ensurePinView(pinId: string, background = false): WebContentsView | nul
   })
   wc.on('did-navigate', (_e, url) => {
     pinActivity.set(wc, new PinActivity())
+    forgetDocument(wc)
     if (pinViews.get(pinId) !== view || speculative.has(wc)) return
     clearTlsError(wc)
     if (isFloatingTarget('pin', pinId)) closeFloatingVideo()
@@ -3355,6 +3403,7 @@ function manageMemory(): void {
     const history = activity.get(node)
     const path = engine.paths.get(node.pathId)
     const samePath = current?.pathId === node.pathId
+    if (id !== attached && editing.has(wc)) wc.send('cooper:check-drafts')
     candidates.push({
       id, samePath,
       neighbor: samePath && (current?.parentId === id || node.parentId === current?.id || node.parentId === current?.parentId),
@@ -3377,7 +3426,7 @@ function manageMemory(): void {
     const parked = accounts.parked.get(id)
     if (parked) {
       const wc = parked.view.webContents
-      wc.once('will-prevent-unload', () => editing.add(wc))
+      wc.once('will-prevent-unload', () => objectToClose(wc))
       wc.close({ waitForBeforeUnload: true })
       continue
     }
@@ -3391,7 +3440,7 @@ function manageMemory(): void {
     // Keep the row live until Chromium confirms the close. Honor beforeunload vetoes.
     const veto = () => {
       closing.delete(wc)
-      editing.add(wc)
+      objectToClose(wc)
       wc.off('destroyed', complete)
     }
     const complete = () => {
@@ -8255,8 +8304,8 @@ ipcMain.on('cooper:row-card-act', (e, act: 'sleep' | 'copy') => {
   }
 })
 
-ipcMain.on('cooper:editing', (e) => {
-  if (metaOf.has(e.sender)) editing.add(e.sender)
+ipcMain.on('cooper:editing', (e, draft: boolean) => {
+  if (metaOf.has(e.sender) || pinMeta.has(e.sender)) setEditing(e.sender, draft !== false)
 })
 
 ipcMain.on('cooper:scroll', (e, y: number) => {
@@ -9971,6 +10020,7 @@ app.whenReady().then(() => {
     powerMonitor.on('on-ac', () => schedulePins())
     schedulePins()
     setInterval(manageMemory, 15_000).unref()
+    setInterval(releaseOverlays, 15_000).unref()
     const versionKey = RELEASE_CHANNEL === 'beta' ? 'lastBetaVersion' : 'lastAppVersion'
     const previousVersion = store.getMeta(versionKey)
     const upgraded = app.isPackaged && previousVersion && compareSemver(app.getVersion(), previousVersion) > 0

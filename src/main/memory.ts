@@ -8,6 +8,16 @@ const limits = {
   performance: { idle: Infinity, grace: 15 }
 }
 
+// Pins are kept for coming back to, and may show unread counts, so they wait longer than pages.
+const pinIdle = { saver: 30, balanced: 120, performance: Infinity }
+
+/** The pin to put to sleep next, if any: one at a time, the longest unused first. */
+export function sleepyPin(mode: MemoryMode, pressure: Pressure, pins: Pick<Candidate, 'id' | 'idleMs' | 'protected'>[]): string | null {
+  return pins
+    .filter((pin) => !pin.protected && (pressure === 'critical' || pin.idleMs >= pinIdle[mode] * minute))
+    .sort((a, b) => b.idleMs - a.idleMs)[0]?.id ?? null
+}
+
 // All sizes are in KiB. Leave a recovery margin before restarting speculation.
 export function pressureLevel(total: number, available: number, footprint: number, previous: Pressure): Pressure {
   if (total <= 0) return 'high'
