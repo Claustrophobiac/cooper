@@ -830,8 +830,8 @@ export function SettingsView() {
                     </select>
                   </Row>
                   <Row label="Preload pinned tabs"
-                    keywords="Smart prepares frequently used pins. Always prepares all eligible pins in this profile."
-                    info="Sites may be contacted using your signed-in session before you open them. Memory Saver pauses automatic loading. Keep Loaded overrides Off and Memory Saver.">
+                    keywords="Smart prepares the pin you point at. Always prepares all eligible pins in this profile."
+                    info="Smart loads a pin when you point at it. In Performance, it also loads the pins you use most. Sites may be contacted using your signed-in session before you open them. Memory Saver pauses automatic loading. Keep Loaded overrides Off and Memory Saver.">
                     <select aria-label="Preload pinned tabs" value={s.pinPreload}
                       onChange={e => update({ pinPreload: e.target.value as typeof s.pinPreload })}>
                       <option value="off">Off</option>

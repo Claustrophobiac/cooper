@@ -15,11 +15,17 @@ export function weight(usage: PinUsage | undefined, now: number): number {
   return (usage.score ?? 0) * 2 ** (-Math.max(0, now - usage.last) / (7 * 86400_000))
 }
 
+/** By default only the pin being pointed at loads early: guessing costs a whole page each. */
+export function hoverOnly(settings: Pick<Settings, 'pinPreload' | 'memoryMode'>): boolean {
+  return settings.pinPreload === 'smart' && settings.memoryMode === 'balanced'
+}
+
 export function budget(settings: Pick<Settings, 'pinPreload' | 'memoryMode'>, gib: number, battery: boolean) {
   if (settings.pinPreload === 'off' || settings.memoryMode === 'saver') return 0
   if (settings.pinPreload === 'always') return Infinity
+  if (hoverOnly(settings)) return 1
   const tier = gib <= 8 ? 0 : gib <= 16 ? 1 : gib <= 24 ? 2 : 3
-  const max = settings.memoryMode === 'performance' ? [2, 3, 4, 6][tier] : tier + 1
+  const max = [2, 3, 4, 6][tier]
   return battery ? Math.floor(max / 2) : max
 }
 

@@ -1,13 +1,16 @@
 import { expect, test } from 'vitest'
 import type { Pin } from '../shared/types'
-import { budget, eligible, rankedPins, weight } from './pin-preload'
+import { budget, eligible, hoverOnly, rankedPins, weight } from './pin-preload'
 
 test('Smart limits concurrent prepared pages and rounds down on battery', () => {
   const tiers = [8, 16, 24, 32]
-  const smart = { pinPreload: 'smart', memoryMode: 'balanced' } as const
-  expect(tiers.map(ram => budget(smart, ram, false))).toEqual([1, 2, 3, 4])
-  expect(tiers.map(ram => budget(smart, ram, true))).toEqual([0, 1, 1, 2])
-  expect(tiers.map(ram => budget({ ...smart, memoryMode: 'performance' }, ram, false))).toEqual([2, 3, 4, 6])
+  const smart = { pinPreload: 'smart', memoryMode: 'performance' } as const
+  expect(tiers.map(ram => budget(smart, ram, false))).toEqual([2, 3, 4, 6])
+  expect(tiers.map(ram => budget(smart, ram, true))).toEqual([1, 1, 2, 3])
+  expect(hoverOnly(smart)).toBe(false)
+  const balanced = { ...smart, memoryMode: 'balanced' } as const
+  expect(hoverOnly(balanced)).toBe(true)
+  expect(budget(balanced, 64, false)).toBe(1)
   expect(budget({ ...smart, pinPreload: 'off' }, 64, false)).toBe(0)
   expect(budget({ pinPreload: 'always', memoryMode: 'saver' }, 64, false)).toBe(0)
   expect(budget({ ...smart, pinPreload: 'always' }, 8, false)).toBe(Infinity)
