@@ -1,4 +1,5 @@
 import './reader'
+import { holdsDraft } from './drafts'
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import { keyPath } from '../shared/iconPaths'
 import { hasPrimaryMod, isMac } from '../shared/platform'
@@ -810,12 +811,23 @@ window.addEventListener('pagehide', hideAutofill)
 // A trusted edit is a conservative reason to keep this document until navigation.
 // Report only the first edit, without inspecting or serializing the field value.
 let reportedEdit = false
+const editedFields = new Set<HTMLElement>()
 function reportEdit(event: Event): void {
-  if (reportedEdit || !event.isTrusted) return
+  if (!event.isTrusted) return
   const target = event.composedPath()[0]
   if (!(target instanceof HTMLElement) || !(target.isContentEditable || target.matches('input, textarea, select'))) return
+  editedFields.add(target)
+  if (reportedEdit) return
   reportedEdit = true
-  ipcRenderer.send('cooper:editing')
+  ipcRenderer.send('cooper:editing', true)
 }
+// Asked while the page is in the background: a sent message or a search needn't keep it loaded.
+ipcRenderer.on('cooper:check-drafts', () => {
+  if (!reportedEdit) return
+  for (const field of editedFields) if (holdsDraft(field)) return
+  editedFields.clear()
+  reportedEdit = false
+  ipcRenderer.send('cooper:editing', false)
+})
 window.addEventListener('input', reportEdit, true)
 window.addEventListener('change', reportEdit, true)

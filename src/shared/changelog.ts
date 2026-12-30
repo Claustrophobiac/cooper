@@ -60,6 +60,23 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.1.41',
+    date: '2026-12-28',
+    highlights: [
+      {
+        icon: 'window',
+        title: 'See your recent pages',
+        body: 'Hold Ctrl and press Tab to flip through pictures of the pages you were just on. Let go to open the one you want. The pictures are never saved to disk.'
+      },
+      {
+        icon: 'bolt',
+        title: 'Lighter when you step away',
+        body: 'Pinned tabs you haven’t used for a while now go to sleep, and closed panels give their memory back. Pins with an unsent draft or audio playing stay awake. For mail and chat, right-click the pin and choose Keep Loaded so notifications still arrive.',
+        link: { section: 'general' }
+      }
+    ]
+  },
+  {
     version: '0.1.40',
     date: '2026-12-24',
     spotlight: { headline: 'A warmer welcome.', polish: true },
