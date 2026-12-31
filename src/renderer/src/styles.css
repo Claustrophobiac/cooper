@@ -2432,27 +2432,23 @@ kbd {
 .settings {
   position: fixed;
   inset: 0;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
   background: var(--bg-page);
   color: var(--text);
 }
 .settings-inner {
+  height: 100%;
   display: flex;
-  align-items: flex-start;
 }
-/* On the page's left edge, and stays put while the rows scroll. No surface of its own: the sidebar is right beside it. */
+/* On the page's left edge. Only the rows beside it scroll and bounce. No surface of its own: the sidebar is right beside it. */
 .settings-nav {
-  position: sticky;
-  top: 0;
   width: 244px;
-  max-height: 100vh;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 28px 20px 24px;
   overflow-y: auto;
+  overscroll-behavior: none;
   scrollbar-width: none;
 }
 .settings-nav-slot {
@@ -2553,7 +2549,10 @@ kbd {
 .settings-main {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   padding: 28px 32px 48px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 /* The pane fills the page; what's in it keeps its width, centered. */
 .settings-main > * {
@@ -2577,28 +2576,92 @@ kbd {
   flex-direction: column;
   gap: 22px;
 }
-/* A narrow window: the sections move above the rows. */
+/* A narrow window: the sections get a screen of their own, and each opens in its place. SettingsView has the same width. */
 @media (max-width: 620px) {
-  .settings-inner {
-    display: block;
-  }
-  .settings-nav {
-    position: static;
-    width: auto;
-    max-height: none;
-    flex-flow: row wrap;
-    padding: 28px 28px 0;
-  }
-  .settings-nav > .settings-search {
-    flex-basis: 100%;
-  }
-  .settings-nav-sep,
-  .settings-nav-item > svg {
-    display: none;
-  }
+  /* The scrollbar's own 12px evens out the sides. */
   .settings-main {
-    padding: 20px 28px 48px;
+    padding: 28px 12px 48px 24px;
+    overflow-x: hidden;
   }
+  .settings-head {
+    margin-bottom: 14px;
+  }
+  .settings-main > .settings-search {
+    margin-bottom: 16px;
+  }
+  .settings-main[data-slide] > * {
+    animation: settings-slide-in 220ms var(--ease-out);
+  }
+  .settings-main[data-slide='back'] > * {
+    animation: settings-slide-back 180ms var(--ease-out);
+  }
+}
+@keyframes settings-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes settings-slide-back {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+@keyframes settings-slide-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (max-width: 620px) and (prefers-reduced-motion: reduce) {
+  .settings-main[data-slide] > * {
+    animation-name: settings-slide-fade;
+  }
+}
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.settings-list-link {
+  width: 100%;
+  min-height: 52px;
+  text-align: left;
+  transition: background-color var(--duration-fast) ease;
+}
+.settings-list-link > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.settings-list-link > svg:last-child {
+  color: var(--icon);
+}
+.settings-list-link:hover {
+  background: linear-gradient(var(--hover), var(--hover)), var(--surface-card);
+}
+.settings-list-link:focus-visible {
+  outline: none;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+}
+.settings-main > .settings-back {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 4px;
+  margin: -6px 0 6px -4px;
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+  color: var(--muted);
+}
+.settings-back:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.settings-back:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1.5px var(--focus);
 }
 @property --top-fade {
   syntax: '<length>';
@@ -2690,22 +2753,22 @@ kbd {
   display: block;
 }
 /* A slim pill on no track, inset from the window's edges; it firms up on hover. */
-.settings::-webkit-scrollbar {
+.settings-main::-webkit-scrollbar {
   width: 12px;
 }
-.settings::-webkit-scrollbar-track {
+.settings-main::-webkit-scrollbar-track {
   background: transparent;
   margin: 4px 0 10px;
 }
-.settings::-webkit-scrollbar-thumb {
+.settings-main::-webkit-scrollbar-thumb {
   border: 4px solid transparent;
   border-radius: var(--radius-sm);
   background: oklch(from var(--text) l c h / 0.16) padding-box;
 }
-.settings::-webkit-scrollbar-thumb:hover {
+.settings-main::-webkit-scrollbar-thumb:hover {
   background-color: oklch(from var(--text) l c h / 0.3);
 }
-.settings::-webkit-scrollbar-thumb:active {
+.settings-main::-webkit-scrollbar-thumb:active {
   background-color: oklch(from var(--text) l c h / 0.4);
 }
 .settings-group {

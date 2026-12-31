@@ -1181,9 +1181,9 @@ function sendOverlay(view: WebContentsView | null, cmd: UiCommand): void {
 }
 
 /** Overlay views (palette, find, settings, etc.) share one transparent setup and load lazily. */
-function overlayView(hash: string, onReload?: () => void): WebContentsView {
+function overlayView(hash: string, onReload?: () => void, scrollBounce = false): WebContentsView {
   const v = new WebContentsView({
-    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true }
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true, scrollBounce }
   })
   v.setBackgroundColor('#00000000')
   let loadedOnce = false
@@ -1227,7 +1227,7 @@ function ensureSettingsView(): WebContentsView {
   if (!settingsView || settingsView.webContents.isDestroyed()) {
     settingsView = overlayView('settings', () => {
       if (settingsOpen) sendOverlay(settingsView, { type: 'settings-open' })
-    })
+    }, IS_MAC)
     settingsView.setBorderRadius(pageRadius())
     settingsView.webContents.on('blur', () => setRecordingShortcut(false))
   }

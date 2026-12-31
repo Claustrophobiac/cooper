@@ -10,6 +10,7 @@ import {
   IconStack,
   IconPath,
   IconChevronDown,
+  IconChevronLeft,
   IconChevronRight,
   IconBolt,
   IconClick,
@@ -44,7 +45,7 @@ import {
   IconX
 } from './icons'
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react'
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
   APP_ICON_CHOICES,
@@ -147,25 +148,41 @@ type Page = SettingsSection
 interface NavItem {
   id: Page
   label: string
+  /** What's in it, for the narrow window's list. */
+  about: string
   icon: typeof IconSettings | typeof IconAgentWink
   /** Draws a subtle divider above this section in the sidebar. */
   divide?: boolean
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'general', label: 'General', icon: IconSettings },
-  { id: 'appearance', label: 'Appearance', icon: IconPalette },
-  { id: 'profiles', label: 'Profiles & Spaces', icon: IconUser },
-  { id: 'paths', label: 'Paths', icon: IconPath },
-  { id: 'browsing', label: 'Browsing', icon: IconWorld },
-  { id: 'privacy', label: 'Privacy', icon: IconShield, divide: true },
-  { id: 'passwords', label: 'Passwords', icon: IconKey },
-  { id: 'extensions', label: 'Extensions', icon: IconPuzzle },
-  { id: 'shortcuts', label: 'Keyboard & Mouse', icon: IconKeyboard },
-  { id: 'developer', label: 'Agent', icon: IconAgentWink },
-  { id: 'whatsnew', label: 'What’s New', icon: IconGift, divide: true },
-  { id: 'about', label: 'About', icon: IconInfoCircle }
+  { id: 'general', label: 'General', about: 'Default browser, downloads, memory', icon: IconSettings },
+  { id: 'appearance', label: 'Appearance', about: 'Theme, app icon, sidebar', icon: IconPalette },
+  { id: 'profiles', label: 'Profiles & Spaces', about: 'Colors, logins and spaces', icon: IconUser },
+  { id: 'paths', label: 'Paths', about: 'New paths, closing, folding', icon: IconPath },
+  { id: 'browsing', label: 'Browsing', about: 'Search engine, links, zoom, video', icon: IconWorld },
+  { id: 'privacy', label: 'Privacy', about: 'Ad blocking, cookies, clearing data', icon: IconShield, divide: true },
+  { id: 'passwords', label: 'Passwords', about: 'Password manager and locking', icon: IconKey },
+  { id: 'extensions', label: 'Extensions', about: 'Installed and Chrome Web Store', icon: IconPuzzle },
+  { id: 'shortcuts', label: 'Keyboard & Mouse', about: 'Shortcuts and trackpad gestures', icon: IconKeyboard },
+  { id: 'developer', label: 'Agent', about: 'What local agents can do', icon: IconAgentWink },
+  { id: 'whatsnew', label: 'What’s New', about: 'Recent releases', icon: IconGift, divide: true },
+  { id: 'about', label: 'About', about: 'Version, updates, storage', icon: IconInfoCircle }
 ]
+
+/** The list split where its dividers fall, one card each. */
+const NAV_GROUPS = NAV_ITEMS.reduce<NavItem[][]>((all, item) => {
+  if (item.divide || !all.length) all.push([])
+  all.at(-1)!.push(item)
+  return all
+}, [])
+
+/** Too narrow for the list beside the rows: it gets a screen of its own. Same width as in styles.css. */
+const narrowQuery = matchMedia('(max-width: 620px)')
+const onNarrowChange = (cb: () => void) => {
+  narrowQuery.addEventListener('change', cb)
+  return () => narrowQuery.removeEventListener('change', cb)
+}
 
 /**
  * Search: every page renders at once and each row shows only if it matches.
@@ -269,7 +286,15 @@ export function SettingsView() {
 
   const lastSpaceSig = useRef('')
   const lastUpdateSig = useRef('')
-  const rootRef = useRef<HTMLElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  const narrow = useSyncExternalStore(onNarrowChange, () => narrowQuery.matches)
+  /** In a narrow window, on the list of sections rather than in one. */
+  const [atList, setAtList] = useState(true)
+  /** Which way the narrow screens are sliding, until they've landed. */
+  const [slide, setSlide] = useState<'in' | 'back' | undefined>()
+  /** Where the list or results were left, for coming back. */
+  const leftList = useRef<{ id: Page; top: number; q: string } | null>(null)
+  const returning = useRef(false)
   const bodyRef = useRef<HTMLDivElement>(null)
   const openRef = useRef(open)
   openRef.current = open
@@ -322,6 +347,9 @@ export function SettingsView() {
           arriveAt = pendingGroup.current = c.target?.group ?? null
           pendingRow.current = c.target?.row
           setPage(c.section ?? 'about')
+          setAtList(!c.section)
+          setSlide(undefined)
+          leftList.current = null
           setQ('')
           setAllReleases(false)
           setCommandQ(null)
@@ -519,6 +547,7 @@ export function SettingsView() {
       if (e.key === 'Escape' && document.querySelector('select:open, dialog[open]')) return
       if (recordingIdRef.current || e.key !== 'Escape') return
       if (qRef.current) setQ('')
+      else if (inSectionRef.current) backRef.current()
       else closeRef.current()
     }
     window.addEventListener('keydown', onKey)
@@ -555,10 +584,19 @@ export function SettingsView() {
     return () => mo.disconnect()
   }, [searchingNow])
 
-  // The page scrolls as a whole, so each section starts back at the top.
+  // A search is always on the list's screen, even when it began in a wide window.
+  const showList = narrow && (atList || q.trim() !== '')
+  const inSection = narrow && !showList
+  // The rows scroll beside the nav, and each section starts back at the top. The narrow list returns to where it was left.
   useLayoutEffect(() => {
-    rootRef.current?.scrollTo({ top: 0 })
-  }, [page, searchingNow])
+    const main = mainRef.current
+    if (!main) return
+    const left = returning.current ? leftList.current : null
+    returning.current = false
+    main.scrollTop = left?.top ?? 0
+    if (left) main.querySelector<HTMLElement>(`[data-section="${left.id}"]`)?.focus({ preventScroll: true })
+    else if (inSection && slide === 'in') main.querySelector<HTMLElement>('.settings-back')?.focus({ preventScroll: true })
+  }, [page, searchingNow, showList])
 
   useLayoutEffect(() => {
     const title = pendingGroup.current
@@ -576,7 +614,7 @@ export function SettingsView() {
       destination.tabIndex = -1
       destination.focus({ preventScroll: true })
     }
-  }, [page, q, open, s])
+  }, [page, q, open, s, atList])
 
   useLayoutEffect(() => {
     if (!pendingSearch.current || !open || hidden || !s) return
@@ -587,9 +625,24 @@ export function SettingsView() {
   const goTo = (id: Page, group?: string) => {
     pendingGroup.current = group ?? null
     arriveAt = group ?? null
+    if (showList) {
+      leftList.current = { id, top: mainRef.current?.scrollTop ?? 0, q }
+      setSlide('in')
+    }
     setQ('')
     setPage(id)
+    setAtList(false)
   }
+  const back = () => {
+    returning.current = true
+    setSlide('back')
+    setQ(leftList.current?.q ?? '')
+    setAtList(true)
+  }
+  const inSectionRef = useRef(inSection)
+  inSectionRef.current = inSection
+  const backRef = useRef(back)
+  backRef.current = back
 
   // Opening What's New is what counts as seeing it.
   useEffect(() => {
@@ -605,30 +658,36 @@ export function SettingsView() {
   const title = searching ? 'Results' : NAV_ITEMS.find((p) => p.id === page)!.label
   const show = (id: Page) => searching || page === id
   const customZoomHosts = Object.keys(s.zoom)
+  const search = (
+    <label className="settings-search">
+      <IconSearch size={14} aria-hidden />
+      <input
+        ref={searchRef}
+        value={q}
+        placeholder="Search"
+        spellCheck={false}
+        aria-label="Search settings"
+        onChange={(e) => {
+          setQ(e.target.value)
+          // Clearing it leaves you on the list, not back in a section.
+          if (narrow) setAtList(true)
+        }}
+      />
+    </label>
+  )
 
   return (
     <LazyMotion features={domAnimation}>
       <m.main
         className="settings"
-        ref={rootRef}
         aria-labelledby="settings-title"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.15, ease: revealEase }}
       >
         <div className="settings-inner">
-        <nav className="settings-nav" aria-label="Settings">
-          <label className="settings-search">
-            <IconSearch size={14} aria-hidden />
-            <input
-              ref={searchRef}
-              value={q}
-              placeholder="Search"
-              spellCheck={false}
-              aria-label="Search settings"
-              onChange={(e) => setQ(e.target.value)}
-            />
-          </label>
+        {!narrow && <nav className="settings-nav" aria-label="Settings">
+          {search}
           {NAV_ITEMS.map(({ id, label: navLabel, icon: Icon, divide }) => {
             const n = searching ? (hits[id] ?? 0) : undefined
             return (
@@ -654,14 +713,47 @@ export function SettingsView() {
               </div>
             )
           })}
-        </nav>
+        </nav>}
 
-        <section className="settings-main">
-          <header className="settings-head">
-            <h1 id="settings-title">{title}</h1>
+        <section
+          className="settings-main"
+          ref={mainRef}
+          data-slide={(narrow && slide) || undefined}
+          onAnimationEnd={(e) => {
+            if ((e.target as HTMLElement).parentElement === e.currentTarget) setSlide(undefined)
+          }}
+        >
+          {inSection && (
+            <button className="settings-back" onClick={back}>
+              <IconChevronLeft size={14} aria-hidden />
+              {leftList.current?.q.trim() ? 'Results' : 'Settings'}
+            </button>
+          )}
+          <header className="settings-head" key={showList ? 'list' : 'section'}>
+            <h1 id="settings-title">{showList ? 'Settings' : title}</h1>
           </header>
+          {showList && search}
+          {showList && !searching && (
+            <nav className="settings-list" aria-label="Settings">
+              {NAV_GROUPS.map((items) => (
+                <div key={items[0].id} className="settings-group-rows">
+                  {items.map(({ id, label, about, icon: Icon }) => (
+                    <button key={id} data-section={id} className="settings-row settings-list-link" onClick={() => goTo(id)}>
+                      <Icon size={18} aria-hidden />
+                      <span className="settings-row-text">
+                        <span className="settings-row-label">{label}</span>
+                        <span className="settings-row-detail">{about}</span>
+                      </span>
+                      {id === 'whatsnew' && unseenNotes && <span className="new-dot" role="img" aria-label="New" />}
+                      <IconChevronRight size={13} aria-hidden />
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </nav>
+          )}
 
-          <GoTo.Provider value={goTo}>
+          {(!showList || searching) && <GoTo.Provider value={goTo}>
           <div
             className="settings-body"
             ref={bodyRef}
@@ -1817,7 +1909,7 @@ export function SettingsView() {
 
             {searching && <p className="settings-empty">No settings match “{q.trim()}”.</p>}
           </div>
-          </GoTo.Provider>
+          </GoTo.Provider>}
         </section>
         </div>
       </m.main>
